@@ -179,6 +179,18 @@ class TrackerTest(_Base):
         self.assertEqual((D['decisions'][0]['state'], D['rules'][0]['state'], D['security'][0]['state'], D['meta']['start_date']),
                          ('decided', 'adopted', 'doing', '2026-12-07'))
 
+    def test_wave_add(self):
+        D = self.data(); D['meta']['waves'] = [{'n': 1, 'name': 'One', 'hours': 3, 'started_at': None, 'closed_at': None}]
+        with open(self.file, 'w', encoding='utf-8') as f:
+            f.write(json.dumps(D))
+        n = 1
+        self.assertEqual(self.run_t('wave', 'add', str(n + 2), '--name', 'skip')[0], 1)
+        self.assertEqual(self.run_t('wave', 'add', str(n + 1))[0], 1)
+        self.assertEqual(self.run_t('wave', 'add', str(n + 1), '--name', 'Release 1.3.0')[0], 0)
+        w = self.data()['meta']['waves'][-1]
+        self.assertEqual((w['n'], w['name'], w.get('started_at')), (n + 1, 'Release 1.3.0', None))
+        self.assertEqual(self.run_t('wave', 'add', str(n + 1), '--name', 'again')[0], 1)
+
     def test_release_add(self):
         # a release the plan does not have is refused, then added before "later", then usable
         self.assertEqual(self.run_t('release', '1.2', '1.3.0')[0], 2)

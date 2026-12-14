@@ -585,6 +585,18 @@ def c_wave(D, a):
     who = a.agent or 'lead'
     ws = D['meta'].get('waves') or []
     w = next((x for x in ws if x['n'] == a.n), None)
+    if a.what == 'add':
+        if w:
+            raise Refused(f'wave {a.n} exists')
+        if not a.name:
+            raise Refused('wave add needs --name')
+        if ws and a.n != max(x['n'] for x in ws) + 1:
+            raise Refused(f"the next wave is {max(x['n'] for x in ws) + 1}")
+        ws.append({'n': a.n, 'name': a.name, 'hours': 8, 'when': a.note or ''})
+        D['meta']['waves'] = ws
+        log(D, who, None, 'wave', f"Wave {a.n} added: {a.name}")
+        print(f'wave {a.n} added')
+        return True
     if not w:
         raise Refused(f"unknown wave {a.n}. Waves: {', '.join(str(x['n']) for x in ws)}", 4)
     if a.what == 'rename':
@@ -1428,7 +1440,7 @@ def parser():
     p = sub('lead', c_lead, 'id', help='state of a private lead (one line, no details)')
     p.add_argument('--state', required=True, choices=list(ST_NAME))
     sub('plan-start', c_plan_start, 'date', help='set the date of wave 1')
-    p = sub('wave', c_wave, 'what', help='open, close or rename a wave')
+    p = sub('wave', c_wave, 'what', help='add, open, close or rename a wave')
     p.add_argument('n', type=int); p.add_argument('--note'); p.add_argument('--name')
     p.set_defaults(_wave=True)
     p = sub('tier', c_tier, 'item', 'tier', help='model tier of an item (haiku, sonnet, opus)'); p.add_argument('--note')
@@ -1465,8 +1477,8 @@ def parser():
 
 def main(argv=None):
     a = parser().parse_args(argv)
-    if a.cmd == 'wave' and a.what not in ('open', 'close', 'rename'):
-        print('tracker.py: wave takes open, close or rename, then the wave number', file=sys.stderr)
+    if a.cmd == 'wave' and a.what not in ('open', 'close', 'rename', 'add'):
+        print('tracker.py: wave takes add, open, close or rename, then the wave number', file=sys.stderr)
         return 2
     if a.cmd == 'tier' and a.tier not in ('haiku', 'sonnet', 'opus'):
         print('tracker.py: tier must be haiku, sonnet or opus', file=sys.stderr)
