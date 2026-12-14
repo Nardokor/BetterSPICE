@@ -182,3 +182,34 @@ fn sw_diags() {
     assert_eq!(e.message, "S1 (sw spst) parameter state = 3 is out of range. Allowed values: 0 to 1 (whole numbers).");
     assert_eq!(e.parts, vec!["S1".to_string()]);
 }
+
+/// Report 9HX8AGwmy8 (1.2.0): a panel switch had no ngspice line, so Simulate left it out ("SW1 (sw) has no ngspice
+/// equivalent") and the nets it joined floated there. It now goes out as one resistor per contact at the lever
+/// position the file holds: ron closed, roff open.
+#[test]
+fn panel_switches_export_one_resistor_per_contact() {
+    let json = r#"{"bsc":1,"name":"t","parts":[
+      {"id":"V1","type":"vdc","pins":[[0,0],[0,4]],"p":{"v":5}},
+      {"id":"SW1","type":"sw","variant":"spdt","pins":[[0,0],[4,0],[4,2]],"p":{"state":1}},
+      {"id":"SW2","type":"sw","variant":"dpdt","pins":[[8,0],[12,0],[12,2],[8,6],[12,6],[12,8]],"p":{"ron":0.05}},
+      {"id":"SW3","type":"sw","variant":"tact4","pins":[[16,0],[20,0],[16,4],[20,4]],"p":{"pressed":1}},
+      {"id":"SW4","type":"sw","variant":"reed","pins":[[24,0],[28,0]],"p":{"b_field":0.01,"b_close":0.005}},
+      {"id":"SW5","type":"sw","pins":[[30,0],[34,0]],"p":{"roff":1e8}},
+      {"id":"G","type":"gnd","pins":[[0,4]]}],
+      "wires":[]}"#;
+    let c = bs_engine::parse(json).unwrap();
+    let s = bs_engine::export::to_spice_deck(&c, &[".op"]);
+    assert!(!s.contains("not exported"), "{s}");
+    let val = |id: &str| {
+        let l = s.lines().find(|l| l.starts_with(&format!("{id} "))).unwrap_or_else(|| panic!("{id}: {s}"));
+        l.split_whitespace().last().unwrap().parse::<f64>().unwrap()
+    };
+    // spdt at position 1: com-a open, com-b closed
+    assert_eq!((val("RSW1_1"), val("RSW1_2")), (1e9, 0.02));
+    // dpdt at position 0: both poles on a
+    assert_eq!((val("RSW2_1"), val("RSW2_2"), val("RSW2_3"), val("RSW2_4")), (0.05, 1e9, 0.05, 1e9));
+    // tact4 pressed: the two internal joins and the contact
+    assert_eq!((val("RSW3_1"), val("RSW3_2"), val("RSW3_3")), (0.02, 0.02, 0.02));
+    assert_eq!(val("RSW4_1"), 0.02);
+    assert_eq!(val("RSW5_1"), 1e8);
+}

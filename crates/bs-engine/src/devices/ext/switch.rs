@@ -230,13 +230,18 @@ fn contacts(p: &Part) -> (Vec<(usize, usize, Rule)>, bool) {
     (list, transfer)
 }
 
-/// The contacts closed at the lever position (or magnet) the file gives: (pin, pin) pairs.
-pub fn closed_pairs(p: &Part) -> Vec<(usize, usize)> {
+/// Every contact at the lever position (or magnet) the file gives: (pin, pin, closed).
+pub fn contact_states(p: &Part) -> Vec<(usize, usize, bool)> {
     let var = p.variant.as_deref();
     let momentary = matches!(var, Some("push_no") | Some("push_nc") | Some("tact4") | Some("micro"));
     let magnet = var == Some("reed") && p.num("b_field", 0.0) >= p.num("b_close", 1e-3);
     let state = if magnet { 1 } else { read_state(p, momentary) };
-    contacts(p).0.into_iter().filter(|c| c.2.closed(state)).map(|c| (c.0, c.1)).collect()
+    contacts(p).0.into_iter().map(|c| (c.0, c.1, c.2.closed(state))).collect()
+}
+
+/// The contacts closed at the lever position (or magnet) the file gives: (pin, pin) pairs.
+pub fn closed_pairs(p: &Part) -> Vec<(usize, usize)> {
+    contact_states(p).into_iter().filter(|c| c.2).map(|c| (c.0, c.1)).collect()
 }
 
 impl Sw {

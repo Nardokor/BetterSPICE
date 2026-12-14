@@ -486,6 +486,15 @@ pub(crate) fn part_lines(names: &[String], p: &Part, out: &mut String, models: &
             let r = if p.num("closed", 1.0) != 0.0 { p.num("ron", 0.01) } else { p.num("roff", 1e9) };
             out.push_str(&format!("{} {} {} {}\n", elem(id, 'R'), n(0), n(1), num(r)));
         }
+        // a panel switch (spst ... dip8, rotary, reed) at the lever position the file holds: one resistor per contact,
+        // ron closed and roff open (it was left out before 1.3.0, so the nets it joined floated in ngspice). The deck
+        // does not move the lever during the run: clicking it does, in the live view.
+        "sw" => {
+            let (ron, roff) = (p.num("ron", 0.02), p.num("roff", 1e9));
+            for (k, (a, b, on)) in crate::devices::ext::switch::contact_states(p).into_iter().enumerate() {
+                out.push_str(&format!("{}_{} {} {} {}\n", elem(id, 'R'), k + 1, n(a), n(b), num(if on { ron } else { roff })));
+            }
+        }
         // the engine's voltage-controlled switch (devices/passive.rs VSwitch): no hysteresis, ln g moves from ln(1/roff) to
         // ln(1/ron) along smoothstep(u) = 3u^2 - 2u^3, u = (vc - voff) / (von - voff) clamped to 0..1. ngspice's S element
         // switches hard (VH < 0 only reverses its hysteresis band, checked on ngspice 47), so the same law goes out as a B
