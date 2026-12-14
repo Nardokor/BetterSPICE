@@ -25,7 +25,8 @@ one line to the activity log (time, agent, item, kind, text) and regenerates <fi
         [--authority owner|lead] [--default TEXT] [--blocked TEXT] [--before-wave N]
         deciding a decision whose authority is owner (or has none set) is refused unless --by owner is given
   rule RL-x.yy --state adopted|later|rejected|open [--note TEXT] [--agent NAME]
-  release ITEM 1.1.0|1.2.0|later|none [--agent NAME]
+  release ITEM 1.2.0|1.3.0|later|none [--agent NAME]   (a release from release-add)
+  release-add 1.3.0 [--note TEXT] [--wave N]
   lead S-# --state todo|doing|proving|done [--agent NAME]   state of a private lead (one line only, never details)
   plan-start YYYY-MM-DD [--agent NAME]              date of wave 1 (the plan runs in waves, not calendar days)
   wave open|close N [--agent NAME] [--note TEXT]    the lead opens a wave (a batch of agents run together) and closes it after review
@@ -499,8 +500,28 @@ def c_rule(D, a):
     return True
 
 
+def release_ok(D, r):
+    """A release named on an item: one of the plan's releases (`release-add`), later or none."""
+    if r not in ('later', 'none') and not any(x['id'] == r for x in D.get('releases', [])):
+        raise Refused(f"release must be later, none or one of the plan's releases ({', '.join(x['id'] for x in D.get('releases', []))}); "
+                      'add a new one with release-add', 2)
+
+
+def c_release_add(D, a):
+    who = a.agent or 'lead'
+    if any(x['id'] == a.release for x in D.setdefault('releases', [])):
+        raise Refused(f'{a.release} exists')
+    rel = {'id': a.release, 'state': 'open', 'note': a.note, 'plan_wave': a.wave}
+    later = [k for k, x in enumerate(D['releases']) if x['id'] == 'later']
+    D['releases'].insert(later[0] if later else len(D['releases']), rel)
+    log(D, who, None, 'release', f"Release {a.release} added" + (f": {a.note}" if a.note else ''))
+    print(f"release {a.release} added")
+    return True
+
+
 def c_release(D, a):
     who = a.agent or 'lead'
+    release_ok(D, a.release)
     i = item(D, a.item)
     i['release'] = None if a.release == 'none' else a.release
     touch(i, who)
@@ -1042,8 +1063,7 @@ def c_add(D, a):
         raise Refused(f'{iid} exists')
     find(D['phases'], a.phase, 'phase')
     find(D['lanes'], a.lane, 'lane')
-    if a.release not in ('1.1.0', '1.2.0', 'later', 'none'):
-        raise Refused('release must be 1.1.0, 1.2.0, later or none', 2)
+    release_ok(D, a.release)
     if a.tier not in ('haiku', 'sonnet', 'opus'):
         raise Refused('tier must be haiku, sonnet or opus', 2)
     needs = [x.strip() for x in (a.needs or '').split(',') if x.strip()]
@@ -1381,6 +1401,8 @@ def parser():
     p.add_argument('--state', required=True, choices=['adopted', 'later', 'rejected', 'open']); p.add_argument('--note')
     p = sub('release', c_release, 'item', 'release', help='which release an item goes in')
     p.set_defaults(_rel=True)
+    p = sub('release-add', c_release_add, 'release', help='add a release to the plan (a major such as 1.3.0)')
+    p.add_argument('--note'); p.add_argument('--wave', type=int)
     p = sub('plan', c_plan, 'item', help='move an item to other waves (plan start and end)')
     p.add_argument('start', type=int); p.add_argument('end', type=int)
     p = sub('lead', c_lead, 'id', help='state of a private lead (one line, no details)')
@@ -1429,8 +1451,8 @@ def main(argv=None):
     if a.cmd == 'tier' and a.tier not in ('haiku', 'sonnet', 'opus'):
         print('tracker.py: tier must be haiku, sonnet or opus', file=sys.stderr)
         return 2
-    if getattr(a, '_rel', False) and a.release not in ('1.1.0', '1.2.0', 'later', 'none'):
-        print('tracker.py: release must be 1.1.0, 1.2.0, later or none (no 1.0.x patch releases unless the owner calls a big bug)', file=sys.stderr)
+    if (getattr(a, '_rel', False) or a.cmd == 'release-add') and not re.fullmatch(r'\d+\.\d+\.0|later|none', a.release):
+        print('tracker.py: release must be a major such as 1.3.0, later or none (no x.y.z patch releases unless the owner calls a big bug)', file=sys.stderr)
         return 2
     path = data_file()
     try:

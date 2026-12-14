@@ -37,6 +37,7 @@ def fixture():
         'schedule': [{'day': 1, 'H': ['night run']}, {'day': 2, 'H': []}],
         'phases': [{'id': '0', 'name': 'Now'}, {'id': '1', 'name': 'Trust'}],
         'lanes': [{'id': 'A', 'name': 'Security'}, {'id': 'C', 'name': 'Accuracy'}],
+        'releases': [{'id': '1.1.0', 'state': 'open'}, {'id': '1.2.0', 'state': 'open'}, {'id': 'later', 'state': 'open'}],
     }
 
 
@@ -177,6 +178,16 @@ class TrackerTest(_Base):
         D = self.data()
         self.assertEqual((D['decisions'][0]['state'], D['rules'][0]['state'], D['security'][0]['state'], D['meta']['start_date']),
                          ('decided', 'adopted', 'doing', '2026-12-07'))
+
+    def test_release_add(self):
+        # a release the plan does not have is refused, then added before "later", then usable
+        self.assertEqual(self.run_t('release', '1.2', '1.3.0')[0], 2)
+        self.assertEqual(self.run_t('release-add', '1.3.1')[0], 2)          # patch releases are not plan releases
+        self.assertEqual(self.run_t('release-add', '1.3.0', '--note', 'models')[0], 0)
+        self.assertEqual(self.run_t('release-add', '1.3.0')[0], 1)          # exists
+        self.assertEqual([r['id'] for r in self.data()['releases']], ['1.1.0', '1.2.0', '1.3.0', 'later'])
+        self.assertEqual(self.run_t('release', '1.2', '1.3.0')[0], 0)
+        self.assertEqual(self.it('1.2')['release'], '1.3.0')
 
     def test_add_item(self):
         base = ['--title', 'Mac ngspice', '--what', 'w', '--phase', '0', '--lane', 'A', '--wave', '3',
