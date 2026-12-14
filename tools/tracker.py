@@ -27,6 +27,7 @@ one line to the activity log (time, agent, item, kind, text) and regenerates <fi
   rule RL-x.yy --state adopted|later|rejected|open [--note TEXT] [--agent NAME]
   release ITEM 1.2.0|1.3.0|later|none [--agent NAME]   (a release from release-add)
   release-add 1.3.0 [--note TEXT] [--wave N]
+  release-set 1.2.0 --state shipped|open [--date YYYY-MM-DD] [--note TEXT]
   lead S-# --state todo|doing|proving|done [--agent NAME]   state of a private lead (one line only, never details)
   plan-start YYYY-MM-DD [--agent NAME]              date of wave 1 (the plan runs in waves, not calendar days)
   wave open|close N [--agent NAME] [--note TEXT]    the lead opens a wave (a batch of agents run together) and closes it after review
@@ -516,6 +517,23 @@ def c_release_add(D, a):
     D['releases'].insert(later[0] if later else len(D['releases']), rel)
     log(D, who, None, 'release', f"Release {a.release} added" + (f": {a.note}" if a.note else ''))
     print(f"release {a.release} added")
+    return True
+
+
+def c_release_set(D, a):
+    who = a.agent or 'lead'
+    rel = next((x for x in D.get('releases', []) if x['id'] == a.release), None)
+    if rel is None:
+        raise Refused(f'{a.release} is not a release of the plan', 4)
+    rel['state'] = a.state
+    if a.state == 'shipped':
+        rel['shipped_at'] = a.date or dt.date.today().isoformat()
+    else:
+        rel.pop('shipped_at', None)
+    if a.note:
+        rel['note'] = a.note
+    log(D, who, None, 'release', f"Release {a.release} {a.state}" + (f" {rel.get('shipped_at')}" if a.state == 'shipped' else ''))
+    print(f"release {a.release} {a.state}")
     return True
 
 
@@ -1403,6 +1421,8 @@ def parser():
     p.set_defaults(_rel=True)
     p = sub('release-add', c_release_add, 'release', help='add a release to the plan (a major such as 1.3.0)')
     p.add_argument('--note'); p.add_argument('--wave', type=int)
+    p = sub('release-set', c_release_set, 'release', help='mark a release shipped (or open again)')
+    p.add_argument('--state', required=True, choices=['open', 'shipped']); p.add_argument('--date'); p.add_argument('--note')
     p = sub('plan', c_plan, 'item', help='move an item to other waves (plan start and end)')
     p.add_argument('start', type=int); p.add_argument('end', type=int)
     p = sub('lead', c_lead, 'id', help='state of a private lead (one line, no details)')

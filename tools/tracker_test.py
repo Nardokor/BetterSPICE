@@ -188,6 +188,12 @@ class TrackerTest(_Base):
         self.assertEqual([r['id'] for r in self.data()['releases']], ['1.1.0', '1.2.0', '1.3.0', 'later'])
         self.assertEqual(self.run_t('release', '1.2', '1.3.0')[0], 0)
         self.assertEqual(self.it('1.2')['release'], '1.3.0')
+        self.assertEqual(self.run_t('release-set', '9.9.0', '--state', 'shipped')[0], 4)
+        self.assertEqual(self.run_t('release-set', '1.2.0', '--state', 'shipped', '--date', '2026-12-13')[0], 0)
+        r = next(x for x in self.data()['releases'] if x['id'] == '1.2.0')
+        self.assertEqual((r['state'], r['shipped_at']), ('shipped', '2026-12-13'))
+        self.assertEqual(self.run_t('release-set', '1.2.0', '--state', 'open')[0], 0)
+        self.assertNotIn('shipped_at', next(x for x in self.data()['releases'] if x['id'] == '1.2.0'))
 
     def test_add_item(self):
         base = ['--title', 'Mac ngspice', '--what', 'w', '--phase', '0', '--lane', 'A', '--wave', '3',
