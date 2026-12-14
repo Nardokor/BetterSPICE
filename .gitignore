@@ -67,3 +67,6 @@ dist-web/
 
 # retired-entry journal: full copies kept for restore only, too big for git
 /library/broken/audit/journal/
+
+# local Cloudflare Worker state
+.wrangler/
