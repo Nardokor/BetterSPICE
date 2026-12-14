@@ -303,7 +303,7 @@ Record: `{equiv: {type, p, pins?}, err, max, band, how}`; `how` is the sentence 
 
 ### Multi-pin parts (`bspice models equiv --family multi`, `crates/bs-models/src/equiv_multi.rs`)
 
-The same record format covers subcircuits of three or more pins that the engine's pin-name families (`auto_equiv`: gate drivers, optocouplers, thyristors, fixed regulators) do not already map. The families below are tried in this order, each falling back to the N-port:
+The same record format covers subcircuits of three or more pins that the engine's pin-name families (`auto_equiv`: gate drivers, optocouplers, thyristors, fixed regulators, TI current-sense amplifiers) do not already map. The families below are tried in this order, each falling back to the N-port:
 
 | Family | Recognised by | Measurement | Engine part | Error |
 |---|---|---|---|---|

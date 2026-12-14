@@ -1826,7 +1826,7 @@ mod seq;
 // ------------------------------------------------------------------------------------------------------ entry
 
 /// True when the live engine already gives the part an equivalent from its pin names (`auto_equiv`: gate drivers,
-/// phototransistor optocouplers, triacs, SCRs, fixed regulators): no stored record is needed.
+/// phototransistor optocouplers, triacs, SCRs, fixed regulators, current-sense amplifiers): no stored record is needed.
 pub fn engine_covers(mpn: &str, pins: &[String]) -> bool {
     if pins.iter().any(|n| n.contains(':') || n.contains(char::is_whitespace)) {
         return false;

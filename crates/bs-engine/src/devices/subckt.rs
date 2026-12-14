@@ -83,6 +83,15 @@ const GD_ALIASES: &[(&str, &[&str])] = &[
     ("RIN", &["IN", "VIN", "VI", "INPUT", "VDD"]),
     ("ROUT", &["OUT", "VOUT", "VO", "OUTPUT"]),
     ("RGND", &["GND", "COM", "VSS", "0"]),
+    // current-sense amplifiers (INA180 / INA181 / INA240 class)
+    ("CSP", &["INP", "IN+", "VIN+", "+IN"]),
+    ("CSN", &["INN", "IN-", "INM", "VIN-", "-IN"]),
+    ("CSOUT", &["OUT", "VO", "VOUT"]),
+    ("CSVS", &["VS", "VCC", "V+", "VDD"]),
+    ("CSGND", &["GND", "VSS"]),
+    ("CSREF", &["REF"]),
+    ("CSREF1", &["REF1"]),
+    ("CSREF2", &["REF2"]),
 ];
 
 /// The families [`auto_equiv`] knows, tried in order: engine type, variant, the roles in the equivalent part's pin
@@ -96,7 +105,43 @@ const FAMILIES: &[(&str, &str, &[&str], &str)] = &[
     ("triac", "", &["MT1", "MT2", "TGATE"], "triac"),
     ("scr", "", &["ANODE", "CATHODE", "TGATE"], "thyristor (SCR)"),
     ("reg", "", &["RIN", "ROUT", "RGND"], "fixed linear regulator"),
+    ("csa", "hs", &["CSP", "CSN", "CSOUT", "CSVS", "CSGND", "CSREF1", "CSREF2"], "current-sense amplifier"),
+    ("csa", "bidir", &["CSP", "CSN", "CSOUT", "CSVS", "CSGND", "CSREF"], "current-sense amplifier"),
+    ("csa", "uni", &["CSP", "CSN", "CSOUT", "CSVS", "CSGND"], "current-sense amplifier"),
 ];
+
+/// The fixed gain of a TI current-sense amplifier from its part name (`INA181A1` 20 V/V, `INA214` 100 V/V), checked
+/// against each vendor model in ngspice. None for any other name, so no gain is made up.
+pub fn csa_gain(mpn: &str) -> Option<f64> {
+    let u: String = mpn.to_ascii_uppercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let s = u.strip_prefix("INA")?;
+    let ends = |r: &str| !r.starts_with(|c: char| c.is_ascii_digit());
+    for (n, g) in [("210", 200.0), ("211", 500.0), ("212", 1000.0), ("213", 50.0), ("214", 100.0), ("215", 75.0)] {
+        if s.strip_prefix(n).is_some_and(ends) {
+            return Some(g);
+        }
+    }
+    const G4: &[f64] = &[20.0, 50.0, 100.0, 200.0];
+    const SERIES: &[(&str, &[f64])] = &[
+        ("180A", G4),
+        ("181A", G4),
+        ("185A", G4),
+        ("240A", G4),
+        ("216A", &[25.0, 50.0, 100.0, 200.0]),
+        ("199A", &[50.0, 100.0, 200.0]),
+        ("241A", &[10.0, 20.0, 50.0, 100.0, 200.0]),
+        ("241B", &[10.0, 20.0, 50.0, 100.0, 200.0]),
+        ("280A", &[20.0, 50.0, 100.0, 200.0, 500.0]),
+    ];
+    for &(pre, gains) in SERIES {
+        let Some(r) = s.strip_prefix(pre) else { continue };
+        let b = r.as_bytes();
+        if b.first().is_some_and(|c| (b'1'..=b'9').contains(c)) && ends(&r[1..]) {
+            return gains.get((b[0] - b'1') as usize).copied();
+        }
+    }
+    None
+}
 
 /// A vacuum-tube part name (`12AX7`, `6L6GC`, `ECC83`, `EL34`, `KT88`, `300B`): triodes share the SCR's pin names
 /// (A G K: anode, grid, cathode) and must not become thyristors.
@@ -210,6 +255,11 @@ pub fn auto_equiv(p: &Part) -> Option<Value> {
             let mpn = p.str("model").filter(|s| !s.trim().is_empty()).or(p.str("value"))?;
             let Some(v) = nominal_vout(mpn) else { continue };
             prm.insert("vset".into(), Value::from(v));
+        }
+        if kind == "csa" {
+            let mpn = p.str("model").filter(|s| !s.trim().is_empty()).or(p.str("value"))?;
+            let Some(g) = csa_gain(mpn) else { continue };
+            prm.insert("gain".into(), Value::from(g));
         }
         let mut e = serde_json::json!({ "type": kind, "p": prm, "pins": pins, "auto": true, "desc": desc });
         if !variant.is_empty() {
@@ -670,6 +720,18 @@ mod tests {
         assert!(auto_equiv(&x).is_none());
         // thyristors, triacs, optocouplers, fixed regulators; a triode with the same pin names is not a thyristor
         assert_eq!(auto_equiv(&ic("A:t K:b G:l", "2N5060")).unwrap()["type"], "scr");
+        // report 9HX8AGwmy8: TI current-sense amplifiers, gain from the part name
+        let e = auto_equiv(&ic("INP:l INN:l VCC:t GND:b REF:l OUT:r", "INA181A1")).unwrap();
+        assert_eq!((e["type"].as_str(), e["variant"].as_str(), e["p"]["gain"].as_f64()), (Some("csa"), Some("bidir"), Some(20.0)));
+        assert_eq!(e["pins"], serde_json::json!([0, 1, 5, 2, 3, 4]));
+        assert_eq!(auto_equiv(&ic("INP:l INN:l VCC:t GND:b OUT:r", "INA180A3")).unwrap()["variant"], "uni");
+        assert_eq!(auto_equiv(&ic("OUT:r INP:l INN:l REF1:l REF2:l VCC:t GND:b", "INA240A4")).unwrap()["p"]["gain"], 200.0);
+        assert_eq!(auto_equiv(&ic("IN+:l IN-:l V+:t GND:b OUT:r REF:l", "INA215")).unwrap()["p"]["gain"], 75.0);
+        // an op-amp with the same pin names, an unknown gain step and a dual part stay open
+        assert!(auto_equiv(&ic("INP:l INN:l VCC:t GND:b OUT:r", "OPA350")).is_none());
+        assert!(auto_equiv(&ic("INP:l INN:l VCC:t GND:b OUT:r", "INA180A9")).is_none());
+        assert_eq!(csa_gain("INA2128"), None);
+        assert_eq!(csa_gain("INA181A2-Q1"), Some(50.0));
         assert!(auto_equiv(&ic("A:t G:l K:b", "12AX7")).is_none());
         assert!(auto_equiv(&ic("A:t G:l K:b", "ECC83")).is_none());
         assert_eq!(auto_equiv(&ic("MT1:b MT2:t G:l", "BT136")).unwrap()["type"], "triac");

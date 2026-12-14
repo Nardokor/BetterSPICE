@@ -117,6 +117,15 @@ test('subckt auto_equiv, nominal_vout and tube_like answer what subckt.rs\'s own
   assert.deepEqual([S.nominalVout('UA78M12'), S.nominalVout('LP5907_3P8'), S.nominalVout('LP2985-33')], [12, 3.8, 3.3]);
   assert.deepEqual([S.nominalVout('UA78M33'), S.nominalVout('L78L33ACZ'), S.nominalVout('7833')], [3.3, 3.3, 3.3]);
   assert.equal(S.autoEquiv(ic('IN:l OUT:r GND:b', 'UA78M33')).p.vset, 3.3);
+  // report 9HX8AGwmy8: TI current-sense amplifiers, gain from the part name
+  const c = S.autoEquiv(ic('INP:l INN:l VCC:t GND:b REF:l OUT:r', 'INA181A1'));
+  assert.deepEqual([c.type, c.variant, c.p.gain, c.pins], ['csa', 'bidir', 20, [0, 1, 5, 2, 3, 4]]);
+  assert.equal(S.autoEquiv(ic('INP:l INN:l VCC:t GND:b OUT:r', 'INA180A3')).variant, 'uni');
+  assert.equal(S.autoEquiv(ic('OUT:r INP:l INN:l REF1:l REF2:l VCC:t GND:b', 'INA240A4')).p.gain, 200);
+  assert.equal(S.autoEquiv(ic('IN+:l IN-:l V+:t GND:b OUT:r REF:l', 'INA215')).p.gain, 75);
+  assert.equal(S.autoEquiv(ic('INP:l INN:l VCC:t GND:b OUT:r', 'OPA350')), null);
+  assert.equal(S.autoEquiv(ic('INP:l INN:l VCC:t GND:b OUT:r', 'INA180A9')), null);
+  assert.deepEqual([S.csaGain('INA2128'), S.csaGain('INA181A2-Q1')], [null, 50]);
 });
 
 test('subckt auto_equiv in a circuit: a UCC27211 box runs as gatedrv half_bridge, HO, LO and HB as WASM, with WASM\'s notice', { skip: noWasm }, () => {

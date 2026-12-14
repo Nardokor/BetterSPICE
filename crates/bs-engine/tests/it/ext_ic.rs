@@ -128,6 +128,24 @@ fn csa_gain_and_reference() {
     assert!(close(v(&op, "out"), 2.0 * 1e5 / (1e5 + 10.0), 2e-3), "{}", v(&op, "out"));
 }
 
+/// Report 9HX8AGwmy8 (1.2.0): a vendor INA181A1 had no live-view equivalent, so its pins were left open and OUT read 0 V
+/// in the live view. Its pin names and part name now make it the csa block (bidir, gain 20). Reference: the TI vendor
+/// model in ngspice gives 3.500446 V here (REF 2.5 V, 50 mV across the inputs at 2 V common mode, 100 kOhm load).
+#[test]
+fn vendor_ina181_runs_live_as_a_current_sense_amp() {
+    let c = net(&[
+        ("VCC", "vdc", &["vcc", "0"], r#"{"v":5}"#),
+        ("VR", "vdc", &["ref", "0"], r#"{"v":2.5}"#),
+        ("VC", "vdc", &["inn", "0"], r#"{"v":2}"#),
+        ("VD", "vdc", &["inp", "inn"], r#"{"v":0.05}"#),
+        ("X1", "subckt", &["inp", "inn", "vcc", "0", "ref", "out"], r#"{"pinout":"INP:l INN:l VCC:t GND:b REF:l OUT:r","model":"INA181A1","lib":"ti-pspice/SBOMAD3/ina181a1.lib"}"#),
+        ("RL", "res", &["out", "0"], r#"{"r":1e5}"#),
+    ]);
+    let op = analysis::op(&c).unwrap_or_else(|d| panic!("{d:#?}"));
+    let out = v(&op, "out");
+    assert!((out - 3.500446).abs() < 5e-3, "V(out) {out} V, vendor model in ngspice 3.500446 V");
+}
+
 #[test]
 fn hc123_pulse_width_from_external_rc() {
     // 1nA falling at 10 us with 1B, 1nCLR high: Q high for ~ R C ln(1 / (1 - 0.362)) = 0.45 R C

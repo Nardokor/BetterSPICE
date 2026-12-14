@@ -1366,7 +1366,7 @@ pub fn select(cat: &Catalog, kinds: &[String], only: Option<&std::collections::H
 }
 
 /// [`select`], or with `multi` the subcircuits of three or more pins that the live engine does not already cover by pin
-/// names (`auto_equiv`: gate drivers, optocouplers, thyristors, fixed regulators).
+/// names (`auto_equiv`: gate drivers, optocouplers, thyristors, fixed regulators, current-sense amplifiers).
 pub fn select_pins(cat: &Catalog, kinds: &[String], only: Option<&std::collections::HashSet<String>>, multi: bool) -> Result<Vec<(Entry, PathBuf)>, String> {
     let mut have: std::collections::HashSet<String> = Default::default();
     for kind in cat.kinds() {

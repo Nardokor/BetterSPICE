@@ -59,6 +59,14 @@ const GD_ALIASES: [string, string[]][] = [
   ['RIN', ['IN', 'VIN', 'VI', 'INPUT', 'VDD']],
   ['ROUT', ['OUT', 'VOUT', 'VO', 'OUTPUT']],
   ['RGND', ['GND', 'COM', 'VSS', '0']],
+  ['CSP', ['INP', 'IN+', 'VIN+', '+IN']],
+  ['CSN', ['INN', 'IN-', 'INM', 'VIN-', '-IN']],
+  ['CSOUT', ['OUT', 'VO', 'VOUT']],
+  ['CSVS', ['VS', 'VCC', 'V+', 'VDD']],
+  ['CSGND', ['GND', 'VSS']],
+  ['CSREF', ['REF']],
+  ['CSREF1', ['REF1']],
+  ['CSREF2', ['REF2']],
 ];
 /** The families auto_equiv knows, tried in order: engine type, variant, the roles in the part's pin order, the note */
 const FAMILIES: [string, string, string[], string][] = [
@@ -70,7 +78,29 @@ const FAMILIES: [string, string, string[], string][] = [
   ['triac', '', ['MT1', 'MT2', 'TGATE'], 'triac'],
   ['scr', '', ['ANODE', 'CATHODE', 'TGATE'], 'thyristor (SCR)'],
   ['reg', '', ['RIN', 'ROUT', 'RGND'], 'fixed linear regulator'],
+  ['csa', 'hs', ['CSP', 'CSN', 'CSOUT', 'CSVS', 'CSGND', 'CSREF1', 'CSREF2'], 'current-sense amplifier'],
+  ['csa', 'bidir', ['CSP', 'CSN', 'CSOUT', 'CSVS', 'CSGND', 'CSREF'], 'current-sense amplifier'],
+  ['csa', 'uni', ['CSP', 'CSN', 'CSOUT', 'CSVS', 'CSGND'], 'current-sense amplifier'],
 ];
+
+/** subckt.rs csa_gain: the fixed gain of a TI current-sense amplifier from its part name, null for any other name */
+export function csaGain(mpn: string): number | null {
+  const u = [...up(mpn)].filter(c => isDigit(c) || isAlpha(c)).join('');
+  if (!u.startsWith('INA')) return null;
+  const s = u.slice(3), ends = (r: string) => r === '' || !isDigit(r[0]);
+  for (const [n, g] of [['210', 200], ['211', 500], ['212', 1000], ['213', 50], ['214', 100], ['215', 75]] as [string, number][]) {
+    if (s.startsWith(n) && ends(s.slice(n.length))) return g;
+  }
+  const G4 = [20, 50, 100, 200], G5 = [10, 20, 50, 100, 200];
+  const series: [string, number[]][] = [['180A', G4], ['181A', G4], ['185A', G4], ['240A', G4], ['216A', [25, 50, 100, 200]], ['199A', [50, 100, 200]],
+    ['241A', G5], ['241B', G5], ['280A', [20, 50, 100, 200, 500]]];
+  for (const [pre, gains] of series) {
+    if (!s.startsWith(pre)) continue;
+    const r = s.slice(pre.length);
+    if (r.length > 0 && r[0] >= '1' && r[0] <= '9' && ends(r.slice(1))) return gains[r.charCodeAt(0) - 49] ?? null;
+  }
+  return null;
+}
 
 /** subckt.rs tube_like: a vacuum-tube part name (12AX7, 6L6GC, ECC83, EL34, KT88, 300B) */
 export function tubeLike(mpn: string): boolean {
@@ -163,6 +193,14 @@ export function autoEquiv(p: BscPart): Json | null {
       const v = nominalVout(mpn);
       if (v === null) continue;
       prm.vset = v;
+    }
+    if (kind === 'csa') {
+      const m = str(p, 'model');
+      const mpn = m !== undefined && m.trim() !== '' ? m : str(p, 'value');
+      if (mpn === undefined) return null;
+      const g = csaGain(mpn);
+      if (g === null) continue;
+      prm.gain = g;
     }
     const e: Json = { type: kind, p: prm, pins, auto: true, desc };
     if (variant !== '') e.variant = variant;
