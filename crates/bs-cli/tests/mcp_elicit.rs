@@ -1922,3 +1922,96 @@ fn t10_a_modern_task_call_without_the_capability_is_32021_and_creates_no_task() 
     assert!(m.asks.is_empty(), "no question and no bare request was sent: {:?}", m.asks);
     m.finish();
 }
+
+// ---------------------------------------------------------------- report_problem: sent only after the user's yes
+
+/// A local report service (BS_REPORT_URL takes only a loopback http address): every request body it gets goes to the
+/// channel, and each is answered with `answer` (a status line and the rest of the HTTP answer).
+fn report_service(answer: &'static str) -> (String, Receiver<Value>) {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut line = String::new();
+            let _ = r.read_line(&mut line);
+            let mut len = 0usize;
+            loop {
+                let mut h = String::new();
+                if r.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
+                    break;
+                }
+                if let Some((k, v)) = h.split_once(':') {
+                    if k.trim().eq_ignore_ascii_case("content-length") {
+                        len = v.trim().parse().unwrap_or(0);
+                    }
+                }
+            }
+            let mut body = vec![0u8; len];
+            let _ = std::io::Read::read_exact(&mut r, &mut body);
+            let mut s = s;
+            let _ = write!(s, "HTTP/1.1 {answer}");
+            let _ = tx.send(serde_json::from_slice(&body).unwrap_or(Value::Null));
+        }
+    });
+    (base, rx)
+}
+
+const REPORT_OK: &str = "201 Created\r\ncontent-type: application/json\r\ncontent-length: 19\r\nconnection: close\r\n\r\n{\"id\":\"abcdefghij\"}";
+
+/// Accept: the user is shown the whole report and the report goes once, as built; the result is the report number.
+#[test]
+fn report_problem_sends_only_after_the_user_accepts() {
+    let (base, got) = report_service(REPORT_OK);
+    let mut m = Mcp::start_with("report-accept", elicitation(), &[("BS_REPORT_URL", base.as_str())]);
+    // without send: the preview, and nothing is asked or sent
+    let p = ok_data(&m.call_tool("report_problem", json!({"text": "The plot froze."})));
+    assert_eq!(p["sent"], false, "{p}");
+    assert!(p["preview"].as_str().unwrap().starts_with("What happened:\nThe plot froze."), "{p}");
+    assert!(m.asks.is_empty() && got.recv_timeout(NO_ASK_WAIT).is_err(), "a preview asks nothing and sends nothing");
+
+    let call = m.send("tools/call", json!({"name": "report_problem", "arguments": {"text": "The plot froze.", "send": true}}));
+    let ask = m.expect_ask(call, ASK_WAIT);
+    let msg = ask["params"]["message"].as_str().unwrap();
+    assert!(msg.starts_with("Send this to the BetterSPICE developers? Nothing is sent unless you accept."), "{msg}");
+    assert!(msg.contains("What happened:\nThe plot froze.") && msg.contains("Contact address: none"), "the user sees the report: {msg}");
+    assert_eq!(ask["params"]["requestedSchema"]["properties"]["confirm"]["type"], "boolean", "{ask}");
+    assert!(got.recv_timeout(NO_ASK_WAIT).is_err(), "nothing is sent while the question is open");
+
+    m.answer("accept", Some(json!({"confirm": true})));
+    let r = ok_data(&m.wait_reply(call, LIMIT)["result"]);
+    assert_eq!((r["sent"].clone(), r["id"].clone()), (json!(true), json!("abcdefghij")), "{r}");
+    let body = got.recv_timeout(LIMIT).expect("the report reached the service");
+    assert_eq!(body["description"], "The plot froze.");
+    assert_eq!(body["build"], "MCP");
+    assert_eq!(body["v"], 1);
+    assert!(body.get("contact").is_none() && body.get("circuit").is_none(), "{body}");
+    assert!(got.recv_timeout(NO_ASK_WAIT).is_err(), "sent once");
+    m.finish();
+}
+
+/// Decline sends nothing; a client that cannot be asked cannot send.
+#[test]
+fn report_problem_is_never_sent_without_a_yes() {
+    let (base, got) = report_service(REPORT_OK);
+    let mut m = Mcp::start_with("report-decline", elicitation(), &[("BS_REPORT_URL", base.as_str())]);
+    let call = m.send("tools/call", json!({"name": "report_problem", "arguments": {"text": "x", "send": true}}));
+    m.expect_ask(call, ASK_WAIT);
+    m.answer("decline", None);
+    let text = error_text(&m.wait_reply(call, LIMIT)["result"]);
+    check_refusal(&text, &["nothing was sent"]);
+    // an accept without confirm: true is no yes either
+    let call = m.send("tools/call", json!({"name": "report_problem", "arguments": {"text": "x", "send": true}}));
+    m.expect_ask(call, ASK_WAIT);
+    m.answer("accept", Some(json!({"confirm": false})));
+    check_refusal(&error_text(&m.wait_reply(call, LIMIT)["result"]), &["nothing was sent"]);
+    m.finish();
+
+    let mut m = Mcp::start_with("report-nocap", json!({}), &[("BS_REPORT_URL", base.as_str())]);
+    let text = error_text(&m.call_tool("report_problem", json!({"text": "x", "send": true})));
+    check_refusal(&text, &["cannot ask", "nothing was sent", "bspice report-problem"]);
+    assert!(m.asks.is_empty(), "{:?}", m.asks);
+    m.finish();
+    assert!(got.recv_timeout(NO_ASK_WAIT).is_err(), "no report reached the service");
+}

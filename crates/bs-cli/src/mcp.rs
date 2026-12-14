@@ -215,6 +215,19 @@ pub fn tools() -> Vec<Value> {
             &["path"],
         ),
         tool(
+            "report_problem",
+            "Report a problem or suggest a feature to the BetterSPICE developers, as Help > Report a problem and Suggest a feature do. Without `send` it returns `preview`: every field that would be sent, and sends nothing. With `send: true` the user is shown the preview and asked; it is sent only if they accept, and returns the report number. Clients that cannot ask the user cannot send. The circuit, the app log and a contact address go only when given.",
+            json!({
+                "text": {"type": "string", "description": "bug: what happened. suggestion: the wish on the first line, what it would help with after it"},
+                "kind": {"type": "string", "enum": ["bug", "suggestion"], "description": "default bug"},
+                "circuit": {"type": "string", "description": "a .bsc file on disk to attach"},
+                "contact": {"type": "string", "description": "an address for a reply"},
+                "log": {"type": "boolean", "description": "bug: add the last 200 lines of the app's log"},
+                "send": {"type": "boolean", "description": "ask the user, then send. Default false: preview only"}
+            }),
+            &["text"],
+        ),
+        tool(
             "export_faust",
             "Write the open circuit as a Faust program (.dsp, for plugins, the web, embedded targets). Method sos: the small-signal transfer as second-order sections. Method dk: the circuit with the distortion of its diodes, BJTs, JFETs and multipliers, and its pots and resistor sliders as live sliders. Method wdf: a wave digital filter written with wdmodels.lib, for series-parallel circuits at rest with one input source and at most one diode port. Options as `bspice export-faust` (docs/FAUST_EXPORT.md): `source` and `outputs` (default: the AC source or the sine sources, the voltage probes), `method` (auto, sos, dk, wdf), `sr` (dk sample rates), `iters` (dk Newton iterations), `controls` (dk live controls, part ids, or \"none\"), `oversample` (dk: K sub-steps per sample between an interpolation and a decimation filter, against aliasing in clippers, latency 24 samples), `opamps` (dk: \"linear\" keeps the op-amps' small-signal model, \"rails\" their clipping at the rails), `solver` (dk port solver: \"newton\" from the last sample, \"table\" a table of the port voltage for one port voltage, \"omega\" the Wright omega function for one diode port, both refined by Newton steps), `fmax` (sos). `out` writes the file. Returns `text` (the program), `method`, `notes` (W_FAUST: linearized parts, frozen controls, dropped poles), `controls` (the live sliders) and `out` when written.",
             json!({"source": {"type": "array", "items": {"type": "string"}, "description": "input source ids, in the order of the Faust inputs"}, "outputs": {"type": "array", "items": {"type": "string"}, "description": "output nets (OUT, or OUT,REF for a difference)"}, "method": {"type": "string", "enum": ["auto", "sos", "dk", "wdf"]}, "sr": {"description": "dk sample rates in Hz: a number or a list"}, "iters": {"type": "integer"}, "controls": {"type": "array", "items": {"type": "string"}, "description": "part ids of the dk live controls; [\"none\"] freezes them all"}, "oversample": {"type": "integer", "description": "dk oversampling factor, 1 to 16 (2 to 4 for clippers)"}, "opamps": {"type": "string", "enum": ["linear", "rails"], "description": "dk op-amps: small-signal (linear, the default) or clipping at the rails"}, "solver": {"type": "string", "enum": ["newton", "table", "omega"], "description": "dk port solver: newton (the default), table (one port voltage) or omega (one diode port)"}, "fmax": {}, "out": {"type": "string", "description": "a .dsp path to write"}}),
@@ -969,6 +982,33 @@ const E_INPUT_REQUIRED: i64 = -32014;
 /// the client capability for it on that same request. Old-era requests keep today's `isError` refusal instead.
 const E_MISSING_CAPABILITY: i64 = -32021;
 
+/// `report_problem` with `send` where the user cannot be asked.
+const REPORT_NEEDS_YES: &str = "Sending needs the user's yes, and this client cannot ask, so nothing was sent. Show the user the preview. They can send it with `bspice report-problem --text <file> --send`, or Help > Report a problem in the app.";
+
+/// The report `report_problem` would send, from its arguments.
+fn report_problem_build(a: &Value) -> Result<crate::problem_report::Report, hub::RpcError> {
+    use crate::problem_report as pr;
+    let s = |k: &str| a.get(k).and_then(Value::as_str);
+    let text = s("text").ok_or_else(|| tool_err("report_problem needs `text`: what happened, or for a suggestion the wish on the first line."))?;
+    let kind = pr::Kind::parse(s("kind").unwrap_or("bug")).map_err(tool_err)?;
+    let circuit = s("circuit").filter(|c| !c.trim().is_empty()).map(Path::new);
+    let req = pr::Request { kind, text, circuit, contact: s("contact"), log: a.get("log").and_then(Value::as_bool) == Some(true), build: "MCP" };
+    pr::build(&req).map_err(tool_err)
+}
+
+/// The preview as the question shows it: a long log is cut, the tool result keeps all of it.
+fn clip_preview(p: &str) -> String {
+    const MAX: usize = 6000;
+    if p.len() <= MAX {
+        return p.to_string();
+    }
+    let mut end = MAX;
+    while !p.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n... ({} more characters, all of them in the tool result)", &p[..end], p.len() - end)
+}
+
 fn tool_err(msg: impl Into<String>) -> hub::RpcError {
     hub::RpcError::new(E_TOOL, msg)
 }
@@ -1670,6 +1710,15 @@ impl Headless {
                 let p = s("path").ok_or_else(|| tool_err("get_bom needs `path`: a .bsc file on disk to build the bill of materials of (its sheet files are read from its folder)."))?;
                 let bom = crate::bom::from_path(std::path::Path::new(&p)).map_err(diags_err)?;
                 Ok(bom.to_json())
+            }
+            // Help > Report a problem without the window: here only the preview. Sending needs the user's yes, which only
+            // the MCP session can ask for (Session::report_problem); `send` here is refused with the way out.
+            "report_problem" => {
+                let report = report_problem_build(a)?;
+                if a.get("send").and_then(Value::as_bool) == Some(true) {
+                    return Err(tool_err(REPORT_NEEDS_YES));
+                }
+                Ok(json!({"sent": false, "preview": report.preview, "note": "Nothing was sent. Call again with send: true to ask the user and send it."}))
             }
             "run_analysis" => match upload.as_ref() {
                 Some(up) => self.simulate_upload(up, a),
@@ -3560,6 +3609,25 @@ impl Session {
         }
     }
 
+    /// `report_problem`: the preview, or with `send: true` the preview put to the user and sent only on their yes.
+    /// A client that cannot be asked cannot send (nothing goes out without the user seeing it).
+    fn report_problem(&mut self, args: &Value) -> Result<Value, hub::RpcError> {
+        if args.get("send").and_then(Value::as_bool) != Some(true) {
+            return self.headless.call("report_problem", args);
+        }
+        let report = report_problem_build(args)?;
+        let message = format!("Send this to the BetterSPICE developers? Nothing is sent unless you accept.\n\n{}", clip_preview(&report.preview));
+        let answer = self.elicit("send", &message, confirm_schema("Send the report", "Send it to the BetterSPICE report service."))?;
+        let Some(answer) = answer else { return Err(tool_err(REPORT_NEEDS_YES)) };
+        if !confirm_answer(answer, ConfirmKind::Send, &self.elicit_wait())? {
+            return Err(tool_err("The user did not send the report, so nothing was sent."));
+        }
+        match crate::problem_report::send(&report) {
+            Ok(id) => Ok(json!({"sent": true, "id": id, "preview": report.preview})),
+            Err(e) => Err(tool_err(format!("The report was not sent: {e}"))),
+        }
+    }
+
     /// Class A: ask for the circuit a run tool needs. None: the client cannot be asked (the caller keeps today's
     /// error); Some(path): open it, then run the tool.
     fn ask_circuit(&mut self, name: &str) -> Result<Option<String>, hub::RpcError> {
@@ -3786,6 +3854,10 @@ impl Session {
     }
 
     fn call_tool_raw_inner(&mut self, name: &str, args: &Value) -> Result<(Value, &'static str), hub::RpcError> {
+        // never the window: the report goes from this process, and only after the user accepts it here
+        if name == "report_problem" {
+            return self.report_problem(args).map(|v| (v, "headless"));
+        }
         if name == "run_analysis" {
             check_run_analysis_args(args)?;
         }
@@ -4472,6 +4544,7 @@ fn path_argument_answer(answer: ElicitAnswer, tool: &str, what: &str, wait: &str
 enum ConfirmKind {
     Overwrite,
     Edit,
+    Send,
 }
 
 /// What the answer to a yes/no question means. true: the user allowed it; false: declined (the caller answers with
@@ -4480,6 +4553,7 @@ fn confirm_answer(answer: ElicitAnswer, kind: ConfirmKind, wait: &str) -> Result
     let nothing = match kind {
         ConfirmKind::Overwrite => "nothing was written",
         ConfirmKind::Edit => "nothing was changed",
+        ConfirmKind::Send => "nothing was sent",
     };
     match answer {
         ElicitAnswer::Accept(content) => match content.get("confirm") {

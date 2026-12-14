@@ -32,6 +32,7 @@
 | `parts_cmd.rs` | `bspice parts list`, `show`, `new`, `quick` and the matching MCP tools. |
 | `placement.rs` | Placement rules for a catalog model added headless, the same as the app applies (including its LTspice symbol and the resistors of a passive network). |
 | `probenames.rs` | Maps a probe's own and automatic names to engine signal names for the agent tools. |
+| `problem_report.rs` | `bspice report-problem` and the MCP `report_problem` tool: the report Help > Report a problem sends, its preview, and the send. |
 | `relay.rs` | `bspice serve`: the control API relay for the browser UI in dev mode. |
 | `render.rs` | Headless schematic picture as PNG, drawn with `tiny-skia`. |
 | `report.rs` | `bspice report`: the schematic picture plus the verification report. |

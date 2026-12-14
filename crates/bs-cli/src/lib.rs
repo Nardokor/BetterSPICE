@@ -23,6 +23,7 @@ pub mod model_symbol;
 pub mod parts_cmd;
 pub mod placement;
 pub mod probenames;
+pub mod problem_report;
 pub mod relay;
 pub mod render;
 pub mod report;

@@ -113,7 +113,7 @@ pub fn positionals(tool: &str) -> &'static [&'static str] {
         "open_panel" => &["name"],
         "set_mode" => &["mode"],
         "show_trace" => &["probe"],
-        "annotate" => &["text"],
+        "annotate" | "report_problem" => &["text"],
         "simulate" | "run_analysis" | "tolerance" | "temp_sweep" => &["analysis"],
         // `bspice app fmea <file>`: the file is a positional; without it the `--file` circuit (or the open one) runs
         "fmea" => &["path"],

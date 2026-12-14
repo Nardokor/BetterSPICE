@@ -6,7 +6,7 @@ The modules of `bs-update`. `lib.rs` wires them together. `patch.rs` is the core
 
 | File | What it does |
 |---|---|
-| `bugreport.rs` | Sends the report from Help > Report a problem as one HTTPS POST to the report Worker, after a size check. |
+| `bugreport.rs` | Sends the report from Help > Report a problem (and `bspice report-problem`) as one HTTPS POST to the report Worker, after a size check. |
 | `lib.rs` | Crate root: the module list. `net`, `bugreport` and `schedule` need the `net` feature. |
 | `net.rs` | The update check (`check`), package choice (`choose`), hash check (`verified`) and resumable `download`. |
 | `patch.rs` | Patch format and `make`, `read`, `apply`, `recover`, with a lock and rollback on failure. |

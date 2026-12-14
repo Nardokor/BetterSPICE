@@ -385,6 +385,7 @@ dependencies = [
  "bs-models",
  "bs-ngspice",
  "bs-parts",
+ "bs-update",
  "bs-verify",
  "regex",
  "serde",

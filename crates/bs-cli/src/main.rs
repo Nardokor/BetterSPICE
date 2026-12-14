@@ -107,6 +107,10 @@ USAGE
                                              [--limit 80] derating limit as a percent of every rating
                                              circuit report (self-contained HTML, prints to PDF)
   bspice import <file.kicad_sch|.kicad_pro|.SchDoc|.PrjPcb|.zip|.epro|.epro2|.eprj|.asc|.ms11-.ms14|.cir|.net|.sp> [--out x.bsc] [--report r.json] [--no-supplies] [--flat] [--schematic <name>]
+  bspice report-problem --text <file> [--kind bug|suggestion] [--circuit <file.bsc>] [--contact <address>] [--log] [--send]
+                                             Report a problem or suggest a feature, as Help > Report a problem does.
+                                             Prints what would be sent. Sends only with --send or a yes at the prompt.
+                                             Circuit, log and contact only when given. Prints the report number.
   bspice bom <file.bsc> [--format csv|json] [--out x]
                                              bill of materials: one row per group of identical parts (designators,
                                              quantity, type, value with unit, part number, manufacturer, package,
@@ -217,6 +221,7 @@ fn known_options(cmd: &str, a: &Args) -> Option<&'static [&'static str]> {
         "tline-calc" if a.pos.first().is_some_and(|f| f.ends_with(".bsc")) => &["part", "p"],
         "parts" => &["query", "q", "template", "t", "kind", "o", "out"],
         "bom" => &["format", "out", "o"],
+        "report-problem" => &["text", "t", "kind", "circuit", "contact", "log", "send"],
         "export-easyeda" => &["out", "o"],
         "export-kicad" => &["out", "o"],
         "import" => &["schematic", "s", "out", "o", "report", "r", "no-supplies", "flat", "quiet", "q"],
@@ -259,6 +264,7 @@ fn valueless_option(cmd: &str, a: &Args) -> Option<String> {
 fn is_flag(cmd: &str, name: &str) -> bool {
     match name {
         "json" | "op" => cmd == "derate",
+        "log" | "send" => cmd == "report-problem",
         _ => matches!(name, "quiet" | "q" | "pretty" | "help" | "h" | "warnings" | "failures" | "all" | "flat" | "no-supplies" | "force" | "retry-broken" | "models-only" | "changed" | "stamp-fp" | "retry-encrypted" | "pspice-only" | "list" | "pspice-quick" | "pspice-upgrade" | "diff" | "md" | "run-missing" | "predictor" | "hier" | "save" | "replace"),
     }
 }
@@ -390,7 +396,7 @@ fn main() -> ExitCode {
     // a second file (`bspice op a.bsc b.bsc`) was silently ignored
     let max_pos = match cmd.as_str() {
         "op" | "tran" | "ac" | "dc" | "noise" | "pz" | "loopgain" | "tf" | "sens" | "four" | "derate" | "render" | "export-spice" | "export-easyeda" | "export-faust" | "export-kicad" | "ngspice" | "report" | "verify" | "test" | "bom" => Some(1),
-        "verify-status" | "verify-vendor" | "verify-approx" | "mcp" | "serve" | "help" | "version" | "--version" => Some(0),
+        "verify-status" | "verify-vendor" | "verify-approx" | "mcp" | "serve" | "report-problem" | "help" | "version" | "--version" => Some(0),
         _ => None, // validate takes several targets; tline-calc takes key=value words; parts / import / models parse their own
     };
     if let Some(n) = max_pos {
@@ -440,6 +446,7 @@ fn main() -> ExitCode {
         "tline-calc" => cmd_tline_calc(&args),
         "parts" => bs_cli::parts_cmd::run(&args.pos, &args.opts),
         "bom" => cmd_bom(&args),
+        "report-problem" => cmd_report_problem(&args),
         "export-kicad" => cmd_export_kicad(&args),
         "import" => import_cmd::run(&args.pos, &args.opts, &args.flags),
         "models" => bs_cli::models_cmd::run(&args.pos, &args.opts, &args.flags),
@@ -456,6 +463,60 @@ fn main() -> ExitCode {
             bs_cli::relay::serve(port)
         }
         other => usage_err(&format!("unknown command `{other}`")),
+    }
+}
+
+/// `bspice report-problem --text r.md [--kind suggestion] [--circuit f.bsc] [--contact x] [--log] [--send]`: print what
+/// would be sent, then send only with `--send` or a typed yes (problem_report.rs).
+fn cmd_report_problem(args: &Args) -> ExitCode {
+    use bs_cli::problem_report as pr;
+    use std::io::IsTerminal as _;
+    let Some(file) = args.opt(&["text", "t"]) else {
+        return usage_err("report-problem needs --text <file>: what happened, or for --kind suggestion the wish on the first line");
+    };
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) => return usage_err(&format!("Cannot read {file}: {e}")),
+    };
+    let kind = match pr::Kind::parse(args.opt(&["kind"]).unwrap_or("bug")) {
+        Ok(k) => k,
+        Err(e) => return usage_err(&e),
+    };
+    let has = |f: &str| args.flags.iter().any(|x| x == f);
+    let circuit = args.opt(&["circuit"]).map(Path::new);
+    let req = pr::Request { kind, text: &text, circuit, contact: args.opt(&["contact"]), log: has("log"), build: "command line" };
+    let report = match pr::build(&req) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("Not sent: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    println!("This is what will be sent:\n\n{}\n", report.preview);
+    let go = if has("send") {
+        true
+    } else if std::io::stdin().is_terminal() {
+        print!("Send it? Type yes to send: ");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        let mut line = String::new();
+        let _ = std::io::stdin().read_line(&mut line);
+        matches!(line.trim().to_ascii_lowercase().as_str(), "yes" | "y")
+    } else {
+        false
+    };
+    if !go {
+        println!("Nothing was sent. Add --send to send it.");
+        return ExitCode::SUCCESS;
+    }
+    match pr::send(&report) {
+        Ok(id) => {
+            println!("Sent. Report number: {id}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("Not sent: {e}");
+            ExitCode::from(1)
+        }
     }
 }
 

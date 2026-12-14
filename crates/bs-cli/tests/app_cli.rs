@@ -277,6 +277,8 @@ fn headless_cases() -> Vec<(&'static str, Vec<&'static str>, i32, &'static str)>
         ("verify_circuit", vec!["--file", "{rc}", "verify-circuit"], 0, "\"file\""),
         ("export_faust", vec!["--file", "{rc}", "export-faust", "--source", "V1", "--out", "{dir}/rc.dsp"], 0, "rc.dsp"),
         ("get_events", vec!["get-events"], 0, "\"events\":[]"),
+        // preview only: nothing is sent without send and the user's yes
+        ("report_problem", vec!["report-problem", "The plot froze."], 0, "\"sent\":false"),
     ]
 }
 
@@ -331,6 +333,8 @@ fn app_cases() -> Vec<(&'static str, Vec<&'static str>, &'static str, Value)> {
         ("export_spice", vec!["export-spice", "--path", "C:/x/a.bsc"], "", json!(null)),
         // get_bom reads a file on disk like `bspice bom`: headless only, never forwarded to the window
         ("get_bom", vec!["get-bom", "--path", "C:/x/a.bsc"], "", json!(null)),
+        // the report goes from this process after the user's yes, never through the window
+        ("report_problem", vec!["report-problem", "x"], "", json!(null)),
         ("get_derating", vec!["get-derating", "--limit", "90", "--op"], "get_engine_input", json!({})),
         ("verify_circuit", vec!["verify-circuit"], "get_engine_input", json!({})),
         ("export_faust", vec!["export-faust", "--source", "V1", "--method", "dk"], "get_engine_input", json!({})),

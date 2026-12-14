@@ -7,6 +7,19 @@ notification. When the user typed an email address, the receiver also mails the 
 inbox with Reply-To set to that address, so Reply answers the user (see "Report emails" below). The folder is written
 either way. What users are told: [PRIVACY.md](PRIVACY.md#report-a-problem).
 
+The same report goes from the command line, for users who work through `bspice` or an AI agent:
+
+```
+bspice report-problem --text report.md [--kind bug|suggestion] [--circuit test.bsc] [--contact <address>] [--log] [--send]
+```
+
+It prints every field that would be sent and sends nothing without `--send` or a typed yes at the prompt (no prompt
+when stdin is not a terminal). The circuit, the app log and a contact address go only when given. It prints the report
+number, or the reason it was not taken (exit 1). `build` is "command line". The MCP tool `report_problem` builds the
+same body (`build` "MCP") and sends only after the user accepts the preview in an elicitation question
+([AGENT_API.md](AGENT_API.md)). Both use the dialog's sender (bs-update `bugreport.rs`); `BS_REPORT_URL` points them at
+a local test Worker.
+
 ```
 app (Send) --POST /api/report--> Worker (D1: reports, report_files) <--GET/DELETE /api/owner/*, Bearer token-- receiver.py
                                                                                      |

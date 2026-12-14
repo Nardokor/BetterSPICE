@@ -32,6 +32,8 @@ bs-import = { path = "../bs-import" }
 bs-ngspice = { path = "../bs-ngspice" }
 bs-models = { path = "../bs-models" }
 bs-verify = { path = "../bs-verify" }
+# Help > Report a problem from the command line and MCP (problem_report.rs): the dialog's own sender
+bs-update = { path = "../bs-update", features = ["net"] }
 tiny-skia = "0.11"
 base64 = "0.22"
 # the SHA-256 of each skill file in the skills/list manifest (mcp_skills.rs); already in the build through bs-update
