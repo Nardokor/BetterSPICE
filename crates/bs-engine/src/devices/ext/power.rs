@@ -1073,6 +1073,16 @@ impl LoadSw {
     fn on_level(&self, x: &[f64]) -> bool {
         x[self.nets[self.ctl]] - x[self.nets[self.gnd]] > self.von
     }
+    /// The turn-on fraction at `t`. An eFuse ramps its output linearly over t_rise: its dV/dt pin sets a constant
+    /// slew (TPS2595 class), so the inrush into C_OUT is C V(IN) / t_rise from start to end. A smoothstep peaked at
+    /// 1.5 times that (report aYrpzZMKL5). The other variants keep the smoothstep edge.
+    fn ramp(&self, t: f64) -> f64 {
+        let e = &self.edge;
+        if self.pv.kind != LswKind::Efuse || t <= e.t0 || t >= e.t0 + e.tr {
+            return e.value(t);
+        }
+        e.from + (e.target - e.from) * (t - e.t0) / e.tr
+    }
 }
 
 impl Device for LoadSw {
@@ -1082,7 +1092,7 @@ impl Device for LoadSw {
         self.gq = G2::new(s, self.nets[self.pins[1]], self.nets[self.gnd]);
     }
     fn load(&mut self, cx: &mut LoadCtx) {
-        let s = self.edge.value(cx.t);
+        let s = self.ramp(cx.t);
         let p = self.pv;
         self.fd.load(cx, |v, i| lsw_i(&p, s, v, i));
         if self.qod {
@@ -1120,7 +1130,7 @@ impl Device for LoadSw {
         }
         // efuse thermal shutdown after t_flt in current limit
         if self.pv.kind == LswKind::Efuse && self.on && !self.tripped {
-            let s = self.edge.value(a.t);
+            let s = self.ramp(a.t);
             let mut i = [0.0; 3];
             let v = [a.x[self.node(self.pins[0])], a.x[self.node(self.pins[1])], a.x[self.node(self.pins[2])]];
             lsw_i(&self.pv, s, &v, &mut i);
@@ -1140,7 +1150,10 @@ impl Device for LoadSw {
             if a.dc {
                 self.edge = Edge { from: want, target: want, t0: -1.0, tr: self.edge.tr };
             } else {
+                // continuous from the present fraction (the linear one for an eFuse)
+                let now = self.ramp(a.t);
                 self.edge.go(a.t, want);
+                self.edge.from = now;
             }
             ch = true;
         }
@@ -1159,7 +1172,7 @@ impl Device for LoadSw {
         for v in out.iter_mut() {
             *v = 0.0;
         }
-        let s = self.edge.value(self.t_acc);
+        let s = self.ramp(self.t_acc);
         let v = [x[self.node(self.pins[0])], x[self.node(self.pins[1])], x[self.node(self.pins[2])]];
         let mut i = [0.0; 3];
         lsw_i(&self.pv, s, &v, &mut i);

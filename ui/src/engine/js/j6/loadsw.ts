@@ -1,6 +1,6 @@
 // loadsw: the load switch IC, crates/bs-engine/src/devices/ext/power.rs LoadSw line for line (variants loadsw: VIN VOUT ON
 // GND, efuse: VIN VOUT EN ILIM GND, ideal_diode: IN OUT CE GND, hiside: IN OUT ON GND). The pass element is a block
-// (FdBlock): while it turns on the output follows s V(IN) (s the smoothstep edge over t_rise, a linear voltage ramp through
+// (FdBlock): while it turns on the output follows s V(IN) (s the smoothstep edge over t_rise, linear for the efuse, a voltage ramp through
 // gon = 1 / ron), then it is ron, with no reverse current and a 1 nS leak. The efuse holds ILIM at 1 V through 1 kOhm and
 // limits the current to k_ilim / R(ILIM), and after t_flt in the limit it trips off until ON is taken low. The ideal diode
 // conducts only forward (V(IN) > V(OUT) + 20 mV, a sigmoid of 5 mV). ON above von (relative to GND) is located as an event;
@@ -70,9 +70,15 @@ class LoadSw extends Dev {
   node(k: number) { return k < 0 ? 0 : this.n[k]; }
   nodes() { return [this.node(this.bp[0]), this.node(this.bp[1]), this.node(this.bp[2])]; }
   onLevel(c: Ctx) { return nv(c, this.n[this.ctl]) - nv(c, this.n[this.gnd]) > this.von; }
+  /** power.rs LoadSw::ramp: an eFuse ramps its output linearly over t_rise (constant dV/dt), the others by the smoothstep edge */
+  ramp(t: number) {
+    const e = this.edge;
+    if (this.pv.kind !== K.Efuse || t <= e.t0 || t >= e.t0 + e.tr) return e.value(t);
+    return e.from + (e.target - e.from) * (t - e.t0) / e.tr;
+  }
   stampNL(c: Ctx) {
     if (!this.ok) return;
-    const s = this.edge.value(c.t), p = this.pv, nd = this.nodes(), v = this.fv;
+    const s = this.ramp(c.t), p = this.pv, nd = this.nodes(), v = this.fv;
     for (let k = 0; k < 3; k++) v[k] = nv(c, nd[k]);
     fdStamp(c, nd, v, (x, i) => lswI(p, s, x, i));
     // quick output discharge 100 ohm while off
@@ -91,7 +97,7 @@ class LoadSw extends Dev {
     }
     // efuse thermal shutdown after t_flt in current limit
     if (this.pv.kind === K.Efuse && this.on && !this.tripped) {
-      const s = this.edge.value(c.t), nd = this.nodes(), v = nd.map(k => nv(c, k)), i = [0, 0, 0];
+      const s = this.ramp(c.t), nd = this.nodes(), v = nd.map(k => nv(c, k)), i = [0, 0, 0];
       lswI(this.pv, s, v, i);
       const limiting = i[0] < 0.95 * this.pv.gon * (v[0] - v[1]) && s > 0.99;
       if (limiting && this.inLimitSince === null) this.inLimitSince = c.t;
@@ -100,14 +106,14 @@ class LoadSw extends Dev {
     }
     const want = this.on && !this.tripped ? 1 : 0;
     if (this.edge.target !== want) {
-      if (c.dc) { this.edge = new Edge(want, this.edge.tr); this.edge.t0 = -1; } else this.edge.go(c.t, want);
+      if (c.dc) { this.edge = new Edge(want, this.edge.tr); this.edge.t0 = -1; } else { const now = this.ramp(c.t); this.edge.go(c.t, want); this.edge.from = now; }
       ch = true;
     }
     if (ch) this.changed = true;
     this.pins(c);
   }
   pins(c: Ctx) {
-    const out = this.n.map(() => 0), s = this.edge.value(this.tAcc), nd = this.nodes(), v = nd.map(k => nv(c, k)), i = [0, 0, 0];
+    const out = this.n.map(() => 0), s = this.ramp(this.tAcc), nd = this.nodes(), v = nd.map(k => nv(c, k)), i = [0, 0, 0];
     lswI(this.pv, s, v, i);
     out[this.bp[0]] += i[0]; out[this.bp[1]] += i[1];
     if (this.bp[2] >= 0) out[this.bp[2]] += i[2];

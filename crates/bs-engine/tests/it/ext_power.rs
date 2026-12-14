@@ -215,6 +215,35 @@ fn load_switch_efuse_ideal_diode() {
     assert!(op.pin_i[k][1].abs() < 1e-6, "{}", op.pin_i[k][1]);
 }
 
+/// Report aYrpzZMKL5 (1.0.0): an eFuse's dV/dt pin sets a constant slew (TPS2595 class: dV/dt = I_dVdt / C_dVdt), so
+/// the output ramps linearly over t_rise and the inrush into C_OUT is C V(IN) / t_rise. The smoothstep edge peaked at
+/// 1.5 times that: 0.300 A instead of 0.200 A here (5 V over 2.5 ms into 100 uF).
+#[test]
+fn efuse_soft_start_is_a_linear_ramp() {
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":5}"#),
+            ("VE", "vpulse", &["en", "0"], r#"{"v1":0,"v2":3.3,"delay":1e-3,"rise":1e-7,"width":1,"period":10}"#),
+            ("U1", "loadsw", &["in", "out", "en", "il", "0"], r#"{"t_rise":2.5e-3,"ron":0.0282,"qod":0}"#),
+            ("RI", "res", &["il", "0"], r#"{"r":1e4}"#),
+            ("CO", "cap", &["out", "0"], r#"{"c":1e-4}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":50}"#),
+        ],
+        &[("U1", "efuse")],
+    );
+    let w = analysis::tran(&c, 5e-3, 2e-6).unwrap();
+    // 2 V/ms from EN on: 0.25 V at 0.125 ms, 2.5 V at 1.25 ms, 4.75 V at 2.375 ms
+    for (dt, v) in [(0.125e-3, 0.25), (1.25e-3, 2.5), (2.375e-3, 4.75)] {
+        let got = wave_at(&w, "V(out)", 1e-3 + dt);
+        assert!((got - v).abs() < 0.02, "V(out) {dt} s after EN: {got}, want {v}");
+    }
+    // the capacitor current is flat at C dV/dt = 0.200 A over the ramp, never the smoothstep's 0.300 A peak
+    let peak = wave(&w, "I(CO)").iter().zip(&w.t).filter(|(_, &t)| t > 1e-3 && t < 3.5e-3).map(|(i, _)| i.abs()).fold(0.0, f64::max);
+    assert!((peak - 0.2).abs() < 0.01, "peak I(CO) {peak}");
+    let mid = wave_at(&w, "I(CO)", 1e-3 + 0.3e-3).abs();
+    assert!((mid - 0.2).abs() < 0.01, "I(CO) early in the ramp {mid}");
+}
+
 #[test]
 fn ws2812_decodes_and_forwards() {
     // GRB 0x10, 0xff, 0x00 then 24 more bits for the next LED, then reset

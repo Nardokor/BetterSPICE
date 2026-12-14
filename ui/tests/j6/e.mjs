@@ -52,6 +52,22 @@ test('loadsw efuse: 12 V into 1 ohm limited to k_ilim / R(ILIM) = 2 A, tripped a
   assert.deepEqual(j.frame.extra.U1, w.frame.extra.U1);
 });
 
+test('loadsw efuse: the soft start is a linear ramp, 5 V over 2.5 ms (2 V/ms), as the WASM engine (report aYrpzZMKL5)', { skip: noWasm }, () => {
+  const d = circ('efuse-ramp', 2e-6, [
+    ['V1', 'vdc', ['IN', '0'], { v: 5 }],
+    ['V2', 'vpulse', ['EN', '0'], { v1: 0, v2: 3.3, delay: 1e-3, rise: 1e-7, width: 1, period: 10 }],
+    ['U1', 'loadsw', ['IN', 'OUT', 'EN', 'IL', '0'], { ron: 0.0282, t_rise: 2.5e-3, qod: 0 }, { variant: 'efuse' }],
+    ['RI', 'res', ['IL', '0'], { r: 1e4 }], ['CO', 'cap', ['OUT', '0'], { c: 1e-4 }], ['RL', 'res', ['OUT', '0'], { r: 50 }],
+  ]);
+  const j = jsRun(d, 5e-3, ['OUT'], [['U1', 1]]), w = wasmRun(d, 5e-3, ['OUT'], [['U1', 1]]);
+  assertClose(j.rows, w.rows, ['OUT', 'I(U1.VOUT)'], [1e-5, 1e-5]);
+  // 2 V/ms from EN on (a smoothstep gave 0.035 V at 0.125 ms and 3 V/ms at its middle)
+  for (const [dt, v] of [[0.125e-3, 0.25], [1.25e-3, 2.5], [2.375e-3, 4.75]]) {
+    const got = at(j.rows, 1e-3 + dt);
+    assert.ok(Math.abs(got - v) < 0.02, `VOUT ${dt} s after EN: ${got} V, linear ramp ${v} V`);
+  }
+});
+
 test('loadsw ideal_diode: two supplies ORed, the higher one carries the load, no reverse current, as the WASM engine', { skip: noWasm }, () => {
   const d = circ('oring', 1e-6, [
     ['V1', 'vsin', ['A', '0'], { amp: 1, offset: 12, freq: 1000 }], ['V2', 'vdc', ['B', '0'], { v: 12.2 }], ['VC', 'vdc', ['CE', '0'], { v: 5 }],
