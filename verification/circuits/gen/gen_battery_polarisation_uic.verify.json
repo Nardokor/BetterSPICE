@@ -1,0 +1,45 @@
+{
+ "note": "Li-ion with v pinned at 12 V, r 100 mohm, polarisation r1 20 mohm || c1 2000 F, started at rest (C1 ic 0, every node at 0 V): the 120 A switch-on surge must not charge the polarisation network as if it were a settled current. V = 12 x 1000 / 1000.1 once C1 has charged (ngspice on the exported netlist, .tran uic: 11.998800 V)",
+ "priority": "P1",
+ "group": "battery",
+ "covers": [
+  {
+   "type": "battery",
+   "variant": [
+    "liion"
+   ],
+   "keys": [
+    "v",
+    "r",
+    "r1",
+    "c1"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "tran",
+   "stop": 0.002,
+   "maxStep": 1e-06
+  }
+ ],
+ "reference": "expect",
+ "expect": [
+  {
+   "analysis": "tran",
+   "signal": "V(P)",
+   "at": 0.001,
+   "value": 11.998800119988001,
+   "abs": 0.0001,
+   "formula": "12*1000/1000.1"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P)",
+   "at": 0.002,
+   "value": 11.998800119988001,
+   "abs": 0.0001,
+   "formula": "12*1000/1000.1"
+  }
+ ]
+}

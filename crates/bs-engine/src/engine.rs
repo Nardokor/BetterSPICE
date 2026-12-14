@@ -209,6 +209,9 @@ pub struct AcceptCtx<'a> {
     pub t: f64,
     pub t_prev: f64,
     pub dc: bool,
+    /// The start point of a `.tran ... uic` run ([`Engine::uic_start`]): every node at 0 V, no operating point was
+    /// solved, so the currents there are not settled DC currents (a state that would settle to them starts at rest).
+    pub uic: bool,
     /// Set by a device whose accepted change leaves the analog solution and its derivative continuous: a digital
     /// output that starts an [`Edge`](crate::device::Edge) ramp, or a scheduled change that only moves a delay queue.
     /// The engine clears it before every `accept`; `accept` returning `true` with it left clear is a discontinuity
@@ -1392,7 +1395,7 @@ impl Engine {
         // a DC accept settles discrete states; no change here restarts an integration (the flag is read in `step` only)
         let smooth = std::cell::Cell::new(false);
         for _round in 0..20 {
-            let a = AcceptCtx { x: &self.x, x_prev: &self.x_prev, st: &self.st, t: 0.0, t_prev: 0.0, dc: true, smooth: &smooth };
+            let a = AcceptCtx { x: &self.x, x_prev: &self.x_prev, st: &self.st, t: 0.0, t_prev: 0.0, dc: true, uic: false, smooth: &smooth };
             let mut changed = false;
             let mut who = Vec::new();
             for (i, d) in self.devs.iter_mut().enumerate() {
@@ -1467,7 +1470,7 @@ impl Engine {
         self.init_from_mode(&zero, true);
         self.times = [0.0; 4];
         let smooth = std::cell::Cell::new(false);
-        let a = AcceptCtx { x: &self.x, x_prev: &self.x_prev, st: &self.st, t: 0.0, t_prev: 0.0, dc: true, smooth: &smooth };
+        let a = AcceptCtx { x: &self.x, x_prev: &self.x_prev, st: &self.st, t: 0.0, t_prev: 0.0, dc: true, uic: true, smooth: &smooth };
         for d in self.devs.iter_mut() {
             d.accept(&a);
         }
@@ -1990,7 +1993,7 @@ impl Engine {
             let ev = {
                 // `event` only reads the point; the reported-change flag is for `accept`
                 let smooth = std::cell::Cell::new(false);
-                let a = AcceptCtx { x: &self.xg, x_prev: &self.x, st: &self.st, t: tn, t_prev: self.t, dc: false, smooth: &smooth };
+                let a = AcceptCtx { x: &self.xg, x_prev: &self.x, st: &self.st, t: tn, t_prev: self.t, dc: false, uic: false, smooth: &smooth };
                 self.devs.iter().any(|d| d.event(&a))
             };
             if ev && h > EVENT_TOL {
@@ -2047,7 +2050,7 @@ impl Engine {
             self.pred_hold = self.pred_hold.saturating_sub(1);
             let changed = {
                 let smooth = std::cell::Cell::new(false);
-                let a = AcceptCtx { x: &self.x, x_prev: &self.x_prev, st: &self.st, t: self.t, t_prev: tp, dc: false, smooth: &smooth };
+                let a = AcceptCtx { x: &self.x, x_prev: &self.x_prev, st: &self.st, t: self.t, t_prev: tp, dc: false, uic: false, smooth: &smooth };
                 let mut ch = false;
                 // A change with any hard part restarts the integration. A change every device reports as smooth (a
                 // digital output edge: an `Edge` ramp, continuous in value and slope) keeps the order and step history.

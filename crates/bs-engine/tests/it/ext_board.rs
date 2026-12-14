@@ -66,6 +66,23 @@ fn battery_polarisation_tiny_step_and_relaxation() {
 }
 
 #[test]
+fn battery_polarisation_starts_at_rest_with_uic() {
+    // a capacitor with ic starts the transient like ngspice .tran uic: every node at 0 V. The battery's r1 || c1 is
+    // uncharged then (ngspice: CB1_P has no ic), so the 12 V / 0.12 Ohm surge must not set vp = i r1 = -2 V as if
+    // it were a settled DC current (the 12 V battery read 10 V for r1 c1 = 40 s).
+    // ngspice on the exported netlist with .tran 1u 2m uic: V(p) 11.998800 at 1 ms and 2 ms.
+    let c = net_var(
+        &[("B1", "battery", &["p", "0"], r#"{"v":12,"r":0.1}"#), ("C1", "cap", &["p", "0"], r#"{"c":1e-5,"ic":0}"#), ("R1", "res", &["p", "0"], r#"{"r":1000}"#)],
+        &[("B1", "liion")],
+    );
+    let w = analysis::tran(&c, 2e-3, 1e-6).unwrap();
+    for t in [1e-3, 2e-3] {
+        let vp = wave_at(&w, "V(p)", t);
+        assert!(close(vp, 11.998800, 1e-5), "V(p) at {t} s: {vp}");
+    }
+}
+
+#[test]
 fn supercap_charges_with_two_branches() {
     let c = net_var(
         &[("V1", "vpwl", &["v", "0"], r#"{"points":[[0,0],[1e-3,5]]}"#), ("R1", "res", &["v", "p"], r#"{"r":10}"#), ("C1", "cap", &["p", "0"], r#"{"c":0.1,"esr":0.1}"#)],

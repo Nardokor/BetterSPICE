@@ -1,0 +1,160 @@
+{
+ "bsc": 1,
+ "name": "gen_battery_polarisation_uic",
+ "category": "Verification",
+ "description": "Li-ion with v pinned at 12 V, r 100 mohm, polarisation r1 20 mohm || c1 2000 F, started at rest (C1 ic 0, every node at 0 V): the 120 A switch-on surge must not charge the polarisation network as if it were a settled current. V = 12 x 1000 / 1000.1 once C1 has charged (ngspice on the exported netlist, .tran uic: 11.998800 V)",
+ "parts": [
+  {
+   "id": "B1",
+   "type": "battery",
+   "pins": [
+    [
+     4,
+     4
+    ],
+    [
+     4,
+     8
+    ]
+   ],
+   "p": {
+    "capacity_ah": 2,
+    "cells": 1,
+    "soc": 0.8,
+    "v": 12,
+    "r": 0.1,
+    "r1": 0.02,
+    "c1": 2000
+   },
+   "variant": "liion"
+  },
+  {
+   "id": "GND1",
+   "type": "gnd",
+   "pins": [
+    [
+     4,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "C1",
+   "type": "cap",
+   "pins": [
+    [
+     14,
+     4
+    ],
+    [
+     18,
+     4
+    ]
+   ],
+   "p": {
+    "c": 1e-05,
+    "ic": 0
+   },
+   "variant": "ideal"
+  },
+  {
+   "id": "GND2",
+   "type": "gnd",
+   "pins": [
+    [
+     20,
+     4
+    ]
+   ]
+  },
+  {
+   "id": "RL",
+   "type": "res",
+   "pins": [
+    [
+     28,
+     4
+    ],
+    [
+     32,
+     4
+    ]
+   ],
+   "p": {
+    "r": 1000
+   }
+  },
+  {
+   "id": "GND3",
+   "type": "gnd",
+   "pins": [
+    [
+     34,
+     4
+    ]
+   ]
+  }
+ ],
+ "wires": [
+  [
+   4,
+   4,
+   4,
+   2
+  ],
+  [
+   4,
+   8,
+   4,
+   10
+  ],
+  [
+   14,
+   4,
+   12,
+   4
+  ],
+  [
+   18,
+   4,
+   20,
+   4
+  ],
+  [
+   28,
+   4,
+   26,
+   4
+  ],
+  [
+   32,
+   4,
+   34,
+   4
+  ]
+ ],
+ "labels": [
+  {
+   "name": "P",
+   "at": [
+    4,
+    2
+   ]
+  },
+  {
+   "name": "P",
+   "at": [
+    12,
+    4
+   ]
+  },
+  {
+   "name": "P",
+   "at": [
+    26,
+    4
+   ]
+  }
+ ],
+ "probes": []
+}

@@ -299,6 +299,13 @@ impl Device for Battery {
     fn accept(&mut self, a: &AcceptCtx) -> bool {
         // the step just taken (not "since this device was built": a rebuild keeps t)
         let h = a.t - a.t_prev;
+        if a.uic {
+            // `.tran ... uic`: every node at 0 V and no operating point, so i_now is not a settled current. The
+            // polarisation network starts uncharged (ngspice: its capacitor has no ic) and no current came before.
+            self.vp = 0.0;
+            self.i_acc = 0.0;
+            return false;
+        }
         let i_now = self.i(a.x);
         // polarisation voltage: exact for the step's current (settles to i r1 at DC)
         let e = if a.dc { 0.0 } else { self.decay(h) };
