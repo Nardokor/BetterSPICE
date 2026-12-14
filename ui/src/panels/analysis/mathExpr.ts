@@ -37,15 +37,19 @@ export function unitText(d: Dim): string {
 }
 
 /* ------------------------------------------------------------ what a row can use */
-export interface Sig { name: string; unit: string; values: ArrayLike<number>; /** the unit as dimensions, for a math trace (its text unit is only for show) */ dim?: Dim }
+export interface Sig { name: string; unit: string; values: ArrayLike<number>; /** the unit as dimensions, for a math trace (its text unit is only for show) */ dim?: Dim; /** the probe's own name (INP), when the user gave it one */ shown?: string }
 export interface Env { t: ArrayLike<number>; sigs: Sig[]; /** the FFT pane's window and unit */ fft?: { window: string; unit: 'dBV' | 'Vrms' } }
 
-/** the names a signal answers to: its own, and V(NAME) / I(NAME) (LTspice style), case does not matter */
+/** the names a signal answers to: its own, and V(NAME) / I(NAME) (LTspice style), case does not matter. A probe the
+ *  user named (INP) answers to that name first: INP, V(INP). Runs of spaces count as one. */
 export function aliases(s: Sig): string[] {
-  const n = s.name.trim(), up = n.toUpperCase();
+  const one = (x: string) => x.trim().replace(/\s+/g, ' ');
+  const n = one(s.name), up = n.toUpperCase();
+  const own = s.shown ? one(s.shown).toUpperCase() : '';
+  const named = own && own !== up ? [own, ...(s.unit === 'V' ? [`V(${own})`] : s.unit === 'A' ? [`I(${own})`] : [])] : [];
   const m = /^([VI])\((.+)\)$/i.exec(n);
-  if (m) return [`${m[1].toUpperCase()}(${m[2].toUpperCase()})`];
-  const out = [up];
+  if (m) return [...new Set([...named, `${m[1].toUpperCase()}(${m[2].toUpperCase()})`])];
+  const out = [...named, up];
   const q = /^(?:Q\s+)?(.+)$/.exec(up)?.[1] ?? up;
   const bare = q.replace(/^[VI]\s+/, '');
   if (s.unit === 'V') out.push(`V(${bare})`);
@@ -164,12 +168,14 @@ function parse(toks: Tok[]): Node {
       next();
       const low = t.s.toLowerCase();
       if (low === 'v' || low === 'i') {
-        const args: string[] = []; let text = '';
+        // the words of a name keep one space between them: V(V3 PIN 1) is the probe "V V3 pin 1", not V(V3PIN1)
+        const args: string[] = []; let text = '', end = -1;
         while (!isOp(')')) {
           const a = next();
           if (a.k === 'end') throw new MathError('A ) is missing', a.at);
-          if (a.k === 'op' && a.s === ',') { args.push(text); text = ''; continue; }
-          text += a.s;
+          if (a.k === 'op' && a.s === ',') { args.push(text); text = ''; end = -1; continue; }
+          if (text && a.at > end) text += ' ';
+          text += a.s; end = a.at + a.s.length;
         }
         next(); args.push(text);
         if (!args[0]) throw new MathError(`${t.s.toUpperCase()}( ) needs a name: ${t.s.toUpperCase()}(OUT)`, t.at);

@@ -75,3 +75,24 @@ test('xy(a, b) is the engine curve: b against a in sample order, with both units
   assert.equal(r.xy.xName, 'V(IN)'); assert.equal(r.unit, 'V vs V');
   assert.throws(() => evaluate('xy(V(IN), V(OUT))*2', { t: tt, sigs: [a, b] }));
 });
+
+// Report WkuqQ6SWpL (1.2.0): the live scope's probes are named by their labels ("V V3 pin 1"), and the field offers
+// V(V3 PIN 1). Pasting the offer gave "Unknown signal V(V3PIN1)": the words of the name lost their spaces. A probe the
+// user named (INP) answers to that name too.
+test('a probe name with spaces, as the field offers it, and the probe\'s own name', () => {
+  const tt = [0, 1e-3, 2e-3];
+  const inp = { name: 'V V3 pin 1', shown: 'INP', unit: 'V', values: [0.4, 0.3, 0.2] };
+  const inn = { name: 'V V3 pin 1 2', shown: 'INN', unit: 'V', values: [0.2, 0.25, 0.1] };
+  const e = { t: tt, sigs: [inp, inn] };
+  const want = [0.2, 0.05, 0.1];
+  const near = (r) => r.values.every((v, i) => Math.abs(v - want[i]) < 1e-12);
+  assert.ok(near(evaluate('V(V3 PIN 1) - V(V3 PIN 1 2)', e)), 'the offered names, pasted');
+  assert.ok(near(evaluate('V(v3  pin 1)-V(V3 pin 1 2)', e)), 'case and repeated spaces do not matter');
+  assert.ok(near(evaluate('V(INP) - V(INN)', e)), 'the probe\'s own names');
+  assert.ok(near(evaluate('INP - INN', e)), 'bare own names');
+  assert.equal(evaluate('V(INP)', e).unit, 'V');
+  assert.throws(() => evaluate('V(V3 PIN 3)', e), /Unknown signal V\(V3 PIN 3\)/);
+  // V(A, B) still splits at the comma, with no stray space
+  const d = evaluate('V(INP, INN)', e);
+  assert.ok(d.values.every((v, i) => Math.abs(v - want[i]) < 1e-12), 'V(A, B)');
+});

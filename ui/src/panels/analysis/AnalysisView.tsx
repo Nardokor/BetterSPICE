@@ -368,7 +368,13 @@ function AnalysisBody({ popout }: { popout?: number }) {
   // what the list plots before the user picks: the engine signals of the probes (V(OUT) for probe "V OUT"), in probe order
   const probeSigs = useMemo(() => (listWaves ? probeSignalNames(listWaves.series, listWaves.all!, sigProbe) : []), [listWaves, sigProbe]);
   // waveform math: the rows of the Math panel worked out from this run (the signals the plot shows, and every saved signal)
-  const mathSigs = useMemo<Sig[]>(() => (r?.kind === 'tran' ? mathSigsOf(r.waves as Parameters<typeof mathSigsOf>[0]) : []), [r]);
+  // a probe the user named answers to that name in an expression too (V(INP)), as it does in the live scope
+  const mathProbes = traceProbes.value;
+  const mathSigs = useMemo<Sig[]>(() => {
+    if (r?.kind !== 'tran') return [];
+    const prs = mathProbes;
+    return mathSigsOf(r.waves as Parameters<typeof mathSigsOf>[0]).map(s => { const p = probeOfTrace(s.name, prs), own = p && customName(p); return own ? { ...s, shown: own } : s; });
+  }, [r, mathProbes]);
   const mathRows = anMathStore.rows.value;
   const mathRes = useMemo(() => (r?.kind === 'tran' ? evalRows(mathRows, { t: r.waves.t, sigs: mathSigs, fft: fftOpts.value }) : []), [r, mathSigs, mathRows, fftOpts.value]);
   const shown = useMemo(() => {
