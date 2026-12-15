@@ -43,6 +43,17 @@ pub const USAGE: &str = "bspice models: vendor SPICE model pipeline (docs/MODELS
         encrypted without a stand-in), and the non-placeable entries listed in <catalog>/non-parts.json (class
         non-part, never live). --json FILE writes the report (compact JSON, one record per catalog model). A
         placeholder (N-port loading model) is never counted as live.
+  bspice models generic [--all] [--out DIR] [--jobs N] [--resume] [--kind K|all] [--limit N] [--ids FILE]
+                        [--mpn NAME] [--catalog DIR] [--timeout SECS] [--job-timeout SECS] [--min-free-gb N]
+                        [--progress FILE] [--force]
+        one automatic live-view run: every model through the device-class params benches, the two-terminal
+        equivalents and the multi-pin families in order. Per model: measure the vendor model, fit, measure the
+        error, try the next template when the fit is over its limit, keep the best and flag it (`over_limit`); a
+        crash, hang or job no worker took is retried with longer limits and the repair rules. One line per model is
+        streamed to stdout and appended to <out>/records.jsonl; --resume continues after a kill and reruns only new
+        or changed ids (content hash per record); new jobs are not started while the machine has under 6 GB free
+        RAM (--min-free-gb). --all selects every catalog entry, else only entries with no live record yet. Writes
+        <out>/records.json and _stats.json (default <catalog>/model-generic)
   bspice models equiv [--kind K|all] [--family two|multi] [--ids FILE] [--mpn NAME] [--limit N] [--jobs 8] [--force]
                       [--timeout 120] [--catalog DIR] [--out DIR] [--merge DIR]
         live-view equivalents of the two-terminal vendor subcircuits: measure each in ngspice (AC impedance sweep,
@@ -90,6 +101,8 @@ pub fn run(pos: &[String], opts: &[(String, String)], flags: &[String]) -> i32 {
         "stats" => stats(opts),
         "live-cover" => crate::live_cover::cmd(opts, flags),
         "check" => check_cmd(opts),
+        "generic" => crate::generic::cmd(opts, flags),
+        "generic-worker" => crate::generic::worker_main(),
         "equiv" => crate::equiv::cmd(opts, flags),
         "equiv-worker" => crate::equiv::worker_cmd(),
         "reshard" => reshard(opts),

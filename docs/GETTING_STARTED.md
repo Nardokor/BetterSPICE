@@ -120,7 +120,7 @@ $b = "target\release\bspice.exe"
 | Run a netlist in ngspice | `& $b ngspice out.cir [--analysis ".tran 1u 1m"] [--out csv]` (exit 1 when the netlist has no analysis card) |
 | Engine vs ngspice | `& $b verify verification\circuits --html verification\report.html` (`--grid union\|ngspice`, `--all`, `--failures`) |
 | Vendor models / approximate blocks | `& $b verify-vendor [--models <KiCad-Spice-Library>]`, `& $b verify-approx [--json out.json]`, `& $b verify-status` |
-| Vendor model pipeline | `& $b models info LM358`, `& $b models import board.zip --out board.bspart`, `& $b models validate --kind opamp` |
+| Vendor model pipeline | `& $b models info LM358`, `& $b models import board.zip --out board.bspart`, `& $b models validate --kind opamp`, `& $b models generic --all --out <dir>`, `& $b models live-cover --catalog <dir>` |
 | Transmission line calculator | `& $b tline-calc microstrip w=3m h=1.6m er=4.5` or `& $b tline-calc <file.bsc> --part T1` |
 | Import KiCad / EasyEDA Pro | `& $b import "C:\path\board.kicad_sch" --out board.bsc --report report.json` |
 | Parts | `& $b parts list`, `& $b parts show 1N4148`, `& $b parts new --template ldo -o my.bspart` |

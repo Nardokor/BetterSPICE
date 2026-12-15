@@ -32,12 +32,33 @@ pub const MAX_AC_ERR: f64 = 0.02;
 /// Most pin pairs swept in the check.
 const MAX_PAIRS: usize = 60;
 /// Series resistance of the check bench (ohms), so a forward-biased path does not take the source to infinite current.
+/// This is the diode bench: its parts are driven into breakdown through 10 ohm, and it stays exactly as it was.
 const BENCH_R: f64 = 10.0;
+/// Series resistance of the check bench for an active network (an IC: op-amp, regulator, reference, ...): 1 kOhm, the
+/// same as the live engine's smoke bench. A stiff 10 Ohm source holds the pins at the source voltage and hides a wrong
+/// pin current (one regulator model passes through 10 Ohm and is off by 1000x in its AC pin current through 1 kOhm); a
+/// part that misses its limit through this bench is over the limit, not retried at another resistance.
+const ACTIVE_R: f64 = 1000.0;
+/// Sweep ceiling for an active network. An IC's internal diodes are clamps, so the sum of their breakdown voltages is
+/// not the part's range (one op-amp model sums to 170 V and cannot be solved there); the bench sweeps to the smallest
+/// clamp breakdown the model declares (1.2 x BV + 3), at most this, and to +-5 V for a model that declares no clamp
+/// diode. The rule depends on the model only, never on the result.
+const MAX_IC_V: f64 = 30.0;
+/// Live-engine budget (ms) for the smoke bench before a network is called too slow to be useful. 0 = report only.
+pub const MAX_LIVE_MS: f64 = 0.0;
+
+/// A network the diode bench fits: diodes with passives and controlled sources only (no transistor, behavioural or
+/// time-varying part). Its diodes are the part, so the sweep range comes from their breakdown voltages.
+fn diode_bench(net: &Network) -> bool {
+    net.units.iter().any(|u| u.ty == "diode" || u.ty == "led") && !net.units.iter().any(|u| matches!(u.ty, "npn" | "pnp" | "njf" | "pjf" | "vswitch" | "tline" | "vpulse" | "vsin" | "vpwl" | "bsrc"))
+}
 
 /// One engine part of the network: `pins` index the box's pins (`< n`) or its internal nodes (`n + k`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NetUnit {
     pub ty: &'static str,
+    /// engine variant when the part has one (`4pin` / `dep` for NMOS/PMOS, `vdmos` for a VDMOS card)
+    pub variant: Option<String>,
     pub p: Map<String, Value>,
     pub pins: Vec<usize>,
 }
@@ -160,21 +181,95 @@ fn read_deck(deck: &Deck) -> Lib {
     lib
 }
 
-/// `.param a=1 b={a*2}` assignments into `env` (in order; ones that do not evaluate are left out).
-fn param_line(l: &str, env: &mut HashMap<String, f64>) {
-    for (k, v) in crate::convert::param_assignments(l) {
-        if let Ok(x) = eval(&v, env) {
-            env.insert(k.to_ascii_lowercase(), x);
+/// `.param` cards of `lines` into `env`, in passes until nothing more evaluates: ngspice's numparam resolves a
+/// parameter defined after its use in another parameter (TLC555: `CGSON = {CN*0.6*XJN*COX}` before `COX`), and a
+/// forward reference must not leave the name unknown to the elements that read it.
+fn param_lines<'a>(lines: impl IntoIterator<Item = &'a String>, env: &mut HashMap<String, f64>) {
+    let cards: Vec<&String> = lines.into_iter().collect();
+    for _ in 0..8 {
+        let mut changed = false;
+        for l in &cards {
+            for (k, v) in crate::convert::param_assignments(l) {
+                if let Ok(x) = eval(&v, env) {
+                    let prev = env.insert(k.to_ascii_lowercase(), x);
+                    if prev != Some(x) {
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if !changed {
+            break;
         }
     }
 }
 
-/// A number or a constant expression.
+/// A number or a constant expression, with nested `{...}` groups (numparam) written out first. An expression the
+/// arithmetic evaluator cannot read (PSpice's `IF(TDEL>1e-15 & ROUT<1, 1, ROUT)` in a `.param`) is evaluated with the
+/// engine's expression grammar (`bsrc`), the parameters substituted as numbers and SPICE scale letters written out.
 fn eval(v: &str, env: &HashMap<String, f64>) -> Result<f64, String> {
     if let Some(x) = crate::text::spice_num(v) {
         return Ok(x);
     }
-    crate::expr::eval_const(v, env)
+    let t = if v.contains('{') { braces(v, env)? } else { v.to_string() };
+    if let Ok(x) = crate::expr::eval_const(&t, env) {
+        return Ok(x);
+    }
+    let mut rules = vec![];
+    let mut bad = vec![];
+    let e = crate::expr::fix_booleans(&t, &mut rules);
+    let e = crate::expr::rewrite_functions(&e, &mut rules, &mut bad);
+    if !bad.is_empty() {
+        return Err(format!("not a constant (`{}`)", shorten(&t)));
+    }
+    let e = map_idents(&e, &|id| env.get(id).filter(|x| x.is_finite()).map(|x| spnum(*x)));
+    let e = spice_numbers(&e);
+    let prog = bs_engine::devices::bsrc::Prog::compile(&e, 0, 0).map_err(|_| format!("not a constant (`{}`)", shorten(&t)))?;
+    if prog.uses_time || !prog.pins.is_empty() || prog.senses > 0 {
+        return Err(format!("not a constant (`{}`)", shorten(&t)));
+    }
+    let (mut grad, mut stack, mut gs) = (vec![], vec![], vec![]);
+    let x = bs_engine::devices::bsrc::eval(&prog, &[], 0.0, &mut grad, &mut stack, &mut gs);
+    if x.is_finite() {
+        Ok(x)
+    } else {
+        Err(format!("not a constant (`{}`)", shorten(&t)))
+    }
+}
+
+/// SPICE numbers in an expression written out with their scale letters folded (`1F` -> `1e-15`, `200n` -> `2e-7`), so the
+/// engine's expression parser (which takes plain numbers) reads a vendor `.param` text.
+fn spice_numbers(s: &str) -> String {
+    let c: Vec<char> = s.chars().collect();
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut i = 0;
+    while i < c.len() {
+        let ch = c[i];
+        let prev_ok = i == 0 || !(c[i - 1].is_ascii_alphanumeric() || c[i - 1] == '_' || c[i - 1] == '.');
+        if (ch.is_ascii_digit() || (ch == '.' && c.get(i + 1).is_some_and(|d| d.is_ascii_digit()))) && prev_ok {
+            let st = i;
+            let mut j = i;
+            while j < c.len() {
+                let x = c[j];
+                let exp_sign = (x == '+' || x == '-') && matches!(c[j - 1], 'e' | 'E') && c[st..j - 1].iter().all(|y| y.is_ascii_digit() || *y == '.');
+                if x.is_ascii_alphanumeric() || x == '.' || exp_sign {
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            let tok: String = c[st..j].iter().collect();
+            match expr_number(&tok) {
+                Some(x) if x.is_finite() => out.push_str(&spnum(x)),
+                _ => out.push_str(&tok),
+            }
+            i = j;
+            continue;
+        }
+        out.push(ch);
+        i += 1;
+    }
+    out
 }
 
 // ------------------------------------------------------------------------------------------------------ flattening
@@ -203,8 +298,11 @@ enum El {
     Wave { name: String, a: String, b: String, ty: &'static str, p: Map<String, Value> },
     /// transistor (`npn`, `pnp`, `njf`, `pjf`) on its `.model` card
     Semi { nodes: Vec<String>, model: String, inst: Vec<(String, f64)>, scope: Vec<String>, env: HashMap<String, f64> },
-    /// an engine part as it is (a transmission line)
-    Unit { ty: &'static str, p: Map<String, Value>, nodes: Vec<String> },
+    /// MOSFET on its `.model` card (`NMOS` / `PMOS` levels 1-3 or `VDMOS`): mapped through `map_model` in `translate_in`
+    Mos { nodes: Vec<String>, model: String, inst: Vec<(String, f64)>, scope: Vec<String>, env: HashMap<String, f64> },
+    /// an engine part as it is (a transmission line, a switch, a MOSFET): `variant` selects the engine variant when the
+    /// part has one (the mapped MOSFET: `4pin` / `dep` / `vdmos`)
+    Unit { ty: &'static str, variant: Option<String>, p: Map<String, Value>, nodes: Vec<String> },
 }
 
 /// A `.func name(args) {body}` of the deck or a subcircuit.
@@ -420,7 +518,7 @@ fn braces(s: &str, env: &HashMap<String, f64>) -> Result<String, String> {
     let rep = if reads_circuit(&inner) {
         format!("({inner})")
     } else {
-        match crate::expr::eval_const(&inner, env) {
+        match eval(&inner, env) {
             Ok(x) if x.is_finite() => format!("({})", spnum(x)),
             _ => format!("({inner})"),
         }
@@ -520,8 +618,14 @@ impl Flat<'_> {
         if n == "0" || n == "gnd" {
             return Ok(GND_NODE.to_string());
         }
-        if self.globals.contains(&n) || n.starts_with("$g_") {
+        if self.globals.contains(&n) {
             return Err(format!("it uses the global node `{n}` inside the model"));
+        }
+        if n.starts_with("$g_") {
+            // PSpice's global node inside the vendor model ($G_INTGND, $G_INTVCC): the whole model is flattened into one
+            // box, so it is one shared internal node of the network (ngspice reads it as a deck global; the bench holds
+            // this one model)
+            return Ok(n);
         }
         Ok(format!("{prefix}{n}"))
     }
@@ -550,10 +654,14 @@ impl Flat<'_> {
                 return Err(format!("{} model {mname} of type {mtype}", letter.to_ascii_uppercase()));
             }
             let nums = crate::map::numeric(&params, env).map_err(|k| format!("{} model {mname}: {k} is not a constant", letter.to_ascii_uppercase()))?;
-            let dt = 27.0 - nums.get("tnom").copied().unwrap_or(27.0);
+            // the card's own temperature: T_ABS overrides the instance temperature (PSpice / LTspice), T_MEASURED is the
+            // temperature the values were measured at (its TNOM)
+            let tnom = nums.get("tnom").or_else(|| nums.get("t_measured")).copied().unwrap_or(27.0);
+            let temp = nums.get("t_abs").copied().unwrap_or(27.0);
+            let dt = temp - tnom;
             for (k, v) in &nums {
                 match k.as_str() {
-                    "tc1" | "tc2" | "tce" | "tnom" | "kf" | "af" | "noisy" => {}
+                    "tc1" | "tc2" | "tce" | "tnom" | "t_measured" | "t_abs" | "kf" | "af" | "noisy" => {}
                     "r" | "c" | "l" => scale = *v,
                     _ => return Err(format!("{} model {mname} parameter {k}", letter.to_ascii_uppercase())),
                 }
@@ -856,10 +964,11 @@ impl Flat<'_> {
             return Err("subcircuits nested more than 8 deep".into());
         }
         let sub = self.lib.subs.get(name).ok_or_else(|| format!("no .subckt {name}"))?.clone();
-        let mut env = env.clone();
-        for l in sub.body.iter().filter(|l| l.to_ascii_lowercase().starts_with(".param")) {
-            param_line(l, &mut env);
+        if std::env::var_os("BSPICE_EQUIV_DEBUG").is_some() {
+            eprintln!("walk {name}: body lines={} els so far={}", sub.body.len(), self.els.len());
         }
+        let mut env = env.clone();
+        param_lines(sub.body.iter().filter(|l| l.to_ascii_lowercase().starts_with(".param")), &mut env);
         let mut scope = scope.to_vec();
         scope.push(name.to_string());
         // the subcircuit's own `.func`s, beside those of the scopes around it
@@ -894,7 +1003,7 @@ impl Flat<'_> {
             let Some(first) = toks.first() else { continue };
             if first.starts_with('.') {
                 let d = first.to_ascii_lowercase();
-                if matches!(d.as_str(), ".param" | ".ic" | ".nodeset" | ".options" | ".option" | ".temp" | ".end" | ".func") {
+                if matches!(d.as_str(), ".param" | ".ic" | ".nodeset" | ".options" | ".option" | ".temp" | ".end" | ".func" | ".title") {
                     continue;
                 }
                 return Err(format!("the `{d}` card inside the subcircuit"));
@@ -976,6 +1085,25 @@ impl Flat<'_> {
                             k += 3;
                             continue;
                         }
+                        if t.starts_with("ac=") {
+                            // `AC=0` / `AC=1`: an AC analysis source, not a bias
+                            k += 1;
+                            continue;
+                        }
+                        // PSpice's `DC(0.18)` (one token) and `DC (0.18)` (two)
+                        if t.starts_with("dc(") && t.ends_with(')') {
+                            let txt = rest[k][3..rest[k].len() - 1].to_string();
+                            v = eval(&txt, &env).map_err(|_| format!("source value `{txt}`"))?;
+                            k += 1;
+                            continue;
+                        }
+                        if t == "dc" && rest.get(k + 1).is_some_and(|x| x.starts_with('(') && x.ends_with(')')) {
+                            k += 1;
+                            let txt = rest[k][1..rest[k].len() - 1].to_string();
+                            v = eval(&txt, &env).map_err(|_| format!("source value `{txt}`"))?;
+                            k += 1;
+                            continue;
+                        }
                         if t.contains('(') {
                             return Err(format!("a time-varying source `{l}`"));
                         }
@@ -1017,26 +1145,35 @@ impl Flat<'_> {
                     if ["laplace", "freq", "chebyshev"].iter().any(|k| r0.starts_with(k)) {
                         return Err(format!("the {} source `{}`", r0.split(|c: char| !c.is_ascii_alphabetic()).next().unwrap_or("").to_ascii_uppercase(), shorten(l)));
                     }
+                    // Micro-Cap's `E out+ out- (c+,c-) gain`, `POLY(n) (a,b) (c,d) ...` and bare polynomial
+                    // `E out+ out- c+ c- c0 c1 ...` (ngspice reads all three): parenthesised groups split into tokens
+                    let norm = paren_tokens(rest);
+                    let r0 = norm[0].to_ascii_lowercase();
                     let (c, d, poly) = if r0.starts_with("poly") {
-                        let n = poly_dim(rest).ok_or_else(|| format!("the POLY of `{}` does not read", shorten(l)))?;
+                        let n = poly_dim(&norm).ok_or_else(|| format!("the POLY of `{}` does not read", shorten(l)))?;
                         let k0 = if r0.starts_with("poly(") { 1 } else { 2 };
                         if n > 1 {
                             // a polynomial of n control voltages: a behavioural source of the monomials (ngspice's order)
-                            let ns = rest.get(k0..k0 + 2 * n).ok_or("POLY without its control nodes")?;
+                            let ns = norm.get(k0..k0 + 2 * n).ok_or("POLY without its control nodes")?;
                             let vars: Vec<String> = (0..n).map(|j| format!("v({},{})", ns[2 * j], ns[2 * j + 1])).collect();
-                            let co: Result<Vec<f64>, String> = rest[k0 + 2 * n..].iter().map(|t| eval(t, &env).map_err(|_| format!("POLY coefficient `{t}`"))).collect();
+                            let co: Result<Vec<f64>, String> = norm[k0 + 2 * n..].iter().map(|t| eval(t, &env).map_err(|_| format!("POLY coefficient `{t}`"))).collect();
                             let e = poly_text_of(&vars, &co?);
                             let el = self.b_el(out, a, b, &e, &env, map, prefix, funcs)?;
                             self.els.push(el);
                             continue;
                         }
-                        let nn = rest.get(k0..k0 + 2).ok_or("POLY(1) without control nodes")?;
+                        let nn = norm.get(k0..k0 + 2).ok_or("POLY(1) without control nodes")?;
                         let (c, d) = (self.node(&nn[0], map, prefix)?, self.node(&nn[1], map, prefix)?);
-                        let co: Result<Vec<f64>, String> = rest[k0 + 2..].iter().map(|t| eval(t, &env).map_err(|_| format!("POLY coefficient `{t}`"))).collect();
+                        let co: Result<Vec<f64>, String> = norm[k0 + 2..].iter().map(|t| eval(t, &env).map_err(|_| format!("POLY coefficient `{t}`"))).collect();
                         (c, d, co?)
-                    } else if rest.len() == 3 {
-                        let (c, d) = (self.node(&rest[0], map, prefix)?, self.node(&rest[1], map, prefix)?);
-                        let g = eval(&rest[2], &env).map_err(|_| format!("gain `{}`", rest[2]))?;
+                    } else if norm.len() >= 4 {
+                        // a polynomial of one control voltage with the POLY keyword left out: c+ c- c0 c1 ...
+                        let (c, d) = (self.node(&norm[0], map, prefix)?, self.node(&norm[1], map, prefix)?);
+                        let co: Result<Vec<f64>, String> = norm[2..].iter().map(|t| eval(t, &env).map_err(|_| format!("POLY coefficient `{t}`"))).collect();
+                        (c, d, co?)
+                    } else if norm.len() == 3 {
+                        let (c, d) = (self.node(&norm[0], map, prefix)?, self.node(&norm[1], map, prefix)?);
+                        let g = eval(&norm[2], &env).map_err(|_| format!("gain `{}`", norm[2]))?;
                         (c, d, vec![0.0, g])
                     } else {
                         return Err(format!("the controlled source `{}`", shorten(l)));
@@ -1050,24 +1187,26 @@ impl Flat<'_> {
                     let out = if letter == 'f' { "i" } else { "v" };
                     let (a, b) = (self.node(&toks[1], map, prefix)?, self.node(&toks[2], map, prefix)?);
                     let rest = &toks[3..];
-                    let r0 = rest[0].to_ascii_lowercase();
+                    // Micro-Cap writes a POLY's coefficients as one group: `F 4 11 POLY(2) VS1 VS2 (0,6.0756E-5,6.0756E-5)`
+                    let norm = paren_tokens(rest);
+                    let r0 = norm[0].to_ascii_lowercase();
                     let (vname, poly) = if r0.starts_with("poly") {
-                        let n = poly_dim(rest).ok_or_else(|| format!("the POLY of `{}` does not read", shorten(l)))?;
+                        let n = poly_dim(&norm).ok_or_else(|| format!("the POLY of `{}` does not read", shorten(l)))?;
                         let k0 = if r0.starts_with("poly(") { 1 } else { 2 };
                         if n > 1 {
-                            let vs = rest.get(k0..k0 + n).ok_or("POLY without its sources")?;
+                            let vs = norm.get(k0..k0 + n).ok_or("POLY without its sources")?;
                             let vars: Vec<String> = vs.iter().map(|v| format!("i({v})")).collect();
-                            let co: Result<Vec<f64>, String> = rest[k0 + n..].iter().map(|t| eval(t, &env).map_err(|_| format!("POLY coefficient `{t}`"))).collect();
+                            let co: Result<Vec<f64>, String> = norm[k0 + n..].iter().map(|t| eval(t, &env).map_err(|_| format!("POLY coefficient `{t}`"))).collect();
                             let e = poly_text_of(&vars, &co?);
                             let el = self.b_el(out, a, b, &e, &env, map, prefix, funcs)?;
                             self.els.push(el);
                             continue;
                         }
-                        let v = rest.get(k0).ok_or("POLY(1) without its source")?;
-                        let co: Result<Vec<f64>, String> = rest[k0 + 1..].iter().map(|t| eval(t, &env).map_err(|_| format!("POLY coefficient `{t}`"))).collect();
+                        let v = norm.get(k0).ok_or("POLY(1) without its source")?;
+                        let co: Result<Vec<f64>, String> = norm[k0 + 1..].iter().map(|t| eval(t, &env).map_err(|_| format!("POLY coefficient `{t}`"))).collect();
                         (v.clone(), co?)
-                    } else if rest.len() == 2 {
-                        (rest[0].clone(), vec![0.0, eval(&rest[1], &env).map_err(|_| format!("gain `{}`", rest[1]))?])
+                    } else if norm.len() == 2 {
+                        (norm[0].clone(), vec![0.0, eval(&norm[1], &env).map_err(|_| format!("gain `{}`", norm[1]))?])
                     } else {
                         return Err(format!("the controlled source `{}`", shorten(l)));
                     };
@@ -1106,9 +1245,16 @@ impl Flat<'_> {
                     }
                     let (mut vals, kv) = split_inst(&toks[nn + 1..]);
                     vals.retain(|v| !v.eq_ignore_ascii_case("off"));
-                    // a fourth node (the BJT substrate) when the next token is not a .model of the scope
+                    // a fourth node (the BJT substrate) when the next token is not a .model of the scope: the live
+                    // transistor's substrate is the ground, so the node is dropped only when the card has no substrate
+                    // parameters (CJS/VJS/MJS, ISS/NS, ...) that would make its potential matter
                     if letter == 'q' && vals.len() >= 2 && self.model_card(&vals[0].to_ascii_lowercase(), &scope).is_none() {
-                        return Err(format!("`{}` has a substrate node", shorten(l)));
+                        vals.remove(0);
+                        let m = vals.first().ok_or("a transistor without a model")?.to_ascii_lowercase();
+                        let (_, params) = self.model_params(&m, &scope, 0)?;
+                        if let Some(p) = params.iter().find(|p| matches!(p.key.as_str(), "cjs" | "csub" | "ccs" | "vjs" | "ps" | "mjs" | "ms" | "iss" | "ns" | "isub" | "rsub")) {
+                            return Err(format!("`{}` has a substrate node and the model's {} parameter", shorten(l), p.key.to_ascii_uppercase()));
+                        }
                     }
                     let model = vals.first().ok_or("a transistor without a model")?.to_ascii_lowercase();
                     let mut inst: Vec<(String, f64)> = vec![];
@@ -1126,6 +1272,37 @@ impl Flat<'_> {
                         }
                     }
                     self.els.push(El::Semi { nodes, model, inst, scope: scope.clone(), env: env.clone() });
+                }
+                'm' => {
+                    // M d g s b model [W= L= AD= AS= PD= PS= NRD= NRS= M= TEMP= DTEMP=]: a MOSFET on its `.model` card,
+                    // mapped through map_model when the card maps to a live MOSFET (NMOS/PMOS levels 1-3, VDMOS); a
+                    // 3-node card (`M d g s model`) ties the bulk to the source
+                    need(5)?;
+                    let three = self.model_card(&toks[4].to_ascii_lowercase(), &scope).is_some() && toks.iter().skip(5).all(|t| t.contains('=') || t.eq_ignore_ascii_case("off"));
+                    let (node_toks, rest): (Vec<String>, &[String]) = if three {
+                        (vec![toks[1].clone(), toks[2].clone(), toks[3].clone(), toks[3].clone()], &toks[4..])
+                    } else {
+                        need(6)?;
+                        (toks[1..=4].to_vec(), &toks[5..])
+                    };
+                    let nodes: Vec<String> = node_toks.iter().map(|t| self.node(t, map, prefix)).collect::<Result<Vec<_>, _>>()?;
+                    let (mut vals, kv) = split_inst(rest);
+                    vals.retain(|v| !v.eq_ignore_ascii_case("off"));
+                    let model = vals.first().ok_or("a MOSFET without a model")?.to_ascii_lowercase();
+                    if vals.len() > 1 {
+                        return Err(format!("MOSFET model `{model}` with an extra value `{}`", vals[1]));
+                    }
+                    let mut inst: Vec<(String, f64)> = vec![];
+                    for (key, v) in kv {
+                        let x = eval(&v, &env).map_err(|_| format!("MOSFET {key}={v}"))?;
+                        match key.as_str() {
+                            "w" | "l" | "ad" | "as" | "pd" | "ps" | "nrd" | "nrs" | "temp" | "dtemp" => inst.push((key, x)),
+                            "m" | "mult" => inst.push(("mult".into(), x)),
+                            "ic" => {}
+                            _ => return Err(format!("MOSFET instance parameter `{key}`")),
+                        }
+                    }
+                    self.els.push(El::Mos { nodes, model, inst, scope: scope.clone(), env: env.clone() });
                 }
                 's' => {
                     // S n+ n- nc+ nc- model: ngspice's SW, without hysteresis (VH = 0) a pure function of v(nc+, nc-)
@@ -1146,7 +1323,7 @@ impl Flat<'_> {
                         if !(g("ron", 1.0) > 0.0 && g("roff", 1e6) > 0.0) || g("von", 1.0) == g("voff", 0.0) {
                             return Err(format!("switch model {mname}: RON / ROFF / VON = VOFF"));
                         }
-                        self.els.push(El::Unit { ty: "vswitch", p, nodes: n.clone() });
+                        self.els.push(El::Unit { ty: "vswitch", variant: None, p, nodes: n.clone() });
                         continue;
                     }
                     let (vt, vh) = (nums.get("vt").copied().unwrap_or(0.0), nums.get("vh").copied().unwrap_or(0.0));
@@ -1184,7 +1361,7 @@ impl Flat<'_> {
                     if !(z0 > 0.0 && td > 0.0) {
                         return Err(format!("the line `{}`: Z0 / TD", shorten(l)));
                     }
-                    self.els.push(El::Unit { ty: "tline", p: Map::from_iter([("z0".to_string(), json!(z0)), ("td".to_string(), json!(td)), ("rref".to_string(), json!(0.0))]), nodes: n? });
+                    self.els.push(El::Unit { ty: "tline", variant: None, p: Map::from_iter([("z0".to_string(), json!(z0)), ("td".to_string(), json!(td)), ("rref".to_string(), json!(0.0))]), nodes: n? });
                 }
                 'x' => {
                     // X name nodes... subname [params: k=v ...]
@@ -1237,11 +1414,7 @@ impl Flat<'_> {
     fn global_env(&self) -> HashMap<String, f64> {
         let mut env = HashMap::new();
         env.insert("temp".into(), 27.0);
-        for l in &self.lib.globals {
-            if l.to_ascii_lowercase().starts_with(".param") {
-                param_line(l, &mut env);
-            }
-        }
+        param_lines(self.lib.globals.iter().filter(|l| l.to_ascii_lowercase().starts_with(".param")), &mut env);
         env
     }
 
@@ -1314,6 +1487,27 @@ fn ideal_diode(params: &[Param], env: &HashMap<String, f64>) -> Option<Result<St
         None => format!("({v}>={})?({fwd}):({off})", n(vf)),
     };
     Some(bs_engine::devices::bsrc::parse(&e).map(|_| e).map_err(|m| format!("the ideal diode's expression does not read ({m})")))
+}
+
+/// Tokens with parenthesised groups split into their parts: Micro-Cap writes a control node pair as `(a,b)` and a
+/// polynomial's coefficients as `(c0,c1,...)`. ngspice reads both forms (measured: `E o 0 (in,0) 1`, `F o 0 POLY(2) V1 V2
+/// (0,1e-3,1e-3)` and `G o 0 POLY(2) (a,0) (b,0) 0 1e-3 1e-3` give the same results as their plain forms).
+fn paren_tokens(toks: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(toks.len());
+    for t in toks {
+        let s = t.trim();
+        match s.strip_prefix('(').and_then(|x| x.strip_suffix(')')) {
+            Some(inner) if !inner.contains('(') && !inner.contains(')') && inner.contains(|c: char| c == ',' || c.is_whitespace()) => {
+                for p in inner.split(|c: char| c == ',' || c.is_whitespace()) {
+                    if !p.is_empty() {
+                        out.push(p.to_string());
+                    }
+                }
+            }
+            _ => out.push(t.clone()),
+        }
+    }
+    out
 }
 
 /// The number of controls of a `POLY(n)` (also `POLY (n)`), None when it does not read.
@@ -1507,16 +1701,25 @@ pub fn translate(deck: &Deck, model: &str, kind: &str) -> Result<Network, String
 /// the B-source exp() of the two differ above 14.
 pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Network, String> {
     let lib = read_deck(deck);
+    if std::env::var_os("BSPICE_EQUIV_DEBUG").is_some() {
+        let l = logical(deck);
+        let heads: Vec<String> = l.iter().filter(|x| { let w = x.to_ascii_lowercase(); w.starts_with(".subckt") || w.starts_with(".ends") }).map(|x| shorten(x)).collect();
+        let mut info: Vec<String> = lib.subs.iter().map(|(k, s)| format!("{k}:{}", s.body.len())).collect();
+        info.sort();
+        eprintln!("translate {model}: deck {} lines, cards {:?}; subs {:?}", l.len(), heads, info);
+    }
     let name = model.to_ascii_lowercase();
     let sub = lib.subs.get(&name).ok_or_else(|| format!("no .subckt {model} in the deck"))?;
     let pins: Vec<String> = sub.pins.iter().map(|p| p.to_ascii_lowercase()).collect();
     let globals: Vec<String> = lib.globals.iter().filter(|l| l.to_ascii_lowercase().starts_with(".global")).flat_map(|l| l.split_whitespace().skip(1).map(|s| s.to_ascii_lowercase()).collect::<Vec<_>>()).collect();
     let mut f = Flat { lib: &lib, els: vec![], globals, gexpr: HashMap::new(), lt };
     let mut env = f.global_env();
-    for p in &sub.params {
-        if let Some(v) = &p.value {
-            if let Ok(x) = eval(v, &env) {
-                env.insert(p.key.clone(), x);
+    for _ in 0..2 {
+        for p in &sub.params {
+            if let Some(v) = &p.value {
+                if let Ok(x) = eval(v, &env) {
+                    env.insert(p.key.clone(), x);
+                }
             }
         }
     }
@@ -1528,8 +1731,8 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
         }
     }
     f.walk(&name, &map, &env, "", &[], 0, &funcs)?;
-    if !f.els.iter().any(|e| matches!(e, El::D { .. })) {
-        return Err("the subcircuit has no diode".into());
+    if f.els.is_empty() {
+        return Err("the subcircuit has no element".into());
     }
     // the sources a current-controlled source senses: each becomes the sense branch (0 V) of its F / H, with the source's
     // own voltage after it on a node of its own
@@ -1609,6 +1812,7 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
     let mut count: HashMap<String, usize> = HashMap::new();
     for e in keep {
         let num = |x: f64| json!(x);
+        let mut e_variant: Option<String> = None;
         let (ty, p, nodes, dm): (&'static str, Map<String, Value>, Vec<usize>, Option<String>) = match e {
             El::D { a, k, model, inst, scope, env } => {
                 let (mtype, params) = f.model_params(&model, &scope, 0)?;
@@ -1622,7 +1826,7 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                     let (ia, ik) = (idx(&mut uf, &a), idx(&mut uf, &k));
                     let p = Map::from_iter([("out".to_string(), json!("i")), ("expr".to_string(), json!(e)), ("ns".to_string(), json!(0))]);
                     if ia != ik {
-                        net.units.push(NetUnit { ty: "bsrc", p, pins: vec![ia, ik, ia, ik] });
+                        net.units.push(NetUnit { ty: "bsrc", variant: None, p, pins: vec![ia, ik, ia, ik] });
                         net.dmodel.push(Some(model));
                     }
                     continue;
@@ -1730,13 +1934,14 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                 ("bsrc", p, nodes, None)
             }
             El::Wave { a, b, ty, p, .. } => (ty, p, vec![idx(&mut uf, &a), idx(&mut uf, &b)], None),
-            El::Unit { ty, p, nodes } => {
+            El::Unit { ty, variant, p, nodes } => {
+                e_variant = variant;
                 let n: Vec<usize> = nodes.iter().map(|x| idx(&mut uf, x)).collect();
                 (ty, p, n, None)
             }
             El::Semi { nodes, model, inst, scope, env } => {
                 let (mtype, params) = f.model_params(&model, &scope, 0)?;
-                if !matches!(mtype.as_str(), "NPN" | "PNP" | "NJF" | "PJF") {
+                if !matches!(mtype.as_str(), "NPN" | "PNP" | "LPNP" | "NJF" | "PJF") {
                     return Err(format!("transistor {model} has a .model of type {mtype}"));
                 }
                 let kind = mtype.to_ascii_lowercase();
@@ -1759,6 +1964,30 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                     _ => "pjf",
                 };
                 let n: Vec<usize> = nodes.iter().map(|x| idx(&mut uf, x)).collect();
+                (ty, p, n, Some(model))
+            }
+            El::Mos { nodes, model, inst, scope, env } => {
+                let (mtype, params) = f.model_params(&model, &scope, 0)?;
+                if !matches!(mtype.as_str(), "NMOS" | "PMOS" | "VDMOS") {
+                    return Err(format!("MOSFET {model} has a .model of type {mtype}"));
+                }
+                // "M when its card maps through map_model": a card whose parameters do not map to a live MOSFET stays
+                // out, with map_model's reason
+                let m = crate::map::map_model(&mtype, &mtype.to_ascii_lowercase(), &params, &env);
+                if m.class == "accurate-only" || m.ty.is_empty() {
+                    return Err(format!("MOSFET model {model}: {}", if m.note.is_empty() { "no live part" } else { &m.note }));
+                }
+                if !m.note.is_empty() && m.class != "exact" && !cards.iter().any(|(n, _)| *n == model) {
+                    net.notes.push(format!("{model}: {}", m.note.trim_end_matches('.')));
+                }
+                cards.push((model.clone(), m.note.clone()));
+                let mut p: Map<String, Value> = m.params.iter().map(|(k, v)| (k.clone(), num(*v))).collect();
+                for (k, v) in inst {
+                    p.insert(k, num(v));
+                }
+                let ty: &'static str = if m.ty == "pmos" { "pmos" } else { "nmos" };
+                let n: Vec<usize> = nodes.iter().map(|x| idx(&mut uf, x)).collect();
+                e_variant = m.variant.clone();
                 (ty, p, n, Some(model))
             }
             El::Cc { ty, a, b, vname, mut poly } => {
@@ -1791,13 +2020,13 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
         if nodes.len() == 2 && nodes[0] == nodes[1] {
             continue;
         }
-        net.units.push(NetUnit { ty, p, pins: nodes });
+        net.units.push(NetUnit { ty, variant: e_variant, p, pins: nodes });
         net.dmodel.push(dm);
     }
     // the end of each sense chain to the source's - node, with the source's own voltage
     for (_, from, to, ty, p) in tails {
         let (a, b) = (idx(&mut uf, &from), idx(&mut uf, &to));
-        net.units.push(NetUnit { ty, p, pins: vec![a, b] });
+        net.units.push(NetUnit { ty, variant: None, p, pins: vec![a, b] });
         net.dmodel.push(None);
     }
     // the circuit ground is index n + nodes
@@ -1810,8 +2039,8 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
         }
     }
     net.nodes = internal.len();
-    if net.units.len() > 200 {
-        return Err(format!("{} elements (200 are handled)", net.units.len()));
+    if net.units.is_empty() {
+        return Err("the subcircuit has no live element".into());
     }
     Ok(net)
 }
@@ -1853,11 +2082,18 @@ pub fn structure(net: &Network, names: &[String]) -> String {
             paths.push((a, c, z));
         }
     }
-    let nd = net.diodes();
+    let nd = net.units.iter().filter(|u| u.ty == "diode" || u.ty == "led").count();
     let pin = |k: usize| names.get(k).cloned().unwrap_or_else(|| (k + 1).to_string());
     let both: Vec<(usize, usize)> = paths.iter().filter_map(|p| Some((p.0?, p.1?))).collect();
     let all_pins = both.len() == paths.len();
-    let mut s = if nd == 1 {
+    let mut s = if nd == 0 {
+        // a network without diodes: say whether it is only passives or carries sources / controlled sources / transistors
+        if net.units.iter().any(|u| !matches!(u.ty, "res" | "cap" | "ind")) {
+            "an active network".to_string()
+        } else {
+            "a passive network".to_string()
+        }
+    } else if nd == 1 {
         "1 diode".to_string()
     } else if !all_pins {
         // diodes meeting at an internal node: back-to-back pairs (zener / TVS) or a network
@@ -1908,7 +2144,7 @@ pub fn structure(net: &Network, names: &[String]) -> String {
     };
     let count = |t: &str| net.units.iter().filter(|u| u.ty == t).count();
     let mut extra = vec![];
-    for (t, w) in [("res", "R"), ("cap", "C"), ("ind", "L"), ("vdc", "V"), ("vccs", "G"), ("vcvs", "E"), ("bsrc", "B"), ("vpulse", "pulse V"), ("vsin", "sine V"), ("vpwl", "PWL V"), ("npn", "NPN"), ("pnp", "PNP"), ("njf", "JFET"), ("pjf", "JFET"), ("tline", "T")] {
+    for (t, w) in [("res", "R"), ("cap", "C"), ("ind", "L"), ("vdc", "V"), ("idc", "I"), ("vccs", "G"), ("vcvs", "E"), ("cccs", "F"), ("ccvs", "H"), ("bsrc", "B"), ("vpulse", "pulse V"), ("vsin", "sine V"), ("vpwl", "PWL V"), ("vswitch", "switch"), ("led", "LED"), ("npn", "NPN"), ("pnp", "PNP"), ("nmos", "NMOS"), ("pmos", "PMOS"), ("njf", "JFET"), ("pjf", "JFET"), ("tline", "T")] {
         let c = count(t);
         if c > 0 {
             extra.push(format!("{c} {w}"));
@@ -1922,9 +2158,19 @@ pub fn structure(net: &Network, names: &[String]) -> String {
 
 use std::collections::HashSet;
 
-/// The record of a network: `{type: "multi", p: {}, nodes, units: [{type, p, pins}]}`.
+/// The record of a network: `{type: "multi", p: {}, nodes, units: [{type, variant?, p, pins}]}`.
 pub fn equiv_value(net: &Network) -> Value {
-    let units: Vec<Value> = net.units.iter().map(|u| json!({ "type": u.ty, "p": u.p, "pins": u.pins })).collect();
+    let units: Vec<Value> = net
+        .units
+        .iter()
+        .map(|u| {
+            let mut v = json!({ "type": u.ty, "p": u.p, "pins": u.pins });
+            if let Some(var) = &u.variant {
+                v["variant"] = json!(var);
+            }
+            v
+        })
+        .collect();
     let mut e = json!({ "type": "multi", "p": {}, "units": units });
     if net.nodes > 0 {
         e["nodes"] = json!(net.nodes);
@@ -2012,6 +2258,16 @@ pub fn spice_subckt(net: &Network, name: &str) -> Vec<String> {
                 let l = if u.ty.ends_with("jf") { 'j' } else { 'q' };
                 out.push(format!("{l}{j} {} {} {} mq{j} {}", n[0], n[1], n[2], ip.join(" ")));
             }
+            "nmos" | "pmos" => {
+                // the mapped MOSFET as ngspice reads it: its `.model` card (a VDMOS card keeps its type) and the instance
+                // geometry / multiplier / temperature on the M line
+                let mtype = if u.variant.as_deref() == Some("vdmos") { "vdmos" } else { u.ty };
+                let inst = ["l", "w", "ad", "as", "pd", "ps", "nrd", "nrs", "mult", "temp", "dtemp"];
+                let mp: Vec<String> = u.p.iter().filter(|(k, _)| !inst.contains(&k.as_str())).filter_map(|(k, v)| v.as_f64().map(|x| format!("{k}={}", spnum(x)))).collect();
+                out.push(format!(".model mq{j} {mtype}({})", mp.join(" ")));
+                let ip: Vec<String> = inst.iter().filter_map(|k| f(k).map(|x| format!("{}={}", if *k == "mult" { "m" } else { k }, spnum(x)))).collect();
+                out.push(format!("m{j} {} {} {} {} mq{j} {}", n[0], n[1], n[2], n[3], ip.join(" ")));
+            }
             "cccs" | "ccvs" => {
                 // the sense branch s+ -> s- is a 0 V source of its own
                 let l = if u.ty == "cccs" { 'f' } else { 'h' };
@@ -2064,8 +2320,9 @@ fn poly_text(c: &[Value]) -> String {
     v.join(" ")
 }
 
-/// Pin pairs (a < b) the check sweeps: pins joined through the network (any element), at most [`MAX_PAIRS`].
-fn pairs(net: &Network) -> (Vec<(usize, usize)>, usize) {
+/// Pin pairs (a < b) the check sweeps: pins joined through the network (any element), at most `cap`. The full bench takes
+/// the first [`MAX_PAIRS`] pairs; a reduced bench (a large network) takes `cap` pairs spread evenly over all of them.
+fn pairs(net: &Network, cap: usize) -> (Vec<(usize, usize)>, usize) {
     let total = net.npins + net.nodes + 1;
     let mut comp: Vec<usize> = (0..total).collect();
     fn root(c: &mut Vec<usize>, x: usize) -> usize {
@@ -2091,7 +2348,13 @@ fn pairs(net: &Network) -> (Vec<(usize, usize)>, usize) {
         }
     }
     let all = out.len();
-    out.truncate(MAX_PAIRS);
+    if all > cap {
+        if cap == MAX_PAIRS {
+            out.truncate(cap);
+        } else {
+            out = (0..cap).map(|i| out[(i * all) / cap]).collect();
+        }
+    }
     (out, all)
 }
 
@@ -2119,19 +2382,44 @@ pub struct Checked {
     pub worst: String,
     /// the open pins' resistance to ground in the bench (0 = 1 GOhm)
     pub shunt: f64,
+    /// the source resistance the sweep ran through (ohms)
+    pub bench_r: f64,
 }
 
-/// Run the vendor model and the network side by side in ngspice: for each pin pair a DC sweep of +-`vmax` through
-/// [`BENCH_R`] (plus a fine one over +-3 V) and a zero-bias AC sweep 1 kHz to 100 MHz, all other pins open (1 GOhm).
-pub fn check(rig: &mut PinRig, net: &Network, shunt: f64) -> Result<Checked, NgFail> {
-    let bv: f64 = net.units.iter().filter(|u| u.ty == "diode" || u.ty == "led").filter_map(|u| u.p.get("bv").and_then(|v| v.as_f64())).filter(|x| x.is_finite() && *x > 0.0).sum();
-    let vmax = (1.2 * bv + 3.0).clamp(5.0, 1500.0);
-    let (prs, all) = pairs(net);
+/// Run the vendor model and the network side by side in ngspice: for each pin pair a DC sweep of +-`vmax` through the
+/// bench resistance (plus a fine one over +-3 V) and a zero-bias AC sweep 1 kHz to 100 MHz, all other pins open (1 GOhm).
+/// A diode part (or a network of diodes, passives and controlled sources) is swept through [`BENCH_R`] to +-`vmax` from
+/// the sum of its breakdown voltages; an active network through [`ACTIVE_R`] to the smallest clamp breakdown its model
+/// declares (at most `vmax_cap`). `bench_r` overrides the resistance for a convergence retry (None = the family's).
+pub fn check(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vmax_cap: f64, bench_r: Option<f64>) -> Result<Checked, NgFail> {
+    let bvs: Vec<f64> = net.units.iter().filter(|u| u.ty == "diode" || u.ty == "led").filter_map(|u| u.p.get("bv").and_then(|v| v.as_f64())).filter(|x| x.is_finite() && *x > 0.0).collect();
+    // diode parts: the series breakdown voltages; active parts: the smallest clamp (or none: 0 -> +-5 V)
+    let bv = if diode_like { bvs.iter().sum::<f64>() } else { bvs.iter().copied().fold(f64::INFINITY, f64::min).min(f64::INFINITY) };
+    let bv = if bv.is_finite() { bv } else { 0.0 };
+    let vmax = (1.2 * bv + 3.0).clamp(5.0, vmax_cap);
+    let bench_r = bench_r.unwrap_or(if diode_like { BENCH_R } else { ACTIVE_R });
+    let dbg = std::env::var_os("BSPICE_EQUIV_DEBUG").is_some();
+    // a large network is checked on fewer pin pairs and a shorter sweep so each ngspice run stays inside the per-run
+    // timeout; the record says how many pairs were checked
+    let n_units = net.units.len();
+    // a large network is slow in ngspice (a 150-element behavioural model takes about 0.1 s for one DC point): it is
+    // checked on fewer pin pairs (spread evenly over all of them) and one 101-point sweep instead of the wide + fine pair,
+    // so each run stays inside the per-run timeout; the record says how many pairs were checked
+    let pair_cap = if n_units > 200 { 6 } else if n_units > 100 { 8 } else { MAX_PAIRS };
+    let (prs, all) = pairs(net, pair_cap);
+    let sweeps: Vec<(f64, f64, f64)> = if n_units > 100 {
+        vec![(-vmax, vmax, vmax / 50.0)]
+    } else {
+        vec![(-vmax, vmax, vmax / 200.0), (-3.0, 3.0, 0.01)]
+    };
     let sub = spice_subckt(net, "md1_equiv_net");
-    let mut out = Checked { pairs: prs.len(), all_pairs: all, vmax, ..Default::default() };
+    let mut out = Checked { pairs: prs.len(), all_pairs: all, vmax, bench_r, ..Default::default() };
     let prs = bench_pairs(net, prs);
     out.pairs = prs.len();
     for (a, b) in prs {
+        if dbg {
+            eprintln!("check pair {}-{} vmax={} r={}", a + 1, b + 1, vmax, bench_r);
+        }
         let mut src = sub.clone();
         let q: Vec<String> = (0..net.npins).map(|k| if k == b { "0".to_string() } else { format!("q{k}") }).collect();
         rig.nodes = (0..net.npins).map(|k| if k == b { "0".to_string() } else { format!("p{k}") }).collect();
@@ -2145,13 +2433,13 @@ pub fn check(rig: &mut PinRig, net: &Network, shunt: f64) -> Result<Checked, NgF
             let mut s = src.clone();
             s.push(format!("v1 s 0 dc 0{}", if ac { " ac 1" } else { "" }));
             s.push("vmp s sp 0".into());
-            s.push(format!("rbp sp p{a} {BENCH_R}"));
+            s.push(format!("rbp sp p{a} {bench_r}"));
             s.push("e1 t 0 s 0 1".into());
             s.push("vmq t tq 0".into());
-            s.push(format!("rbq tq q{a} {BENCH_R}"));
+            s.push(format!("rbq tq q{a} {bench_r}"));
             s
         };
-        for (lo, hi, step) in [(-vmax, vmax, vmax / 200.0), (-3.0, 3.0, 0.01)] {
+        for &(lo, hi, step) in &sweeps {
             let p = rig.run("network dc", &ac_src(false), &format!(".dc v1 {} {} {}", spnum(lo), spnum(hi), spnum(step)))?;
             let (Some(ip), Some(iq)) = (p.get("i(vmp)"), p.get("i(vmq)")) else { return Err(nofail("no i(vmp) / i(vmq) in the network DC sweep")) };
             let imax = ip.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
@@ -2160,6 +2448,9 @@ pub fn check(rig: &mut PinRig, net: &Network, shunt: f64) -> Result<Checked, NgF
                 if e > out.dc {
                     out.dc = e;
                     out.worst = format!("pins {}-{} at {:.3} V", a + 1, b + 1, p.x.get(k).copied().unwrap_or(0.0));
+                    if dbg {
+                        eprintln!("  dc worst {e:.4} pins {}-{} at {:.3} V: vendor={x:.6e} network={y:.6e} imax={imax:.3e}", a + 1, b + 1, p.x.get(k).copied().unwrap_or(0.0));
+                    }
                 }
             }
         }
@@ -2167,16 +2458,24 @@ pub fn check(rig: &mut PinRig, net: &Network, shunt: f64) -> Result<Checked, NgF
         let (Some(ip), Some(iq)) = (p.cget("i(vmp)"), p.cget("i(vmq)")) else { return Err(nofail("no i(vmp) / i(vmq) in the network AC sweep")) };
         let mag = |c: &(f64, f64)| (c.0 * c.0 + c.1 * c.1).sqrt();
         let imax = ip.iter().map(mag).fold(0.0_f64, f64::max);
-        for (x, y) in ip.iter().zip(iq) {
+        for (k, (x, y)) in ip.iter().zip(iq).enumerate() {
             let d = mag(&(y.0 - x.0, y.1 - x.1));
-            out.ac = out.ac.max(d / (mag(x) + 1e-3 * imax + 1e-15));
+            let e = d / (mag(x) + 1e-3 * imax + 1e-15);
+            if e > out.ac {
+                out.ac = e;
+                if dbg {
+                    eprintln!("  ac worst {e:.4} pins {}-{} f={:.3e}: vendor={:.6e} network={:.6e} imax={imax:.3e}", a + 1, b + 1, p.x.get(k).copied().unwrap_or(0.0), mag(x), mag(y));
+                }
+            }
         }
         // a network with a time function (a ripple source, a B source of `time`): the transient too, 5 V on the pair
         if let Some(stop) = time_span(net) {
             let mut s = ac_src(false);
             let k = s.len() - 6;
             s[k] = "v1 s 0 dc 5".into();
-            let p = rig.run("network tran", &s, &format!(".tran {} {}", spnum(stop / 2000.0), spnum(stop)))?;
+            // a large network gets fewer transient points (both copies on the same grid; the timing is the step)
+            let steps = if net.units.len() > 100 { 400.0 } else { 2000.0 };
+            let p = rig.run("network tran", &s, &format!(".tran {} {}", spnum(stop / steps), spnum(stop)))?;
             let mut names = vec![("i(vmp)".to_string(), "i(vmq)".to_string())];
             names.extend((0..net.npins).filter(|&k| k != b).map(|k| (format!("v(p{k})"), format!("v(q{k})"))));
             for (np, nq) in names {
@@ -2221,38 +2520,83 @@ fn time_span(net: &Network) -> Option<f64> {
 /// is not a network of live primitives or the check does not agree.
 pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
     // the retry of a job whose ngspice died or hung (equiv.rs retry_as_nport) goes straight to the N-port
+    let dbg = std::env::var_os("BSPICE_EQUIV_DEBUG").is_some();
+    if dbg {
+        eprintln!("network[{}]: enter mode={} kind={} pins={}", job.id, job.mode, job.kind, names.len());
+    }
     if job.mode == "nport" {
         return Ok(None);
     }
     let net = match translate_in(rig.deck, &rig.model, &job.kind, rig.mode == crate::ng::Mode::Ltpsa) {
         Ok(n) => n,
         Err(m) => {
-            // the reason is worth a word on diode parts only (an op-amp is not expected to be a diode network)
-            if matches!(job.kind.as_str(), "diode" | "schottky" | "zener" | "led" | "tvs") {
-                *why = Some(format!("network: {m}"));
+            // every kind: the N-port sentence keeps the element or reason that stopped the network
+            if dbg {
+                eprintln!("network[{}]: translate error: {m}", job.id);
             }
+            *why = Some(format!("network: {m}"));
             return Ok(None);
         }
     };
+    if dbg {
+        eprintln!("network[{}]: translated {} units, {} nodes", job.id, net.units.len(), net.nodes);
+    }
     if net.npins != names.len() {
         *why = Some(format!("network: {} pins in the deck, {} in the catalog", net.npins, names.len()));
         return Ok(None);
     }
-    let mut c = match check(rig, &net, 1e9) {
+    // a network whose pins are not joined to one another has nothing to compare (and would pass a check that sweeps none)
+    if pairs(&net, MAX_PAIRS).1 == 0 {
+        *why = Some("network: no two pins are joined by the network".into());
+        return Ok(None);
+    }
+    // the bench: a diode part (or a network of diodes, passives and controlled sources) keeps the diode bench (10 Ohm,
+    // sweep to the sum of its breakdown voltages); an active network (an IC) runs through 1 kOhm to the smallest clamp
+    // breakdown its model declares (at most MAX_IC_V, and +-5 V when the model declares none)
+    let diode_kind = matches!(job.kind.as_str(), "diode" | "schottky" | "zener" | "led" | "tvs");
+    let diode_like = diode_kind || diode_bench(&net);
+    let vmax_cap = if diode_like { 1500.0 } else { MAX_IC_V };
+    let r_first = if diode_like { BENCH_R } else { ACTIVE_R };
+    // convergence only: when the bench does not converge at the family's resistance, the same check runs once through
+    // the other resistance (a lower one holds the pins stiffer, a higher one draws less current). A part that ran and
+    // missed its limit is never retried at another resistance: the check stays as it is and the part is over the limit.
+    let mut convergence_r = false;
+    let mut c = match check(rig, &net, 1e9, diode_like, vmax_cap, None) {
         Ok(c) => c,
         Err(e) => {
+            if dbg {
+                eprintln!("network[{}]: check error fatal={} dead={}: {}", job.id, e.fatal, rig.dead, e.message.chars().take(120).collect::<String>());
+            }
             if e.fatal || rig.dead {
                 return Err(e);
             }
-            *why = Some(format!("network-run: {}", e.message.chars().take(160).collect::<String>()));
-            return Ok(None);
+            let other = if (r_first - BENCH_R).abs() < 1e-9 { ACTIVE_R } else { BENCH_R };
+            match check(rig, &net, 1e9, diode_like, vmax_cap, Some(other)) {
+                Ok(c2) => {
+                    convergence_r = true;
+                    c2
+                }
+                Err(e2) => {
+                    if e2.fatal || rig.dead {
+                        return Err(e2);
+                    }
+                    *why = Some(format!(
+                        "network-run: {} (and through {} Ohm: {})",
+                        e.message.chars().take(110).collect::<String>(),
+                        spnum(other),
+                        e2.message.chars().take(110).collect::<String>()
+                    ));
+                    return Ok(None);
+                }
+            }
         }
     };
     // a node held only by junctions of tiny IS (Wurth's RGB LEDs, IS 1e-20 A) and 1 GOhm is all but floating: ngspice's
     // two copies then stop at points that differ by 1e-7 A. The same comparison with the open pins on 1 MOhm says whether
     // the networks differ
     if c.dc > MAX_DC_ERR || c.ac > MAX_AC_ERR {
-        if let Ok(c2) = check(rig, &net, 1e6) {
+        let r_used = Some(c.bench_r);
+        if let Ok(c2) = check(rig, &net, 1e6, diode_like, vmax_cap, r_used) {
             if c2.dc <= MAX_DC_ERR && c2.ac <= MAX_AC_ERR {
                 c = Checked { shunt: 1e6, ..c2 };
             }
@@ -2260,29 +2604,70 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
             return Err(nofail("ngspice died in the network check"));
         }
     }
+    if dbg {
+        eprintln!("network[{}]: check dc={:.5} ac={:.5} pairs={}/{} vmax={} worst={}", job.id, c.dc, c.ac, c.pairs, c.all_pairs, c.vmax, c.worst);
+    }
+    if c.pairs == 0 {
+        *why = Some("network: no pin pair could be driven on the bench".into());
+        return Ok(None);
+    }
     if c.dc > MAX_DC_ERR || c.ac > MAX_AC_ERR {
         *why = Some(format!("network-mismatch: the translated network is off the vendor model by {:.2} % (DC, {}) / {:.2} % (AC)", c.dc * 100.0, c.worst, c.ac * 100.0));
         return Ok(None);
     }
-    if let Err(m) = engine_smoke(&net, names) {
-        *why = Some(format!("network-live: {m}"));
+    let live = match live_cost(&net, names) {
+        Ok(l) => l,
+        Err(m) => {
+            if dbg {
+                eprintln!("network[{}]: engine smoke error: {m}", job.id);
+            }
+            *why = Some(format!("network-live: {m}"));
+            return Ok(None);
+        }
+    };
+    // a network too slow for the live view is not a live equivalent: report it as over its live budget
+    if MAX_LIVE_MS > 0.0 && live.ms > MAX_LIVE_MS {
+        *why = Some(format!("network-slow: {} elements, {} live-engine operating points in {} ms (budget {} ms)", net.units.len(), live.ops, live.ms.round() as u64, MAX_LIVE_MS.round() as u64));
         return Ok(None);
     }
     let shape = structure(&net, names);
+    // what runs on its vendor .model card: diodes, transistors (a network with neither is all engine primitives)
+    let nd = net.units.iter().filter(|u| u.ty == "diode" || u.ty == "led").count();
+    let nq = net.units.iter().filter(|u| matches!(u.ty, "npn" | "pnp" | "nmos" | "pmos" | "njf" | "pjf")).count();
+    let cards = match (nd > 0, nq > 0) {
+        (true, true) => ", diodes and transistors on their vendor .model cards",
+        (true, false) => ", diodes on their vendor .model cards",
+        (false, true) => ", transistors on their vendor .model cards",
+        (false, false) => "",
+    };
+    let tran = time_span(&net).is_some();
     let mut how = format!(
-        "{shape}: the vendor's own network ({} element{}{}), diodes on their vendor .model cards; in ngspice it matches the vendor model within {} DC (every pin pair, +-{} V) and {} AC (zero bias, 1 kHz to 100 MHz)",
+        "{shape}: the vendor's own network ({} element{}{}){cards}; in ngspice it matches the vendor model within {} DC (every pin pair, +-{} V{}) and {} AC (zero bias, 1 kHz to 100 MHz)",
         net.units.len(),
         if net.units.len() == 1 { "" } else { "s" },
         if net.nodes > 0 { format!(", {} internal node{}", net.nodes, if net.nodes == 1 { "" } else { "s" }) } else { String::new() },
         pct(c.dc),
         fmt_v(c.vmax),
+        if tran { ", and a 5 V transient over its time function" } else { "" },
         pct(c.ac)
     );
     if c.pairs < c.all_pairs {
         how += &format!(" ({} of {} pin pairs checked)", c.pairs, c.all_pairs);
     }
+    if net.units.len() > 200 {
+        how += "; a large network is checked on 6 pin pairs with one 101-step sweep";
+    } else if net.units.len() > 100 {
+        how += "; a large network is checked on 8 pin pairs with one 101-step sweep";
+    }
     if c.shunt == 1e6 {
         how += " (compared with the open pins on 1 MOhm: on 1 GOhm a node held only by its junctions floats)";
+    }
+    if convergence_r {
+        how += &format!("; the {} Ohm bench did not converge, so the same check ran through {} Ohm", spnum(r_first), spnum(c.bench_r));
+    }
+    // the live cost of a large network is in the record: the engine's operating points on the smoke bench, timed
+    if net.units.len() > 200 {
+        how += &format!("; the live engine ran {} operating points in {} ms", live.ops, live.ms.round() as u64);
     }
     if !net.notes.is_empty() {
         how += &format!(". {}", net.notes.join(". "));
@@ -2302,12 +2687,81 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
     }))
 }
 
-/// The record in the live engine (bs-engine, the code of the WASM live view): the operating point of each of up to six
-/// connected pin pairs at +-2 V through 1 kOhm, the other pins on 1 MOhm. Err names the first that fails.
-pub fn engine_smoke(net: &Network, names: &[String]) -> Result<(), String> {
+/// The network family for a two-terminal subcircuit (`bspice models equiv`, the default family): the vendor's own
+/// network, checked the same way as a multi-pin one. Called for a two-terminal model the passive / diode fits rejected
+/// (`equiv.rs`). `None` with `why` set when the model is not a network of live primitives or misses the limits.
+pub fn try_two_terminal(job: &EquivJob, deck: &Deck, mode: crate::ng::Mode, model: &str, timeout: std::time::Duration, dead: &mut bool, why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
+    let lib = read_deck(deck);
+    let Some(sub) = lib.subs.get(&model.to_ascii_lowercase()) else { return Ok(None) };
+    let pins = sub.pins.clone();
+    let mut rig = PinRig { deck, mode, model: model.to_string(), nodes: vec!["0".into(); pins.len()], timeout, dead: *dead, params: vec![] };
+    let r = try_network(job, &mut rig, &pins, why);
+    *dead |= rig.dead;
+    match r? {
+        Some(o) => match two_pin_record(o, &pins) {
+            Some(o) => Ok(Some(o)),
+            None => {
+                *why = Some("network: a two-terminal part with an N.C. pin the network connects".into());
+                Ok(None)
+            }
+        },
+        None => Ok(None),
+    }
+}
+
+/// A two-terminal network record placed on a two-pin part: when the subcircuit has N.C. pins, the unit pin indices are
+/// moved from the subcircuit's pins to the two signal pins (and the ground / internal nodes after them). None when the
+/// network connects a pin that is not one of the two signal pins.
+fn two_pin_record(mut o: EquivOut, pins: &[String]) -> Option<EquivOut> {
+    let sig = crate::equiv::signal_pins(pins);
+    if pins.len() == 2 && sig == [0, 1] {
+        return Some(o);
+    }
+    if sig.len() != 2 {
+        return None;
+    }
+    let npins = pins.len();
+    let nodes = o.equiv.as_ref()?.get("nodes").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+    let units = o.equiv.as_mut()?.get_mut("units")?.as_array_mut()?;
+    for u in units.iter_mut() {
+        let arr = u.get_mut("pins")?.as_array_mut()?;
+        for p in arr.iter_mut() {
+            let k = p.as_u64()? as usize;
+            let nk = if k == sig[0] {
+                0
+            } else if k == sig[1] {
+                1
+            } else if k < npins {
+                return None;
+            } else if k < npins + nodes {
+                2 + (k - npins)
+            } else if k == npins + nodes {
+                2 + nodes
+            } else {
+                return None;
+            };
+            *p = json!(nk);
+        }
+    }
+    Some(o)
+}
+
+/// What the live engine cost for a network: the operating points of the smoke bench (bs-engine, the code the WASM live
+/// view runs) and their wall time.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LiveCost {
+    pub ops: usize,
+    pub ms: f64,
+}
+
+/// The record in the live engine: the operating point of each of up to six connected pin pairs at +-2 V through 1 kOhm,
+/// the other pins on 1 MOhm, timed. Err names the first that fails.
+pub fn live_cost(net: &Network, names: &[String]) -> Result<LiveCost, String> {
+    let t0 = std::time::Instant::now();
+    let mut ops = 0usize;
     let equiv = equiv_value(net);
     let pinout: Vec<String> = (0..net.npins).map(|k| format!("P{k}:l")).collect();
-    let (prs, _) = pairs(net);
+    let (prs, _) = pairs(net, 6);
     let prs = bench_pairs(net, prs);
     for &(a, b) in prs.iter().take(6) {
         for v in [2.0, -2.0] {
@@ -2340,12 +2794,59 @@ pub fn engine_smoke(net: &Network, names: &[String]) -> Result<(), String> {
             let pin = |k: usize| names.get(k).cloned().unwrap_or_else(|| (k + 1).to_string());
             let c = bs_engine::load(&doc.to_string()).map_err(|d| format!("the live engine refuses the record: {}", d.first().map(|d| d.message.clone()).unwrap_or_default()))?;
             let op = bs_engine::analysis::op(&c).map_err(|d| format!("the live engine finds no operating point with {v} V on pins {}-{}: {}", pin(a), pin(b), d.first().map(|d| d.message.chars().take(120).collect::<String>()).unwrap_or_default()))?;
+            ops += 1;
             if op.node_v.iter().any(|x| !x.is_finite()) {
                 return Err(format!("the live engine's operating point with {v} V on pins {}-{} is not finite", pin(a), pin(b)));
             }
         }
     }
-    Ok(())
+    Ok(LiveCost { ops, ms: t0.elapsed().as_secs_f64() * 1000.0 })
+}
+
+/// [`live_cost`] without the timing: the smoke test that the live engine runs the record.
+pub fn engine_smoke(net: &Network, names: &[String]) -> Result<(), String> {
+    live_cost(net, names).map(|_| ())
+}
+
+/// [`live_cost`] for a stored network record (`{type: "multi", units: [{type, variant?, p, pins}], nodes?}`): the record
+/// is rebuilt as a [`Network`] and the live engine is timed on it (for the sample benches that read catalog records).
+pub fn live_cost_record(equiv: &Value, npins: usize) -> Result<LiveCost, String> {
+    let mut net = Network { npins, nodes: equiv.get("nodes").and_then(|v| v.as_u64()).unwrap_or(0) as usize, ..Default::default() };
+    let units = equiv.get("units").and_then(|v| v.as_array()).ok_or("the record has no units")?;
+    for u in units {
+        let ty = u.get("type").and_then(|v| v.as_str()).ok_or("a unit without a type")?;
+        let ty: &'static str = match ty {
+            "diode" => "diode",
+            "led" => "led",
+            "res" => "res",
+            "cap" => "cap",
+            "ind" => "ind",
+            "vdc" => "vdc",
+            "idc" => "idc",
+            "vcvs" => "vcvs",
+            "vccs" => "vccs",
+            "cccs" => "cccs",
+            "ccvs" => "ccvs",
+            "bsrc" => "bsrc",
+            "vpulse" => "vpulse",
+            "vsin" => "vsin",
+            "vpwl" => "vpwl",
+            "vswitch" => "vswitch",
+            "tline" => "tline",
+            "npn" => "npn",
+            "pnp" => "pnp",
+            "nmos" => "nmos",
+            "pmos" => "pmos",
+            "njf" => "njf",
+            "pjf" => "pjf",
+            _ => return Err(format!("the unit type `{ty}` is not a network part")),
+        };
+        let p: Map<String, Value> = u.get("p").and_then(|v| v.as_object()).cloned().ok_or("a unit without its parameters")?;
+        let pins: Vec<usize> = u.get("pins").and_then(|v| v.as_array()).ok_or("a unit without its pins")?.iter().filter_map(|x| x.as_u64().map(|x| x as usize)).collect();
+        net.units.push(NetUnit { ty, variant: u.get("variant").and_then(|v| v.as_str()).map(|s| s.to_string()), p, pins });
+        net.dmodel.push(None);
+    }
+    live_cost(&net, &[])
 }
 
 fn pct(x: f64) -> String {
@@ -2491,5 +2992,228 @@ mod tests {
         assert!(translate(&lap, "L", "diode").unwrap_err().contains("LAPLACE"));
         let dd = deck(&format!(".subckt L 1 2\nD1 1 2 DS\nB1 1 2 I=ddt(V(1))*1n\n{MODEL}\n.ends\n"));
         assert!(translate(&dd, "L", "diode").unwrap_err().contains("ddt"));
+    }
+
+    #[test]
+    fn a_network_without_diodes_translates_and_the_live_engine_runs_it() {
+        // an op-amp-like macromodel: resistors, a capacitor and a voltage-controlled source, no diode
+        let d = deck(".subckt AMP 1 2 3\nR1 1 2 1k\nE1 3 0 1 2 2\nC1 3 0 1n\n.ends\n");
+        let n = translate(&d, "AMP", "opamp").unwrap();
+        assert_eq!((n.units.len(), n.nodes, n.diodes()), (3, 0, 0));
+        assert_eq!(structure(&n, &["1".into(), "2".into(), "3".into()]), "an active network, with 1 R, 1 C, 1 E");
+        engine_smoke(&n, &["1".into(), "2".into(), "3".into()]).unwrap();
+        // a network of passives only is named as one
+        let p = deck(".subckt RC 1 2 3\nR1 1 2 1k\nC1 2 3 1n\n.ends\n");
+        let np = translate(&p, "RC", "other").unwrap();
+        assert_eq!(structure(&np, &["1".into(), "2".into(), "3".into()]), "a passive network, with 1 R, 1 C");
+    }
+
+    #[test]
+    fn micro_cap_node_pairs_poly_tuples_bare_polynomials_and_dc_sources_translate() {
+        // Micro-Cap writes a control node pair as (a,b), a polynomial's coefficients as (c0,c1,...), and leaves the POLY
+        // keyword out of E sources; ngspice reads all three (tested against the vendor dll: E o 0 (in,0) 1 = V(in), and
+        // E o 0 in 0 -1.8 1 = -1.8 + V(in))
+        let d = deck(
+            ".subckt MC 1 2 3 4\nE1 5 0 (1,2) 2\nE2 4 0 1 2 -1.8 1\nR1 5 0 1k\nR2 4 0 1k\n\
+             G1 3 0 POLY(2) (1,0) (2,0) 0 1m 2m\nF1 3 0 POLY(2) VS1 VS2 (0,6.0756E-5,6.0756E-5)\nVS1 6 0 DC 0\nVS2 7 0 DC 0\nR3 6 0 1k\nR4 7 0 1k\n.ends\n",
+        );
+        let n = translate(&d, "MC", "opamp").unwrap();
+        let vcvs: Vec<_> = n.units.iter().filter(|u| u.ty == "vcvs").collect();
+        assert_eq!(vcvs.len(), 2);
+        let gain = vcvs.iter().find(|u| u.p.get("gain").is_some()).expect("the (1,2) pair with gain 2");
+        assert_eq!((gain.p["gain"].as_f64(), gain.pins.clone()), (Some(2.0), vec![4, n.npins + n.nodes, 0, 1]));
+        let poly = vcvs.iter().find(|u| u.p.get("poly").is_some()).expect("the bare polynomial");
+        assert_eq!((poly.p["poly"].clone(), poly.pins.clone()), (json!([-1.8, 1.0]), vec![3, n.npins + n.nodes, 0, 1]));
+        // POLY(2) of voltages and of sensed currents became behavioural sources of the monomials
+        let b: Vec<_> = n.units.iter().filter(|u| u.ty == "bsrc").collect();
+        assert_eq!(b.len(), 2, "{:?}", n.units);
+        assert_eq!((b[0].p["out"].clone(), b[0].p["ns"].as_f64()), (json!("i"), Some(0.0)));
+        // the B unit's pins are out+, out-, then its control nodes: v(2,3) is pins 1 and the model ground, v(4,3) pin 2
+        let e0 = b[0].p["expr"].as_str().unwrap();
+        assert!(e0.contains("(1e-3)*v(2,3)") && e0.contains("(2e-3)*v(4,3)"), "{e0}");
+        assert_eq!((b[1].p["out"].clone(), b[1].p["ns"].as_f64()), (json!("i"), Some(2.0)));
+        assert!(b[1].p["expr"].as_str().unwrap().contains("i(0)") && b[1].p["expr"].as_str().unwrap().contains("i(1)"), "{}", b[1].p["expr"]);
+        // PSpice `DC(0.18)` and `AC=0` are DC values / AC analysis sources, not time functions or bad values
+        let v = deck(".subckt VV 1 2 3\nV1 1 0 DC(0.18)\nV2 2 0 AC=0\nV3 3 0 1.5 AC 1 0\nR1 1 3 1k\nR2 2 3 1k\n.ends\n");
+        let nv = translate(&v, "VV", "other").unwrap();
+        let vs: Vec<f64> = nv.units.iter().filter(|u| u.ty == "vdc").map(|u| u.p["v"].as_f64().unwrap()).collect();
+        assert_eq!(vs, vec![0.18, 0.0, 1.5]);
+    }
+
+    #[test]
+    fn r_models_with_a_temperature_forward_params_and_if_params_translate() {
+        // TI PSpice `R_NOISELESS RES(T_ABS=-273.15)` and LTspice `Res(T_abs=0)`: no TC, so the resistance is unchanged
+        let d = deck(".subckt RT 1 2 3\nR1 1 2 R_NOISELESS 1e-3\nR2 2 3 RX1 250K\n.ends\n.model R_NOISELESS RES(T_ABS=-273.15)\n.model RX1 Res(T_abs=0)\n");
+        let n = translate(&d, "RT", "opamp").unwrap();
+        assert_eq!(n.units.iter().map(|u| u.p["r"].as_f64().unwrap()).collect::<Vec<_>>(), vec![1e-3, 250e3]);
+        // ngspice's numparam resolves a parameter defined later and IF in a .param (TLC555: CGSON before COX, RDELLH)
+        let p = deck(".subckt P 1 2 3\n.param a={b*2}\n.param b=3\n.param c={IF((1>0) & (2<3), 4000, 5000)}\nR1 1 2 {a}\nR2 2 3 {c}\n.ends\n");
+        let np = translate(&p, "P", "opamp").unwrap();
+        assert_eq!(np.units.iter().map(|u| u.p["r"].as_f64().unwrap()).collect::<Vec<_>>(), vec![6.0, 4000.0]);
+    }
+
+    #[test]
+    fn a_four_terminal_transistor_drops_its_substrate_only_without_substrate_parameters() {
+        // LM555: Q1 N5 5 N7 1 NP, substrate on the GND pin, NP has no CJS: dropping the fourth node is exact
+        let d = deck(".subckt Q4 1 2 3\nQ1 1 2 3 0 QN\n.model QN NPN(IS=1e-15 BF=100)\n.ends\n");
+        let n = translate(&d, "Q4", "timer").unwrap();
+        let q = n.units.iter().find(|u| u.ty == "npn").unwrap();
+        assert_eq!((q.pins.clone(), q.p["bf"].as_f64()), (vec![0, 1, 2], Some(100.0)));
+        // a substrate capacitance makes the fourth node matter: refused, naming the card and the parameter
+        let c = deck(".subckt Q4 1 2 3\nQ1 1 2 3 0 QN\n.model QN NPN(IS=1e-15 CJS=1p)\n.ends\n");
+        let e = translate(&c, "Q4", "timer").unwrap_err();
+        assert!(e.contains("substrate node") && e.contains("CJS"), "{e}");
+        // an LPNP card (LM555's PN model)
+        let l = deck(".subckt L 1 2 3\nQ1 1 2 3 0 PN\n.model PN LPNP(BF=25 Cje=.3p Cjc=1.5p Rb=250)\n.ends\n");
+        let nl = translate(&l, "L", "timer").unwrap();
+        assert_eq!(nl.units[0].ty, "pnp");
+    }
+
+    #[test]
+    fn a_network_over_200_units_translates_and_is_timed_in_the_live_engine() {
+        // 210 resistors in series: more than the old 200-unit cap; `.title` inside the body is skipped
+        let mut s = String::from(".subckt BIG 1 2 3\n.title a big network\n");
+        let mut node = "1".to_string();
+        for k in 0..209 {
+            let next = format!("n{k}");
+            s.push_str(&format!("R{k} {node} {next} 1\n"));
+            node = next;
+        }
+        s.push_str(&format!("R209 {node} 3 1\nR210 2 0 1k\n.ends\n"));
+        let n = translate(&deck(&s), "BIG", "other").unwrap();
+        assert_eq!(n.units.len(), 211);
+        let names: Vec<String> = ["1", "2", "3"].iter().map(|x| x.to_string()).collect();
+        let live = live_cost(&n, &names).unwrap();
+        assert_eq!(live.ops, 2);
+        assert!(live.ms >= 0.0);
+    }
+
+    #[test]
+    fn mosfet_cards_map_through_map_model_and_keep_their_geometry() {
+        // a level-1 NMOS and a VDMOS card: the model through map_model, the instance geometry / multiplier on the part
+        let d = deck(
+            ".subckt MOS 1 2 3\nM1 1 2 3 3 NM W=10u L=1u AD=2p AS=3p M=2\nM2 1 2 3 0 VD W=20u L=2u\n\
+             .model NM NMOS(LEVEL=1 VTO=1.5 KP=2m LAMBDA=0.01)\n.model VD VDMOS(VTO=2 KP=10 RS=0.1 RD=0.1)\n.ends\n",
+        );
+        let n = translate(&d, "MOS", "other").unwrap();
+        let m: Vec<_> = n.units.iter().filter(|u| u.ty == "nmos").collect();
+        assert_eq!(m.len(), 2, "{:?}", n.units);
+        assert_eq!(
+            (m[0].variant.as_deref(), m[0].p["vto"].as_f64(), m[0].p["w"].as_f64(), m[0].p["l"].as_f64(), m[0].p["ad"].as_f64(), m[0].p["mult"].as_f64()),
+            (Some("4pin"), Some(1.5), Some(10e-6), Some(1e-6), Some(2e-12), Some(2.0))
+        );
+        assert_eq!(m[0].pins, vec![0, 1, 2, 2]);
+        assert_eq!((m[1].variant.as_deref(), m[1].p["vto"].as_f64(), m[1].p["w"].as_f64()), (Some("vdmos"), Some(2.0), Some(20e-6)));
+        assert_eq!(m[1].pins, vec![0, 1, 2, 3]);
+        // the ngspice text of the network: a .model card per MOSFET and the instance geometry on the M line
+        let sub = spice_subckt(&n, "x").join("\n");
+        for want in [".model mq0 nmos(", ".model mq1 vdmos(", "m0 p0 p1 p2 p2 mq0 l=1e-6 w=1e-5", "m=2"] {
+            assert!(sub.contains(want), "{want} in\n{sub}");
+        }
+        engine_smoke(&n, &["1".into(), "2".into(), "3".into()]).unwrap();
+        // a MOSFET model that maps to no live part is refused, with map_model's reason
+        let bad = deck(".subckt B 1 2 3\nM1 1 2 3 3 BS W=1u L=1u\n.model BS NMOS(LEVEL=54)\n.ends\n");
+        let e = translate(&bad, "B", "other").unwrap_err();
+        assert!(e.to_ascii_uppercase().contains("BS") && e.contains("LEVEL=54"), "{e}");
+    }
+
+    /// End to end through ngspice: a B-source multiplexer and an E-source amplifier become network records (the tests in
+    /// `equiv_multi.rs` / `seq.rs` whose fixtures expected the old fall-through see the mos, logic and sequential families
+    /// first now; a part no dedicated family fits goes to the network family).
+    #[test]
+    fn worker_fits_b_source_parts_and_an_e_source_amplifier_as_networks_through_ngspice() {
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-network-worker-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("n.lib");
+        std::fs::write(
+            &file,
+            "* network worker test models
+.SUBCKT MYAMP INP INN OUT VCC GND
+Rin INP GND 10Meg
+Rin2 INN GND 10Meg
+Iq VCC GND 2m
+E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
+.ENDS MYAMP
+.SUBCKT MYMUX A B S Y
+BY Y 0 V = V(S) > 2.5 ? V(B) : V(A)
+.ENDS MYMUX
+",
+        )
+        .unwrap();
+        let line_of = |name: &str| std::fs::read_to_string(&file).unwrap().lines().position(|l| l.to_ascii_uppercase().starts_with(&format!(".SUBCKT {name} "))).unwrap() + 1;
+        let mut w = crate::equiv::EquivWorker::new(vec![]);
+        let job = |name: &str| EquivJob { id: name.into(), mpn: name.into(), kind: "other".into(), path: file.clone(), line: line_of(name), native_only: false, mode: "multi".into() };
+        for (name, units) in [("MYAMP", 4usize), ("MYMUX", 1)] {
+            let o = w.run(&job(name));
+            assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "network"), "{name}: {} {}", o.reason, o.how);
+            assert_eq!(o.equiv.as_ref().unwrap()["units"].as_array().map(|u| u.len()), Some(units), "{name}: {:?}", o.equiv);
+            assert!(o.err < 0.01 && o.max < 0.02, "{name}: err {} max {} ({})", o.err, o.max, o.how);
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn worker_checks_a_time_function_on_a_transient_through_ngspice() {
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-network-tran-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.lib");
+        std::fs::write(&file, "* time function test\n.SUBCKT TP 1 2 3\nV1 1 0 PULSE(0 1 1u 1u 1u 5u 10u)\nR1 1 2 1k\nR2 2 3 1k\nC1 2 0 1n\nR3 3 0 10k\n.ENDS TP\n").unwrap();
+        let mut w = crate::equiv::EquivWorker::new(vec![]);
+        let job = EquivJob { id: "TP".into(), mpn: "TP".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: "multi".into() };
+        let o = w.run(&job);
+        assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "network"), "{} {}", o.reason, o.how);
+        assert!(o.how.contains("5 V transient"), "{}", o.how);
+        assert!(o.err < 0.01 && o.max < 0.02, "err {} max {} ({})", o.err, o.max, o.how);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn an_amplifier_of_sources_and_resistors_becomes_a_network_record() {
+        // the MYAMP fixture of the multi-pin worker test: an E-source amplifier with a current source and two inputs
+        let d = deck(".subckt MYAMP INP INN OUT VCC GND\nRin INP GND 10Meg\nRin2 INN GND 10Meg\nIq VCC GND 2m\nE1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}\n.ends\n");
+        let n = translate(&d, "MYAMP", "other").unwrap();
+        let names: Vec<String> = ["INP", "INN", "OUT", "VCC", "GND"].iter().map(|x| x.to_string()).collect();
+        assert_eq!(structure(&n, &names), "an active network, with 2 R, 1 I, 1 B");
+        assert_eq!(n.units.len(), 4);
+        // the differential E source is a behavioural voltage source of the two input voltages
+        let b = n.units.iter().find(|u| u.ty == "bsrc").unwrap();
+        assert_eq!((b.p["out"].as_str(), b.p["ns"].as_f64()), (Some("v"), Some(0.0)));
+        let e = b.p["expr"].as_str().unwrap();
+        assert!(e.contains("1e3") && e.contains("v(2,3)") && e.contains("v(4,3)"), "{e}");
+        engine_smoke(&n, &names).unwrap();
+    }
+
+    #[test]
+    fn pspice_global_nodes_inside_a_model_are_shared_internal_nodes() {
+        // $G_INTGND / $G_INTVCC (PSpice global nodes of a vendor model) are one node of the flattened network
+        let d = deck(".subckt G 1 2 3\nR1 1 $G_MID 1k\nR2 $G_MID 3 1k\nR3 2 0 1k\nE1 $G_MID 0 1 2 2\n.ends\n");
+        let n = translate(&d, "G", "opamp").unwrap();
+        let r1 = n.units.iter().find(|u| u.p["r"].as_f64() == Some(1000.0)).unwrap();
+        let r2 = n.units.iter().filter(|u| u.ty == "res").nth(1).unwrap();
+        // R1's second node is the shared node; R2's first node is the same internal node
+        assert_eq!(r1.pins[1], r2.pins[0]);
+        assert!(r1.pins[1] >= 3, "{:?}", r1.pins);
+        engine_smoke(&n, &["1".into(), "2".into(), "3".into()]).unwrap();
+    }
+
+    #[test]
+    fn a_two_pin_network_with_an_nc_pin_moves_onto_the_two_signal_pins() {
+        let d = deck(".subckt D A NC K\nR1 A K 10\nC1 A K 1n\n.ends\n");
+        let pins = vec!["A".to_string(), "NC".to_string(), "K".to_string()];
+        let n = translate(&d, "D", "other").unwrap();
+        assert_eq!((n.npins, n.units.len()), (3, 2));
+        assert_eq!(structure(&n, &pins), "a passive network, with 1 R, 1 C");
+        let o = EquivOut { equiv: Some(equiv_value(&n)), ..Default::default() };
+        let r = two_pin_record(o, &pins).unwrap();
+        let units = r.equiv.unwrap()["units"].as_array().unwrap().clone();
+        for u in &units {
+            assert_eq!(u["pins"].as_array().unwrap().iter().map(|p| p.as_u64().unwrap()).collect::<Vec<_>>(), vec![0, 1]);
+        }
+        // a network that connects the N.C. pin cannot be placed on a two-pin part
+        let d2 = deck(".subckt D A NC K\nR1 A NC 10\nR2 NC K 10\n.ends\n");
+        let n2 = translate(&d2, "D", "other").unwrap();
+        assert!(two_pin_record(EquivOut { equiv: Some(equiv_value(&n2)), ..Default::default() }, &pins).is_none());
     }
 }

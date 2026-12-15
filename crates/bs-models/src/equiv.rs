@@ -820,12 +820,33 @@ pub struct EquivOut {
     pub reason: String,
     #[serde(default)]
     pub ms: u64,
+    /// Error limit the family keeps `err` within (`err <= limit`; a table fit that must match exactly has 0, and so
+    /// has a record with no numeric limit).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub limit: f64,
+    /// The fit is a real candidate but misses its limit: the automatic run keeps the best of these and flags it;
+    /// `models equiv` ignores it and tries the next family.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub over_limit: bool,
+    /// A stand-in built from datasheet values for a Cadence-encrypted model (its vendor file was never opened): the
+    /// coverage report counts it as live and flags it "built from datasheet"; only an encrypted model without such a
+    /// record is counted `encrypted`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub built_from_datasheet: bool,
+    /// The live class when it differs from the class the record type gives (a nominal cap / ind built from the maker's
+    /// part-number code is `functional`). Used by the coverage report and the automatic run when set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
     #[serde(default)]
     pub dead: bool,
     /// No worker ran the job (none could start, or it exited before taking the job): the result says nothing about the
     /// entry. It never replaces a stored result and is not stored (the next run tries again).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_verdict: bool,
+}
+
+fn is_zero_f64(x: &f64) -> bool {
+    *x == 0.0
 }
 
 impl EquivOut {
@@ -852,13 +873,29 @@ impl EquivOut {
             err: sig(f.err),
             max: sig(f.max),
             band: (sig(f.band.0), sig(f.band.1)),
+            // the limit each two-terminal family keeps its fit within (a fit beyond it is never returned)
+            limit: match f.ty {
+                "mov" => MAX_V_ERR,
+                "diode" => MAX_I_ERR,
+                _ => MAX_Z_RMS,
+            },
             how: f.how,
             ..Default::default()
         }
     }
     /// The record stored in `model-equiv/<kind>.json`.
     pub fn record(&self) -> Value {
-        json!({ "equiv": self.equiv, "err": self.err, "max": self.max, "band": [self.band.0, self.band.1], "how": self.how })
+        let mut v = json!({ "equiv": self.equiv, "err": self.err, "max": self.max, "band": [self.band.0, self.band.1], "how": self.how });
+        if self.limit > 0.0 {
+            v["limit"] = json!(self.limit);
+        }
+        if self.built_from_datasheet {
+            v["built_from_datasheet"] = json!(true);
+        }
+        if let Some(c) = &self.class {
+            v["class"] = json!(c);
+        }
+        v
     }
 }
 
@@ -872,6 +909,24 @@ fn with_signal_pins(mut o: EquivOut, sig: &[usize], n: usize) -> EquivOut {
         e.insert("pins".into(), json!(own.iter().map(|&i| sig[i]).collect::<Vec<_>>()));
     }
     o
+}
+
+/// A deck with PSpice tri-state primitives (`U1 BUF3A(4) ...`, `INV3`, `AO3`). ngspice's own emulation of them in `ltpsa`
+/// mode ignores the enable (74AC125: the output stays driven and its truth table reads B0 instead of high impedance),
+/// while the converter's XSPICE primitives follow it. The live-view benches run only the converted text for such a deck
+/// when it converts cleanly. Every other digital deck keeps the raw text first: the flip-flop and counter benches read
+/// the raw text of parts whose converted text they cannot follow (74F193, 74HC597).
+fn tristate_deck(deck: &Deck) -> bool {
+    deck.lines.iter().any(|l| {
+        let mut t = l.split(|c: char| c.is_whitespace() || c == '(').filter(|x| !x.is_empty());
+        let (Some(name), Some(kind)) = (t.next(), t.next()) else { return false };
+        if !name.starts_with(['u', 'U']) {
+            return false;
+        }
+        let k = kind.to_ascii_lowercase();
+        let k = k.strip_suffix('a').unwrap_or(&k);
+        matches!(k, "buf3" | "inv3" | "and3" | "nand3" | "or3" | "nor3" | "xor3" | "nxor3" | "ao3" | "oa3" | "aoi3" | "oai3")
+    })
 }
 
 // ------------------------------------------------------------------------------------------------------ worker (ngspice)
@@ -1117,10 +1172,12 @@ impl EquivWorker {
         let dialect = lib.files[fid].features.dialect().to_string();
         let conv = convert(lib, &deck, &dialect);
         let mut modes: Vec<Mode> = vec![];
-        if !job.native_only && conv.required().is_none() {
+        // a deck with tri-state primitives runs its converted text only: ngspice's own PSpice emulation ignores the enable
+        let native = conv.unsupported().is_none();
+        if !job.native_only && conv.required().is_none() && !(tristate_deck(&deck) && native) {
             modes.push(Mode::Ltpsa);
         }
-        if conv.unsupported().is_none() {
+        if native {
             modes.push(Mode::Native);
         }
         if modes.is_empty() {
@@ -1134,12 +1191,26 @@ impl EquivWorker {
             };
             let r = if job.mode.is_empty() {
                 let xnodes = (0..pins.len()).map(|i| if i == sig[0] { "a".to_string() } else if i == sig[1] { "0".to_string() } else { format!("nc{i}") }).collect();
-                let mut rig = Rig { deck: d, mode, model, timeout: self.timeout, dead: false, series: false, xnodes };
-                let r = measure(job, &mut rig).map(|o| with_signal_pins(o, &sig, pins.len()));
+                let mut rig = Rig { deck: d, mode, model: model.clone(), timeout: self.timeout, dead: false, series: false, xnodes };
+                let mut r = measure(job, &mut rig).map(|o| with_signal_pins(o, &sig, pins.len()));
                 self.dead |= rig.dead;
+                // a two-terminal part the passive / diode fits rejected: the vendor's own network of engine primitives
+                // (a valve, a behavioural two-terminal, an RC network): `equiv_multi/network.rs`
+                if r.as_ref().is_ok_and(|o| o.status != "fit") && !self.dead {
+                    let mut why2 = None;
+                    match crate::equiv_multi::network::try_two_terminal(job, d, mode, &model, self.timeout, &mut self.dead, &mut why2) {
+                        Ok(Some(o)) => r = Ok(o),
+                        Ok(None) => {
+                            if let (Ok(o), Some(w)) = (r.as_mut(), why2) {
+                                o.reason = format!("{}; {w}", o.reason);
+                            }
+                        }
+                        Err(_) => {}
+                    }
+                }
                 r
             } else {
-                let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model, nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![] };
+                let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model: model.clone(), nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![] };
                 let r = crate::equiv_multi::measure(job, &mut rig, &pins);
                 self.dead |= rig.dead;
                 r
@@ -1147,6 +1218,14 @@ impl EquivWorker {
             match r {
                 Ok(o) => return o,
                 Err(f) => {
+                    // a two-terminal part whose first bench failed: the network family can still run it as the vendor's
+                    // own network (a model the passive probe cannot even bias, e.g. one with a series source)
+                    if job.mode.is_empty() && !self.dead {
+                        let mut why2 = None;
+                        if let Ok(Some(o)) = crate::equiv_multi::network::try_two_terminal(job, d, mode, &model, self.timeout, &mut self.dead, &mut why2) {
+                            return o;
+                        }
+                    }
                     why = format!("{} ({:?}): {}", f.kind, mode, f.message);
                     if self.dead {
                         break;
@@ -1329,6 +1408,149 @@ fn iv_curve(rig: &mut Rig) -> Result<Iv, NgFail> {
         }
     }
     Ok(out)
+}
+
+/// What measuring one multi-pin job through the family registry gave: the fit within its limit, the fits that missed
+/// their limit (kept for the automatic run), the generic N-port fallback when no family fit, and the reasons.
+/// Used by `bspice models generic`; `models equiv` keeps its own driver (`measure`).
+#[derive(Clone, Debug, Default)]
+pub struct MultiRun {
+    /// The first fit within its limit.
+    pub chosen: Option<EquivOut>,
+    /// Fits that are real candidates but miss their limit, in family order.
+    pub over: Vec<EquivOut>,
+    /// The generic N-port (placeholder) record when no family fit within its limit and the N-port ran.
+    pub nport: Option<EquivOut>,
+    /// The last reason a family or the N-port gave.
+    pub why: Option<String>,
+    /// Set when neither a family nor the N-port could run: the rejection record (reason class `no-run` and the message).
+    pub rejected: Option<EquivOut>,
+    pub dead: bool,
+}
+
+impl EquivWorker {
+    /// Measure one multi-pin job through the family registry, keeping the over-limit candidates (`models generic`).
+    /// The job's `mode` is `multi` (or `nport` for the N-port-only retry); `native_only` runs the converted text only.
+    pub fn run_multi(&mut self, job: &EquivJob) -> MultiRun {
+        let path = job.path.clone();
+        if !path.is_file() {
+            let mut r = MultiRun::default();
+            r.rejected = Some(EquivOut::rejected(job, "no-file", format!("{} does not exist", path.display())));
+            r.dead = self.dead;
+            return r;
+        }
+        let (p, mut lib) = match self.lib.take() {
+            Some((p, l)) if p == path => (p, l),
+            _ => {
+                let mut l = Library::with_search(self.search.clone());
+                l.load_file(&path);
+                (path.clone(), l)
+            }
+        };
+        let mut r = self.run_multi_lib(job, &mut lib, &path);
+        self.lib = Some((p, lib));
+        r.dead = self.dead;
+        r
+    }
+
+    fn run_multi_lib(&mut self, job: &EquivJob, lib: &mut Library, path: &PathBuf) -> MultiRun {
+        let mut out = MultiRun::default();
+        let Some(fid) = lib.file_index(path).or(if lib.files.is_empty() { None } else { Some(0) }) else {
+            out.rejected = Some(EquivOut::rejected(job, "no-file", "cannot read the model file"));
+            return out;
+        };
+        if lib.files[fid].encrypted.is_some() {
+            out.rejected = Some(EquivOut::rejected(job, "encrypted", "the vendor file is encrypted"));
+            return out;
+        }
+        let def = lib.at_line(fid, job.line).or_else(|| lib.find_subckt(&job.mpn, Some(fid)).map(DefRef::Subckt));
+        let Some(DefRef::Subckt(si)) = def else {
+            out.rejected = Some(EquivOut::rejected(job, "no-def", format!("no .subckt {} at line {}", job.mpn, job.line)));
+            return out;
+        };
+        let (name, pins) = (lib.subckts[si].name.clone(), lib.subckts[si].pins.clone());
+        if !(3..=64).contains(&pins.len()) {
+            out.rejected = Some(EquivOut::rejected(job, "pin-count", format!("{} has {} pins (3 to 64 are handled)", name, pins.len())));
+            return out;
+        }
+        let deck = crate::deck::closure_full(lib, DefRef::Subckt(si));
+        let lib: &Library = lib;
+        if deck.encrypted.is_some() {
+            out.rejected = Some(EquivOut::rejected(job, "encrypted", "the model body is encrypted"));
+            return out;
+        }
+        if let Some((m, _, _)) = deck.missing.first() {
+            out.rejected = Some(EquivOut::rejected(job, "missing", format!("`{m}` is used but defined nowhere")));
+            return out;
+        }
+        let dialect = lib.files[fid].features.dialect().to_string();
+        let conv = convert(lib, &deck, &dialect);
+        let mut modes: Vec<Mode> = vec![];
+        // a deck with tri-state primitives runs its converted text only: ngspice's own PSpice emulation ignores the enable
+        let native = conv.unsupported().is_none();
+        if !job.native_only && conv.required().is_none() && !(tristate_deck(&deck) && native) {
+            modes.push(Mode::Ltpsa);
+        }
+        if native {
+            modes.push(Mode::Native);
+        }
+        if modes.is_empty() {
+            out.rejected = Some(EquivOut::rejected(job, "no-run", "neither the raw text nor the converted deck is usable"));
+            return out;
+        }
+        let mut why = String::new();
+        for mode in modes {
+            let (d, model) = match mode {
+                Mode::Ltpsa => (&deck, name.clone()),
+                Mode::Native => (&conv.deck, conv.native_name(&name).to_string()),
+            };
+            let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model, nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![] };
+            // `mode: "nport"` is the N-port-only retry: no family is tried, the generic loading record is measured
+            let trial = if job.mode == "nport" {
+                Ok(crate::equiv_multi::FamilyTrial::default())
+            } else {
+                crate::equiv_multi::try_families(job, &mut rig, &pins)
+            };
+            self.dead |= rig.dead;
+            match trial {
+                Ok(t) => {
+                    if let Some(o) = t.chosen {
+                        out.chosen = Some(o);
+                        out.over = t.over;
+                        out.why = t.why;
+                        return out;
+                    }
+                    // the generic N-port is the fallback of every family
+                    match crate::equiv_multi::nport_fallback(job, &mut rig, &pins, t.why.clone()) {
+                        Ok(o) => {
+                            out.nport = Some(o);
+                            out.over = t.over;
+                            out.why = t.why;
+                            return out;
+                        }
+                        Err(f) => {
+                            if out.over.is_empty() {
+                                out.over = t.over;
+                                out.why = t.why;
+                            }
+                            why = format!("{} ({:?}): {}", f.kind, mode, f.message);
+                            if self.dead {
+                                break;
+                            }
+                        }
+                    }
+                }
+                Err(f) => {
+                    why = format!("{} ({:?}): {}", f.kind, mode, f.message);
+                    if self.dead {
+                        break;
+                    }
+                }
+            }
+        }
+        out.rejected = Some(EquivOut::rejected(job, "no-run", why));
+        out
+    }
 }
 
 pub fn worker_main(search: Vec<PathBuf>) -> i32 {
@@ -1871,6 +2093,17 @@ pub fn worker_cmd() -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_tri_state_primitives_make_a_deck_run_converted_only() {
+        let deck = |l: &str| Deck { lines: vec![".SUBCKT X A Y".into(), l.into(), ".ENDS".into()], ..Default::default() };
+        for l in ["U1 BUF3A(4) DPWR DGND A G Y T IO", "Uq inv3 DPWR DGND A G Y T IO", "U2 AO3(2,2) DPWR DGND A B C D G Y T IO"] {
+            assert!(tristate_deck(&deck(l)), "{l}");
+        }
+        for l in ["U1 JKFF(4) DPWR DGND A Y T IO", "U1 NAND(3) DPWR DGND A B C Y T IO", "U1 AO(2,3) DPWR DGND A Y T IO", "R1 BUF3 Y 1k", "A1 A 0 0 0 0 0 Y 0 BUF"] {
+            assert!(!tristate_deck(&deck(l)), "{l}");
+        }
+    }
 
     #[test]
     fn a_multi_pin_job_that_killed_ngspice_goes_again_as_the_nport() {

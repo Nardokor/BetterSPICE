@@ -241,10 +241,21 @@ pub fn measure_igbt(rig: &mut PinRig, names: &[String]) -> Result<Result<([usize
     Ok(Ok((o, data)))
 }
 
+/// The reason an IGBT fit is over its limit (None when it is within it).
+pub fn igbt_fit_problem(f: &IgbtFit) -> Option<String> {
+    (f.rms > MAX_IGBT_RMS).then(|| format!("igbt-no-fit: the best engine IGBT is off by {:.2} (RMS of ln Ic) over the transfer and output curves (limit {MAX_IGBT_RMS})", f.rms))
+}
+
 pub fn igbt_record(job: &EquivJob, order: [usize; 3], f: &IgbtFit, d: &IgbtData) -> Result<EquivOut, String> {
-    if f.rms > MAX_IGBT_RMS {
-        return Err(format!("igbt-no-fit: the best engine IGBT is off by {:.2} (RMS of ln Ic) over the transfer and output curves (limit {MAX_IGBT_RMS})", f.rms));
+    match igbt_fit_problem(f) {
+        Some(m) => Err(m),
+        None => Ok(igbt_record_any(job, order, f, d)),
     }
+}
+
+/// The record for a measured and fitted IGBT even when it misses its limit: `limit` is set and `over_limit` says so,
+/// so the automatic run can keep the best candidate and `models equiv` can refuse it as before.
+pub fn igbt_record_any(job: &EquivJob, order: [usize; 3], f: &IgbtFit, d: &IgbtData) -> EquivOut {
     let mut p: BTreeMap<String, f64> = BTreeMap::new();
     p.insert("vth".into(), sig(f.vth));
     p.insert("kp".into(), sig(f.kp));
@@ -259,7 +270,7 @@ pub fn igbt_record(job: &EquivJob, order: [usize; 3], f: &IgbtFit, d: &IgbtData)
         f.worst,
         eng(ic_at(&d.transfer, 15.0))
     );
-    Ok(EquivOut {
+    EquivOut {
         id: job.id.clone(),
         mpn: job.mpn.clone(),
         kind: job.kind.clone(),
@@ -269,9 +280,11 @@ pub fn igbt_record(job: &EquivJob, order: [usize; 3], f: &IgbtFit, d: &IgbtData)
         err: sig(f.rms),
         max: sig(f.worst),
         band: (0.0, 0.0),
+        limit: MAX_IGBT_RMS,
+        over_limit: f.rms > MAX_IGBT_RMS,
         how,
         ..Default::default()
-    })
+    }
 }
 
 #[cfg(test)]

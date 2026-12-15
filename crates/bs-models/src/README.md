@@ -15,9 +15,10 @@ The modules of the `bs-models` library. `lib.rs` lists them. The flow for one ca
 | `dbench.rs` | Digital benches for logic parts and timers. |
 | `deck.rs` | Extracts one model or subcircuit and everything it needs into a self-contained deck. |
 | `digital.rs` | Converts PSpice U-devices and LTspice digital A-devices to XSPICE and behavioural equivalents. |
-| `equiv.rs` | Fits live-view equivalents for two-terminal vendor subcircuits (`bspice models equiv`). |
-| `equiv_multi.rs` | Fits live-view equivalents for multi-pin vendor subcircuits: MOSFETs first, then the families in `equiv_multi/`. |
+| `equiv.rs` | Fits live-view equivalents for two-terminal vendor subcircuits (`bspice models equiv`), and measures multi-pin jobs through the family registry for the automatic run (`EquivWorker::run_multi`). |
+| `equiv_multi.rs` | The family registry and bench rig for multi-pin vendor subcircuits: `families()` (the ordered list), `try_families()`, `measure()` (first family within its limit, else the generic N-port), and the pins, error and record helpers. The families are in `equiv_multi/`. |
 | `expr.rs` | Rewrites expressions between dialects and evaluates constant or rational-in-s expressions. |
+| `generic.rs` | One automatic live-view run (`bspice models generic`): every model through the params benches, the two-terminal equivalents and the multi-pin families in order; keeps the best template and flags it when it is over its limit, retries a crash, hang or job no worker took with longer limits and the repair rules, streams one record per model, resumes by content hash and starts no job under 6 GB free RAM. |
 | `ic.rs` | Subcircuit benches (op-amp, comparator, regulator, reference), pin-role inference and the behavioural macromodel fit. |
 | `info.rs` | Key figures of a vendor model for `bspice models info`, the `model_info` tool and the app. |
 | `lib.rs` | Crate root: module list and re-exports. |
@@ -43,5 +44,5 @@ The modules of the `bs-models` library. `lib.rs` lists them. The flow for one ca
 
 | Folder | What it holds |
 |---|---|
-| `equiv_multi/` | The per-family fitters for multi-pin equivalents: combinational, IGBT, network, counters and registers, sequential. |
+| `equiv_multi/` | The per-family fitters for multi-pin equivalents behind the `Family` interface: built-in families (`builtin.rs`), combinational, IGBT, network, counters and registers, sequential, and one file per new family. |
 | `ic/` | Extra benches for subcircuits filed as op-amps. |

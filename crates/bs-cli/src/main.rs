@@ -225,7 +225,7 @@ fn known_options(cmd: &str, a: &Args) -> Option<&'static [&'static str]> {
         "export-easyeda" => &["out", "o"],
         "export-kicad" => &["out", "o"],
         "import" => &["schematic", "s", "out", "o", "report", "r", "no-supplies", "flat", "quiet", "q"],
-        "models" => &["kind", "k", "limit", "n", "jobs", "j", "force", "retry-broken", "mpn", "only", "catalog", "timeout", "json", "models-only", "changed", "stamp-fp", "progress", "out", "o", "show", "ids", "md", "retry-encrypted", "pspice-only", "pspice-jobs", "pspice-chunk", "pspice-quick", "pspice-upgrade", "family", "cache", "lines", "merge", "model", "name", "place", "at", "id", "save", "replace", "quiet", "q"],
+        "models" => &["kind", "k", "limit", "n", "jobs", "j", "force", "retry-broken", "mpn", "only", "catalog", "timeout", "json", "all", "resume", "job-timeout", "min-free-gb", "models-only", "changed", "stamp-fp", "progress", "out", "o", "show", "ids", "md", "retry-encrypted", "pspice-only", "pspice-jobs", "pspice-chunk", "pspice-quick", "pspice-upgrade", "family", "cache", "lines", "merge", "model", "name", "place", "at", "id", "save", "replace", "quiet", "q"],
         "serve" => &["port", "p"],
         _ => return None,
     })

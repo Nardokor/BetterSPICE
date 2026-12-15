@@ -1067,6 +1067,7 @@ BY Y 0 V = V(S) > 2.5 ? V(B) : V(A)
         let o = w.run(&job("MYDFF"));
         assert!(o.family == "dff" || (o.family == "seq" && o.equiv.as_ref().unwrap()["variant"].as_str().is_some_and(|v| v.starts_with("ff_d"))), "{} {}", o.family, o.how);
         let o = w.run(&job("MYMUX"));
-        assert_eq!(o.family, "nport", "{}", o.how);
+        // a multiplexer is not a register: the vendor network runs it when its elements translate, else the N-port
+        assert!(matches!(o.family.as_str(), "network" | "nport"), "{} {}", o.family, o.how);
     }
 }

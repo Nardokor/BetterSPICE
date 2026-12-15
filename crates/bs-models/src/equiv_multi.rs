@@ -494,14 +494,28 @@ pub fn measure_mos(rig: &mut PinRig, thermal: bool) -> Result<MosData, NgFail> {
     Ok(data)
 }
 
-/// The record for a measured and fitted MOSFET, or the reason there is none.
-pub fn mos_record(job: &EquivJob, d: &MosData, f: &MosFit, pins: [usize; 3]) -> Result<EquivOut, String> {
+/// The reason a MOSFET fit is over its limits (None when it is within them).
+pub fn mos_fit_problem(f: &MosFit) -> Option<String> {
     if f.rms > MAX_MOS_RMS {
-        return Err(format!("mos-no-fit: the best level-1 MOSFET is off by {:.0} % RMS in drain current (limit {:.0} %)", f.rms * 100.0, MAX_MOS_RMS * 100.0));
+        return Some(format!("mos-no-fit: the best level-1 MOSFET is off by {:.0} % RMS in drain current (limit {:.0} %)", f.rms * 100.0, MAX_MOS_RMS * 100.0));
     }
     if f.rds_err > MAX_RDS_ERR {
-        return Err(format!("mos-no-fit: the on-resistance of the best fit is off by {:.0} % (limit {:.0} %)", f.rds_err * 100.0, MAX_RDS_ERR * 100.0));
+        return Some(format!("mos-no-fit: the on-resistance of the best fit is off by {:.0} % (limit {:.0} %)", f.rds_err * 100.0, MAX_RDS_ERR * 100.0));
     }
+    None
+}
+
+/// The record for a measured and fitted MOSFET, or the reason there is none (over the limit is refused here).
+pub fn mos_record(job: &EquivJob, d: &MosData, f: &MosFit, pins: [usize; 3]) -> Result<EquivOut, String> {
+    match mos_fit_problem(f) {
+        Some(m) => Err(m),
+        None => Ok(mos_record_any(job, d, f, pins)),
+    }
+}
+
+/// The record for a measured and fitted MOSFET even when it misses its limit: `limit` is set and `over_limit` says
+/// so, so the automatic run can keep the best candidate and `models equiv` can refuse it as before.
+pub fn mos_record_any(job: &EquivJob, d: &MosData, f: &MosFit, pins: [usize; 3]) -> EquivOut {
     let cgd = d.crss.max(0.0);
     let cgs = (d.ciss - d.crss).max(0.0);
     let cbd = (d.coss - d.crss).max(0.0);
@@ -535,7 +549,8 @@ pub fn mos_record(job: &EquivJob, d: &MosData, f: &MosFit, pins: [usize; 3]) -> 
         };
     }
     let rds = f.rds_vendor;
-    let how = format!(
+    let over = mos_fit_problem(f);
+    let mut how = format!(
         "{}-channel power MOSFET: VTO {:.2} V, KP {} A/V², RD {}Ω, lambda {:.4}, Cgs {}F, Cgd {}F, Cds {}F at {:.0} V. {}. Level-1 curves within {:.0} % of the vendor Id(Vgs) and Id(Vds) (RMS), Rds(on) {}Ω vs vendor {}Ω at Vgs {:.1} V",
         if d.pchannel { "p" } else { "n" },
         sign * f.vto,
@@ -552,12 +567,15 @@ pub fn mos_record(job: &EquivJob, d: &MosData, f: &MosFit, pins: [usize; 3]) -> 
         eng(rds),
         f.vgs_on
     );
+    if let Some(m) = &over {
+        how = format!("{how}. Over the limit: {m}");
+    }
     let mut equiv = Map::new();
     equiv.insert("type".into(), json!(if d.pchannel { "pmos" } else { "nmos" }));
     equiv.insert("variant".into(), json!("power"));
     equiv.insert("p".into(), json!(p));
     equiv.insert("pins".into(), json!(pins));
-    Ok(EquivOut {
+    EquivOut {
         id: job.id.clone(),
         mpn: job.mpn.clone(),
         kind: job.kind.clone(),
@@ -567,9 +585,11 @@ pub fn mos_record(job: &EquivJob, d: &MosData, f: &MosFit, pins: [usize; 3]) -> 
         err: sig(f.rms),
         max: sig(f.worst),
         band: (0.0, 0.0),
+        limit: MAX_MOS_RMS,
+        over_limit: over.is_some(),
         how,
         ..Default::default()
-    })
+    }
 }
 
 // ------------------------------------------------------------------------------------------------------ logic
@@ -1817,11 +1837,15 @@ pub fn measure_nport(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Resu
     })
 }
 
+mod builtin;
 mod comb;
+mod family;
 mod igbt;
 pub mod network;
 mod reg;
 mod seq;
+
+pub use family::{within, DatasheetFamily, Family};
 
 // ------------------------------------------------------------------------------------------------------ entry
 
@@ -1906,184 +1930,156 @@ pub fn classify(mpn: &str, pins: &[String]) -> &'static str {
     }
 }
 
-/// Measure one multi-pin subcircuit in `rig` (the rig's nodes are one per pin; they are set here).
-pub fn measure(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<EquivOut, NgFail> {
-    let mode = if job.mode == "multi" { classify(&job.mpn, names) } else { job.mode.as_str() };
+/// Every live-view family, in the order they are tried for one model: the family the pin names and part number name
+/// (`classify`), then the vendor network for every model whose elements translate (the old placeholders), then
+/// the IGBT and measured truth-table families, then the generic N-port fallback (`measure`).
+///
+/// The dedicated blocks win their own domain (a power MOSFET keeps its fitting, a gate / flip-flop / counter keeps
+/// its block with its measured timing); the vendor network runs for every kind that no template fitted, before the
+/// IGBT and truth-table families and the N-port placeholder. New families are added in the
+/// list before the network when their item owns its cohort (op-amps, regulators), or after it when they are
+/// fallbacks.
+///
+/// A new family is one line in this list: `&<file>::<Name>Family,` (its own file under `equiv_multi/`).
+pub fn families() -> &'static [&'static dyn Family] {
+    static FAMILIES: &[&dyn Family] = &[
+        &builtin::MosFamily,
+        &builtin::LogicFamily,
+        &builtin::WideFamily,
+        &builtin::DffFamily,
+        &builtin::SeqFamily,
+        &builtin::CounterFamily,
+        &builtin::RegFamily,
+        &builtin::TriFamily,
+        &builtin::NetworkFamily,
+        &builtin::IgbtFamily,
+        &builtin::CombFamily,
+    ];
+    FAMILIES
+}
+
+/// What trying the families on one model gave: the first fit within its limit (if any), the fits that missed their
+/// limit (kept as candidates for `models generic`), and the last reason a family gave for not fitting.
+#[derive(Clone, Debug, Default)]
+pub struct FamilyTrial {
+    pub chosen: Option<EquivOut>,
+    pub over: Vec<EquivOut>,
+    pub why: Option<String>,
+}
+
+/// Try each family in [`families`] that applies to the part, in order; stop at the first fit within its limit.
+/// A fit over its limit is kept in `over` and the next family is tried. `Err` is an ngspice failure that ends the part.
+pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
     let mut why: Option<String> = None;
-    // a network of the engine's own primitives (dual diodes, bridges, diode and ESD arrays): the vendor's own network, checked
-    // against the vendor model in ngspice (`network.rs`)
-    if let Some(o) = network::try_network(job, rig, names, &mut why)? {
-        return Ok(o);
-    }
-    if mode == "mos" {
-        if let Some((nodes, d, g, s, thermal)) = mos_nodes(names) {
-            rig.nodes = nodes;
-            match measure_mos(rig, thermal) {
-                Ok(data) => match fit_mos(&data.curves) {
-                    Some(f) => match mos_record(job, &data, &f, [d, g, s]) {
-                        Ok(o) => return Ok(o),
-                        Err(m) => why = Some(m),
-                    },
-                    None => why = Some("mos-no-fit: no level-1 fit could be started from the measured curves".into()),
-                },
-                Err(f) => {
-                    if f.fatal || rig.dead {
-                        return Err(f);
-                    }
-                    why = Some(format!("mos-run: {}", f.message.chars().take(160).collect::<String>()));
-                }
-            }
-        } else {
-            why = Some("mos-pins: the pins are not a drain, a gate and a source".into());
+    let mut over: Vec<EquivOut> = vec![];
+    for f in families() {
+        if !f.applies(job, names) {
+            continue;
         }
-    } else if mode == "logic" {
-        if let Some(g) = gate_of(&job.mpn, names) {
-            let pins = gate_pins(names, g.inputs).unwrap();
-            rig.nodes = vec!["0".into(); names.len()];
-            match measure_gate(rig, names, &g, &pins) {
-                Ok((ok, rows)) if ok == rows => {
-                    let tpd = measure_tpd(rig, names, &g, &pins);
-                    return Ok(gate_record(job, &g, &pins, tpd));
-                }
-                Ok((ok, rows)) => why = Some(format!("logic-mismatch: the vendor model gives the {} truth table in {ok} of {rows} rows", g.kind)),
-                Err(f) => {
-                    if f.fatal || rig.dead {
-                        return Err(f);
-                    }
-                    why = Some(format!("logic-run: {}", f.message.chars().take(160).collect::<String>()));
-                }
-            }
-        }
-    } else if mode == "wide" || mode == "dff" || mode == "seq" || mode == "counter" || mode == "reg" || mode == "tri" {
-        let (fam, vdd) = logic_family(&job.mpn);
-        let fail = |f: NgFail, rig: &PinRig| -> Option<NgFail> { (f.fatal || rig.dead).then_some(f) };
-        match mode {
-            "wide" => {
-                if let Some(w) = wide_pins(names) {
-                    rig.nodes = vec!["0".into(); names.len()];
-                    match measure_wide(rig, names, &w, vdd) {
-                        Ok(Ok((kind, od))) => {
-                            let tpd = measure_tpd_wide(rig, names, &w, kind, vdd, od);
-                            return Ok(wide_record(job, &w, kind, vdd, fam, tpd, od));
-                        }
-                        Ok(Err(m)) => why = Some(format!("wide-mismatch: {m}")),
-                        Err(f) => match fail(f.clone(), rig) {
-                            Some(f) => return Err(f),
-                            None => why = Some(format!("wide-run: {}", f.message.chars().take(160).collect::<String>())),
-                        },
-                    }
-                }
-            }
-            "dff" => {
-                if let Some(f) = ff_pins(names) {
-                    rig.nodes = vec!["0".into(); names.len()];
-                    match measure_dff(rig, names, &f, vdd) {
-                        Ok(Ok(c)) => return Ok(dff_record(job, &f, &c, names, vdd)),
-                        Ok(Err(m)) => why = Some(format!("dff-mismatch: {m}")),
-                        Err(e) => match fail(e.clone(), rig) {
-                            Some(e) => return Err(e),
-                            None => why = Some(format!("dff-run: {}", e.message.chars().take(160).collect::<String>())),
-                        },
-                    }
-                }
-                // a flip-flop the plain bench refuses (set / reset pins of the other polarity, enables): the sequential bench
-                if let Some(o) = try_seq(job, rig, names, vdd, fam, &mut why)? {
-                    return Ok(o);
-                }
-            }
-            "seq" => {
-                if let Some(o) = try_seq(job, rig, names, vdd, fam, &mut why)? {
-                    return Ok(o);
-                }
-                // a shift register with a JK first stage (195 / 199) reads as a JK flip-flop first: the register bench has the last word
-                if !reg::reg_pins(names).is_empty() {
-                    if let Some(o) = try_reg(job, rig, names, vdd, fam, &mut why)? {
-                        return Ok(o);
-                    }
-                }
-            }
-            "tri" => {
-                if let Some(t) = tri_pins(names) {
-                    rig.nodes = vec!["0".into(); names.len()];
-                    match measure_tri(rig, names, &t, vdd) {
-                        Ok(Ok(inv)) => return Ok(tri_record(job, &t, inv, vdd, fam)),
-                        Ok(Err(m)) => why = Some(format!("tri-mismatch: {m}")),
-                        Err(e) => match fail(e.clone(), rig) {
-                            Some(e) => return Err(e),
-                            None => why = Some(format!("tri-run: {}", e.message.chars().take(160).collect::<String>())),
-                        },
-                    }
-                }
-            }
-            _ => {
-                if let Some(c) = cnt_pins(names) {
-                    rig.nodes = vec!["0".into(); names.len()];
-                    match measure_counter(rig, names, &c, vdd) {
-                        Ok(Ok(k)) => return Ok(counter_record(job, &c, &k, names, vdd)),
-                        Ok(Err(m)) => why = Some(format!("counter-mismatch: {m}")),
-                        Err(e) => match fail(e.clone(), rig) {
-                            Some(e) => return Err(e),
-                            None => why = Some(format!("counter-run: {}", e.message.chars().take(160).collect::<String>())),
-                        },
-                    }
-                }
-                // decade, up / down, dual-clock, falling-edge counters and shift registers: the engine's `cnt<N>` / `sr<N>` units
-                if let Some(o) = try_reg(job, rig, names, vdd, fam, &mut why)? {
-                    return Ok(o);
-                }
-            }
+        match f.fit(job, rig, names, &mut why)? {
+            Some(o) if within(&o) => return Ok(FamilyTrial { chosen: Some(o), over, why }),
+            Some(o) => over.push(o),
+            None => {}
         }
     }
-    // an IGBT (three plain pins, and the file or the name says IGBT): the engine's `igbt` fitted to two DC sweeps (`igbt.rs`)
-    if mode != "mos" && igbt::igbt_pins(names) && igbt_hint(job) {
-        match igbt::measure_igbt(rig, names) {
-            Ok(Ok((order, data))) => match igbt::fit_igbt(&data) {
-                Some(f) => match igbt::igbt_record(job, order, &f, &data) {
-                    Ok(o) => return Ok(o),
-                    Err(m) => why = Some(m),
-                },
-                None => why = Some("igbt-no-fit: the sweeps carry no current".into()),
-            },
-            Ok(Err(m)) => why = Some(m),
-            Err(e) => {
-                if e.fatal || rig.dead {
-                    return Err(e);
-                }
-                why = Some(format!("igbt-run: {}", e.message.chars().take(160).collect::<String>()));
+    Ok(FamilyTrial { chosen: None, over, why })
+}
+
+/// Families that build a live-view record for a Cadence-encrypted model from datasheet values already on this machine.
+/// They never open or run the encrypted vendor file.
+pub fn datasheet_families() -> &'static [&'static dyn DatasheetFamily] {
+    // unit tests of the automatic run register a stand-in family for one test id prefix (`generic.rs` tests)
+    #[cfg(test)]
+    static FAMILIES: &[&dyn DatasheetFamily] = &[&datasheet_test::TestDatasheet];
+    #[cfg(not(test))]
+    static FAMILIES: &[&dyn DatasheetFamily] = &[];
+    FAMILIES
+}
+
+#[cfg(test)]
+mod datasheet_test {
+    use crate::equiv::{EquivJob, EquivOut};
+    use crate::equiv_multi::DatasheetFamily;
+    use serde_json::json;
+
+    /// A stand-in for the unit test of the datasheet stage: only the id prefix `datasheet-test:` gets a record.
+    pub struct TestDatasheet;
+
+    impl DatasheetFamily for TestDatasheet {
+        fn name(&self) -> &'static str {
+            "datasheet-test"
+        }
+
+        fn fit(&self, job: &EquivJob, _pins: &[String]) -> Option<EquivOut> {
+            if !job.id.starts_with("datasheet-test:") {
+                return None;
             }
+            Some(EquivOut {
+                id: job.id.clone(),
+                mpn: job.mpn.clone(),
+                kind: job.kind.clone(),
+                status: "fit".into(),
+                family: "datasheet-test".into(),
+                equiv: Some(json!({ "type": "gate", "variant": "lut2x1", "p": {} })),
+                err: 0.02,
+                limit: 0.05,
+                over_limit: false,
+                built_from_datasheet: true,
+                class: Some("functional".into()),
+                how: "built from the datasheet test values".into(),
+                ..Default::default()
+            })
         }
     }
-    // a part that is a pure function of its input pins: the measured truth table (`comb.rs`)
-    if mode != "mos" && (job.kind == "logic" || (job.kind == "other" && matches!(supply_pins(names), (Some(_), Some(_))))) {
-        let (fam, vdd) = logic_family(&job.mpn);
-        rig.nodes = vec!["0".into(); names.len()];
-        match comb::measure_comb(rig, names, vdd, &job.id) {
-            Ok(Ok(t)) => return Ok(comb::comb_record(job, &t, names, vdd, fam)),
-            Ok(Err(m)) => {
-                why = Some(match why {
-                    Some(w) => format!("{w}. {m}"),
-                    None => m,
-                })
-            }
-            Err(e) => {
-                if e.fatal || rig.dead {
-                    return Err(e);
-                }
-                let m = format!("comb-run: {}", e.message.chars().take(160).collect::<String>());
-                why = Some(match why {
-                    Some(w) => format!("{w}. {m}"),
-                    None => m,
-                });
-            }
+}
+
+/// Try the datasheet families on an encrypted entry; `None` when none has a record for the part.
+pub fn try_encrypted(job: &EquivJob, pins: &[String]) -> Option<EquivOut> {
+    for f in datasheet_families() {
+        if let Some(o) = f.fit(job, pins) {
+            return Some(o);
         }
     }
-    // the generic N-port is the fallback of every family
+    None
+}
+
+/// The generic N-port fallback of every family: the loading model, with the families' last reason in `how`.
+pub fn nport_fallback(job: &EquivJob, rig: &mut PinRig, names: &[String], why: Option<String>) -> Result<EquivOut, NgFail> {
     rig.nodes = vec!["0".into(); names.len()];
     let mut o = measure_nport(job, rig, names)?;
     if let Some(w) = why {
         o.how = format!("{}, no specific model ({w})", o.how);
     }
     Ok(o)
+}
+
+/// Try the model families (`Family::serves_models`: `.model` cards and accurate-only entries fitted from measured
+/// curves) in registry order. The automatic run calls this in its accurate-only stage with `job.mode == "accurate"`
+/// and a rig whose deck is the vendor `.model` card; `models equiv --family multi` never calls it.
+pub fn try_model_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
+    let mut why: Option<String> = None;
+    let mut over: Vec<EquivOut> = vec![];
+    for f in families() {
+        if !f.serves_models() || !f.applies(job, names) {
+            continue;
+        }
+        match f.fit(job, rig, names, &mut why)? {
+            Some(o) if within(&o) => return Ok(FamilyTrial { chosen: Some(o), over, why }),
+            Some(o) => over.push(o),
+            None => {}
+        }
+    }
+    Ok(FamilyTrial { chosen: None, over, why })
+}
+
+/// Measure one multi-pin subcircuit in `rig` (the rig's nodes are one per pin; they are set here): the first family
+/// within its limit, else the generic N-port with the reasons the families gave.
+pub fn measure(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<EquivOut, NgFail> {
+    let t = try_families(job, rig, names)?;
+    if let Some(o) = t.chosen {
+        return Ok(o);
+    }
+    nport_fallback(job, rig, names, t.why)
 }
 
 #[cfg(test)]
@@ -2324,12 +2320,18 @@ E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
         assert_eq!((e["type"].as_str(), &e["pins"]), (Some("nand"), &json!([1, 2, 0])));
         let o = w.run(&job("MYAMP", 17));
         assert_eq!(o.status, "fit", "{}", o.reason);
-        assert_eq!(o.family, "nport");
-        let p = &o.equiv.as_ref().unwrap()["p"];
-        // 2 mA at 5 V on VCC (pin 3) to GND (pin 4): 0.4 mS; the 10 Mohm inputs: 100 nS to GND
-        assert!((p["g3_4"].as_f64().unwrap() / 4e-4 - 1.0).abs() < 0.05, "{p}");
-        assert!((p["g0_4"].as_f64().unwrap() / 1e-7 - 1.0).abs() < 0.2, "{p}");
-        assert!(p.get("g2_4").is_none(), "the output is left open: {p}");
+        // an amplifier is no template's part: the vendor network runs it when its elements translate, else the
+        // generic N-port loads the pins
+        assert!(matches!(o.family.as_str(), "network" | "nport"), "{} {}", o.family, o.how);
+        if o.family == "nport" {
+            let p = &o.equiv.as_ref().unwrap()["p"];
+            // 2 mA at 5 V on VCC (pin 3) to GND (pin 4): 0.4 mS; the 10 Mohm inputs: 100 nS to GND
+            assert!((p["g3_4"].as_f64().unwrap() / 4e-4 - 1.0).abs() < 0.05, "{p}");
+            assert!((p["g0_4"].as_f64().unwrap() / 1e-7 - 1.0).abs() < 0.2, "{p}");
+            assert!(p.get("g2_4").is_none(), "the output is left open: {p}");
+        } else {
+            assert_eq!(o.equiv.as_ref().unwrap()["type"], "multi", "{}", o.how);
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -2656,10 +2658,12 @@ X3 QDN QC QD QDN MYDFF
         let e = o.equiv.as_ref().unwrap();
         assert_eq!((e["variant"].as_str(), e["p"]["od"].as_i64()), (Some("nand3"), Some(1)), "{e}");
         assert!(o.how.contains("open-collector"), "{}", o.how);
-        // AND-OR-INVERT: not a plain gate, so the N-port
+        // AND-OR-INVERT: not a plain gate; the vendor's own network runs it, else the N-port
         let o = w.run(&job("AOI22X"));
-        assert_eq!(o.family, "nport", "{}", o.how);
-        assert!(o.how.contains("wide-mismatch"), "{}", o.how);
+        assert!(matches!(o.family.as_str(), "network" | "nport"), "{} {}", o.family, o.how);
+        if o.family == "nport" {
+            assert!(o.how.contains("wide-mismatch"), "{}", o.how);
+        }
         // tri-state buffers: active-low enable maps (with supply pins -> _p); an inverter; an active-high enable does not
         let o = w.run(&job("TRIBUF"));
         assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "gate"), "{} {}", o.reason, o.how);
@@ -2669,8 +2673,11 @@ X3 QDN QC QD QDN MYDFF
         let e = o.equiv.as_ref().unwrap();
         assert_eq!((o.family.as_str(), e["variant"].as_str(), &e["pins"], e["p"]["vcc"].as_f64()), ("gate", Some("tri_inv"), &json!([1, 2, 0]), Some(5.0)), "{} {}", o.reason, o.how);
         let o = w.run(&job("TRIHIGH"));
-        assert_eq!(o.family, "nport", "{}", o.how);
-        assert!(o.how.contains("tri-mismatch") && o.how.contains("active low"), "{}", o.how);
+        assert!(matches!(o.family.as_str(), "network" | "nport"), "{} {}", o.family, o.how);
+        if o.family == "nport" {
+            // the active-high enable is not the block's polarity; the vendor network cannot translate the switch either
+            assert!(o.how.contains("tri-mismatch") || o.how.contains("network:"), "{}", o.how);
+        }
         // D flip-flop, plain and with a clear (held inactive)
         let o = w.run(&job("MYDFF"));
         assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "dff"), "{} {}", o.reason, o.how);
@@ -2686,8 +2693,10 @@ X3 QDN QC QD QDN MYDFF
         assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "counter4"), "{} {}", o.reason, o.how);
         assert_eq!(o.equiv.as_ref().unwrap()["pins"], json!([0, 1, 2, 3, 4]));
         let o = w.run(&job("DOWNCNT"));
-        assert_eq!(o.family, "nport", "{}", o.how);
-        assert!(o.how.contains("counter-mismatch"), "{}", o.how);
+        assert!(matches!(o.family.as_str(), "network" | "nport"), "{} {}", o.family, o.how);
+        if o.family == "nport" {
+            assert!(o.how.contains("counter-mismatch") || o.how.contains("network:"), "{}", o.how);
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 

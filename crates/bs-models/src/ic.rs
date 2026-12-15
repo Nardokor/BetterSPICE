@@ -31,6 +31,12 @@ pub struct Fit {
     pub err: BTreeMap<String, f64>,
     /// Largest of `err`.
     pub max_err: f64,
+    /// Error of each measurement divided by its limit (1.0 = at the limit), for the families whose limits are a
+    /// table (`ic::fit_opamp` / `fit_comparator`). Empty when the family has no per-measure limit table: the fit is
+    /// then accepted by its own gates and stores no limit. `pool::params_record` writes it as `norm`, with
+    /// `limit: 1.0` and `over_limit` = any entry above 1.0.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub norm: BTreeMap<String, f64>,
 }
 
 // ---------------------------------------------------------------- pin roles
@@ -2347,7 +2353,7 @@ fn finish_fit(ty: &str, variant: Option<String>, params: BTreeMap<String, f64>, 
         }
     }
     let max_err = err.values().cloned().fold(0.0, f64::max);
-    Fit { ty: ty.into(), variant, params, pinmap, at, err, max_err }
+    Fit { ty: ty.into(), variant, params, pinmap, at, err, max_err, norm: BTreeMap::new() }
 }
 
 /// Validate a subcircuit model: try role assignments until the class bench behaves, then fit.

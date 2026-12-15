@@ -606,6 +606,14 @@ pub fn params_record(o: &Outcome) -> Option<Value> {
         if let Some(var) = &f.variant {
             v["variant"] = json!(var);
         }
+        // per-measure limits (op-amp / comparator): the normalized error (error / limit, 1.0 = at the limit) and
+        // the verdict, so the coverage report and the generic run can judge a fitted params record
+        if !f.norm.is_empty() {
+            let worst = f.norm.values().cloned().fold(0.0f64, f64::max);
+            v["norm"] = json!(f.norm.iter().map(|(k, x)| (k.clone(), json!(sig(*x)))).collect::<Map<String, Value>>());
+            v["limit"] = json!(1.0);
+            v["over_limit"] = json!(worst > 1.0);
+        }
         if !f.at.is_empty() {
             v["at"] = json!(f.at);
         }

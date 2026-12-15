@@ -15,6 +15,7 @@ pub mod equiv_multi;
 pub mod resolve;
 pub mod bench;
 pub mod expr;
+pub mod generic;
 pub mod ic;
 pub mod info;
 pub mod live_cover;

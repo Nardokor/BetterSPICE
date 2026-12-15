@@ -1,0 +1,1813 @@
+//! `bspice models generic`: one automatic run over the catalog (docs/MODELS.md).
+//!
+//! Every catalog entry goes through the live-view templates in order: the device-class params benches
+//! (`validate::Worker`), the two-terminal equivalents (`equiv.rs`), then the multi-pin families
+//! (`equiv_multi::families`), plus the model families (`.model` cards / accurate-only fits, `Family::serves_models`).
+//! Per model the driver measures the vendor model, fits, measures the error and tries the next template when the fit
+//! is over its limit; the best candidate is kept and flagged (`over_limit`). A crash, hang or job no worker took is
+//! retried with longer limits and the repair rules (converted text only, coarse convergence options, N-port fallback).
+//!
+//! The run writes one line per model as it finishes (`<out>/records.jsonl`), so `--resume` continues after a kill
+//! and reruns only new or changed ids: every record carries the content hash of the model's file and catalog entry.
+//! New work is not started while the machine has less than 6 GB free RAM (`--min-free-gb`).
+//!
+//! Output: `<out>/records.jsonl` (one record per line, appended as models finish), `<out>/records.json` (all records
+//! by id) and `<out>/_stats.json`. The worker program is `bspice models generic-worker` (one model per stdin line).
+
+use crate::catalog::{default_search_dirs, Catalog, Entry};
+use crate::equiv::{self, EquivJob, EquivOut, EquivWorker};
+use crate::ng::Mode;
+use crate::pool;
+use crate::validate::{Job, Worker};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Bump when a bench, a fit or the class rules change a record: `--resume` then reruns every model.
+pub const GENERIC_VERSION: u32 = 1;
+/// Free memory below which the run starts no new job.
+pub const MIN_FREE_RAM_GB: f64 = 6.0;
+/// Default per-bench ngspice timeout (seconds); `--timeout` overrides it.
+pub const DEFAULT_TIMEOUT: u64 = 20;
+/// Attempts per model: the first run and two retries with longer limits.
+pub const MAX_ATTEMPTS: u32 = 3;
+
+// -------------------------------------------------------------------------------------------------- records
+
+/// One model to measure (the driver -> worker line).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct GenericJob {
+    pub id: String,
+    pub mpn: String,
+    pub kind: String,
+    /// Catalog `type`: `subckt` or `model:D`.
+    #[serde(rename = "type", default)]
+    pub ty: String,
+    pub path: PathBuf,
+    pub line: usize,
+    #[serde(default)]
+    pub pins: Vec<String>,
+    #[serde(default)]
+    pub hash: String,
+    /// The catalog marks the vendor file encrypted: it is never opened or run; only a datasheet family may fit it.
+    #[serde(default)]
+    pub encrypted: bool,
+    /// 0 for the first attempt, then 1 and 2 for the retries.
+    #[serde(default)]
+    pub attempt: u32,
+    /// Repair rule of this attempt: "" none, "converted" (converted text only), "relax" (coarse convergence options),
+    /// "nport" (generic N-port fallback only).
+    #[serde(default)]
+    pub repair: String,
+    /// Per-bench ngspice timeout for this attempt (seconds).
+    #[serde(default = "default_timeout")]
+    pub timeout: u64,
+}
+
+fn default_timeout() -> u64 {
+    DEFAULT_TIMEOUT
+}
+
+/// One template tried on a model, as recorded in [`GenericOut::attempts`].
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Attempt {
+    /// params | equiv | family | accurate | nport | worker
+    pub stage: String,
+    #[serde(default)]
+    pub family: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub err: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub over_limit: bool,
+    #[serde(default)]
+    pub why: String,
+}
+
+/// Result for one model (the worker -> driver line, and one record in the store).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct GenericOut {
+    pub id: String,
+    pub mpn: String,
+    pub kind: String,
+    #[serde(rename = "type", default)]
+    pub ty: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<String>,
+    /// Live class: exact | approx | equivalent | functional | placeholder | none | encrypted | accurate-only.
+    /// Empty while an attempt still asks for a retry.
+    #[serde(default)]
+    pub class: String,
+    /// Family of the kept record: params | cap/ind/res/mov/diode | network/mos/igbt/logic/... | nport | accurate | none.
+    #[serde(default)]
+    pub family: String,
+    /// Error of the kept fit or candidate; limit it was kept within (None when the template has no single limit).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub err: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub over_limit: bool,
+    /// The live record is a stand-in built from datasheet values for an encrypted model (the vendor file was never
+    /// opened): the model counts as live; `encrypted` is kept for encrypted models without a stand-in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub built_from_datasheet: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<f64>,
+    /// The engine record the live view runs: the kept fit, or the best over-limit candidate (`over_limit` set).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equiv: Option<Value>,
+    /// The model-params record when the params stage fitted the model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Value>,
+    /// The generic loading record when a placeholder ran (the live view's fallback).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nport: Option<Value>,
+    /// Sentence for the live view.
+    #[serde(default)]
+    pub how: String,
+    /// Why there is no live record, or what was over the limit.
+    #[serde(default)]
+    pub reason: String,
+    /// Content hash of the model's file and catalog entry this record was made from (`--resume`).
+    #[serde(default)]
+    pub hash: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attempts: Vec<Attempt>,
+    #[serde(default)]
+    pub retries: u32,
+    #[serde(default)]
+    pub ms: u64,
+    /// No worker took the job: the record says nothing about the model and `--resume` runs it again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_verdict: bool,
+    /// The worker is dead after this attempt; the driver starts a fresh one for the retry.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dead: bool,
+    /// Set by the worker when this attempt must be retried: the repair rule for the next attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<String>,
+    #[serde(default)]
+    pub version: u32,
+}
+
+impl GenericOut {
+    pub fn base(job: &GenericJob) -> GenericOut {
+        GenericOut {
+            id: job.id.clone(),
+            mpn: job.mpn.clone(),
+            kind: job.kind.clone(),
+            ty: job.ty.clone(),
+            pins: job.pins.clone(),
+            hash: job.hash.clone(),
+            version: GENERIC_VERSION,
+            ..Default::default()
+        }
+    }
+    /// True when this record is a final verdict on the model.
+    pub fn final_verdict(&self) -> bool {
+        !self.class.is_empty() && self.retry.is_none() && !self.no_verdict
+    }
+}
+
+/// Live class of an engine equivalent record (or a model-equiv record holding one): the coverage report's
+/// `live_cover::class_of` rule. Truth-table, sequential and timer blocks are `functional`, a structural / electrical
+/// equivalent is `equivalent`, a plain loading N-port is `placeholder`, a table / function N-port is `functional`.
+pub fn class_of_equiv(equiv: &Value) -> &'static str {
+    crate::live_cover::class_of(false, None, Some(equiv), false).as_str()
+}
+
+// -------------------------------------------------------------------------------------------------- worker
+
+/// A stage fit for one model: the engine record, its error and its limit.
+#[derive(Clone, Debug, Default)]
+struct StageFit {
+    class: String,
+    family: String,
+    err: Option<f64>,
+    limit: Option<f64>,
+    over_limit: bool,
+    built_from_datasheet: bool,
+    max: Option<f64>,
+    how: String,
+    equiv: Option<Value>,
+    params: Option<Value>,
+}
+
+enum StageRes {
+    Fit(StageFit),
+    /// No fit from this stage; the sentence says why.
+    None(String),
+    /// ngspice died, hung or the raw text killed it: retry with this repair rule and a longer limit.
+    Retry(String, String),
+    Encrypted(String),
+    /// Params: the live view has no direct map (accurate-only); the model families may fit the curves.
+    AccurateOnly(String),
+}
+
+/// What the multi-pin family stage gave: the fit within its limit, its over-limit candidates, the N-port fallback.
+#[derive(Default)]
+struct MultiStage {
+    chosen: Option<StageFit>,
+    over: Vec<StageFit>,
+    nport: Option<(String, Value)>,
+    why: Option<String>,
+    retry: Option<(String, String)>,
+    rejected: Option<String>,
+}
+
+fn short(s: &str) -> String {
+    let one: String = s.chars().map(|c| if c == '\n' || c == '\r' { ' ' } else { c }).collect();
+    let one = one.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut t = one.chars().take(240).collect::<String>();
+    if one.chars().count() > 240 {
+        t.push_str("...");
+    }
+    t
+}
+
+fn sig(x: f64) -> f64 {
+    if !x.is_finite() || x == 0.0 {
+        return x;
+    }
+    format!("{x:.3e}").parse().unwrap_or(x)
+}
+
+fn note(o: &mut GenericOut, stage: &str, family: &str, err: Option<f64>, limit: Option<f64>, over_limit: bool, why: &str) {
+    o.attempts.push(Attempt { stage: stage.into(), family: family.into(), err, limit, over_limit, why: short(why) });
+}
+
+fn stage_fit(o: EquivOut) -> StageFit {
+    let equiv = o.equiv.clone();
+    let class = o.class.clone().unwrap_or_else(|| class_of_equiv(equiv.as_ref().unwrap_or(&Value::Null)).to_string());
+    StageFit {
+        class,
+        family: if o.family.is_empty() { "nport".into() } else { o.family.clone() },
+        err: Some(sig(o.err)),
+        limit: if o.limit > 0.0 { Some(o.limit) } else { None },
+        over_limit: o.over_limit,
+        built_from_datasheet: o.built_from_datasheet,
+        max: Some(sig(o.max)),
+        how: o.how.clone(),
+        equiv,
+        params: None,
+    }
+}
+
+fn accepted(o: &mut GenericOut, f: StageFit) {
+    o.class = f.class.clone();
+    o.family = f.family.clone();
+    o.err = f.err;
+    o.limit = f.limit;
+    o.max = f.max;
+    o.over_limit = f.over_limit;
+    o.built_from_datasheet = f.built_from_datasheet;
+    o.how = f.how.clone();
+    o.equiv = f.equiv.clone();
+    o.params = f.params.clone();
+}
+
+/// How far a candidate is from its limit: `err / limit` (the raw error when the template has no single limit).
+fn ratio(f: &StageFit) -> f64 {
+    let e = f.err.unwrap_or(0.0);
+    match f.limit {
+        Some(l) if l > 0.0 => e / l,
+        _ => e,
+    }
+}
+
+pub struct GenericWorker {
+    validate: Worker,
+    equiv: EquivWorker,
+    pub dead: bool,
+}
+
+impl GenericWorker {
+    pub fn new(search: Vec<PathBuf>) -> GenericWorker {
+        GenericWorker { validate: Worker::new(search.clone()), equiv: EquivWorker::new(search), dead: false }
+    }
+
+    /// Measure one model: params stage, then two-terminal equivalents or the multi-pin families, or the model
+    /// families for `.model` cards and accurate-only entries. Returns a retry request when the worker must be
+    /// restarted (ngspice died or hung) or the raw text killed ngspice.
+    pub fn run(&mut self, job: &GenericJob) -> GenericOut {
+        let t0 = Instant::now();
+        let mut o = GenericOut::base(job);
+        o.retry = self.run_flow(job, &mut o);
+        if let Some(r) = o.retry.clone() {
+            o.reason = format!("retry: {r}; {}", o.reason);
+            o.dead = self.dead;
+        }
+        o.ms = t0.elapsed().as_millis() as u64;
+        o
+    }
+
+    fn params_stage(&mut self, job: &GenericJob) -> StageRes {
+        let vjob = Job {
+            id: job.id.clone(),
+            mpn: job.mpn.clone(),
+            kind: job.kind.clone(),
+            ty: job.ty.clone(),
+            path: job.path.clone(),
+            line: job.line,
+            pins: job.pins.clone(),
+            raw_failed: (job.repair == "converted").then(|| ("a previous attempt died on the raw text".to_string(), String::new(), String::new())),
+            relax: if job.repair == "relax" { 3 } else { 0 },
+            skip: vec![],
+        };
+        self.validate.timeout = Duration::from_secs(job.timeout.max(1));
+        let out = self.validate.validate(&vjob);
+        self.dead |= self.validate.dead;
+        if out.retry {
+            // the raw vendor text made ngspice unusable: the retry runs the converted text only
+            return StageRes::Retry("converted".into(), format!("params: the raw text stopped ngspice; retry on the converted text ({})", short(&out.reason)));
+        }
+        if out.dead {
+            return StageRes::Retry(next_repair(job, "params"), format!("params: {}", short(&out.reason)));
+        }
+        if out.status == "encrypted" {
+            return StageRes::Encrypted(format!("encrypted: {}", short(&out.reason)));
+        }
+        let rec = pool::params_record(&out);
+        if let Some(rec) = rec {
+            let class = rec.get("class").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            match class.as_str() {
+                "exact" | "approx" => {
+                    let (err, limit, over) = if let Some(f) = &out.fit {
+                        // a fit with a per-measure limit table stores `norm` (error / limit, 1.0 = at the limit),
+                        // `limit: 1.0` and `over_limit`; a fit without one is accepted by its own gates
+                        let norm_worst = rec.get("norm").and_then(|n| n.as_object()).and_then(|m| m.values().filter_map(|v| v.as_f64()).fold(None, |a: Option<f64>, x| Some(a.map_or(x, |y| y.max(x)))));
+                        let over = rec.get("over_limit").and_then(|v| v.as_bool()).unwrap_or(false);
+                        match norm_worst {
+                            Some(w) => (Some(sig(w)), Some(1.0), over),
+                            None => (Some(sig(f.max_err)), None, over),
+                        }
+                    } else {
+                        let worst = out.engine.as_ref().map(|e| e.worst).filter(|x| x.is_finite()).map(sig);
+                        let over = out.engine.as_ref().is_some_and(|e| !e.pass);
+                        (worst, Some(1.0), over)
+                    };
+                    let how = rec
+                        .get("note")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| format!("live-view `{}` parameters measured from the vendor model's benches", rec.get("type").and_then(|v| v.as_str()).unwrap_or("device")));
+                    let _ = &how;
+                    return StageRes::Fit(StageFit { class, family: "params".into(), err, limit, over_limit: over, built_from_datasheet: false, max: None, how, equiv: None, params: Some(rec) });
+                }
+                "accurate-only" => {
+                    let why = rec.get("note").and_then(|v| v.as_str()).unwrap_or("the live view has no direct map for this model").to_string();
+                    return StageRes::AccurateOnly(why);
+                }
+                _ => {}
+            }
+        }
+        StageRes::None(format!("params: {}", if out.reason.is_empty() { out.status.clone() } else { short(&out.reason) }))
+    }
+
+    fn equiv_stage(&mut self, job: &GenericJob) -> StageRes {
+        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: job.repair == "converted", mode: String::new() };
+        self.equiv.timeout = Duration::from_secs(job.timeout.max(1));
+        let o = self.equiv.run(&ejob);
+        self.dead |= self.equiv.dead;
+        if o.status == "fit" {
+            return StageRes::Fit(stage_fit(o));
+        }
+        let reason = o.reason.clone();
+        if o.dead {
+            return StageRes::Retry(next_repair(job, "equiv"), format!("equiv: {}", short(&reason)));
+        }
+        if reason.starts_with("encrypted") {
+            return StageRes::Encrypted(format!("encrypted: {}", short(&reason)));
+        }
+        StageRes::None(format!("equiv: {}", short(&reason)))
+    }
+
+    fn multi_stage(&mut self, job: &GenericJob, mode: &str) -> MultiStage {
+        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: job.repair == "converted", mode: mode.into() };
+        self.equiv.timeout = Duration::from_secs(job.timeout.max(1));
+        let r = self.equiv.run_multi(&ejob);
+        self.dead |= r.dead;
+        let mut s = MultiStage::default();
+        if let Some(o) = r.chosen {
+            s.chosen = Some(stage_fit(o));
+            return s;
+        }
+        if let Some(o) = r.nport {
+            s.nport = Some((o.how.clone(), o.equiv.clone().unwrap_or(Value::Null)));
+        }
+        s.why = r.why.map(|w| short(&w));
+        for o in r.over {
+            s.over.push(stage_fit(o));
+        }
+        if r.dead {
+            let why = r.rejected.as_ref().map(|x| short(&x.reason)).or_else(|| s.why.clone()).unwrap_or_else(|| "ngspice died".into());
+            s.retry = Some((next_repair(job, "multi"), format!("families: {why}")));
+            return s;
+        }
+        if s.nport.is_none() {
+            if let Some(rej) = r.rejected {
+                s.rejected = Some(format!("families: {}", short(&rej.reason)));
+            }
+        }
+        s
+    }
+
+    /// The model families (`Family::serves_models`): `.model` cards and accurate-only entries fitted from measured
+    /// curves. No-op returning None while no such family is registered.
+    fn accurate_stage(&mut self, job: &GenericJob) -> StageRes {
+        let loaded = match load_vendor_deck(job) {
+            Ok(l) => l,
+            Err(m) => {
+                return if m.starts_with("encrypted") { StageRes::Encrypted(m) } else { StageRes::None(format!("model: {m}")) };
+            }
+        };
+        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: job.repair == "converted", mode: "accurate".into() };
+        let mut why: Option<String> = None;
+        let mut over: Vec<StageFit> = vec![];
+        // a retry on the converted text runs the Native deck by itself, as the accurate family's own sample driver does
+        // for a raw-fatal card (`--mode native`): the card's conversion may be flagged partial, yet the Native deck is
+        // the one that measures it (e.g. a Micro-Cap card whose `T_ABS` expression needs the converted `.param`s)
+        let modes: Vec<Mode> = if job.repair == "converted" { vec![Mode::Native] } else { loaded.modes.clone() };
+        for mode in modes {
+            let (d, model) = match mode {
+                Mode::Ltpsa => (&loaded.raw, loaded.name.clone()),
+                Mode::Native => (&loaded.conv.deck, loaded.conv.native_name(&loaded.name).to_string()),
+            };
+            let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model, nodes: vec!["0".into(); loaded.pins.len()], timeout: Duration::from_secs(job.timeout.max(1)), dead: false, params: vec![] };
+            match crate::equiv_multi::try_model_families(&ejob, &mut rig, &loaded.pins) {
+                Ok(t) => {
+                    self.dead |= rig.dead;
+                    if let Some(o) = t.chosen {
+                        return StageRes::Fit(stage_fit(o));
+                    }
+                    over.extend(t.over.into_iter().map(stage_fit));
+                    if let Some(w) = t.why {
+                        why = Some(w);
+                    }
+                }
+                Err(f) => {
+                    self.dead |= rig.dead;
+                    why = Some(format!("model bench: {}", short(&f.message)));
+                    if self.dead {
+                        break;
+                    }
+                }
+            }
+        }
+        if self.dead {
+            return StageRes::Retry(next_repair(job, "accurate"), format!("model: {}", why.unwrap_or_else(|| "ngspice died".into())));
+        }
+        if let Some(o) = over.into_iter().min_by(|a, b| ratio(a).partial_cmp(&ratio(b)).unwrap_or(std::cmp::Ordering::Equal)) {
+            return StageRes::Fit(o);
+        }
+        StageRes::None(why.unwrap_or_else(|| "model: no family fits".into()))
+    }
+
+    fn run_flow(&mut self, job: &GenericJob, o: &mut GenericOut) -> Option<String> {
+        // a Cadence-encrypted vendor file is never opened or run: only a datasheet family may build a stand-in for it.
+        // A stand-in counts as live (its own class, flagged `built_from_datasheet`); encrypted stays for no stand-in.
+        if job.encrypted {
+            let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: false, mode: "encrypted".into() };
+            if let Some(found) = crate::equiv_multi::try_encrypted(&ejob, &job.pins) {
+                let f = stage_fit(found);
+                note(o, "datasheet", &f.family, f.err, f.limit, f.over_limit, &f.how);
+                accepted(o, f);
+                // a datasheet-built stand-in says so; a nominal value from the maker's part-number code is not a
+                // datasheet record and leaves `built_from_datasheet` false
+                let built = if o.built_from_datasheet { "datasheet-built" } else { "part-number-built" };
+                let over = if o.over_limit { format!(", over its limit ({})", short(&o.how)) } else { String::new() };
+                o.reason = format!("the vendor model is encrypted; the live view runs the {built} {} stand-in{over}", o.family);
+                return None;
+            }
+            o.class = "encrypted".into();
+            o.family = "none".into();
+            o.reason = "the vendor file is encrypted; no datasheet stand-in".into();
+            return None;
+        }
+        let is_model = job.ty.starts_with("model:");
+        let two = equiv::signal_pins(&job.pins).len() == 2;
+        let multi = (3..=64).contains(&job.pins.len());
+        let mut candidates: Vec<StageFit> = vec![];
+        let mut nport: Option<(String, Value)> = None;
+        let mut reasons: Vec<String> = vec![];
+        let mut accurate_only: Option<String> = None;
+
+        // 1. the device-class params benches. Model cards always. A subckt only for the kinds whose params route can
+        //    fit a live device (the discretes, op-amp, comparator, regulator, reference): a logic, timer or other
+        //    subckt is the multi-pin families' part, the generic/digital bench cannot yield a params fit for it, and
+        //    on a slow model it costs a whole bench timeout before the families run.
+        let params_applies = is_model || !matches!(job.kind.as_str(), "other" | "logic" | "timer");
+        if params_applies && job.repair != "nport" {
+            match self.params_stage(job) {
+                StageRes::Fit(f) => {
+                    note(o, "params", &f.family, f.err, f.limit, f.over_limit, &f.how);
+                    if !f.over_limit {
+                        accepted(o, f);
+                        return None;
+                    }
+                    candidates.push(f);
+                }
+                StageRes::AccurateOnly(why) => {
+                    note(o, "params", "params", None, None, false, &why);
+                    accurate_only = Some(why);
+                }
+                StageRes::None(why) => {
+                    note(o, "params", "params", None, None, false, &why);
+                    reasons.push(why);
+                }
+                StageRes::Encrypted(why) => {
+                    o.class = "encrypted".into();
+                    o.reason = why;
+                    return None;
+                }
+                StageRes::Retry(repair, why) => {
+                    note(o, "params", "params", None, None, false, &why);
+                    o.reason = why;
+                    return Some(repair);
+                }
+            }
+        }
+
+        // 2. model families: `.model` cards (accurate-only BSIM / other-level models) and accurate-only results
+        if is_model || accurate_only.is_some() {
+            if equiv_multi_serves_models() {
+                match self.accurate_stage(job) {
+                    StageRes::Fit(f) => {
+                        note(o, "accurate", &f.family, f.err, f.limit, f.over_limit, &f.how);
+                        if !f.over_limit {
+                            accepted(o, f);
+                            return None;
+                        }
+                        candidates.push(f);
+                    }
+                    StageRes::Retry(repair, why) => {
+                        note(o, "accurate", "accurate", None, None, false, &why);
+                        o.reason = why;
+                        return Some(repair);
+                    }
+                    StageRes::Encrypted(why) => {
+                        o.class = "encrypted".into();
+                        o.reason = why;
+                        return None;
+                    }
+                    StageRes::AccurateOnly(why) | StageRes::None(why) => {
+                        if !why.is_empty() {
+                            reasons.push(why);
+                        }
+                    }
+                }
+            }
+            if is_model {
+                // a `.model` card has no two-terminal equivalent or multi-pin family: finish here
+                return self.finish(o, candidates, None, accurate_only, reasons, is_model);
+            }
+        }
+
+        // 3. two-terminal equivalents (`equiv.rs`: cap, ind, res, mov, diode)
+        if two && job.repair != "nport" {
+            match self.equiv_stage(job) {
+                StageRes::Fit(f) => {
+                    note(o, "equiv", &f.family, f.err, f.limit, f.over_limit, &f.how);
+                    if !f.over_limit {
+                        accepted(o, f);
+                        return None;
+                    }
+                    candidates.push(f);
+                }
+                StageRes::None(why) => {
+                    note(o, "equiv", "equiv", None, None, false, &why);
+                    reasons.push(why);
+                }
+                StageRes::Retry(repair, why) => {
+                    note(o, "equiv", "equiv", None, None, false, &why);
+                    o.reason = why;
+                    return Some(repair);
+                }
+                StageRes::Encrypted(why) => {
+                    o.class = "encrypted".into();
+                    o.reason = why;
+                    return None;
+                }
+                StageRes::AccurateOnly(why) => reasons.push(why),
+            }
+        }
+
+        // 4. multi-pin families (`equiv_multi::families`), or the N-port fallback of the last retry
+        let not_two = reasons.iter().any(|r| r.contains("not-2-pin"));
+        if multi || (two && not_two) || job.repair == "nport" {
+            let mode = if job.repair == "nport" { "nport" } else { "multi" };
+            let r = self.multi_stage(job, mode);
+            if let Some(n) = r.nport {
+                note(o, "nport", "nport", None, None, false, r.why.as_deref().unwrap_or("generic loading model"));
+                nport = Some(n);
+            }
+            if let Some((repair, why)) = r.retry {
+                note(o, "family", "families", None, None, false, &why);
+                o.reason = why;
+                return Some(repair);
+            }
+            if let Some(why) = r.rejected {
+                note(o, "family", "families", None, None, false, &why);
+                reasons.push(why);
+            }
+            if let Some(why) = r.why {
+                reasons.push(why);
+            }
+            for f in r.over {
+                note(o, "family", &f.family, f.err, f.limit, true, &f.how);
+                candidates.push(f);
+            }
+            if let Some(f) = r.chosen {
+                note(o, "family", &f.family, f.err, f.limit, false, &f.how);
+                accepted(o, f);
+                return None;
+            }
+        }
+        self.finish(o, candidates, nport, accurate_only, reasons, is_model)
+    }
+
+    /// Decide the final record of a model whose templates all missed their limits or did not apply: keep the best
+    /// candidate (lowest error / limit) and flag it; the live class is what the live view would run (the N-port as
+    /// placeholder, or nothing: none). A params fit that is over its tolerance stays `exact` / `approx`, flagged, as
+    /// the coverage report counts it.
+    fn finish(&mut self, o: &mut GenericOut, candidates: Vec<StageFit>, nport: Option<(String, Value)>, accurate_only: Option<String>, reasons: Vec<String>, is_model: bool) -> Option<String> {
+        let best: Option<StageFit> = candidates.into_iter().min_by(|a, b| ratio(a).partial_cmp(&ratio(b)).unwrap_or(std::cmp::Ordering::Equal));
+        let reason_tail = if reasons.is_empty() { String::new() } else { format!("; {}", reasons.join("; ")) };
+        if let Some(b) = &best {
+            o.family = b.family.clone();
+            o.err = b.err;
+            o.limit = b.limit;
+            o.max = b.max;
+            o.over_limit = true;
+            o.how = b.how.clone();
+            o.equiv = b.equiv.clone();
+            o.params = b.params.clone();
+            if b.family == "params" {
+                // a mapped params fit over its deviation tolerance: the live view still runs the mapped device
+                o.class = b.class.clone();
+                o.reason = format!("over the limit: {}{reason_tail}", short(&b.how));
+                return None;
+            }
+        }
+        if let Some((how, eq)) = nport {
+            o.nport = Some(eq);
+            o.class = "placeholder".into();
+            if best.is_some() {
+                o.reason = format!("over the limit: {}{reason_tail}; the live view falls back to the generic N-port", short(&o.how));
+            } else {
+                o.family = "nport".into();
+                o.how = how;
+                o.reason = if reasons.is_empty() { "no specific family fitted; the generic N-port loads the pins only".into() } else { reasons.join("; ") };
+            }
+            return None;
+        }
+        if best.is_some() {
+            o.class = "none".into();
+            o.reason = format!("over the limit: {}{reason_tail}", short(&o.how));
+            return None;
+        }
+        if let Some(why) = accurate_only {
+            o.class = "accurate-only".into();
+            o.reason = why;
+            return None;
+        }
+        let _ = is_model;
+        o.class = "none".into();
+        o.reason = if reasons.is_empty() { "no live-view template applies".into() } else { reasons.join("; ") };
+        None
+    }
+}
+
+/// The next repair rule after an ngspice death/hang in `stage`, for the attempt after `job.attempt`.
+pub fn next_repair(job: &GenericJob, stage: &str) -> String {
+    let used = job.repair.as_str();
+    match stage {
+        "params" | "accurate" => {
+            if used == "relax" {
+                "converted".into()
+            } else {
+                "relax".into()
+            }
+        }
+        "equiv" => {
+            if used == "converted" {
+                String::new()
+            } else {
+                "converted".into()
+            }
+        }
+        _ => {
+            if used == "converted" || used == "nport" {
+                "nport".into()
+            } else {
+                "converted".into()
+            }
+        }
+    }
+}
+
+fn equiv_multi_serves_models() -> bool {
+    crate::equiv_multi::families().iter().any(|f| f.serves_models())
+}
+
+/// The vendor definition of a `.model` card or subckt, loaded for the model families (accurate-only stage).
+struct Loaded {
+    raw: crate::deck::Deck,
+    conv: crate::convert::Converted,
+    name: String,
+    pins: Vec<String>,
+    modes: Vec<Mode>,
+}
+
+fn load_vendor_deck(job: &GenericJob) -> Result<Loaded, String> {
+    use crate::convert::convert;
+    use crate::parse::{DefRef, Library};
+    let mut lib = Library::with_search(default_search_dirs());
+    lib.load_file(&job.path);
+    let fid = lib.file_index(&job.path).ok_or_else(|| "cannot read the model file".to_string())?;
+    if lib.files[fid].encrypted.is_some() {
+        return Err("encrypted: the vendor file is encrypted".into());
+    }
+    let def = lib
+        .at_line(fid, job.line)
+        .or_else(|| if job.ty == "subckt" { lib.find_subckt(&job.mpn, Some(fid)).map(DefRef::Subckt) } else { lib.find_model(&job.mpn, Some(fid)).map(DefRef::Model) })
+        .ok_or_else(|| format!("no definition at line {}", job.line))?;
+    let (name, pins) = match def {
+        DefRef::Model(i) => (lib.models[i].name.clone(), job.pins.clone()),
+        DefRef::Subckt(i) => (lib.subckts[i].name.clone(), lib.subckts[i].pins.clone()),
+    };
+    let raw = crate::deck::closure_full(&mut lib, def);
+    if raw.encrypted.is_some() {
+        return Err("encrypted: the model body is encrypted".into());
+    }
+    if let Some((m, _, _)) = raw.missing.first() {
+        return Err(format!("`{m}` is used but defined nowhere"));
+    }
+    let dialect = lib.files[fid].features.dialect().to_string();
+    let conv = convert(&lib, &raw, &dialect);
+    let mut modes: Vec<Mode> = vec![];
+    if conv.required().is_none() {
+        modes.push(Mode::Ltpsa);
+    }
+    if conv.unsupported().is_none() {
+        modes.push(Mode::Native);
+    }
+    Ok(Loaded { raw, conv, name, pins, modes })
+}
+
+/// The worker: one `GenericJob` per stdin line, one `@@<GenericOut>` line back.
+pub fn worker_main() -> i32 {
+    worker_main_with(default_search_dirs())
+}
+
+pub fn worker_main_with(search: Vec<PathBuf>) -> i32 {
+    let mut w = GenericWorker::new(search);
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let o = match serde_json::from_str::<GenericJob>(&line) {
+            Ok(job) => {
+                let _ = writeln!(out, "@@>job {}", job.id);
+                let _ = out.flush();
+                match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.run(&job))) {
+                    Ok(o) => o,
+                    Err(_) => {
+                        // a bug in a fit must cost one entry, not the worker
+                        let mut o = GenericOut::base(&job);
+                        o.class = "none".into();
+                        o.reason = "panic: the fit panicked on this model".into();
+                        o
+                    }
+                }
+            }
+            Err(e) => {
+                let mut o = GenericOut::default();
+                o.class = "none".into();
+                o.reason = format!("bad-job: {e}");
+                o
+            }
+        };
+        let _ = writeln!(out, "@@{}", serde_json::to_string(&o).unwrap_or_default());
+        let _ = out.flush();
+        if w.dead {
+            return 3;
+        }
+    }
+    0
+}
+
+// -------------------------------------------------------------------------------------------------- content hash
+
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in bytes {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
+/// Content hash of one catalog entry for `--resume`: the model file's bytes, the catalog entry's id, part number,
+/// kind, type, source, file, line and pin names, and the generator version. A changed file (or a rerun with a new
+/// generator version) changes the hash and the record is made again.
+pub fn content_hash(e: &Entry, path: &Path, file_hashes: &mut HashMap<PathBuf, u64>) -> String {
+    // an encrypted vendor file is never opened: its hash is the catalog entry alone
+    let fh = if e.encrypted {
+        0
+    } else {
+        *file_hashes.entry(path.to_path_buf()).or_insert_with(|| std::fs::read(path).map(|b| fnv1a64(&b)).unwrap_or(0))
+    };
+    let mut buf: Vec<u8> = Vec::new();
+    buf.extend_from_slice(format!("generic/{GENERIC_VERSION}\n").as_bytes());
+    for s in [&e.id, &e.mpn, &e.kind, &e.ty, &e.source, &e.file, &e.pins.join(",")] {
+        buf.extend_from_slice(s.as_bytes());
+        buf.push(0);
+    }
+    buf.extend_from_slice(&(e.line as u64).to_le_bytes());
+    buf.extend_from_slice(&fh.to_le_bytes());
+    format!("{:016x}", fnv1a64(&buf))
+}
+
+// -------------------------------------------------------------------------------------------------- driver
+
+/// What a run does, parsed from the command line or set by a test.
+#[derive(Clone, Debug)]
+pub struct RunCfg {
+    pub catalog: PathBuf,
+    pub out: PathBuf,
+    pub jobs: usize,
+    pub all: bool,
+    pub resume: bool,
+    pub kinds: Option<Vec<String>>,
+    pub limit: Option<usize>,
+    pub ids: Option<std::collections::HashSet<String>>,
+    pub mpn: Option<String>,
+    /// Per-bench ngspice timeout (seconds).
+    pub timeout: u64,
+    /// Driver watchdog per model attempt (seconds); 0 = `timeout * 6 + 30`.
+    pub job_timeout: u64,
+    /// Free RAM floor in bytes; jobs are not started under it.
+    pub min_free_ram: u64,
+    /// Progress lines also appended here.
+    pub progress: Option<PathBuf>,
+    /// Worker program and arguments (default: the running `bspice`, `models generic-worker`).
+    pub worker: Option<(PathBuf, Vec<String>)>,
+    /// Test hook: stop before starting jobs (the RAM gate).
+    pub max_wait_secs: u64,
+}
+
+impl Default for RunCfg {
+    fn default() -> RunCfg {
+        RunCfg {
+            catalog: PathBuf::new(),
+            out: PathBuf::new(),
+            jobs: 2,
+            all: false,
+            resume: false,
+            kinds: None,
+            limit: None,
+            ids: None,
+            mpn: None,
+            timeout: DEFAULT_TIMEOUT,
+            job_timeout: 0,
+            min_free_ram: (MIN_FREE_RAM_GB * 1_073_741_824.0) as u64,
+            progress: None,
+            worker: None,
+            max_wait_secs: 0,
+        }
+    }
+}
+
+fn opt<'a>(opts: &'a [(String, String)], names: &[&str]) -> Option<&'a str> {
+    opts.iter().rev().find(|(k, _)| names.contains(&k.as_str())).map(|(_, v)| v.as_str())
+}
+
+fn flag(opts: &[(String, String)], flags: &[String], name: &str) -> bool {
+    flags.iter().any(|f| f == name) || opts.iter().any(|(k, v)| k == name && (v == "1" || v == "true" || v.is_empty()))
+}
+
+fn kind_order() -> Vec<&'static str> {
+    vec!["diode", "zener", "schottky", "led", "npn", "pnp", "jfet", "nmos", "pmos", "opamp", "comparator", "reference", "regulator", "timer", "logic", "other"]
+}
+
+fn all_kinds(cat: &Catalog) -> Vec<String> {
+    let mut v: Vec<String> = kind_order().iter().filter(|k| cat.files.contains_key(**k)).map(|s| s.to_string()).collect();
+    let mut rest: Vec<String> = cat.kinds().into_iter().filter(|k| !v.contains(k)).collect();
+    rest.sort();
+    v.extend(rest);
+    v
+}
+
+fn read_ids(path: &Path) -> std::collections::HashSet<String> {
+    std::fs::read_to_string(path).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect()
+}
+
+/// Entries already covered by a stored live record (model-params fit or model-equiv record); used without `--all`.
+fn covered_ids(cat: &Catalog) -> std::collections::HashSet<String> {
+    let mut have = std::collections::HashSet::new();
+    for kind in cat.kinds() {
+        for (id, v) in pool::load_shards(&cat.dir.join("model-params"), &kind) {
+            if v.get("class").and_then(|c| c.as_str()) != Some("accurate-only") && v.get("type").and_then(|t| t.as_str()).is_some_and(|t| !t.is_empty()) {
+                have.insert(id);
+            }
+        }
+        for (id, _) in pool::load_shards(&cat.dir.join("model-equiv"), &kind) {
+            have.insert(id);
+        }
+    }
+    have
+}
+
+/// The models of this run: every catalog entry with `--all`, else the entries without a live record yet.
+fn select(cat: &Catalog, cfg: &RunCfg) -> Result<Vec<Entry>, String> {
+    let kinds = cfg.kinds.clone().unwrap_or_else(|| all_kinds(cat));
+    let covered = if cfg.all { Default::default() } else { covered_ids(cat) };
+    let mut out: Vec<Entry> = vec![];
+    for kind in &kinds {
+        for e in cat.entries(kind)? {
+            if !cfg.all && covered.contains(&e.id) {
+                continue;
+            }
+            if cfg.ids.as_ref().is_some_and(|s| !s.contains(&e.id)) {
+                continue;
+            }
+            if let Some(m) = &cfg.mpn {
+                if e.mpn.to_ascii_lowercase() != *m && e.id != *m {
+                    continue;
+                }
+            }
+            out.push(e);
+        }
+    }
+    out.sort_by(|a, b| (kind_order().iter().position(|k| *k == a.kind).unwrap_or(usize::MAX), &a.kind, &a.file, a.line, &a.id).cmp(&(kind_order().iter().position(|k| *k == b.kind).unwrap_or(usize::MAX), &b.kind, &b.file, b.line, &b.id)));
+    if let Some(n) = cfg.limit {
+        if out.len() > n {
+            // an even sample over the whole selection
+            let step = out.len() as f64 / n as f64;
+            let picked: Vec<Entry> = (0..n).map(|i| out[(i as f64 * step) as usize].clone()).collect();
+            out = picked;
+        }
+    }
+    Ok(out)
+}
+
+/// Memory the system can give now (bytes); None where unknown.
+pub fn available_memory() -> Option<u64> {
+    sys::available()
+}
+
+/// Whether a run may start a job: free memory at or above the floor (unknown memory counts as enough).
+pub fn ram_ok(free: Option<u64>, min_free: u64) -> bool {
+    free.map_or(true, |f| f >= min_free)
+}
+
+/// Wait until the machine has `min_free` bytes free. `free` and `sleep` are parameters so the gate can be tested
+/// without waiting on the real machine.
+pub fn wait_for_ram(min_free: u64, label: &str, limit_secs: u64, mut free: impl FnMut() -> Option<u64>, mut sleep: impl FnMut(Duration), mut say: impl FnMut(&str)) -> bool {
+    let t0 = Instant::now();
+    let mut last_said: Option<Instant> = None;
+    loop {
+        let f = free();
+        if ram_ok(f, min_free) {
+            return true;
+        }
+        if limit_secs > 0 && t0.elapsed() >= Duration::from_secs(limit_secs) {
+            return false;
+        }
+        if last_said.map_or(true, |t| t.elapsed() >= Duration::from_secs(20)) {
+            say(&format!(
+                "models generic: waiting for memory: {:.1} GB free, need {:.1} GB (task {label})",
+                f.unwrap_or(0) as f64 / 1e9,
+                min_free as f64 / 1e9
+            ));
+            last_said = Some(Instant::now());
+        }
+        sleep(Duration::from_secs(2));
+    }
+}
+
+#[cfg(windows)]
+mod sys {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        length: u32,
+        memory_load: u32,
+        total_phys: u64,
+        avail_phys: u64,
+        total_page_file: u64,
+        avail_page_file: u64,
+        total_virtual: u64,
+        avail_virtual: u64,
+        avail_extended_virtual: u64,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalMemoryStatusEx(buf: *mut MemoryStatusEx) -> i32;
+    }
+    pub fn available() -> Option<u64> {
+        let mut m = MemoryStatusEx {
+            length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            memory_load: 0,
+            total_phys: 0,
+            avail_phys: 0,
+            total_page_file: 0,
+            avail_page_file: 0,
+            total_virtual: 0,
+            avail_virtual: 0,
+            avail_extended_virtual: 0,
+        };
+        // SAFETY: a MEMORYSTATUSEX of the right size with its length set, as the call requires
+        (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.avail_phys)
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod sys {
+    pub fn available() -> Option<u64> {
+        let t = std::fs::read_to_string("/proc/meminfo").ok()?;
+        let l = t.lines().find(|l| l.starts_with("MemAvailable:"))?;
+        l.split_whitespace().nth(1)?.parse::<u64>().ok().map(|kb| kb * 1024)
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+mod sys {
+    pub fn available() -> Option<u64> {
+        None
+    }
+}
+
+/// One worker process and the lines it answers.
+struct WorkerProc {
+    child: Child,
+    stdin: ChildStdin,
+    rx: Receiver<Option<String>>,
+    done: usize,
+}
+
+fn spawn_worker(exe: &Path, args: &[String]) -> Option<WorkerProc> {
+    let mut cmd = Command::new(exe);
+    cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
+    match std::env::var_os("BSPICE_GENERIC_STDERR").and_then(|f| std::fs::OpenOptions::new().create(true).append(true).open(f).ok()) {
+        Some(f) => cmd.stderr(Stdio::from(f)),
+        None => cmd.stderr(Stdio::null()),
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_4000); // CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS
+    }
+    let mut child = cmd.spawn().ok()?;
+    let stdin = child.stdin.take()?;
+    let stdout = child.stdout.take()?;
+    let (tx, rx) = channel::<Option<String>>();
+    std::thread::spawn(move || {
+        for l in std::io::BufReader::new(stdout).lines() {
+            match l {
+                Ok(l) => {
+                    if let Some(j) = l.strip_prefix("@@") {
+                        if tx.send(Some(j.to_string())).is_err() {
+                            return;
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        let _ = tx.send(None);
+    });
+    Some(WorkerProc { child, stdin, rx, done: 0 })
+}
+
+fn retire(proc: &mut Option<WorkerProc>) {
+    if let Some(mut p) = proc.take() {
+        let _ = p.child.kill();
+        let _ = p.child.wait();
+    }
+}
+
+enum AttemptRes {
+    Out(GenericOut),
+    /// The worker process died after taking the job.
+    Crash,
+    /// The worker did not answer within the job watchdog; it was killed.
+    Hang,
+    /// No worker could take the job (it could not start, or exited before answering).
+    NoRun,
+}
+
+fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &GenericJob, watchdog: Duration) -> AttemptRes {
+    if proc.is_none() {
+        *proc = spawn_worker(exe, args);
+    }
+    let Some(p) = proc.as_mut() else {
+        return AttemptRes::NoRun;
+    };
+    let line = serde_json::to_string(job).unwrap_or_default();
+    if writeln!(p.stdin, "{line}").and_then(|_| p.stdin.flush()).is_err() {
+        retire(proc);
+        return AttemptRes::NoRun;
+    }
+    let t0 = Instant::now();
+    let mut started = false;
+    loop {
+        let left = watchdog.saturating_sub(t0.elapsed());
+        if left.is_zero() {
+            retire(proc);
+            return AttemptRes::Hang;
+        }
+        match p.rx.recv_timeout(left) {
+            Ok(Some(s)) => {
+                if s.starts_with('>') {
+                    started = true;
+                    continue;
+                }
+                p.done += 1;
+                let o: GenericOut = match serde_json::from_str(&s) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        let mut o = GenericOut::base(job);
+                        o.class = "none".into();
+                        o.reason = format!("no-run: unreadable worker answer: {e}");
+                        o.no_verdict = true;
+                        o
+                    }
+                };
+                return AttemptRes::Out(o);
+            }
+            Ok(None) | Err(RecvTimeoutError::Disconnected) => {
+                retire(proc);
+                return if started { AttemptRes::Crash } else { AttemptRes::NoRun };
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                retire(proc);
+                return AttemptRes::Hang;
+            }
+        }
+    }
+}
+
+/// The retry ladder for a failure the driver itself saw (the worker crashed, hung or could not take the job).
+/// Attempt 1 runs the converted text only; attempt 2 runs the N-port fallback for multi-pin subckts, the coarse
+/// convergence options for models, or the converted text again with a longer limit.
+fn driver_repair(job: &GenericJob, attempt: u32, prev: &str) -> String {
+    let is_model = job.ty.starts_with("model:");
+    let multi = !is_model && (3..=64).contains(&job.pins.len());
+    let two = !is_model && equiv::signal_pins(&job.pins).len() == 2;
+    if attempt == 0 {
+        if prev == "converted" {
+            String::new()
+        } else {
+            "converted".into()
+        }
+    } else if attempt == 1 {
+        if multi {
+            "nport".into()
+        } else if is_model && prev != "relax" {
+            "relax".into()
+        } else if two && prev == "converted" {
+            String::new()
+        } else {
+            String::new()
+        }
+    } else {
+        String::new()
+    }
+}
+
+/// Run one model with its retry ladder on this thread's worker process. The RAM gate is checked before every
+/// attempt. Returns the final record, with the attempts of every try merged.
+fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str)) -> GenericOut {
+    let mut acc: Vec<Attempt> = vec![];
+    let mut attempt = 0u32;
+    let mut repair = String::new();
+    loop {
+        let ready = wait_for_ram(cfg.min_free_ram, &job.id, cfg.max_wait_secs, available_memory, |d| std::thread::sleep(d), say);
+        if !ready {
+            // the wait limit ran out with the machine under the memory floor: start no job, no verdict
+            let mut o = GenericOut::base(job);
+            o.class = "none".into();
+            o.reason = format!("no-run: memory under the floor ({:.1} GB free, need {:.1} GB); no job was started", available_memory().unwrap_or(0) as f64 / 1e9, cfg.min_free_ram as f64 / 1e9);
+            o.attempts = acc;
+            o.attempts.push(Attempt { stage: "worker".into(), family: String::new(), err: None, limit: None, over_limit: false, why: "no-run: memory under the floor".into() });
+            o.no_verdict = true;
+            o.retries = attempt;
+            return o;
+        }
+        let timeout = cfg.timeout.max(1).saturating_mul(1u64 << attempt.min(6)).min(900);
+        let j = GenericJob { attempt, repair: repair.clone(), timeout, ..job.clone() };
+        let watchdog = if cfg.job_timeout > 0 { cfg.job_timeout } else { timeout.saturating_mul(6).saturating_add(30) };
+        let res = dispatch(proc, exe, args, &j, Duration::from_secs(watchdog));
+        match res {
+            AttemptRes::Out(mut o) => {
+                acc.append(&mut o.attempts);
+                o.attempts = acc.clone();
+                o.retries = attempt;
+                if let Some(next) = o.retry.take() {
+                    if attempt + 1 < MAX_ATTEMPTS {
+                        retire(proc);
+                        repair = next;
+                        attempt += 1;
+                        continue;
+                    }
+                    o.class = "none".into();
+                    o.reason = format!("retry attempts exhausted after {}: {}", attempt + 1, short(&o.reason));
+                    o.no_verdict = false;
+                    return o;
+                }
+                if o.dead {
+                    retire(proc);
+                }
+                return o;
+            }
+            no => {
+                let why = match &no {
+                    AttemptRes::Crash => "crash: the worker process died before answering".to_string(),
+                    AttemptRes::Hang => format!("hang: the worker did not answer within {watchdog} s and was killed"),
+                    AttemptRes::NoRun => "no-run: no worker could take the job".to_string(),
+                    AttemptRes::Out(_) => unreachable!(),
+                };
+                acc.push(Attempt { stage: "worker".into(), family: String::new(), err: None, limit: None, over_limit: false, why: short(&why) });
+                retire(proc);
+                if attempt + 1 < MAX_ATTEMPTS {
+                    repair = if matches!(no, AttemptRes::NoRun) { String::new() } else { driver_repair(job, attempt, &repair) };
+                    attempt += 1;
+                    continue;
+                }
+                let mut o = GenericOut::base(job);
+                o.class = "none".into();
+                o.reason = format!("{why} after {} attempts", attempt + 1);
+                o.attempts = acc;
+                o.retries = attempt;
+                // a job no worker ever took says nothing about the model: --resume tries it again
+                o.no_verdict = matches!(no, AttemptRes::NoRun);
+                return o;
+            }
+        }
+    }
+}
+
+// -------------------------------------------------------------------------------------------------- outputs
+
+fn load_store(out_dir: &Path) -> BTreeMap<String, GenericOut> {
+    let mut m: BTreeMap<String, GenericOut> = BTreeMap::new();
+    let jsonl = out_dir.join("records.jsonl");
+    if let Ok(f) = std::fs::File::open(&jsonl) {
+        for line in std::io::BufReader::new(f).lines() {
+            let Ok(l) = line else { continue };
+            if l.trim().is_empty() {
+                continue;
+            }
+            if let Ok(o) = serde_json::from_str::<GenericOut>(&l) {
+                if !o.id.is_empty() {
+                    m.insert(o.id.clone(), o);
+                }
+            }
+        }
+    }
+    if m.is_empty() {
+        if let Ok(t) = std::fs::read_to_string(out_dir.join("records.json")) {
+            if let Ok(v) = serde_json::from_str::<Value>(&t) {
+                if let Some(recs) = v.get("records").and_then(|r| r.as_object()) {
+                    for (id, r) in recs {
+                        if let Ok(o) = serde_json::from_value::<GenericOut>(r.clone()) {
+                            m.insert(id.clone(), o);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    m
+}
+
+fn append_record(f: &mut std::fs::File, o: &GenericOut) {
+    if let Ok(line) = serde_json::to_string(o) {
+        let _ = writeln!(f, "{line}");
+        let _ = f.flush();
+    }
+}
+
+fn stream_line(n: usize, total: usize, o: &GenericOut) -> String {
+    let num = |v: Option<f64>| v.map(|x| format!("{x:.4}")).unwrap_or_else(|| "-".into());
+    let family = if o.family.is_empty() { "-" } else { o.family.as_str() };
+    let mut s = format!(
+        "models generic: [{n}/{total}] id={} mpn={} kind={} class={} family={} err={} limit={} over_limit={} ms={} retries={}",
+        o.id,
+        o.mpn,
+        o.kind,
+        if o.class.is_empty() { "-" } else { o.class.as_str() },
+        family,
+        num(o.err),
+        num(o.limit),
+        o.over_limit as u8,
+        o.ms,
+        o.retries
+    );
+    if o.built_from_datasheet {
+        s.push_str(" built_from_datasheet=1");
+    }
+    if !o.reason.is_empty() {
+        s.push_str(&format!(" reason={}", short(&o.reason)));
+    }
+    s
+}
+
+/// Counts and error figures of the records in the store, as `<out>/_stats.json`.
+pub fn stats(records: &BTreeMap<String, GenericOut>, ran: usize, retried: usize, no_verdict: usize, secs: f64) -> Value {
+    let mut classes: BTreeMap<String, usize> = BTreeMap::new();
+    let mut families: BTreeMap<String, usize> = BTreeMap::new();
+    let mut kinds: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
+    let mut over = 0usize;
+    let mut retried_records = 0usize;
+    let mut built = 0usize;
+    let mut ms: Vec<f64> = vec![];
+    for o in records.values() {
+        let c = if o.class.is_empty() { "unfinished".to_string() } else { o.class.clone() };
+        *classes.entry(c.clone()).or_default() += 1;
+        *families.entry(if o.family.is_empty() { "none".to_string() } else { o.family.clone() }).or_default() += 1;
+        *kinds.entry(o.kind.clone()).or_default().entry(c).or_default() += 1;
+        if o.over_limit {
+            over += 1;
+        }
+        if o.retries > 0 {
+            retried_records += 1;
+        }
+        if o.built_from_datasheet {
+            built += 1;
+        }
+        ms.push(o.ms as f64);
+    }
+    let mean = if ms.is_empty() { 0.0 } else { ms.iter().sum::<f64>() / ms.len() as f64 };
+    let non_part = records.values().filter(|o| o.class == "non-part").count();
+    let live = records.values().filter(|o| matches!(o.class.as_str(), "exact" | "approx" | "equivalent" | "functional")).count();
+    json!({
+        "about": "bspice models generic: one automatic live-view run; see docs/MODELS.md",
+        "generator": format!("generic/{GENERIC_VERSION}"),
+        "count": records.len(),
+        "live": live,
+        "non_part": non_part,
+        "classes": classes,
+        "families": families,
+        "kinds": kinds,
+        "over_limit": over,
+        "built_from_datasheet": built,
+        "retried_records": retried_records,
+        "no_verdict": no_verdict,
+        "ms_mean": sig(mean),
+        "run": { "models": ran, "retried": retried, "seconds": sig(secs) },
+    })
+}
+
+fn write_outputs(out_dir: &Path, records: &BTreeMap<String, GenericOut>, ran: usize, retried: usize, no_verdict: usize, secs: f64) -> std::io::Result<()> {
+    std::fs::create_dir_all(out_dir)?;
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let recs: Map<String, Value> = records.iter().map(|(id, o)| (id.clone(), serde_json::to_value(o).unwrap_or(Value::Null))).collect();
+    let doc = json!({
+        "about": "Live-view automatic run records by catalog id: class, family, err, limit, over_limit, equiv (engine record), params (model-params record), nport (generic loading record), how, reason, attempts, hash. bspice models generic; see docs/MODELS.md.",
+        "generator": format!("generic/{GENERIC_VERSION}"),
+        "generated": stamp,
+        "count": records.len(),
+        "records": recs,
+    });
+    std::fs::write(out_dir.join("records.json"), serde_json::to_string(&doc)?)?;
+    std::fs::write(out_dir.join("_stats.json"), serde_json::to_string_pretty(&stats(records, ran, retried, no_verdict, secs))?)?;
+    Ok(())
+}
+
+// -------------------------------------------------------------------------------------------------- command
+
+pub const USAGE: &str = "bspice models generic [--all] [--out DIR] [--jobs N] [--resume] [--kind K|all] [--limit N]
+                      [--ids FILE] [--mpn NAME] [--catalog DIR] [--timeout SECS] [--job-timeout SECS]
+                      [--min-free-gb N] [--progress FILE] [--force]
+        one automatic live-view run: every model through the params benches, the two-terminal equivalents and the
+        multi-pin families in order. Per model: measure the vendor model, fit, measure the error, try the next
+        template when the fit is over its limit, keep the best and flag it (`over_limit`); a crash, hang or job no
+        worker took is retried with longer limits and the repair rules (converted text only, coarse convergence
+        options, N-port fallback). One line per model is streamed to stdout and appended to <out>/records.jsonl;
+        --resume continues after a kill and reruns only new or changed ids (content hash per record). New jobs are
+        not started while the machine has under 6 GB free RAM (--min-free-gb, default 6). --all selects every catalog
+        entry; without it only entries with no live record yet are run. Writes <out>/records.json and _stats.json
+        (default <catalog>/model-generic).";
+
+/// `bspice models generic`.
+pub fn cmd(opts: &[(String, String)], flags: &[String]) -> i32 {
+    let cat_dir = match opt(opts, &["catalog"]) {
+        Some(d) => PathBuf::from(d),
+        None => match Catalog::find_default() {
+            Some(d) => d,
+            None => {
+                eprintln!("bspice models generic: pass --catalog <dir> (no ui/public/catalog above the working directory).");
+                return 2;
+            }
+        },
+    };
+    let out = opt(opts, &["out"]).map(PathBuf::from).unwrap_or_else(|| cat_dir.join("model-generic"));
+    let mut cfg = RunCfg { catalog: cat_dir, out, all: flag(opts, flags, "all"), resume: flag(opts, flags, "resume"), ..Default::default() };
+    if let Some(j) = opt(opts, &["jobs", "j"]) {
+        match j.parse::<usize>() {
+            Ok(n) if n >= 1 => cfg.jobs = n,
+            _ => {
+                eprintln!("bspice models generic: --jobs must be a positive number, got `{j}`.");
+                return 2;
+            }
+        }
+    }
+    if let Some(t) = opt(opts, &["timeout"]) {
+        match t.parse::<u64>() {
+            Ok(n) if n >= 1 => cfg.timeout = n,
+            _ => {
+                eprintln!("bspice models generic: --timeout must be a positive number of seconds, got `{t}`.");
+                return 2;
+            }
+        }
+    }
+    if let Some(t) = opt(opts, &["job-timeout"]) {
+        match t.parse::<u64>() {
+            Ok(n) => cfg.job_timeout = n,
+            _ => {
+                eprintln!("bspice models generic: --job-timeout must be a number of seconds, got `{t}`.");
+                return 2;
+            }
+        }
+    }
+    if let Some(g) = opt(opts, &["min-free-gb"]) {
+        match g.parse::<f64>() {
+            Ok(n) if n >= 0.0 && n.is_finite() => cfg.min_free_ram = (n * 1_073_741_824.0) as u64,
+            _ => {
+                eprintln!("bspice models generic: --min-free-gb must be a non-negative number, got `{g}`.");
+                return 2;
+            }
+        }
+    }
+    if let Some(k) = opt(opts, &["kind", "k"]) {
+        if k != "all" {
+            cfg.kinds = Some(k.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect());
+        }
+    }
+    if let Some(n) = opt(opts, &["limit", "n"]) {
+        match n.parse::<usize>() {
+            Ok(v) if v >= 1 => cfg.limit = Some(v),
+            _ => {
+                eprintln!("bspice models generic: --limit must be a positive number, got `{n}`.");
+                return 2;
+            }
+        }
+    }
+    if let Some(f) = opt(opts, &["ids"]) {
+        cfg.ids = Some(read_ids(Path::new(f)));
+    }
+    if let Some(m) = opt(opts, &["mpn"]) {
+        cfg.mpn = Some(m.to_ascii_lowercase());
+    }
+    if let Some(p) = opt(opts, &["progress"]) {
+        cfg.progress = Some(PathBuf::from(p));
+    }
+    let force = flag(opts, flags, "force");
+    let code = run(&mut cfg, force);
+    code
+}
+
+fn worker_command(cfg: &RunCfg) -> (PathBuf, Vec<String>) {
+    if let Some((p, a)) = &cfg.worker {
+        return (p.clone(), a.clone());
+    }
+    if let Some(p) = std::env::var_os("BSPICE_GENERIC_WORKER").map(PathBuf::from) {
+        let args = std::env::var("BSPICE_GENERIC_WORKER_ARGS")
+            .map(|s| s.split(',').filter(|x| !x.is_empty()).map(|x| x.to_string()).collect())
+            .unwrap_or_else(|_| vec!["models".to_string(), "generic-worker".to_string()]);
+        return (p, args);
+    }
+    match std::env::current_exe() {
+        Ok(e) => (e, vec!["models".to_string(), "generic-worker".to_string()]),
+        Err(_) => (PathBuf::from("bspice"), vec!["models".to_string(), "generic-worker".to_string()]),
+    }
+}
+
+/// Run the automatic pass; returns the process exit code (0 finished, 1 catalog/output error, 2 usage).
+pub fn run(cfg: &mut RunCfg, force: bool) -> i32 {
+    let cat = match Catalog::open(&cfg.catalog) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("bspice models generic: {e}");
+            return 1;
+        }
+    };
+    let selected = match select(&cat, cfg) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("bspice models generic: {e}");
+            return 1;
+        }
+    };
+    let out_dir = cfg.out.clone();
+    if let Err(e) = std::fs::create_dir_all(&out_dir) {
+        eprintln!("bspice models generic: cannot create {}: {e}", out_dir.display());
+        return 1;
+    }
+    // listed non-parts (helper blocks, thermal networks): never measured, never live, recorded as `non-part`
+    let non_parts: BTreeMap<String, String> = crate::live_cover::load_non_parts(&cat.dir).unwrap_or_default();
+    // --resume: keep the records already made and rerun only new/changed ids; without it the folder is rewritten
+    let mut store: BTreeMap<String, GenericOut> = if cfg.resume { load_store(&out_dir) } else { BTreeMap::new() };
+    // --resume with --force: rerun the selected entries even when their hash is unchanged
+    let mut file_hashes: HashMap<PathBuf, u64> = HashMap::new();
+    let mut jobs: VecDeque<GenericJob> = VecDeque::new();
+    let mut direct: Vec<GenericOut> = vec![];
+    let mut skipped = 0usize;
+    for e in &selected {
+        let Some(path) = cat.path_of(e) else {
+            eprintln!("bspice models generic: no source root for {} (source `{}`); skipped", e.id, e.source);
+            continue;
+        };
+        let hash = content_hash(e, &path, &mut file_hashes);
+        let unchanged = store.get(&e.id).is_some_and(|r| r.hash == hash && !r.no_verdict && !r.class.is_empty());
+        if cfg.resume && !force && unchanged {
+            skipped += 1;
+            continue;
+        }
+        if let Some(reason) = non_parts.get(&e.id) {
+            // a listed non-part is never measured and never live: the record carries its reason
+            direct.push(GenericOut { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), ty: e.ty.clone(), pins: e.pins.clone(), class: "non-part".into(), family: "non-part".into(), reason: reason.clone(), hash: hash.clone(), version: GENERIC_VERSION, ..Default::default() });
+            continue;
+        }
+        jobs.push_back(GenericJob { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), ty: e.ty.clone(), path, line: e.line, pins: e.pins.clone(), hash, encrypted: e.encrypted, attempt: 0, repair: String::new(), timeout: cfg.timeout });
+    }
+    let total = jobs.len() + direct.len();
+    let t0 = Instant::now();
+    eprintln!("models generic: {} selected, {} unchanged, {} to run with {} workers -> {}", selected.len(), skipped, total, cfg.jobs.max(1), out_dir.display());
+    if total == 0 {
+        if let Err(e) = write_outputs(&out_dir, &store, 0, 0, 0, 0.0) {
+            eprintln!("bspice models generic: cannot write {}: {e}", out_dir.display());
+            return 1;
+        }
+        let nd = store.values().filter(|r| r.no_verdict).count();
+        println!("{}", serde_json::to_string_pretty(&stats(&store, 0, 0, nd, 0.0)).unwrap_or_default());
+        return 0;
+    }
+    // the streamed line and the append go to records.jsonl as each model finishes
+    let jsonl_path = out_dir.join("records.jsonl");
+    if !cfg.resume {
+        // a new run starts a new file: lines of an earlier selection must not come back on a later --resume
+        let _ = std::fs::remove_file(&jsonl_path);
+    }
+    let mut jsonl = match std::fs::OpenOptions::new().create(true).append(true).open(&jsonl_path) {
+        Ok(f) => Some(f),
+        Err(e) => {
+            eprintln!("bspice models generic: cannot write {}: {e}", jsonl_path.display());
+            None
+        }
+    };
+    let mut progress_file = cfg.progress.as_ref().and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok());
+    let mut n = 0usize;
+    let mut ran = 0usize;
+    let mut retried = 0usize;
+    let mut no_verdict = 0usize;
+    // non-parts first: no worker, no bench
+    for o in &direct {
+        n += 1;
+        ran += 1;
+        let line = stream_line(n, total, o);
+        println!("{line}");
+        let _ = std::io::stdout().flush();
+        if let Some(pf) = progress_file.as_mut() {
+            let _ = writeln!(pf, "{line}");
+            let _ = pf.flush();
+        }
+        store.insert(o.id.clone(), o.clone());
+        if let Some(f) = jsonl.as_mut() {
+            append_record(f, o);
+        }
+    }
+    let queue = Arc::new(Mutex::new(jobs));
+    let (exe, args) = worker_command(cfg);
+    let (tx, rx) = channel::<(usize, GenericOut)>();
+    let mut handles = vec![];
+    let say_lock = Arc::new(Mutex::new(()));
+    for _ in 0..cfg.jobs.max(1) {
+        let q = queue.clone();
+        let tx = tx.clone();
+        let exe = exe.clone();
+        let args = args.clone();
+        let cfg = cfg.clone();
+        let say_lock = say_lock.clone();
+        handles.push(std::thread::spawn(move || {
+            let mut proc: Option<WorkerProc> = None;
+            loop {
+                let Some(job) = crate::pool::lock(&q).pop_front() else { break };
+                let say = |s: &str| {
+                    let _g = say_lock.lock().unwrap_or_else(|e| e.into_inner());
+                    println!("{s}");
+                    let _ = std::io::stdout().flush();
+                };
+                let r = run_model(&job, &cfg, &exe, &args, &mut proc, &say);
+                let _ = tx.send((0, r));
+            }
+            retire(&mut proc);
+        }));
+    }
+    drop(tx);
+    for (_, o) in rx {
+        n += 1;
+        ran += 1;
+        if o.retries > 0 {
+            retried += 1;
+        }
+        if o.no_verdict {
+            no_verdict += 1;
+        }
+        let line = stream_line(n, total, &o);
+        println!("{line}");
+        let _ = std::io::stdout().flush();
+        if let Some(pf) = progress_file.as_mut() {
+            let _ = writeln!(pf, "{line}");
+            let _ = pf.flush();
+        }
+        // a job no worker took says nothing about the model: a record made before stays
+        if !(o.no_verdict && store.contains_key(&o.id)) {
+            store.insert(o.id.clone(), o.clone());
+        }
+        if let Some(f) = jsonl.as_mut() {
+            append_record(f, &o);
+        }
+        if n == total {
+            break;
+        }
+    }
+    drop(handles);
+    let secs = t0.elapsed().as_secs_f64();
+    if let Err(e) = write_outputs(&out_dir, &store, ran, retried, no_verdict, secs) {
+        eprintln!("bspice models generic: cannot write {}: {e}", out_dir.display());
+        return 1;
+    }
+    let all = stats(&store, ran, retried, no_verdict, secs);
+    println!("{}", serde_json::to_string_pretty(&all).unwrap_or_default());
+    if no_verdict > 0 {
+        eprintln!("models generic: {no_verdict} of {total} models were not taken by a worker (no verdict); run again with --resume to retry them");
+    }
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_ram_gate_holds_a_job_under_six_gb() {
+        let six = (6.0 * 1_073_741_824.0) as u64;
+        assert!(!ram_ok(Some(six - 1), six));
+        assert!(!ram_ok(Some(5_000_000_000), six));
+        assert!(ram_ok(Some(six), six));
+        assert!(ram_ok(Some(9_000_000_000), six));
+        assert!(ram_ok(None, six), "an unknown machine does not block the run");
+    }
+
+    #[test]
+    fn the_memory_gate_waits_until_enough_is_free() {
+        let six = (6.0 * 1_073_741_824.0) as u64;
+        let mut seq = vec![Some(5_000_000_000), Some(5_500_000_000), Some(six + 1)].into_iter();
+        let mut sleeps = 0;
+        let mut said = vec![];
+        let ok = wait_for_ram(six, "task-1", 0, || seq.next().unwrap_or(Some(9_000_000_000)), |_| sleeps += 1, |s| said.push(s.to_string()));
+        assert!(ok);
+        assert_eq!(sleeps, 2, "waits while under 6 GB, then goes");
+        assert!(said.len() == 1 && said[0].contains("waiting for memory") && said[0].contains("task-1"), "{said:?}");
+    }
+
+    #[test]
+    fn the_memory_gate_gives_up_at_its_limit() {
+        let six = (6.0 * 1_073_741_824.0) as u64;
+        let ok = wait_for_ram(six, "task-2", 1, || Some(1_000_000_000), |_| {}, |_| {});
+        assert!(!ok);
+    }
+
+    #[test]
+    fn a_record_hash_changes_with_the_file_or_the_entry() {
+        let dir = std::env::temp_dir().join(format!("bs-generic-hash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("m.lib");
+        std::fs::write(&f, "* a\n.model D1 D(IS=1e-12)\n").unwrap();
+        let e = |mpn: &str| Entry {
+            id: "id1".into(),
+            mpn: mpn.into(),
+            kind: "diode".into(),
+            manufacturer: None,
+            dialect: String::new(),
+            encrypted: false,
+            pins: vec!["1".into(), "2".into()],
+            file: "m.lib".into(),
+            line: 2,
+            description: String::new(),
+            source: "raw".into(),
+            ty: "model:D".into(),
+            replaced_by: None,
+            part: None,
+        };
+        let mut cache = HashMap::new();
+        let h1 = content_hash(&e("D1"), &f, &mut cache);
+        assert_eq!(h1, content_hash(&e("D1"), &f, &mut HashMap::new()), "the same input gives the same hash");
+        assert_ne!(h1, content_hash(&e("D2"), &f, &mut cache), "a different part number changes it");
+        std::fs::write(&f, "* a\n.model D1 D(IS=2e-12)\n").unwrap();
+        let mut cache2 = HashMap::new();
+        let h2 = content_hash(&e("D1"), &f, &mut cache2);
+        assert_ne!(h1, h2, "changed file content changes the content hash");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn classes_follow_the_engine_record_type() {
+        assert_eq!(class_of_equiv(&json!({"type": "cap"})), "equivalent");
+        assert_eq!(class_of_equiv(&json!({"type": "nmos", "variant": "power"})), "equivalent");
+        assert_eq!(class_of_equiv(&json!({"type": "igbt"})), "equivalent");
+        assert_eq!(class_of_equiv(&json!({"type": "multi", "units": [{"type": "diode"}]})), "equivalent");
+        assert_eq!(class_of_equiv(&json!({"type": "gate", "variant": "nand"})), "functional");
+        assert_eq!(class_of_equiv(&json!({"type": "dff"})), "functional");
+        assert_eq!(class_of_equiv(&json!({"type": "counter4"})), "functional");
+        assert_eq!(class_of_equiv(&json!({"type": "timer"})), "functional");
+        assert_eq!(class_of_equiv(&json!({"type": "multi", "units": [{"type": "gate"}, {"type": "gate"}]})), "functional");
+        assert_eq!(class_of_equiv(&json!({"type": "nport"})), "placeholder");
+        assert_eq!(class_of_equiv(&json!(null)), "none");
+    }
+
+    #[test]
+    fn the_retry_ladder_moves_from_converted_to_nport_or_relax() {
+        let multi = GenericJob { id: "x".into(), mpn: "X".into(), kind: "other".into(), ty: "subckt".into(), path: PathBuf::new(), line: 0, pins: vec!["A".into(), "B".into(), "C".into()], hash: String::new(), encrypted: false, attempt: 0, repair: String::new(), timeout: 5 };
+        assert_eq!(next_repair(&multi, "multi"), "converted");
+        let mut j = multi.clone();
+        j.repair = "converted".into();
+        assert_eq!(next_repair(&j, "multi"), "nport");
+        let model = GenericJob { ty: "model:D".into(), pins: vec![], ..multi.clone() };
+        assert_eq!(next_repair(&model, "params"), "relax");
+        let mut j = model.clone();
+        j.repair = "relax".into();
+        assert_eq!(next_repair(&j, "params"), "converted");
+        let two = GenericJob { pins: vec!["A".into(), "B".into()], ..multi.clone() };
+        assert_eq!(next_repair(&two, "equiv"), "converted");
+        let mut j = two.clone();
+        j.repair = "converted".into();
+        assert_eq!(next_repair(&j, "equiv"), "");
+        // the driver's own ladder when it saw the crash/hang itself
+        assert_eq!(driver_repair(&multi, 0, ""), "converted");
+        assert_eq!(driver_repair(&multi, 1, "converted"), "nport");
+        assert_eq!(driver_repair(&model, 0, ""), "converted");
+        assert_eq!(driver_repair(&model, 1, "converted"), "relax");
+        assert_eq!(driver_repair(&two, 1, "converted"), "");
+    }
+
+    #[test]
+    fn a_datasheet_stand_in_counts_as_live_and_is_flagged() {
+        // an encrypted vendor file is never opened: only the registered stand-in family decides the record
+        let mut w = GenericWorker::new(vec![]);
+        let job = |id: &str| GenericJob {
+            id: id.into(),
+            mpn: "X1".into(),
+            kind: "logic".into(),
+            ty: "subckt".into(),
+            path: std::env::temp_dir().join(format!("bs-generic-never-read-{id}.lib")),
+            line: 1,
+            pins: vec!["A".into(), "B".into(), "Y".into()],
+            hash: String::new(),
+            encrypted: true,
+            attempt: 0,
+            repair: String::new(),
+            timeout: 5,
+        };
+        let o = w.run(&job("datasheet-test:one"));
+        assert_eq!(o.class, "functional", "the stand-in's own class: {} / {}", o.class, o.reason);
+        assert!(o.built_from_datasheet, "flagged as built from datasheet");
+        assert_eq!(o.family, "datasheet-test");
+        assert_eq!((o.err, o.limit, o.over_limit), (Some(0.02), Some(0.05), false));
+        assert!(o.equiv.is_some(), "the stand-in record is kept");
+        assert!(o.attempts.iter().any(|a| a.stage == "datasheet"), "{:?}", o.attempts);
+        assert!(o.reason.contains("encrypted") && o.reason.contains("stand-in"), "{}", o.reason);
+        let o = w.run(&job("no-such-datasheet"));
+        assert_eq!(o.class, "encrypted", "no stand-in: encrypted, not live");
+        assert!(!o.built_from_datasheet);
+        assert_eq!(o.family, "none");
+        assert!(o.attempts.is_empty(), "nothing ran: {:?}", o.attempts);
+        assert!(o.reason.contains("no datasheet stand-in"), "{}", o.reason);
+    }
+
+    #[test]
+    fn a_streamed_line_has_the_class_and_the_error_or_the_reason() {
+        let o = GenericOut { id: "a1".into(), mpn: "X1".into(), kind: "diode".into(), class: "none".into(), reason: "params: did not converge".into(), ms: 12, ..Default::default() };
+        let l = stream_line(3, 50, &o);
+        assert!(l.starts_with("models generic: [3/50] id=a1 mpn=X1 kind=diode class=none"), "{l}");
+        assert!(l.contains("reason=params: did not converge"), "{l}");
+        assert!(l.contains("err=- limit=- over_limit=0"), "{l}");
+        let o = GenericOut { err: Some(0.012), limit: Some(0.01), over_limit: true, family: "network".into(), class: "placeholder".into(), ..o };
+        let l = stream_line(4, 50, &o);
+        assert!(l.contains("class=placeholder family=network err=0.0120 limit=0.0100 over_limit=1"), "{l}");
+    }
+}

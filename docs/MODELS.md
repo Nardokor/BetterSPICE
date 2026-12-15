@@ -341,6 +341,72 @@ not done). Proof and the list per part: `.claude/agent-reports/v4-model-limits.m
 
 The N-port keeps pins from being left open and the supply rail from being unloaded; an output pin (a source in the model, more than 100 uS) is left open on purpose, since a resistor on it would load the circuit. All three report `W_LIVE_GENERIC` ("runs in the live view as an approximation ... Simulate runs the vendor model"). The logic blocks have no supply pin: their output swings between 0 and the record's `vdd`.
 
+## One automatic run (`bspice models generic`)
+
+`bspice models generic --all [--out DIR] [--jobs N] [--resume] [--kind K|all] [--limit N] [--ids FILE] [--mpn NAME]
+[--catalog DIR] [--timeout SECS] [--job-timeout SECS] [--min-free-gb N] [--progress FILE] [--force]` puts every
+catalog model through the live-view templates in order and writes one record per model:
+
+1. **params**: the device-class benches (`validate::Worker`: `.model` cards through `map.rs` and the discrete curves,
+   subcircuits through the op-amp / comparator / regulator / reference / generic benches and the behavioural fit).
+   A mapped card's error is the engine-vs-ngspice deviation in tolerance units against limit 1.0 (`dev.worst`,
+   `dev.pass`); a fit is accepted by its own gates and stores `fit_err` (and, when the fitter has a per-measure
+   limit table, `norm`, `limit: 1.0`, `over_limit`). A `logic`, `timer` or `other` subcircuit skips this stage: no
+   params bench can fit it (a gate, flip-flop, counter, timer or other multi-pin part is the multi-pin families'
+   job, and a two-terminal `other` part is an equivalent's), so a slow model does not spend a bench timeout here
+   before the families run.
+2. **equivalents** (`equiv.rs`): the two-terminal families cap / ind / res / mov / diode, with their limits.
+3. **multi-pin families** (`equiv_multi::families()`): the vendor network, power MOSFET, logic gate, wide gate, D
+   flip-flop, sequential, counter, register, tri-state buffer, IGBT and measured truth table (and the families
+   registered by the other families), then the generic N-port as the fallback.
+4. **model families** (`Family::serves_models`): `.model` cards and accurate-only results (BSIM / other-level
+   devices) fitted onto MOS level 3, VDMOS or BJT from measured curves; this stage runs before the equivalents for a
+   card and after the params stage for an accurate-only model.
+5. **datasheet stand-ins** (`DatasheetFamily`): a Cadence-encrypted vendor file is never opened or run. A datasheet
+   family may build a live record for an encrypted entry from datasheet values already on the machine; a built
+   stand-in counts as live, with its own class (`approx`, `equivalent` or `functional`), its `family`
+   (`datasheet-<family>`) and `built_from_datasheet: true`. A nominal part built by rule from the maker's
+   part-number code (Murata inductors) is not a datasheet record: `family: "partnum-<kind>"`, its own class
+   (`class: "functional"`), `built_from_datasheet: false`. An encrypted entry without a stand-in is `encrypted`.
+6. **non-parts**: an id listed in the catalog's `non-parts.json` (helper blocks, fragments, thermal networks) is
+   never measured and never live: its record is `class: "non-part"`, `family: "non-part"` with the listed reason.
+   A catalog without `non-parts.json` has none.
+
+Per model the run measures the vendor model, fits, measures the error, and tries the next template when the fit is
+over its limit. When no template is within its limit the best candidate (lowest `err / limit`) is kept and flagged
+`over_limit`; the record's `class` says what the live view would run: the family's class (`exact`, `approx`,
+`equivalent`, `functional`) when a template is within its limit, `placeholder` when only the N-port ran, `none` when
+nothing ran, `encrypted` when the vendor file is encrypted and no stand-in was built, `accurate-only` when no model
+family fitted, or `non-part` for an id in `non-parts.json`. A record carries `class`, `family`, `err`, `limit`,
+`over_limit`, `max`, `equiv` (the engine record), `params` (the model-params record for a params fit), `nport` (the
+loading record when it ran), `built_from_datasheet`, `how`, `reason`, `attempts` (every template tried: stage,
+family, err, limit, over_limit, why), `retries`, `ms`, `hash` and `version`. Encrypted entries are hashed from the
+catalog entry alone (their file is not read). `_stats.json` carries the counts per class, family and kind, `live`,
+`non_part`, `built_from_datasheet`, `over_limit`, `retried_records` and `no_verdict`.
+
+A params fit with a per-measure limit table (the op-amp and comparator benches) stores `norm` (each measurement's
+error divided by its limit, 1.0 at the limit), `limit: 1.0` and `over_limit` in its model-params record; the
+automatic run treats it as over its limit when `over_limit` is true and then tries the next template (the op-amp /
+comparator family), while the coverage report judges it by `norm` / `over_limit`. A fit without a limit table keeps
+`fit_err` only and is not judged.
+
+A crash, a hang or a job no worker took is retried (three attempts): attempt 1 runs the converted text only
+(`native_only` / `raw_failed`) with twice the per-bench time limit; attempt 2 runs the generic N-port for a multi-pin
+subcircuit, the coarse convergence options (`relax: 3`) for a model card, or the converted text again with four times
+the limit. A worker that does not answer within the job watchdog (`--job-timeout`, default six times the bench limit
+plus 30 s) is killed; a worker that died is replaced. A model that ends with `no_verdict` (no worker ever took it)
+keeps its earlier record and `--resume` runs it again.
+
+The run streams one line per model to stdout and appends the record to `<out>/records.jsonl` as it finishes; the
+final `<out>/records.json` holds all records by id and `<out>/_stats.json` the counts per class, family and kind,
+the over-limit count and the retried and no-verdict counts. `--resume` loads the records already in `<out>` and runs
+only new or changed ids: every record carries the content hash of the model file's bytes and the catalog entry (id,
+part number, kind, type, source, file, line, pins) with the generator version, so a catalog rebuild reruns only the
+models whose file or entry changed. Without `--resume` the folder is rewritten from the selected models; `--force`
+with `--resume` reruns even unchanged records. `--all` selects every catalog entry; without it only entries with no
+live record yet are run. New jobs are not started while the machine has less than 6 GB free RAM (`--min-free-gb`):
+the run prints a waiting line and resumes when memory is free again.
+
 ## Live-view cover (`bspice models live-cover`)
 
 `bspice models live-cover [--json FILE] [--kind K|all] [--catalog DIR]` classifies every catalog model by what the
