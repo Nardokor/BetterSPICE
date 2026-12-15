@@ -15,12 +15,11 @@ struct Run {
 }
 
 fn doc(path: &str, dt: Option<f64>) -> Circuit {
-    doc_until(path, dt, None, false)
+    doc_until(path, dt, None)
 }
 
-/// The example with the live step `dt` and the Setup's stop time `stop` (when given); `trap`: the Setup's method set to
-/// trap (the live view's, LV-SET1).
-fn doc_until(path: &str, dt: Option<f64>, stop: Option<f64>, trap: bool) -> Circuit {
+/// The example with the live step `dt` and the Setup's stop time `stop` (when given).
+fn doc_until(path: &str, dt: Option<f64>, stop: Option<f64>) -> Circuit {
     let p = format!("{}/../../examples/{}", env!("CARGO_MANIFEST_DIR"), path);
     let txt = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p}: {e}"));
     let mut v: serde_json::Value = serde_json::from_str(&txt).unwrap();
@@ -29,9 +28,6 @@ fn doc_until(path: &str, dt: Option<f64>, stop: Option<f64>, trap: bool) -> Circ
     }
     if let Some(stop) = stop {
         v["sim"]["simulate"]["stop"] = serde_json::json!(stop);
-    }
-    if trap {
-        v["sim"]["simulate"]["method"] = serde_json::json!("trap");
     }
     load(&v.to_string()).unwrap_or_else(|d| panic!("{path}: {d:#?}"))
 }
@@ -160,11 +156,11 @@ fn coarse_step_examples_live_equals_simulate() {
 /// Step by step, as LV-ID2 checks it: Simulate to `stop` = min(Setup stop, `cap` max steps) and the live run of the same
 /// document with that stop in its Setup take the same steps with the same bits, every step up to and including the stop.
 /// Returns the first difference (step, what) or None, and the number of steps compared.
-fn stepwise(path: &str, cap: f64, trap: bool) -> (Option<String>, usize) {
-    let c0 = doc_until(path, None, None, trap);
+fn stepwise(path: &str, cap: f64) -> (Option<String>, usize) {
+    let c0 = doc_until(path, None, None);
     let (setup_stop, ms) = times(&c0);
     let stop = setup_stop.min(cap * ms);
-    let c = doc_until(path, Some(ms), Some(stop), trap);
+    let c = doc_until(path, Some(ms), Some(stop));
     let sim = analysis::tran(&c0, stop, ms).unwrap_or_else(|d| panic!("{path}: {d:#?}"));
     let names: Vec<String> = sim.series.iter().map(|s| s.name.clone()).filter(|n| (n.starts_with("V(") && !n.starts_with("V(N@")) || c0.parts.iter().any(|p| p.pins.len() == 2 && p.kind != "gnd" && *n == format!("I({})", p.id))).collect();
     let lv = live(&c, ms, stop, &names);
@@ -195,7 +191,7 @@ fn stepwise(path: &str, cap: f64, trap: bool) -> (Option<String>, usize) {
 /// 2.4981185e-3, Simulate 2.4981093e-3).
 #[test]
 fn mains_emi_filter_live_equals_simulate_up_to_the_stop() {
-    let (bad, n) = stepwise("protection/mains-emi-filter-x2-cmc-y-capacitor-conducted-noise.bsc", 5000.0, false);
+    let (bad, n) = stepwise("protection/mains-emi-filter-x2-cmc-y-capacitor-conducted-noise.bsc", 5000.0);
     assert!(bad.is_none(), "{}", bad.unwrap());
     assert!(n > 8000, "{n} steps");
 }
@@ -203,8 +199,8 @@ fn mains_emi_filter_live_equals_simulate_up_to_the_stop() {
 /// Every example, step by step (LV-ID2's check over all of them, every node voltage and two-pin current instead of
 /// LV-ID2's 6 and 2): `cargo test --test live_sim_identity all_examples -- --ignored`, sharded with LV_SHARD=k/n.
 /// Documents whose live run differs from Simulate by design are left out as LV-ID2 leaves them out (lib.mjs
-/// knownDifference: a Setup gmin, sim.start rest), and so are those Simulate refuses; a Setup method other than trap is
-/// compared against Simulate with trap (LV-SET1).
+/// knownDifference: a Setup gmin, sim.start rest), and so are those Simulate refuses. Both run the Setup's
+/// integration method (LV-SET1).
 #[test]
 #[ignore]
 fn all_examples_live_equals_simulate_stepwise() {
@@ -235,13 +231,7 @@ fn all_examples_live_equals_simulate_stepwise() {
         }
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{root}/{f}")).unwrap()).unwrap();
         let s = &v["sim"]["simulate"];
-        // a Setup method other than trap alone: compared against Simulate with trap, as LV-SET1 does
-        let trap = s["method"].as_str().is_some_and(|m| m != "trap");
         let known = !s["gmin"].is_null() || v["sim"]["start"].as_str() == Some("rest");
-        let mut v = v.clone();
-        if trap {
-            v["sim"]["simulate"]["method"] = serde_json::json!("trap");
-        }
         let Ok(c0) = load(&v.to_string()) else {
             skip += 1;
             continue;
@@ -251,7 +241,7 @@ fn all_examples_live_equals_simulate_stepwise() {
             skip += 1;
             continue;
         }
-        let r = std::panic::catch_unwind(|| stepwise(f, 5000.0, trap));
+        let r = std::panic::catch_unwind(|| stepwise(f, 5000.0));
         match r {
             Ok((None, _)) => same += 1,
             Ok((Some(d), _)) => bad.push(format!("{f}: {d}")),

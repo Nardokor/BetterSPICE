@@ -232,30 +232,31 @@ pub fn starts_at_rest(c: &Circuit) -> bool {
     c.file.sim.extra.get("start").and_then(|v| v.as_str()) == Some("rest")
 }
 
-/// The note the live engines give at load when the circuit's Setup asks for an integration method other than the
-/// trapezoidal rule or for its own gmin (D30): the live view steps with the trapezoidal rule and the default gmin, so a
-/// Gear circuit can part from Simulate (the BJT astable after 14 ms). None when the Setup leaves both at their defaults.
+/// The note the live engines give at load when the circuit's Setup asks for a gmin other than the live view's (D30): the
+/// live view steps with the Setup's integration method (`method`: trapezoidal, Gear or backward Euler, as Simulate does)
+/// and the default gmin, so a Setup gmin is the one solver setting it does not take. None when the Setup's gmin is the
+/// default. The note names the Setup's method too when that is not the trapezoidal rule: the live view uses that method,
+/// so the gmin is then the only difference the note is about.
 fn setup_note_of(c: &Circuit) -> Option<Diag> {
     use crate::analysis::{Method, SimOptions};
     let (o, d) = (SimOptions::for_circuit(c), SimOptions::default());
-    let mut what = Vec::new();
-    if o.method != d.method {
-        what.push(format!("the {} method", if o.method == Method::Gear { "Gear" } else { "backward Euler" }));
-    }
-    if o.gmin != d.gmin {
-        what.push(format!("a gmin of {}", crate::diag::eng(o.gmin, "S")));
-    }
-    if what.is_empty() {
+    if o.gmin == d.gmin {
         return None;
     }
+    let name = |m: Method| match m {
+        Method::Trap => "the trapezoidal rule",
+        Method::Gear => "the Gear method",
+        Method::Euler => "the backward Euler method",
+    };
+    let (asks, uses) = if o.method != d.method {
+        (format!("{} and a gmin of {}", name(o.method), crate::diag::eng(o.gmin, "S")), format!("{} and gmin {}", name(o.method), crate::diag::eng(d.gmin, "S")))
+    } else {
+        (format!("a gmin of {}", crate::diag::eng(o.gmin, "S")), format!("gmin {}", crate::diag::eng(d.gmin, "S")))
+    };
     Some(Diag::warning(
         "W_LIVE_SETUP",
-        format!(
-            "Setup asks for {}, which Simulate uses. The live view uses the trapezoidal rule and gmin {}, so its waveforms can differ.",
-            what.join(" and "),
-            crate::diag::eng(d.gmin, "S")
-        ),
-        "Run Simulate for results with the Setup's method and gmin.",
+        format!("Setup asks for {asks}, which Simulate uses. The live view uses {uses}, so its waveforms can differ."),
+        "Run Simulate for results with the Setup's gmin.",
     ))
 }
 
@@ -290,14 +291,18 @@ fn live_dt(c: &Circuit) -> f64 {
 }
 
 impl Live {
-    /// The load note of the live engines when the Setup's method or gmin is not the live view's (D30), see setup_note_of.
+    /// The load note of the live engines when the Setup's gmin is not the live view's (D30), see setup_note_of.
     pub fn setup_note(c: &Circuit) -> Option<Diag> {
         setup_note_of(c)
     }
 
-    /// Build the simulator and solve the DC operating point.
+    /// Build the simulator and solve the DC operating point. The transient takes the integration method the circuit's
+    /// Setup names (`sim.simulate.method`: trapezoidal, Gear or backward Euler), as Simulate does; the Setup's gmin stays
+    /// Simulate's alone (see `setup_note`).
     pub fn new(c: &Circuit) -> Result<Live, Vec<Diag>> {
-        Live::new_with(c, &crate::analysis::SimOptions::default())
+        let mut o = crate::analysis::SimOptions::for_circuit(c);
+        o.gmin = crate::analysis::SimOptions::default().gmin;
+        Live::new_with(c, &o)
     }
 
     /// `new` with solver settings (the defaults for the live view; tests and the convergence doctor use others).
@@ -591,6 +596,9 @@ impl Live {
         // the Setup's stop stays a breakpoint (first_step); one behind the time reached is never taken
         ne.stop_bp = sim_stop(&c).unwrap_or(f64::INFINITY);
         ne.opts = self.eng.opts.clone();
+        // the integration method is engine state apart from the tolerances (gear2 / force_be): keep the run's method
+        ne.gear2 = self.eng.gear2;
+        ne.force_be = self.eng.force_be;
         self.eng = ne;
         self.stopped = None;
         self.dbg.clear();
@@ -998,6 +1006,12 @@ impl Live {
             if ok {
                 self.eng.reset_order();
                 self.eng.refresh_part_refs(c);
+                // a changed Setup integration method reaches the running engine, as the convergence doctor's switch does
+                let m = crate::analysis::SimOptions::for_circuit(c).method;
+                if m != crate::analysis::SimOptions::for_circuit(&self.circuit).method {
+                    self.eng.gear2 = m == crate::analysis::Method::Gear;
+                    self.eng.force_be = m == crate::analysis::Method::Euler;
+                }
                 // a changed frequency or period changes the device's own step limit
                 self.eng.refresh_dev_max_step();
                 // a new sim.dt (or speed without one) is the live max step from now on, as on the slow path
@@ -1069,6 +1083,10 @@ impl Live {
         }
         ne.t = old.t;
         ne.opts = old.opts.clone();
+        // the rebuilt engine takes the integration method of the circuit it is built for (the Setup's, as Simulate does)
+        let m = crate::analysis::SimOptions::for_circuit(c).method;
+        ne.gear2 = m == crate::analysis::Method::Gear;
+        ne.force_be = m == crate::analysis::Method::Euler;
         drop(old_idx);
         for &(i, oi) in &pairs {
             if let Some(st) = self.eng.devs[oi].take_state() {
@@ -1194,6 +1212,79 @@ mod tests {
                 l.eng.step().unwrap();
             }
         }
+    }
+
+    /// An RC step with the live step of 1 us and a Setup's simulate block.
+    fn rc_doc(sim: &str) -> Circuit {
+        crate::load(&format!(
+            r#"{{"bsc":1,"sim":{{"dt":1e-6,{sim}}},"parts":[
+              {{"id":"V1","type":"vdc","pins":[[0,0],[0,4]],"p":{{"v":5}}}},
+              {{"id":"R1","type":"res","pins":[[0,0],[4,0]],"p":{{"r":1000}}}},
+              {{"id":"C1","type":"cap","pins":[[4,0],[4,4]],"p":{{"c":1e-6}}}},
+              {{"id":"G","type":"gnd","pins":[[0,4]]}}],"wires":[[0,4,4,4]]}}"#
+        ))
+        .unwrap()
+    }
+
+    /// The live view steps with the integration method the circuit's Setup names (`sim.simulate.method`), as Simulate
+    /// reads it (`Method::from_setup`: trap, gear, be, also trapezoidal / gear2 / euler). Gear and backward Euler used to
+    /// be Simulate's alone and the live view ran the trapezoidal rule (D30), so the seven Gear examples parted from
+    /// Simulate.
+    #[test]
+    fn setup_method_is_used_by_the_live_engine() {
+        for (m, gear, be) in [
+            ("trap", false, false),
+            ("trapezoidal", false, false),
+            ("gear", true, false),
+            ("gear2", true, false),
+            ("be", false, true),
+            ("euler", false, true),
+            ("nonsense", false, false),
+        ] {
+            let l = Live::new(&rc_doc(&format!(r#""simulate":{{"method":"{m}"}}"#))).unwrap();
+            assert_eq!((l.eng.gear2, l.eng.force_be), (gear, be), "Setup method {m}");
+        }
+        let plain = Live::new(&circuit(10)).unwrap();
+        assert!(!plain.eng.gear2 && !plain.eng.force_be, "no Setup method: the trapezoidal rule");
+    }
+
+    /// A topology edit rebuilds the live engine and a failed first step after one restarts it in place: both keep the
+    /// Setup's integration method (a rebuilt Gear run used to fall back to the trapezoidal rule). A Setup method change
+    /// on the fast edit path (same parts and nets) reaches the running engine.
+    #[test]
+    fn edits_and_restarts_keep_the_setup_method() {
+        let parts = r#""parts":[
+              {"id":"V1","type":"vdc","pins":[[0,0],[0,4]],"p":{"v":5}},
+              {"id":"R1","type":"res","pins":[[0,0],[4,0]],"p":{"r":1000}},
+              {"id":"C1","type":"cap","pins":[[4,0],[4,4]],"p":{"c":1e-6}},
+              {"id":"R2","type":"res","pins":[[4,0],[8,0]],"p":{"r":1000}},
+              {"id":"G","type":"gnd","pins":[[0,4]]},
+              {"id":"G2","type":"gnd","pins":[[8,0]]}],"wires":[[0,4,4,4]]"#;
+        let mut l = Live::new(&rc_doc(r#""simulate":{"method":"gear"}"#)).unwrap();
+        assert!(l.eng.gear2, "Gear from the Setup");
+        let load = crate::load(&format!(r#"{{"bsc":1,"sim":{{"dt":1e-6,"simulate":{{"method":"gear"}}}},{parts}}}"#)).unwrap();
+        l.edit(&load).unwrap();
+        assert!(l.eng.gear2 && !l.eng.force_be, "a rebuilt engine keeps the Setup's Gear method");
+        l.advance(1e-5, 1e9);
+        l.restart_in_place().unwrap();
+        assert!(l.eng.gear2 && !l.eng.force_be, "restart_in_place keeps the Gear method");
+        let trap = crate::load(&format!(r#"{{"bsc":1,"sim":{{"dt":1e-6,"simulate":{{"method":"trap"}}}},{parts}}}"#)).unwrap();
+        l.edit(&trap).unwrap();
+        assert!(!l.eng.gear2 && !l.eng.force_be, "a Setup method change on the fast path reaches the running engine");
+    }
+
+    /// D30's note now names only what the live view does not take: a Setup gmin. Gear and backward Euler are used by
+    /// both engines, so a Setup that asks for Gear alone gives no note; one that asks for Gear and a gmin names both, and
+    /// one that asks for a gmin alone names no method.
+    #[test]
+    fn setup_note_names_the_gmin_and_the_method_it_is_used_with() {
+        assert!(Live::setup_note(&rc_doc(r#""simulate":{"method":"gear"}"#)).is_none(), "Gear is used by the live view");
+        assert!(Live::setup_note(&rc_doc(r#""simulate":{"method":"be"}"#)).is_none(), "backward Euler is used by the live view");
+        let g = Live::setup_note(&rc_doc(r#""simulate":{"gmin":1e-9}"#)).expect("a gmin note");
+        assert_eq!(g.code, "W_LIVE_SETUP");
+        assert!(g.message.contains("gmin") && !g.message.contains("method"), "{}", g.message);
+        let both = Live::setup_note(&rc_doc(r#""simulate":{"method":"gear","gmin":1e-9}"#)).expect("a gmin note");
+        assert!(both.message.contains("Gear") && both.message.contains("gmin"), "{}", both.message);
     }
 }
 

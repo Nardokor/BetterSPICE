@@ -45,6 +45,14 @@ const RING_GEAR_STEPS = 4;
 const RING_FLOOR_I = 1e-6;
 const RING_FLOOR_V = 1e-3;
 const RING_REL = 1e-3;
+/** The integration method the circuit's Setup names (`sim.simulate.method`), as the Rust engine reads it
+ *  (`Method::from_setup`): trap (also trapezoidal), gear (also gear2), be (also euler); anything else is the trapezoidal
+ *  rule. */
+function setupMethod(doc: BscDoc): 'trap' | 'gear' | 'be' {
+  const m = (doc.sim?.simulate as { method?: unknown } | undefined)?.method;
+  const s = typeof m === 'string' ? m.trim().toLowerCase() : '';
+  return s === 'gear' || s === 'gear2' ? 'gear' : s === 'be' || s === 'euler' ? 'be' : 'trap';
+}
 /** diag.rs eng(v, unit): three decimals in the engineering prefix, trailing zeros dropped */
 const fmtEng = (v: number, unit: string) => {
   const a = Math.abs(v);
@@ -642,7 +650,10 @@ export class JsEngine implements LiveEngine {
     const doc = withPowerSources(doc0);
     this.doc = doc;
     this._dt = doc.sim && doc.sim.dt && doc.sim.dt > 0 ? doc.sim.dt : 20e-6;
-    this.trap = (doc.sim as any)?.method !== 'be';
+    // the Setup's integration method, as Simulate takes it: trap (default), gear (BDF2) or be (backward Euler only)
+    const method = setupMethod(doc);
+    this.trap = method !== 'be';
+    this.gear2 = method === 'gear';
     const topo = this.topo = buildTopology(doc);
     const diags: Diag[] = [];
     const parts = doc.parts;

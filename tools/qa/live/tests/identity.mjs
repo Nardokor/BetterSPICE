@@ -1,7 +1,8 @@
 // LV-ID1 (native live = WASM live), LV-ID6 (the same schedule twice), LV-LR4 (time accumulation, native), LV-ED6 (the
 // extended edit schedule on both engines), LV-HB1 (boards of 100+ parts), LV-ID4 (native.ts replays the native replies
 // to the WASM hash), LV-ID2 (live at sim.dt = max step = Simulate), LV-ID3 (native Simulate = WASM Simulate).
-// Every identity check is bit for bit.
+// Every identity check is bit for bit. A Simulate result too big for one JSON text (E_RESULT_SIZE) is read as typed
+// arrays and compared / hashed every step, never skipped: tranPick for LV-ID2's compared signals, tranArrays for LV-ID3.
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -131,15 +132,19 @@ export async function run(it) {
     fs.writeFileSync(tsv, runs.map(r => ['tran', r.f, String(r.stop), String(r.maxStep)].join('\t')).join('\n') + '\n');
     const nat = native(tsv);
     for (const r of runs) {
-      const w0 = performance.now(); let wh;
-      try { const wr = m.tran(readText(r.f), r.stop, r.maxStep); wh = wr ? tranHash(wr) : 'TOOBIG'; } catch (e) { const code = e.diags?.[0]?.code; wh = code === 'E_RESULT_SIZE' ? 'TOOBIG' : 'ERR ' + (code ?? String(e.message).slice(0, 40)); }
+      const w0 = performance.now(); const json = readText(r.f); let wh, how = '';
+      try { const wr = m.tran(json, r.stop, r.maxStep); wh = wr ? tranHash(wr) : null; } catch (e) { const code = e.diags?.[0]?.code; wh = code === 'E_RESULT_SIZE' ? null : 'ERR ' + (code ?? String(e.message).slice(0, 40)); }
+      // wasm's full `tran` turns its result into one JSON text: a run of hundreds of thousands of points over every net and
+      // part current is too big for it (E_RESULT_SIZE since 1.0.1; null from an older pkg). Such a run is read as typed
+      // arrays instead (tranArrays: every series, every step, no text in between) and hashed in batches with the same FNV-1a
+      // over the same bytes, so it is compared with native instead of skipped.
+      if (wh === null) {
+        try { wh = tranHash(m.tranArrays(json, r.stop, r.maxStep)); how = ' (typed arrays, hashed in batches: the full result is over one JSON text)'; }
+        catch (e) { const code = e.diags?.[0]?.code; wh = 'ERR ' + (code ?? String(e.message).slice(0, 40)); }
+      }
       const nf = nat.get(`tran\t${r.f}`) ?? []; const nh = nf[2] ?? 'MISSING';
       const bothErr = wh.startsWith('ERR') && nh.startsWith('ERR');
-      // wasm's full `tran` turns its result into a JS object with JSON.parse: a run of hundreds of thousands of points over every
-      // net and part current is too big for it: null from an older pkg, E_RESULT_SIZE since 1.0.1 (the app reads such runs with
-      // tranArrays or tranPick): not comparable here
-      if (wh === 'TOOBIG') { res.push(check(`LV-ID3:${short(r.f)}`, true, `wasm's full tran result is too big for JSON.parse (null); native ${nh} ${nf[4] ?? ''}: not comparable`, performance.now() - w0, true)); continue; }
-      res.push(check(`LV-ID3:${short(r.f)}`, wh === nh || bothErr, `wasm ${wh} native ${nh} ${nf[4] ?? ''}`, performance.now() - w0));
+      res.push(check(`LV-ID3:${short(r.f)}`, wh === nh || bothErr, `wasm ${wh} native ${nh} ${nf[4] ?? ''}${how}`, performance.now() - w0));
     }
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -158,27 +163,45 @@ function id2(m, f) {
   // both from the stop of the document's Setup (live.rs first_step), so liveEqualsSimulate gives the live run this stop
   const r = liveEqualsSimulate(m, json, json, t.maxStep, stop);
   if (r.skip) return check(id, true, r.skip, 0, true);
-  const { bad, k, n, off, nets, parts, need } = r;
+  const { bad, k, n, off, nets, parts, need, chunked } = r;
   const tag = !bad ? '' : k + off === 1 ? 'D44 (the first step: live and Simulate one unit in the last place apart; fixed once, the live first step now comes from the exact max step of setDt): ' : 'untriaged: ';
-  return check(id, !bad, bad ? `${tag}${bad} (step ${k + off} of ${n})` : `${need} steps the same bits (${nets.length} V, ${parts.length} I)`, performance.now() - w0);
+  const via = chunked ? ' (Simulate streamed as typed arrays: the full result is over one JSON text)' : '';
+  return check(id, !bad, (bad ? `${tag}${bad} (step ${k + off} of ${n})` : `${need} steps the same bits (${nets.length} V, ${parts.length} I)`) + via, performance.now() - w0);
 }
 
 /** Live (sim.dt = setDt = maxStep, the Setup's stop = `stop`) against Simulate of `simJson` to `stop` at maxStep: the first
  *  step where the times or the bits of up to 6 node voltages and 2 part currents differ, every step up to and including the
- *  stop (Simulate lands on its stop breakpoint; the live run lands on its Setup's stop the same way, then runs on). */
+ *  stop (Simulate lands on its stop breakpoint; the live run lands on its Setup's stop the same way, then runs on).
+ *
+ *  Simulate's result is read whole when it fits one JSON text. A run of a big circuit over hundreds of thousands of steps is
+ *  over that limit (tran throws E_RESULT_SIZE): the comparison then reads only the signals it compares, as typed arrays
+ *  (tranPick: the same names in the same order, the full run at the same stop and max step, not thinned), and every step is
+ *  still compared bit for bit. `chunked` says which path was taken. */
 export function liveEqualsSimulate(m, liveJson, simJson, maxStep, stop) {
   // the stop as a Setup holds it, a short decimal: a capped stop like 5000 x 9.999999999999999e-6 = 0.049999999999999996
   // came to the live engine through serde_json, whose float parser is not correctly rounded (0.05), while Simulate got the
   // number itself, so the live run landed one unit in the last place off (LV3: 7 examples, the last 1 or 2 steps)
   stop = Number(stop.toPrecision(15));
-  let w;
-  try { w = m.tran(simJson, stop, maxStep); } catch (e) { if (e.diags?.[0]?.code === 'E_RESULT_SIZE') w = null; else return { skip: `Simulate refuses it (${e.diags?.[0]?.code ?? 'error'}): nothing to compare` }; }
-  if (!w || !w.series) return { skip: "Simulate's full tran result is too big for wasm's JSON.parse (null): nothing to compare" };
+  // Simulate first, whole: a refusal other than the size limit is nothing to compare; the size limit (E_RESULT_SIZE, or
+  // null from an older pkg) falls through to the picked read below, once the signals are known
+  let w = null;
+  try { w = m.tran(simJson, stop, maxStep); } catch (e) { if (e.diags?.[0]?.code !== 'E_RESULT_SIZE') return { skip: `Simulate refuses it (${e.diags?.[0]?.code ?? 'error'}): nothing to compare` }; }
   let e;
   const doc = JSON.parse(liveJson);
   try { e = new m.Engine(JSON.stringify({ ...doc, sim: { ...doc.sim, dt: maxStep, simulate: { ...doc.sim?.simulate, stop } } })); } catch (err) { return { bad: `live refuses what Simulate runs: ${String(err.message).slice(0, 160)}`, k: 0, n: 0, off: 0, nets: [], parts: [] }; }
   e.setDt(maxStep);
   const nn = e.netNames(); const ids = [...e.partIds()];
+  let chunked = false;
+  if (!w || !w.series) {
+    // the full result is over one JSON text: ask for the signals this comparison keeps, in the order Simulate lists them
+    // (V(net) for every net, then I(part) for every part); `thin` is not set, so the run is not thinned. A name the run
+    // does not have (the ground net, a multi-pin part's pins) comes back null and is left out, as the filters below did.
+    const names = [...nn.map(n => `V(${n})`), ...ids.map(id => `I(${id})`)];
+    let p;
+    try { p = m.tranPick(simJson, stop, maxStep, names); } catch (err) { e.free(); return { skip: `Simulate refuses it (${err.diags?.[0]?.code ?? 'error'}): nothing to compare` }; }
+    const series = []; for (let k = 0; k < names.length; k++) if (p.series[k]) series.push({ name: names[k], values: p.series[k] });
+    w = { t: p.t, series }; chunked = true;
+  }
   const vs = w.series.filter(s => /^V\(/.test(s.name) && nn.includes(s.name.slice(2, -1))).slice(0, 6);
   const is = w.series.filter(s => /^I\([^.)]*\)$/.test(s.name) && ids.includes(s.name.slice(2, -1))).slice(0, 2);
   const nets = vs.map(s => nn.indexOf(s.name.slice(2, -1))); const parts = is.map(s => ids.indexOf(s.name.slice(2, -1)) >>> 0);
@@ -206,5 +229,5 @@ export function liveEqualsSimulate(m, liveJson, simJson, maxStep, stop) {
     for (c = 0; c < parts.length; c++) if (!Object.is(rows[k * W + 1 + nets.length + c], is[c].values[k + off])) break;
     if (c < parts.length) { bad = `${is[c].name} at t = ${st}: live ${rows[k * W + 1 + nets.length + c]} Simulate ${is[c].values[k + off]}`; break; }
   }
-  return { bad, k, n, off, nets, parts, need };
+  return { bad, k, n, off, nets, parts, need, chunked };
 }

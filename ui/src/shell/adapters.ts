@@ -633,13 +633,11 @@ function sliceFrom(w: Waves, start: number): Waves {
   return { ...w, t: cut(w.t), series: w.series.map(sl), all: w.all?.map(sl) };
 }
 
-/** A transient on the built-in engine ignores the setup's integration method and "start from initial conditions"
- *  (bs-engine picks them itself; only accurate-mode ngspice runs take them): say so instead of ignoring them. */
+/** The built-in engine starts from the ic values in the circuit and has no switch for "start from initial conditions"
+ *  (only ngspice runs take it): say so instead of ignoring it. The setup's integration method is used by every engine. */
 function withSetupNote(r: AnalysisResult, kind: AnalysisKind, p: Params): AnalysisResult {
-  if (kind !== 'tran' || r.ngspice) return r;
-  const m = (p.method || 'trap').toLowerCase(), uic = (p.uic || 'no').toLowerCase() === 'yes';
-  if (m === 'trap' && !uic) return r;
-  return { ...r, note: (r.note ? r.note + ' ' : '') + `${m !== 'trap' ? `Integration method "${m}"` : ''}${m !== 'trap' && uic ? ' and ' : ''}${uic ? '"Start from initial conditions"' : ''} ${m !== 'trap' && uic ? 'apply' : 'applies'} to accurate-mode (ngspice) runs only. The built-in engine uses trapezoidal with backward-Euler restarts and starts from capacitor / inductor ic values when the circuit sets them.` };
+  if (kind !== 'tran' || r.ngspice || (p.uic || 'no').toLowerCase() !== 'yes') return r;
+  return { ...r, note: (r.note ? r.note + ' ' : '') + '"Start from initial conditions" applies only to ngspice runs.' };
 }
 
 /** Parameter step (or temperature step, corners) over an AC or DC sweep (the sweep's own setup): every probe once per

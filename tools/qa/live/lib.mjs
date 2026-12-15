@@ -34,7 +34,8 @@ export class H {
   constructor() { this.h = 2166136261; }
   bytes(u8) { let h = this.h; for (let i = 0; i < u8.length; i++) { h ^= u8[i]; h = Math.imul(h, 16777619) >>> 0; } this.h = h; }
   str(s) { this.bytes(Buffer.from(s, 'utf8')); }
-  fs(arr) { const f = Float64Array.from(arr); this.bytes(new Uint8Array(f.buffer)); }
+  /** Little-endian f64 bytes: an array, or a Float64Array view with no copy (the typed-array results of tranPick/tranArrays). */
+  fs(arr) { if (arr instanceof Float64Array) { this.bytes(new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength)); return; } const f = Float64Array.from(arr); this.bytes(new Uint8Array(f.buffer)); }
   f(x) { this.fs([x]); }
   hex() { return this.h.toString(16).padStart(8, '0'); }
 }
@@ -90,10 +91,10 @@ export function docTimes(doc, timebase) {
 }
 
 /** Why a live run differs from Simulate by design for this document ('' = it should not): each is a known difference
- *  with its reason, checked by its own test (SET1 for the Setup method, ST1 for the start state, VS6 for vendor parts). */
+ *  with its reason, checked by its own test (SET1 for the Setup gmin, ST1 for the start state, VS6 for vendor parts). The
+ *  Setup's integration method (trap / gear / be) is not one: the live view runs what the document asks (LV-SET1). */
 export function knownDifference(doc) {
   const s = doc.sim?.simulate ?? {};
-  if (s.method && s.method !== 'trap') return `Setup method ${s.method}: live uses Trap (D30, LV-SET1)`;
   if (s.gmin !== undefined) return 'Setup gmin: live uses the default (D30, LV-SET1)';
   if (doc.sim?.start === 'rest') return 'sim.start rest: live starts at 0 V (LV-ST1)';
   return '';
@@ -154,10 +155,13 @@ export function liveSchedule(m, json, editJson, total, chunks, ext = false) {
   return h.hex();
 }
 
-/** Simulate's result hashed like the native driver's `tran`: time points, then each series' name and values. */
+/** Simulate's result hashed like the native driver's `tran`: time points, then each series' name and values. The values
+ *  are hashed in batches of 2^20 numbers when they are typed arrays (tranArrays' result; subarray is a view, no copy). */
 export function tranHash(w) {
-  const h = new H(); h.fs(w.t);
-  for (const s of w.series) { h.str(s.name); h.fs(s.values); }
+  const h = new H();
+  const feed = a => { if (a instanceof Float64Array && a.length > (1 << 20)) { for (let o = 0; o < a.length; o += 1 << 20) h.fs(a.subarray(o, Math.min(a.length, o + (1 << 20)))); } else h.fs(a); };
+  feed(w.t);
+  for (const s of w.series) { h.str(s.name); feed(s.values); }
   return h.hex();
 }
 

@@ -83,7 +83,7 @@ fn ldo_enters_regulation_from_above() {
     assert!(!r.stopped && !r.budget_hit, "live: {} steps, t = {}, {:#?}", r.steps, r.t, r.diags);
 }
 
-/// D30: a Setup method or gmin the live view does not use is said at load.
+/// D30: a Setup gmin the live view does not use is said at load.
 #[test]
 fn setup_note_names_the_method_and_gmin() {
     let gear = rc(1000.0, r#","simulate":{"method":"gear","gmin":1e-9}"#);

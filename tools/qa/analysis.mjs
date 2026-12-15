@@ -863,7 +863,7 @@ await test('transient setup: start / method / initial conditions are honoured or
   const b = await run('tran');
   const t0 = await ev(() => window.__bs.A.analysisResult.value.waves.t[0]);
   const note = await ev(() => (e => e?.dataset.text ?? e?.textContent ?? '')(document.querySelector('main.analysis .an-missing, main.analysis .an-notes-chip')));
-  check(t0 >= 5e-3 - 1e-12 && /Integration method "gear"/.test(note), `browser: t0 ${t0}, note "${note}"`);
+  check(t0 >= 5e-3 - 1e-12 && !/Integration method/.test(note), `browser: t0 ${t0}, note "${note}"`);
   await installMock();
   try {
     const r = await run('tran');

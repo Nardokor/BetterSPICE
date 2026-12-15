@@ -1,6 +1,7 @@
 // LV-EX1 (Exact live against a converged Simulate), LV-BA1 (Balanced at its worst step), LV-JS2 (JS fallback against WASM
 // live), LV-JS1 (the JS fallback runs or refuses every example), LV-ST1 (live start = Simulate's operating point, or 0 V
-// at rest), LV-SET1 (the Setup method / gmin: live uses Trap and the default gmin, and says so).
+// at rest), LV-SET1 (the Setup's integration method: the live view runs what the document asks; its gmin stays the
+// default, and a gmin Setup says so in a load note).
 // Tolerances: lib.mjs TOL / WINDOW (from the catalogue, .claude/agent-reports/b2-live-vs-sim.md section 6).
 import { examples, readText, short, docTimes, check, loadWasm, viteLoad, runRows, runJs, tranRun, tranPickRun, compareSignal, classify, TOL, WINDOW, interp, hasDrive, oscMetrics, driveOf, drivenFigures, scaleOf, loadMcuLang, clockDrives, calibRef, keepCalib, jsEngineHash } from '../lib.mjs';
 import { liveEqualsSimulate } from './identity.mjs';
@@ -849,22 +850,31 @@ function st1(m, it) {
   return res;
 }
 
-/** LV-SET1: a circuit whose Setup sets the method (Gear) or gmin. Pinned: the live run takes exactly the steps of Simulate
- *  with Trap and the default gmin (so the live view ignores the setting), and the live engine says so in its notes
- *  (today it does not: D30). */
+/** LV-SET1: a circuit whose Setup sets the integration method (Gear) or gmin. Pinned: the live run takes the Setup's
+ *  method (trap / gear / be) as Simulate does and equals Simulate with the document as it is; the method setting has a
+ *  real effect (the live run leaves Simulate with Trap, which is what the live view ran before D30 was fixed); the live
+ *  gmin stays the default, so a gmin Setup is still a known difference (skipped in LV-ID2) and its load note says so,
+ *  while a gear-only Setup emits no note. */
 function set1(m, it) {
   const res = [];
   for (const f of it.files) {
     const name = short(f); const json = readText(f); const doc = JSON.parse(json); const T = docTimes(doc);
-    const trap = structuredClone(doc); trap.sim.simulate = { ...trap.sim.simulate, method: 'trap' }; delete trap.sim.simulate.gmin;
+    const sim = doc.sim?.simulate ?? {};
     const stop = Math.min(T.stop, 5000 * T.maxStep);
-    const r = liveEqualsSimulate(m, json, JSON.stringify(trap), T.maxStep, stop);
-    res.push(check(`LV-SET1:trap:${name}`, !r.bad && !r.skip, r.skip || r.bad || `live = Simulate with Trap for ${r.need} steps (the doc asks for ${doc.sim.simulate.method ?? 'its gmin'})`));
-    const g = liveEqualsSimulate(m, json, json, T.maxStep, stop);
-    res.push(check(`LV-SET1:differs:${name}`, !!g.bad, g.bad ? `live leaves Simulate (${doc.sim.simulate.method ?? 'gmin'}) at step ${g.k + g.off}: the difference is real` : 'live = Simulate with the Setup method: the setting has no effect here'));
+    // Simulate with Trap and the default gmin: what the live view used to run for every Setup
+    const trap = structuredClone(doc); trap.sim.simulate = { ...trap.sim.simulate, method: 'trap' }; delete trap.sim.simulate.gmin;
+    // Simulate with the Setup's method and the live view's default gmin (the known difference when a gmin is set)
+    const defaultGmin = structuredClone(doc); defaultGmin.sim.simulate = { ...defaultGmin.sim.simulate }; delete defaultGmin.sim.simulate.gmin;
+    const r = liveEqualsSimulate(m, json, JSON.stringify(defaultGmin), T.maxStep, stop);
+    res.push(check(`LV-SET1:method:${name}`, !r.bad && !r.skip, r.skip || r.bad || `live = Simulate with the Setup's ${sim.method ?? 'Trap'} method for ${r.need} steps`));
+    const g = liveEqualsSimulate(m, json, JSON.stringify(trap), T.maxStep, stop);
+    const methodSet = sim.method && sim.method !== 'trap';
+    res.push(check(`LV-SET1:differs:${name}`, methodSet ? !!g.bad : !g.bad, g.bad ? `live leaves Simulate with Trap at step ${g.k + g.off}: the Setup's method is in effect` : methodSet ? 'live = Simulate with Trap too: the Setup method has no effect on this circuit' : 'live = Simulate with Trap: the Setup sets no other method'));
     let e; try { e = new m.Engine(json); } catch { continue; }
-    const notes = (e.diags() || []).filter(d => /method|gear|trap|gmin/i.test(`${d.code} ${d.message}`)); e.free();
-    res.push(check(`LV-SET1:note:${name}`, notes.length > 0, notes.length ? notes.map(d => d.code).join(',') : 'D30: no live note says the Setup method / gmin is not used'));
+    const notes = (e.diags() || []).filter(d => d.code === 'W_LIVE_SETUP'); e.free();
+    // the gmin is the one known difference left (the live view uses its default) and its W_LIVE_SETUP load note says so; a
+    // gear-only Setup runs what the document asks, so it emits no W_LIVE_SETUP note
+    res.push(check(`LV-SET1:note:${name}`, sim.gmin !== undefined ? notes.length > 0 : notes.length === 0, notes.length ? notes.map(d => d.code).join(',') : sim.gmin !== undefined ? 'D30: no live note says the Setup gmin is not used' : 'no note: the live view takes the Setup method'));
   }
   return res;
 }
