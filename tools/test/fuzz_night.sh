@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Coverage-guided fuzzing night run (audit item 2.2): the six cargo-fuzz targets of fuzz/, one after the other, one job.
-#   bash tools/test/fuzz_night.sh               30 minutes per target (3 hours)
+# Coverage-guided fuzzing night run (audit item 2.2): the ten cargo-fuzz targets of fuzz/, one after the other, one job.
+#   bash tools/test/fuzz_night.sh               30 minutes per target (5 hours)
 #   FUZZ_MINUTES=2 bash tools/test/fuzz_night.sh     a smoke run
 #   FUZZ_TARGETS="zip_archive kicad_sch" ...     only these targets
 # Runs inside a WSL distro whose disk is NOT on C: (default wp5lin, set FUZZ_DISTRO for another). The cargo target, corpus and
@@ -14,7 +14,7 @@ set -u
 MIN=${FUZZ_MINUTES:-30}
 DISTRO=${FUZZ_DISTRO:-wp5lin}
 ROOT=${FUZZ_ROOT:-D:/BetterSPICE-temp/fuzz}
-TARGETS=${FUZZ_TARGETS:-"model_parse spice_netlist bsc_native ltspice_asc zip_archive kicad_sch"}
+TARGETS=${FUZZ_TARGETS:-"model_parse spice_netlist bsc_native ltspice_asc zip_archive kicad_sch easyeda_pro easyeda_v3 altium_cfb multisim"}
 HERE=$(cd "$(dirname "$0")/../.." && pwd); REPO=$(cd "$HERE" && { pwd -W 2>/dev/null || pwd; })
 case "$ROOT" in [Dd]:/*) ;; *) echo "FUZZ_ROOT must be on D: (got $ROOT)"; exit 2;; esac
 tolx() { printf '/mnt/%s' "$(printf '%s' "$1" | sed -E 's#^([A-Za-z]):#\L\1#')"; }

@@ -55,3 +55,27 @@ name = "kicad_sch"
 path = "fuzz_targets/kicad_sch.rs"
 test = false
 doc = false
+
+[[bin]]
+name = "easyeda_pro"
+path = "fuzz_targets/easyeda_pro.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "easyeda_v3"
+path = "fuzz_targets/easyeda_v3.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "altium_cfb"
+path = "fuzz_targets/altium_cfb.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "multisim"
+path = "fuzz_targets/multisim.rs"
+test = false
+doc = false

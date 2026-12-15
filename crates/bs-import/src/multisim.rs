@@ -257,8 +257,9 @@ pub fn ew(s: &str) -> String {
             out.push_str(&rest[..p]);
             let t = &rest[p + 3..];
             let n = t.chars().next().and_then(|c| c.to_digit(10)).unwrap_or(0) as usize;
+            // the hex run is ASCII: a byte index inside a multi-byte character is not an escape
             let hex = t.get(1..1 + 4 * n).unwrap_or("");
-            if n == 0 || hex.len() != 4 * n {
+            if n == 0 || hex.len() != 4 * n || !hex.is_ascii() {
                 out.push_str("_uc");
                 rest = t;
                 continue;

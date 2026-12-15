@@ -3,8 +3,8 @@
     {
       "id": "fuzz-night", "tier": "weekly",
       "cmd": ["bash", "tools/test/fuzz_night.sh"],
-      "timeout_s": 12600, "lane": "fuzz", "needs": ["wsl"], "parse": "exit", "est_s": 11000,
-      "doc": "Item 2.2: the six cargo-fuzz targets of fuzz/ (model and subckt parser, SPICE netlist, native .bsc, LTspice .asc, zip, KiCad), 30 minutes each, one job, in a WSL distro whose disk is on D:. Corpus kept between nights under D:/BetterSPICE-temp/fuzz. Any crash, out-of-memory or timeout file in the crash folder fails the entry and is listed; each becomes a hostile.rs style test. FUZZ_MINUTES changes the time per target."
+      "timeout_s": 19800, "lane": "fuzz", "needs": ["wsl"], "parse": "exit", "est_s": 18500,
+      "doc": "Item 2.2: the ten cargo-fuzz targets of fuzz/ (model and subckt parser, SPICE netlist, native .bsc, LTspice .asc, zip, KiCad, EasyEDA Pro, EasyEDA V3, Altium CFB, Multisim), 30 minutes each, one job, in a WSL distro whose disk is on D:. Corpus kept between nights under D:/BetterSPICE-temp/fuzz. Any crash, out-of-memory or timeout file in the crash folder fails the entry and is listed; each becomes a hostile.rs style test. FUZZ_MINUTES changes the time per target."
     }
   ]
 }

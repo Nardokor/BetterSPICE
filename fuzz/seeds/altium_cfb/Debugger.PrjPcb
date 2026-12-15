@@ -1,0 +1,14 @@
+[Design]
+HierarchyMode=0
+
+[Document1]
+DocumentPath=TOP.SchDoc
+
+[Document2]
+DocumentPath=MCU.SchDoc
+
+[Document3]
+DocumentPath=Power.SchDoc
+
+[Document4]
+DocumentPath=Connectors.SchDoc

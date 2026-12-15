@@ -35,7 +35,7 @@ This folder holds the scripts around the code: test runners, QA scripts that dri
 | `qa/` | QA scripts that drive the UI in headless Chrome or the real desktop app, plus the live, part battery and UI suites. |
 | `report-receiver/` | Receiver that collects bug reports from the report Worker and saves them to folders. |
 | `robustness/` | Comparison of BetterSPICE, ngspice and LTspice on the same circuits. |
-| `test/` | The tier runner and the test tools: edge and fuzz suites, identity check, performance tests, and `fuzz_night.sh`, the night run of the six cargo-fuzz targets in `fuzz/` (item 2.2). |
+| `test/` | The tier runner and the test tools: edge and fuzz suites, identity check, performance tests, and `fuzz_night.sh`, the night run of the ten cargo-fuzz targets in `fuzz/` (item 2.2). |
 | `ui-audit/` | Audits of the running UI: clipped text, hotkey map, frame rate, screenshots. |
 | `validate-examples/` | Build, validation and measurement tools for the example circuits. |
 | `text/` | The inventory of every text the app shows, the start of the 1.2.0 text review. |

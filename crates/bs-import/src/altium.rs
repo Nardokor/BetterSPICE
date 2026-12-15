@@ -230,6 +230,25 @@ impl Rec {
     fn owner(&self) -> Option<usize> {
         self.props.get("OWNERINDEX").and_then(|v| v.trim().parse::<i64>().ok()).filter(|&v| v >= 0).map(|v| v as usize)
     }
+    /// Vertices of a wire or polyline record: its `LOCATIONCOUNT` (at most `max`), cut where the record stops giving
+    /// coordinates. A vertex with none is at (0, 0), since a zero may be left out, and two neighbours are never both
+    /// there. So two in a row without coordinates end the list: a damaged record that states 100000 points and gives
+    /// none must not make the reader invent them, and memory and time stay in proportion to the file.
+    fn vertex_count(&self, max: i64) -> usize {
+        let stated = self.i("LOCATIONCOUNT").clamp(0, max) as usize;
+        let mut n = 0;
+        while n < stated && (self.has_vertex(n + 1) || n + 1 == stated || self.has_vertex(n + 2)) {
+            n += 1;
+        }
+        n
+    }
+    /// True when the record carries any part of vertex `k`'s coordinates (`Xk`, `Yk`, or a `_FRAC` part).
+    fn has_vertex(&self, k: usize) -> bool {
+        ["X", "Y"].iter().any(|axis| {
+            let key = format!("{axis}{k}");
+            self.props.contains_key(&key) || self.props.contains_key(&format!("{key}_FRAC"))
+        })
+    }
 }
 
 /// Net identifier scope of the project (Project Options > Options).
@@ -474,7 +493,7 @@ impl<'a> Reader<'a> {
             match r.kind {
                 1 => self.add_component(d, si, i),
                 27 | 26 => {
-                    let cnt = r.i("LOCATIONCOUNT").clamp(0, 100_000) as usize;
+                    let cnt = r.vertex_count(100_000);
                     let pts: Vec<Pt> = (1..=cnt).map(|k| self.pt(d, r.c(&format!("X{k}")), r.c(&format!("Y{k}")))).collect();
                     for wv in pts.windows(2) {
                         if r.kind == 27 {
@@ -684,7 +703,7 @@ impl<'a> Reader<'a> {
             match r.kind {
                 13 => out.push(Graphic { kind: "line".into(), pts: vec![p(r.c("LOCATION.X"), r.c("LOCATION.Y")), p(r.c("CORNER.X"), r.c("CORNER.Y"))], ..Default::default() }),
                 6 | 7 => {
-                    let cnt = r.i("LOCATIONCOUNT").clamp(0, 10_000) as usize;
+                    let cnt = r.vertex_count(10_000);
                     let mut pts: Vec<(f64, f64)> = (1..=cnt).map(|k| p(r.c(&format!("X{k}")), r.c(&format!("Y{k}")))).collect();
                     if r.kind == 7 && !pts.is_empty() {
                         pts.push(pts[0]);
@@ -731,7 +750,7 @@ impl<'a> Reader<'a> {
         }
         // signal harnesses (Additional stream): drawn as lines
         for r in doc.add.iter().filter(|r| r.kind == 218) {
-            let cnt = r.i("LOCATIONCOUNT").clamp(0, 10_000) as usize;
+            let cnt = r.vertex_count(10_000);
             let pts: Vec<(f64, f64)> = (1..=cnt).map(|k| p(r.c(&format!("X{k}")), r.c(&format!("Y{k}")))).collect();
             if pts.len() >= 2 {
                 out.push(Graphic { kind: "polyline".into(), pts, text: "harness".into(), ..Default::default() });

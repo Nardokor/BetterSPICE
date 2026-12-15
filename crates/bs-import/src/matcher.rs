@@ -918,6 +918,15 @@ pub fn box_dev(ir: &Ir, c: &Comp, ty: &str, title: &str, per_unit: Option<usize>
             for s in pair {
                 let Some(list) = pos.get(&s) else { continue };
                 let (lo, hi) = if both { (*all.iter().min().unwrap(), *all.iter().max().unwrap()) } else { (list.iter().map(|x| x.0).min().unwrap(), list.iter().map(|x| x.0).max().unwrap()) };
+                // the filler budget is checked after the loops: a side that cannot fit in it is rejected with the
+                // whole list here, before its slots are built. A pin at a huge coordinate saturates the grid row
+                // (i64::MIN after the scale), so a 518-byte hostile project otherwise asked for 9.2e15 slots and
+                // 768 MB in one Vec; the same project 3e6 rows apart built 3,000,001 slots (98 MB).
+                let slots = hi.saturating_sub(lo) / 2 + 1;
+                if slots > 3 * plain.len() as i64 + 4 {
+                    ok = false;
+                    break;
+                }
                 let mut seen = HashSet::new();
                 for &(p, _) in list {
                     if (p - lo).rem_euclid(2) != 0 || !seen.insert(p) {

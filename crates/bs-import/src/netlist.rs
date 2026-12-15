@@ -161,7 +161,9 @@ pub fn expand_bus_with(name: &str, aliases: &BTreeMap<String, Vec<String>>) -> O
     let range = &n[a + 1..n.len() - 1];
     let (x, y) = range.split_once("..")?;
     let (x, y): (i64, i64) = (x.trim().parse().ok()?, y.trim().parse().ok()?);
-    if (x - y).abs() > 4096 {
+    // checked: the ends of i64 overflow `x - y` (and `abs(i64::MIN)`), and a wrapped small difference would let the
+    // range below run 2^64 times. A range outside the limit is not a bus range: the name stays a plain label.
+    if x.checked_sub(y).and_then(i64::checked_abs).is_none_or(|d| d > 4096) {
         return None;
     }
     let v: Vec<String> = if x <= y { (x..=y).map(|k| format!("{prefix}{k}")).collect() } else { (y..=x).rev().map(|k| format!("{prefix}{k}")).collect() };
