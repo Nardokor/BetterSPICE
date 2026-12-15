@@ -65,6 +65,10 @@ export class FaustGraph {
   private monitorDb = -20;
 
   private running = false;
+  /** Resolved by dispose: it ends a swap that still waits for its new node. */
+  private closed = false;
+  private close!: () => void;
+  private readonly closing = new Promise<void>(res => { this.close = () => { this.closed = true; res(); }; });
 
   private constructor(ctx: BaseAudioContext, node: AudioWorkletNode, inputs: number, outputs: number) {
     this.ctx = ctx; this.current = node; this.inputs = inputs; this.outputs = outputs;
@@ -103,11 +107,15 @@ export class FaustGraph {
   fits(p: FaustCompiled) { return p.summary.inputs === this.inputs && p.summary.outputs === this.outputs; }
 
   /** Replaces the program by `p` (which `fits`), its sliders at `values` (path to value): the new node starts at
-   *  `when`, the two cross over SWAP_SECONDS, then the old node is disconnected. Resolves once the new node runs. */
+   *  `when`, the two cross over SWAP_SECONDS, then the old node is disconnected. Resolves once the new node has
+   *  taken `values` and is ready to play, or once the graph is disposed (the new node is dropped). */
   async swap(p: FaustCompiled, name: string, values: Record<string, number> = {}, when?: number): Promise<void> {
     if (!this.fits(p)) throw new Error('the new program has other inputs or outputs');
     const node = await makeNode(this.ctx, p, name);
-    for (const [path, v] of Object.entries(values)) setParamOf(node, path, v);
+    // the worklet applies a slider write when it reads its messages; wait for it before the node runs, or an
+    // OfflineAudioContext can render past the swap before the write arrives and the new program plays its defaults
+    await Promise.race([setParams(node, p, values), this.closing]);
+    if (this.closed) { (node as unknown as { destroy?: () => void }).destroy?.(); return; }
     const t = Math.max(when ?? 0, this.ctx.currentTime);
     const old = this.current, oldGain = this.nodeGain, ng = this.ctx.createGain();
     ng.gain.setValueAtTime(0, t);
@@ -263,6 +271,7 @@ export class FaustGraph {
 
   /** Disconnects everything; the graph cannot be used again. */
   dispose() {
+    this.close();
     this.mute();
     for (const n of [this.source, ...this.extra, this.inputGain, ...this.switches, this.inMerger, this.current, this.nodeGain, this.splitter, this.merger, ...this.meters, this.inMeter, this.monitor, this.clamp]) n?.disconnect();
     (this.current as unknown as { destroy?: () => void }).destroy?.();
@@ -277,3 +286,22 @@ async function makeNode(ctx: BaseAudioContext, p: FaustCompiled, name: string): 
 }
 
 const setParamOf = (node: AudioWorkletNode, path: string, value: number) => (node as unknown as { setParamValue(p: string, v: number): void }).setParamValue(path, value);
+
+/** Writes a new node's sliders and resolves once the worklet has echoed each write it applied. The node's input
+ *  parameter handler hears each write the DSP applies (`in-param`), so the echo says the value is in the program
+ *  before the node runs. A path that is not a control of the program is still sent and warned about by faustwasm,
+ *  and is not waited for. A program that crashed sends no echo: its `processorerror` ends the wait. */
+function setParams(node: AudioWorkletNode, p: FaustCompiled, values: Record<string, number>): Promise<void> {
+  const known = new Set(p.summary.controls.map(c => c.path));
+  const pending = new Set(Object.keys(values).filter(path => known.has(path)));
+  if (!pending.size) {
+    for (const [path, v] of Object.entries(values)) setParamOf(node, path, v);
+    return Promise.resolve();
+  }
+  return new Promise<void>(res => {
+    node.addEventListener('processorerror', () => res(), { once: true });
+    (node as unknown as { setInputParamHandler(h: (path: string, value: number) => void): void })
+      .setInputParamHandler(path => { if (pending.delete(path) && !pending.size) res(); });
+    for (const [path, v] of Object.entries(values)) setParamOf(node, path, v);
+  });
+}

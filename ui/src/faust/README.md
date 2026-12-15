@@ -52,7 +52,7 @@ Programs compile with `-double`, as the export asks. `compile.ts` holds what doe
 compiles with the inputs and outputs its header announces, and the live controls of an export are the program's
 sliders. `ui/tests/faust-play.test.mjs` runs the test signals and the safety render in node, and the player's graph
 (the swap, a file source and the circuit's sources too) in Chrome on an `OfflineAudioContext`, and a live input on an
-`AudioContext` with Chrome's fake microphone.
+`AudioContext` with Chrome's fake microphone, and a swap on a live `AudioContext` keeping the slider.
 `ui/tests/faust-link.test.mjs` runs the links, and compares a render with a slider set against faust-rs's
 `faustprobe --set`. `ui/tests/faust-render.test.mjs` renders every audio example `verify-faust` checks on its drive
 and compares it with the Rust model.

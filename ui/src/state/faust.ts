@@ -485,6 +485,7 @@ async function update(force: boolean) {
   const newDrive = fitted.signal.kind === 'circuit' && drive && !sameInput(before, drive) ? drive : null;
   if (g0.fits(compiled)) {
     await g0.swap(compiled, s.base, controls);
+    if (!live()) return;
     g0.setInputs(fitted.inputsOn);
     g0.setOutputs(fitted.left, fitted.right);
     // the circuit's sources changed with it: the loop starts again with the new ones

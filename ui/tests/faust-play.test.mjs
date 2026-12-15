@@ -4,9 +4,10 @@
 // OfflineAudioContext, the modules served by Vite, a page whose script policy refuses blob: modules): the overdrive
 // golden rendered through faustwasm's shared AudioWorklet module in the player's graph matches FaustOfflineProcessor
 // on the same input within float32 rounding, the clamp holds a 13 V output at ±1, a swap replaces the program in place
-// with its crossfade, a file signal plays the file in a loop, the circuit's own sources go one channel to each input,
-// in volts, and a live input (an AudioContext, Chrome's fake microphone) is opened without the browser's voice
-// processing and reaches the program at its full scale, one channel or their mean.
+// with its crossfade, a swap on a live AudioContext keeps the slider at the pot position set on the first program, a
+// swap ends when the graph is disposed under it, a file signal plays the file in a loop, the circuit's own sources go one channel to each input, in volts, and a live
+// input (an AudioContext, Chrome's fake microphone) is opened without the browser's voice processing and reaches the
+// program at its full scale, one channel or their mean.
 // Run: node --test ui/tests/faust-play.test.mjs   (the Chrome cases need Chrome: CHROME=/path/to/chrome, else the
 // usual install places; they are skipped without it)
 import { test, after } from 'node:test';
@@ -221,6 +222,100 @@ test('in Chrome, a swap replaces the program in place with a 20 ms crossfade, it
   assert.ok(Math.abs(r.before - 0.1) < 1e-3, `before the swap: ${r.before}`);
   assert.ok(Math.abs(r.after - 0.3) < 1e-3, `after the swap: ${r.after}`);
   assert.ok(r.fade <= 0.3 + 1e-3, `the crossfade stays between the two: ${r.fade}`);
+});
+
+test('in Chrome, a live AudioContext swap keeps the slider at the pot position set on the first program', browserCase, async () => {
+  const { pg, errors } = await getPage();
+  const r = await pg.evaluate(async () => {
+    const { compiler, C, P } = window.__f;
+    const ctx = new AudioContext();
+    await ctx.resume();
+    // the first program's pot sits at 3 (0.3 V on the 0.1 V sine); the new program's slider starts at 1 (0.1 V)
+    const a = await C.compileProgram(compiler, 'a', 'process = *(hslider("P1", 1, 0, 4, 0.01));');
+    const b = await C.compileProgram(compiler, 'b', 'process = *(hslider("P1", 1, 0, 4, 0.01));');
+    // Resolves when the audio clock reaches `when`, from a silent source's ended event; the wall-clock timer only
+    // fails a stuck clock, so the levels are read at an audio time and never after a wall-clock sleep.
+    const audioWait = (when, limitMs = 5000) => new Promise((res, rej) => {
+      const c = ctx.createConstantSource();
+      c.offset.value = 0;
+      c.connect(ctx.destination);
+      const timer = setTimeout(() => { c.onended = null; try { c.stop(); } catch { /* not running */ } c.disconnect(); rej(new Error(`the audio clock did not reach ${when.toFixed(3)} s`)); }, limitMs);
+      c.onended = () => { clearTimeout(timer); c.disconnect(); res(); };
+      c.start(ctx.currentTime);
+      c.stop(when);
+    });
+    // the meter's last 2048 samples: wait for them to hold only the program that is playing
+    const meter = 2048 / ctx.sampleRate;
+    let g;
+    try {
+      g = await P.FaustGraph.create(ctx, a, 'a');
+      g.setMonitor(0);
+      g.setSignal({ kind: 'sine', freq: 1000, volts: 0.1 });
+      g.start();
+      g.setParam('/a/P1', 3); // the pot position set on the first program while it plays
+      // the monitor fades in over FADE_SECONDS; read the meter once it holds P1 = 3 only
+      await audioWait(ctx.currentTime + P.FADE_SECONDS + 0.05 + meter);
+      const before = g.peaks().left;
+      const first = g.node;
+      await g.swap(b, 'b', { '/b/P1': 3 });
+      const swappedAt = ctx.currentTime;
+      // the 20 ms crossfade ends and the old node goes 10 ms after it; read once the meter holds the new program only
+      await audioWait(swappedAt + P.SWAP_SECONDS + 0.05 + meter);
+      const after = g.peaks().left;
+      const swapped = g.node !== first;
+      const fits = g.fits(b);
+      // a later slider move on the new program still reaches it
+      const setAt = ctx.currentTime;
+      g.setParam('/b/P1', 2);
+      await audioWait(setAt + 0.05 + meter);
+      const later = g.peaks().left;
+      return { before, after, later, swapped, fits };
+    } finally {
+      g?.dispose();
+      await ctx.close();
+    }
+  });
+  assert.deepEqual(errors, []);
+  assert.ok(r.swapped && r.fits);
+  assert.ok(Math.abs(r.before - 0.3) < 1e-3, `before the swap: ${r.before}`);
+  assert.ok(Math.abs(r.after - 0.3) < 1e-3, `after the swap: ${r.after}`);
+  assert.ok(Math.abs(r.later - 0.2) < 1e-3, `after P1 is moved to 2: ${r.later}`);
+});
+
+test('in Chrome, a swap ends when the graph is disposed under it, and drops the new program', browserCase, async () => {
+  const { pg, errors } = await getPage();
+  const r = await pg.evaluate(async () => {
+    const { compiler, C, P } = window.__f;
+    const a = await C.compileProgram(compiler, 'a', 'process = *(hslider("P1", 1, 0, 4, 0.01));');
+    const b = await C.compileProgram(compiler, 'b', 'process = *(hslider("P1", 1, 0, 4, 0.01));');
+    const ctx = new AudioContext();
+    await ctx.resume();
+    const g = await P.FaustGraph.create(ctx, a, 'a');
+    g.setSignal({ kind: 'sine', freq: 1000, volts: 0.1 });
+    g.start();
+    const first = g.node;
+    // the worklet never answers the swap, as when Stop closes the device under it: the new node's port is cut
+    const post = MessagePort.prototype.postMessage;
+    let sent;
+    const asked = new Promise(res => { sent = res; });
+    MessagePort.prototype.postMessage = function (m, ...rest) {
+      if (m?.type === 'param') { sent(); return; }
+      return post.call(this, m, ...rest);
+    };
+    try {
+      const swap = g.swap(b, 'b', { '/b/P1': 3 }).then(() => 'ended');
+      await asked;
+      g.dispose();
+      const end = await Promise.race([swap, new Promise(res => setTimeout(res, 3000, 'still waiting'))]);
+      return { end, kept: g.node === first };
+    } finally {
+      MessagePort.prototype.postMessage = post;
+      await ctx.close();
+    }
+  });
+  assert.deepEqual(errors, []);
+  assert.equal(r.end, 'ended');
+  assert.ok(r.kept, 'the disposed graph did not take the new program');
 });
 
 test('in Chrome, a file signal plays the file in a loop at its full scale in volts', browserCase, async () => {
