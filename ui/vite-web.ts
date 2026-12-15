@@ -3,8 +3,8 @@
 //
 // The web app may ship only model data from sources the licence ledger (library/licenses/sources.json) marks "allowed",
 // and no Cadence-encrypted model. Model data is the models-*.json entries and everything derived from a vendor model:
-// model-params, model-equiv, model-figures, picker rows, fragments, aliases and duplicates. File formats stay as they
-// are, so the UI reads them unchanged. Source files in public/catalog are never touched; the output is filtered.
+// model-params, model-equiv, model-figures, picker rows, fragments, fragment-params, aliases and duplicates. File formats
+// stay as they are, so the UI reads them unchanged. Source files in public/catalog are never touched; the output is filtered.
 import type { Plugin } from 'vite';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
@@ -171,18 +171,39 @@ export function buildWebCatalog(srcDir: string, outDir: string, ledgerFile: stri
     const j = readJson(join(srcDir, 'retired.json'));
     writeJson(join(outDir, 'retired.json'), { ...j, retired: {}, count: 0 });
   }
-  // fragments.json: [{ id, source, file, ... }], the pipeline's per-definition list; filtered by the same source rule
+  // fragments.json: [{ id, source, file, ... }], the pipeline's per-definition list; filtered by the same source rule.
+  // The rows are also the licence evidence for fragment-params: those fits are keyed by catalog id, and a non-part
+  // (tools/model-index/nonparts_apply.py) is in no models-*.json shard, so only its fragment row names its source.
+  const fragmentIds = new Set<string>();
   if (existsSync(join(srcDir, 'fragments.json'))) {
     const j = readJson(join(srcDir, 'fragments.json')) as Entry[];
-    writeJson(join(outDir, 'fragments.json'), j.filter(e => allowedModels(e) && e.encrypted !== true));
+    const kept = j.filter(e => allowedModels(e) && e.encrypted !== true);
+    for (const e of kept) if (typeof e.id === 'string') fragmentIds.add(e.id);
+    writeJson(join(outDir, 'fragments.json'), kept);
   }
-  // The page asks for params, equivalents and figures of every kind it loads (and the calculators and the user's own
-  // models ask for any kind): a kind that has none left, or a catalog without that folder, gets an empty file of the same
-  // shape, so the console shows no 404.
-  for (const dir of ['model-params', 'model-equiv', 'model-figures']) {
+  // fragment-params/<kind>[-n].json: { kind, about, models: { id: fit } }, the live-view fits of entries taken out of the
+  // library as non-parts. The page reads fragment-params/<kind>.json after model-params/<kind>.json; a fit ships only when
+  // its entry is an allowed, non-encrypted fragment row (a fit whose id has no row has no licence evidence and is left out).
+  if (existsSync(join(srcDir, 'fragment-params'))) {
+    const d = join(srcDir, 'fragment-params');
+    const merged: Record<string, Entry> = {};
+    for (const f of readdirSync(d).filter(f => f.endsWith('.json') && !f.startsWith('_') && f !== 'index.json').sort()) {
+      const j = readJson(join(d, f)); const k = shardKind(f, j);
+      const m = (merged[k] ||= { ...j, models: {} });
+      for (const [id, v] of Object.entries(j.models || {})) if (fragmentIds.has(id)) m.models[id] = v;
+    }
+    for (const [k, j] of Object.entries(merged)) {
+      if (!Object.keys(j.models).length) continue;
+      writeJson(join(outDir, 'fragment-params', `${k}.json`), j);
+    }
+  }
+  // The page asks for params, equivalents, figures and fragment parameters of every kind it loads (and the calculators and
+  // the user's own models ask for any kind): a kind that has none left, or a catalog without that folder, gets an empty
+  // file of the same shape, so the console shows no 404.
+  for (const dir of ['model-params', 'model-equiv', 'model-figures', 'fragment-params']) {
     for (const k of new Set([...Object.keys(byKind), ...allKinds])) {
       const f = join(outDir, dir, `${k}.json`);
-      if (!existsSync(f)) writeJson(f, dir === 'model-figures' ? { kind: k, models: {}, total: 0 } : { kind: k, models: {}, ...(dir === 'model-equiv' ? { count: 0 } : { classes: {} }) });
+      if (!existsSync(f)) writeJson(f, dir === 'model-figures' ? { kind: k, models: {}, total: 0 } : dir === 'fragment-params' ? { kind: k, models: {} } : { kind: k, models: {}, ...(dir === 'model-equiv' ? { count: 0 } : { classes: {} }) });
     }
   }
   // a catalog without the audit files (older than the model audit) still gets them, empty, so the page gets no 404
