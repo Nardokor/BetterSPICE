@@ -301,7 +301,7 @@ ${Object.entries(MENUS).map(([mn, rows]) => `<h3>${mn}</h3>${has0('menu-' + mn.t
 <h3>Languages</h3>
 ${fig('menu-languages', 'The Languages menu.', '', { crop: [590, 0, 280, 150] })}
 <p>${m('Languages')} lists the installed language packs. Pick one and the app switches at once, no restart. The choice is kept for the next start.</p>
-<p>Texts a pack lacks show in English. The user manual stays in English. BetterSPICE ships with 简体中文 (Chinese, Simplified), Polski (Polish) and Deutsch (German).</p>
+<p>Texts a pack lacks show in English. The user manual stays in English. BetterSPICE ships with 简体中文 (Chinese, Simplified), Polski (Polish), Deutsch (German) and Türkçe (Turkish).</p>
 ${fig('lang-switched', 'The app in Chinese.', '', { crop: [0, 0, 1280, 760] })}
 <h4>Language packs</h4>
 <p>${m('Languages', 'Manage language packs…')} lists each pack, how many texts it has and the one in use.</p>
