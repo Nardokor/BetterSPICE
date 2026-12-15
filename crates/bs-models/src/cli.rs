@@ -35,6 +35,14 @@ pub const USAGE: &str = "bspice models: vendor SPICE model pipeline (docs/MODELS
   bspice models measure <catalog id> [--timeout 60] [--cache DIR]
         run the bench on one model now (a worker process, as validate) and print the results. Kept in --cache
   bspice models stats [--kind K]          counts per kind and status from the shards
+  bspice models live-cover [--json FILE] [--kind K|all] [--catalog DIR]
+        the live-view class of every catalog model (exact, approx, equivalent, functional, placeholder, none,
+        encrypted, accurate-only, non-part), counts per class and kind, the stored error against the vendor model
+        and how many are over their limit, what the engine's auto_equiv maps from the pins and part number, the
+        encrypted models that run live on a built stand-in (the encrypted live column; encrypted means
+        encrypted without a stand-in), and the non-placeable entries listed in <catalog>/non-parts.json (class
+        non-part, never live). --json FILE writes the report (compact JSON, one record per catalog model). A
+        placeholder (N-port loading model) is never counted as live.
   bspice models equiv [--kind K|all] [--family two|multi] [--ids FILE] [--mpn NAME] [--limit N] [--jobs 8] [--force]
                       [--timeout 120] [--catalog DIR] [--out DIR] [--merge DIR]
         live-view equivalents of the two-terminal vendor subcircuits: measure each in ngspice (AC impedance sweep,
@@ -80,6 +88,7 @@ pub fn run(pos: &[String], opts: &[(String, String)], flags: &[String]) -> i32 {
         "worker" => pool::worker_main(default_search_dirs()),
         "validate" => validate(opts, flags),
         "stats" => stats(opts),
+        "live-cover" => crate::live_cover::cmd(opts, flags),
         "check" => check_cmd(opts),
         "equiv" => crate::equiv::cmd(opts, flags),
         "equiv-worker" => crate::equiv::worker_cmd(),

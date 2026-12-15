@@ -341,6 +341,62 @@ not done). Proof and the list per part: `.claude/agent-reports/v4-model-limits.m
 
 The N-port keeps pins from being left open and the supply rail from being unloaded; an output pin (a source in the model, more than 100 uS) is left open on purpose, since a resistor on it would load the circuit. All three report `W_LIVE_GENERIC` ("runs in the live view as an approximation ... Simulate runs the vendor model"). The logic blocks have no supply pin: their output swings between 0 and the record's `vdd`.
 
+## Live-view cover (`bspice models live-cover`)
+
+`bspice models live-cover [--json FILE] [--kind K|all] [--catalog DIR]` classifies every catalog model by what the
+live view runs, from the catalog flag and the stored `model-status`, `model-params` and `model-equiv` records plus
+the catalog's `non-parts.json`. It prints the counts per class and per kind, the stored error against the vendor
+model and how many models are over their limit, an `auto_equiv` column and an `encrypted live` column.
+`--json FILE` writes the same report as compact JSON: totals and counts, one row per class and family, one row per
+kind, and one record per catalog model (`class`, `live`, `family`, `error`, `error_max`, `unit`, `limit`,
+`limit_max`, `judged`, `over_limit`, `auto_equiv`, `auto_equiv_caught`, `encrypted_live`, `status`, `note`).
+
+| class | what the live view runs | priority |
+|---|---|---|
+| `exact` | the direct-mapped engine device (`model-params` class `exact`) | 2 |
+| `approx` | the fitted or direct-mapped engine device (`model-params` class `approx`) | 2 |
+| `equivalent` | a structural / electrical equivalent: two-terminal `cap` / `ind` / `res` / `mov` / `diode`, power `nmos` / `pmos`, `igbt`, or a translated vendor network (`multi` whose units are not all functional) | 3 |
+| `functional` | a truth-table, sequential or timer block: `gate`, `not` / `and` / `or` / `nand` / `nor` / `xor`, `dff`, `counter4`, `tri`, `timer`, or a `multi` package of those units | 3 |
+| `placeholder` | an N-port loading model (`equiv.type` `nport`: pins load only, no function); never live | 3 |
+| `accurate-only` | nothing live: `model-params` class `accurate-only` with no model-equiv record | 4 |
+| `none` | no model-params and no model-equiv record | 5 |
+| `encrypted` | nothing live: an encrypted catalog entry WITHOUT a live stand-in | 1 (before the classes above) |
+| `non-part` | nothing live: an id listed in the catalog's `non-parts.json` (helper or fragment subcircuit, or a MOSFET thermal network) | 0 (wins over every other class) |
+
+- `non-part` wins over every other class: subcircuits with no or one pin, helper and fragment subcircuits, and the
+  thermal networks of power MOSFETs (pins `50 40 100`) are counted non-part and never live. The entries stay in the
+  catalog. The list is `non-parts.json` in the catalog folder (`{non_parts: {<id>: reason}}`). A real part whose pins
+  only have generated net names (`net-_u1-pad1_`) is not a non-part: its pins keep the order of the subcircuit.
+- A built stand-in counts as live. An encrypted entry with a live record (a model-params `exact` / `approx` fit or
+  a non-N-port model-equiv) is classified by that stand-in and counted in the `encrypted live` column,
+  with the number built from a datasheet (the others were fitted to PSpice runs of the vendor model);
+  `encrypted` means an encrypted entry without a live stand-in (an N-port loading record or an accurate-only
+  params record is not a stand-in). `encrypted` + `encrypted live` = the catalog's encrypted entries.
+- A model-equiv record with `built_from_datasheet: true` (datasheet-built stand-in) may state its class in `class`
+  (a nominal capacitor or inductor built from the maker's part-number code is `functional`, not `equivalent`) and
+  its family in `family` (`datasheet-<subfamily>`); a built stand-in's `limit` / `over_limit` are used. A built
+  N-port is functional, not a placeholder.
+- A model-params `exact` / `approx` record wins over a model-equiv record. A model-params `accurate-only` record with an N-port record is counted
+  `placeholder`, not `accurate-only`.
+- An N-port record with a table or function payload (`table`, `function`, `outputs`, `func`) is a functional
+  N-port, not a placeholder.
+- `model-equiv` shards are read across every kind and matched by catalog id: a record can sit under the kind an entry
+  had before a rekind (`models reshard` moves `model-status` and `model-params`
+  only), while `model-status` and `model-params` are read per kind.
+- `auto_equiv` (crates/bs-engine/src/devices/subckt.rs) maps a subcircuit with no `equiv` from its pin names and,
+  for fixed regulators and current-sense amplifiers, its part number. `equiv_multi::engine_covers(mpn, pins)` is the
+  same predicate. `mapped` = models it maps; `caught at run time` = mapped with no stored fit or equivalent record
+  taking precedence; `overridden` = mapped but a stored record wins. Non-part entries are not counted in it.
+- Stored error and limit: exact and direct-mapped approx store `dev.worst` in verification-tolerance units
+  (limit 1.0; `dev.pass` is the verdict); fitted approx store the largest `fit_err` (relative) and are judged only
+  when the record stores `limit`, while a fit record with a normalised map `norm` (error / its own limit per
+  measurement, 1.0 = at the limit) is judged by the worst ratio (limit 1.0, `over_limit` trusted); equivalents are
+  judged against the limits the fitters keep (impedance 0.30 RMS and 1.5 worst point, diode 0.40, varistor 0.15,
+  power MOSFET 0.35, IGBT 0.50, network 0.01 DC and 0.02 AC, functional blocks exact) unless the record stores
+  `limit` / `over_limit` (the family interface). A placeholder, accurate-only, `none`, encrypted or non-part model
+  has no live error and is never judged; a placeholder's stored `err` 0 is a loading-model deviation, not a fit
+  error.
+
 ## Accurate Simulate
 
 `bs_models::accurate::prepare_accurate(&Circuit, base_dir) -> (netlist, warnings)`. It exports the circuit with `bs_engine::export::to_spice`. Every part with `p.model` + `p.lib` (path, absolute or relative to `base_dir`), or with `p.modelId` (catalog id), or with `p.modelText` (a model the part carries, any device kind: an imported model, an imported netlist's `X`/`B` block, an edited copy) is replaced:
