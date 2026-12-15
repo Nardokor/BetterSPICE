@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "doc": "Allow list of tests that read TypeScript or Rust source as text (item N2). The lint tools/test/source_reads_lint.mjs fails any other test and any other read target. kinds: scan = the 8 deliberate policy scans; docs = docs-consistency scan; template = reads a UI template table to compile/run it; data = reads a UI table as input data for an engine test; keep = a source read kept by item 3.7 because the behaviour lives in a component with no DOM renderer here, or crosses into Rust/Tauri with no runner. targets are repo paths (files, or a folder ending in /) or via:<module> for a test that reads source through a scanner module.",
+  "allow": [
+    {
+      "test": "ui/tests/voice-lint.test.mjs",
+      "kind": "scan",
+      "why": "Deliberate voice scan: banned words and patterns over every user-facing string in ui/src, the generated pages, Rust messages, docs and examples (owner wording rules); reads through tools/voice/texts.mjs.",
+      "targets": ["via:tools/voice/texts.mjs"]
+    },
+    {
+      "test": "ui/tests/ui-text-rules.test.mjs",
+      "kind": "scan",
+      "why": "Deliberate writing-rules scan: em dash, semicolon and exclamation mark over the Babel AST of every ui/src source file and JSON, the generated pages and the Rust messages; the Rust and page half reads through tools/voice/texts.mjs.",
+      "targets": ["ui/src/", "via:tools/voice/texts.mjs"]
+    },
+    {
+      "test": "ui/tests/he-ui.test.mjs",
+      "kind": "scan",
+      "why": "Older writing-rules scan over every quoted string of ui/src in plain text (catches strings the AST scan skips); policy, not behaviour.",
+      "targets": ["ui/src/"]
+    },
+    {
+      "test": "ui/tests/utf8-sources.test.mjs",
+      "kind": "scan",
+      "why": "File-encoding lint: every file under ui/src must decode as UTF-8 (a Windows-1252 byte once broke the production build).",
+      "targets": ["ui/src/"]
+    },
+    {
+      "test": "ui/tests/pl-text-polish.test.mjs",
+      "kind": "scan",
+      "why": "Owner wording rules for the tours: no typed F-keys or shortcuts and no semicolons in tour prose (reads tutorial/steps-*.ts as text).",
+      "targets": ["ui/src/tutorial/steps-full.ts", "ui/src/tutorial/steps-quick.ts"]
+    },
+    {
+      "test": "ui/tests/hx1-hunt.test.mjs",
+      "kind": "scan",
+      "why": "Banned leftover literal: desktop-shell.ts must not contain the stale '0.2.1' version; the behaviour (builtVersion() equals the package version) is asserted in the same file.",
+      "targets": ["ui/src/agent/desktop-shell.ts"]
+    },
+    {
+      "test": "ui/tests/vcolor-standard.test.mjs",
+      "kind": "scan",
+      "why": "Banned old name: ui/src/state/ui.ts and coreCommands.ts must not contain 'standard'; the behaviour (an old saved value opens the default) is asserted by tests 1-2.",
+      "targets": ["ui/src/state/ui.ts", "ui/src/shell/coreCommands.ts"]
+    },
+    {
+      "test": "ui/tests/tour-integrity.test.mjs",
+      "kind": "scan",
+      "why": "Selector cross-reference: every selector a tour step points at must name a class, id or label that exists in the ui/src sources; whether a selector matches cannot be observed without a DOM runner.",
+      "targets": ["ui/src/"]
+    },
+    {
+      "test": "ui/tests/docs-cli-commands.test.mjs",
+      "kind": "docs",
+      "why": "Docs consistency: every `bspice <command>` in the guides must be a command in the CLI's USAGE block (crates/bs-cli/src/main.rs).",
+      "targets": ["crates/bs-cli/src/main.rs"]
+    },
+    {
+      "test": "ui/tests/docs-themes.test.mjs",
+      "kind": "docs",
+      "why": "Docs consistency: the theme lists in README, What's new and the manual follow the theme table in ui/src/state/ui.ts and its order.",
+      "targets": ["ui/src/state/ui.ts", "ui/src/shell/whatsnew.ts"]
+    },
+    {
+      "test": "crates/bs-engine/tests/it/mcu_lang.rs",
+      "kind": "template",
+      "why": "Code-tab template reader: slices every template out of ui/src/panels/inspector/mculang.ts and compiles and runs it on the engine.",
+      "targets": ["ui/src/panels/inspector/mculang.ts"]
+    },
+    {
+      "test": "crates/bs-engine/tests/it/mcu_arduino.rs",
+      "kind": "template",
+      "why": "Same Code-tab templates on the Arduino-flavoured MCU path: slices ui/src/panels/inspector/mculang.ts and compiles every template.",
+      "targets": ["ui/src/panels/inspector/mculang.ts"]
+    },
+    {
+      "test": "crates/bs-engine/tests/it/ui_param_keys.rs",
+      "kind": "data",
+      "why": "The Inspector parameter tables are the input data (which keys the Inspector offers) for the real engine parameter tests; kept by item 3.7 as the approved cross-language data read.",
+      "targets": ["ui/src/panels/inspector/devparams-x.ts", "ui/src/panels/inspector/passive-params.ts"]
+    },
+    {
+      "test": "crates/bs-engine/tests/it/ui_readout_units.rs",
+      "kind": "data",
+      "why": "The Inspector readout table is the input data for the engine unit comparison; kept by item 3.7 as the approved cross-language data read.",
+      "targets": ["ui/src/panels/inspector/ext-readouts.ts"]
+    },
+    {
+      "test": "ui/tests/app-exit.test.mjs",
+      "kind": "keep",
+      "why": "KEEP (cross-language): the unsaved-work wording and the close command names live in src-tauri/src/desktop.rs and lib.rs and there is no Tauri runner here; the menu and quitApp halves run for real.",
+      "targets": ["src-tauri/src/desktop.rs", "src-tauri/src/lib.rs"]
+    },
+    {
+      "test": "ui/tests/datasheet-check.test.mjs",
+      "kind": "keep",
+      "why": "KEEP (component text): the 'Datasheet checked' chip label and tooltip in Library.tsx have no DOM renderer here; the filter runs the real catalog module.",
+      "targets": ["ui/src/panels/library/Library.tsx"]
+    },
+    {
+      "test": "ui/tests/disk-change.test.mjs",
+      "kind": "keep",
+      "why": "KEEP: the bridge's diskChanged path in bridge.ts is checked here; the bridge stub is heavy for the value (documented first-out in item 3.7).",
+      "targets": ["ui/src/agent/bridge.ts"]
+    },
+    {
+      "test": "ui/tests/export-name.test.mjs",
+      "kind": "keep",
+      "why": "KEEP (component handlers): ExportImage.tsx and ShareDialog.tsx call exportBase(); their builders run for real in the same test, but the components need a DOM renderer.",
+      "targets": ["ui/src/panels/export/ExportImage.tsx", "ui/src/panels/share/ShareDialog.tsx"]
+    },
+    {
+      "test": "ui/tests/ha-wizard-nc.test.mjs",
+      "kind": "keep",
+      "why": "KEEP (component hook): the pin-function list of PartWizard.tsx (the symbolSync and build halves are behaviour tests).",
+      "targets": ["ui/src/panels/wizard/PartWizard.tsx"]
+    },
+    {
+      "test": "ui/tests/import-exts-hx3.test.mjs",
+      "kind": "keep",
+      "why": "KEEP (data cross-check): the importer's IMPORT_EXTS table in crates/bs-import/src/lib.rs against the imported UI list; no CLI prints the importer's table.",
+      "targets": ["crates/bs-import/src/lib.rs"]
+    },
+    {
+      "test": "ui/tests/keybindings.test.mjs",
+      "kind": "keep",
+      "why": "KEEP (component hint): Toolbar.tsx calls hotkeyParen('sim.toggle'); the hint value itself is behaviour-tested from the registry.",
+      "targets": ["ui/src/shell/Toolbar.tsx"]
+    },
+    {
+      "test": "ui/tests/model-import-card.test.mjs",
+      "kind": "keep",
+      "why": "KEEP (component structure): the card's Edit/Draw controls and model-text field in ImportModel.tsx; the card's figures run on the real import fixtures.",
+      "targets": ["ui/src/panels/import/ImportModel.tsx"]
+    },
+    {
+      "test": "ui/tests/model-import-save.test.mjs",
+      "kind": "keep",
+      "why": "KEEP (data cross-check): MODEL_EXTS in crates/bs-import/src/pile.rs against the card's MODEL_ACCEPT; the save and assign path runs on the real import fixtures.",
+      "targets": ["crates/bs-import/src/pile.rs"]
+    },
+    {
+      "test": "ui/tests/report-problem.test.mjs",
+      "kind": "keep",
+      "why": "KEEP: the Updates.tsx start effect (needs a renderer) and the desktop command names in src-tauri/src/lib.rs (no Tauri runner); the menu and registry half runs for real.",
+      "targets": ["ui/src/shell/Updates.tsx", "ui/src/tutorial/Tutorial.tsx", "src-tauri/src/lib.rs"]
+    },
+    {
+      "test": "ui/tests/report-send.test.mjs",
+      "kind": "keep",
+      "why": "KEEP: ReportProblem.tsx structure (boxes off, only Send sends) and the lib.rs command names; the report body and the web Worker run for real.",
+      "targets": ["ui/src/shell/ReportProblem.tsx", "src-tauri/src/lib.rs"]
+    },
+    {
+      "test": "ui/tests/suggest-feature.test.mjs",
+      "kind": "keep",
+      "why": "KEEP: SuggestFeature.tsx, App.tsx and coreCommands.ts structure for the menu order and dialog routing (no DOM renderer); the request body and Worker run for real.",
+      "targets": ["ui/src/shell/coreCommands.ts", "ui/src/shell/App.tsx", "ui/src/shell/SuggestFeature.tsx"]
+    },
+    {
+      "test": "ui/tests/update-go-back.test.mjs",
+      "kind": "keep",
+      "why": "KEEP: the Updates.tsx Go back condition (hook effect, no DOM renderer) and the open_release_page command name in src-tauri/src/lib.rs.",
+      "targets": ["ui/src/shell/Updates.tsx", "src-tauri/src/lib.rs"]
+    },
+    {
+      "test": "ui/tests/updates-text-hx3.test.mjs",
+      "kind": "keep",
+      "why": "KEEP: the Updates.tsx dialog passes the update server's error, warning and refusal through sentence() (hook effect); sentence() itself is behaviour-tested.",
+      "targets": ["ui/src/shell/Updates.tsx"]
+    },
+    {
+      "test": "ui/tests/wave-math-rows.test.mjs",
+      "kind": "keep",
+      "why": "KEEP (component structure): MathPanel.tsx and ScopeMenu.tsx keep math traces off the window/probe items and behind the math check; no DOM renderer here.",
+      "targets": ["ui/src/panels/analysis/MathPanel.tsx", "ui/src/panels/scope/ScopeMenu.tsx"]
+    }
+  ]
+}

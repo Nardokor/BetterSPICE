@@ -1,0 +1,24 @@
+{
+  "entries": [
+    {
+      "id": "lint-source-reads",
+      "tier": "quick",
+      "cmd": ["{node}", "tools/test/source_reads_lint.mjs"],
+      "timeout_s": 120,
+      "lane": "lint-source-reads",
+      "parse": "exit",
+      "est_s": 2,
+      "doc": "Item N2: no new source-reading tests. Fails a test in ui/tests or crates/*/tests that reads a .ts, .tsx or .rs product source file as text unless tools/test/source_reads_allowlist.json lists the test and the target; a read of a new target in an allow-listed test fails, and a stale allow-list entry fails. Data, fixture, example, JSON, CSS, Markdown and generated-file reads pass."
+    },
+    {
+      "id": "lint-source-reads-selftest",
+      "tier": "quick",
+      "cmd": ["{node}", "tools/test/source_reads_selftest.mjs"],
+      "timeout_s": 120,
+      "lane": "lint-source-reads",
+      "parse": "exit",
+      "est_s": 4,
+      "doc": "Self test of lint-source-reads on a temporary tree: planted reads (direct, aliased, through a helper, a loop, a directory walk, a Rust read, include_str!, and a helper module) fail; data and fixture reads and a comment that only names a source path pass; allow-listed reads pass; a stale entry and an allow-list entry that misses the target fail."
+    }
+  ]
+}
