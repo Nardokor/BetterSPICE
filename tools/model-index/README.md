@@ -39,6 +39,7 @@ These scripts build and maintain the model catalog that the library panel reads 
 | `datasheet_figures.py` | Builds `datasheet-figures.json` and mirrors it to `ui/src/panels/library/datasheet-figures.json`. |
 | `datasheet_mismatch.py` | Validates `datasheet-mismatch.json` and mirrors it to `ui/src/panels/library/datasheet-mismatch.json`. |
 | `dedupe_apply.py` | Applies a plan that merges catalog entries of the same part under different names, re-verifying every merge, through the alias flow. |
+| `encrypted_facts.py` | Datasheet key figures for the encrypted-model live stand-ins: reads a fitted plan and the read-only datasheet text, extracts each family's figures by rule (multi-part rows tied to the part's own row; the quiescent current is the no-load or lowest-load row, never a full-load row) and writes the facts file keyed by catalog id (numbers, document, page and 1-based md line only). |
 | `fetch_vendor.py` | Fetches vendor replacement models into the repair library folder with their source, date, licence link and SHA-256. |
 | `figures.py` | Compacts the stored bench figures per kind into `ui/public/catalog/model-figures/<kind>.json` for the Key figures section. |
 | `global_deps.py` | Generates the global dependency index (`crates/bs-models/data/global-deps.tsv`) for names a vendor file uses but does not ship. |
@@ -56,6 +57,7 @@ These scripts build and maintain the model catalog that the library panel reads 
 | `test_audit_apply.py` | Tests for `audit_apply.py`: apply, restore and aliases. |
 | `test_block_vendor.py` | Tests that `index.py` does not give every model of a collection file the file-level maker. |
 | `test_datasheet_check.py` | Tests for `datasheet_check.py`. |
+| `test_encrypted_facts.py` | Tests for `encrypted_facts.py`: each family on a multi-part datasheet table (the value must come from the part's own row), the quiescent-current rule (no-load or lowest-load row; a full-load row is never iq; TPS78001 and TPS78342 take the IOUT = 0 mA row), plus the 1-based line and flag conventions of the facts file. |
 | `test_dedupe_apply.py` | Tests for `dedupe_apply.py`. |
 | `test_kinds.py` | Tests of the kind a subcircuit is filed under (`classify_subckt`, `refine_kind`) on real misfiled entries. |
 | `test_nonparts_apply.py` | Tests `nonparts_apply.py` on a small catalog: apply, undo, and check the catalog is back as it was. |

@@ -130,9 +130,12 @@ pub struct GenericOut {
     /// The generic loading record when a placeholder ran (the live view's fallback).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nport: Option<Value>,
-    /// Sentence for the live view.
+    /// Short sentence for the live view (at most 240 characters).
     #[serde(default)]
     pub how: String,
+    /// The full text of a datasheet-built record (rows, limits, residuals, pin maps); the live view does not show it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
     /// Why there is no live record, or what was over the limit.
     #[serde(default)]
     pub reason: String,
@@ -197,6 +200,7 @@ struct StageFit {
     built_from_datasheet: bool,
     max: Option<f64>,
     how: String,
+    detail: String,
     equiv: Option<Value>,
     params: Option<Value>,
 }
@@ -217,7 +221,8 @@ enum StageRes {
 struct MultiStage {
     chosen: Option<StageFit>,
     over: Vec<StageFit>,
-    nport: Option<(String, Value)>,
+    /// the generic loading record: its short `how`, its long `detail` and the engine record (`equiv`)
+    nport: Option<(String, String, Value)>,
     why: Option<String>,
     retry: Option<(String, String)>,
     rejected: Option<String>,
@@ -256,6 +261,7 @@ fn stage_fit(o: EquivOut) -> StageFit {
         built_from_datasheet: o.built_from_datasheet,
         max: Some(sig(o.max)),
         how: o.how.clone(),
+        detail: o.detail.clone(),
         equiv,
         params: None,
     }
@@ -270,6 +276,7 @@ fn accepted(o: &mut GenericOut, f: StageFit) {
     o.over_limit = f.over_limit;
     o.built_from_datasheet = f.built_from_datasheet;
     o.how = f.how.clone();
+    o.detail = f.detail.clone();
     o.equiv = f.equiv.clone();
     o.params = f.params.clone();
 }
@@ -360,7 +367,7 @@ impl GenericWorker {
                         .map(|s| s.to_string())
                         .unwrap_or_else(|| format!("live-view `{}` parameters measured from the vendor model's benches", rec.get("type").and_then(|v| v.as_str()).unwrap_or("device")));
                     let _ = &how;
-                    return StageRes::Fit(StageFit { class, family: "params".into(), err, limit, over_limit: over, built_from_datasheet: false, max: None, how, equiv: None, params: Some(rec) });
+                    return StageRes::Fit(StageFit { class, family: "params".into(), err, limit, over_limit: over, built_from_datasheet: false, max: None, how, detail: String::new(), equiv: None, params: Some(rec) });
                 }
                 "accurate-only" => {
                     let why = rec.get("note").and_then(|v| v.as_str()).unwrap_or("the live view has no direct map for this model").to_string();
@@ -401,7 +408,7 @@ impl GenericWorker {
             return s;
         }
         if let Some(o) = r.nport {
-            s.nport = Some((o.how.clone(), o.equiv.clone().unwrap_or(Value::Null)));
+            s.nport = Some((o.how.clone(), o.detail.clone(), o.equiv.clone().unwrap_or(Value::Null)));
         }
         s.why = r.why.map(|w| short(&w));
         for o in r.over {
@@ -496,7 +503,7 @@ impl GenericWorker {
         let two = equiv::signal_pins(&job.pins).len() == 2;
         let multi = (3..=64).contains(&job.pins.len());
         let mut candidates: Vec<StageFit> = vec![];
-        let mut nport: Option<(String, Value)> = None;
+        let mut nport: Option<(String, String, Value)> = None;
         let mut reasons: Vec<String> = vec![];
         let mut accurate_only: Option<String> = None;
 
@@ -638,7 +645,7 @@ impl GenericWorker {
     /// candidate (lowest error / limit) and flag it; the live class is what the live view would run (the N-port as
     /// placeholder, or nothing: none). A params fit that is over its tolerance stays `exact` / `approx`, flagged, as
     /// the coverage report counts it.
-    fn finish(&mut self, o: &mut GenericOut, candidates: Vec<StageFit>, nport: Option<(String, Value)>, accurate_only: Option<String>, reasons: Vec<String>, is_model: bool) -> Option<String> {
+    fn finish(&mut self, o: &mut GenericOut, candidates: Vec<StageFit>, nport: Option<(String, String, Value)>, accurate_only: Option<String>, reasons: Vec<String>, is_model: bool) -> Option<String> {
         let best: Option<StageFit> = candidates.into_iter().min_by(|a, b| ratio(a).partial_cmp(&ratio(b)).unwrap_or(std::cmp::Ordering::Equal));
         let reason_tail = if reasons.is_empty() { String::new() } else { format!("; {}", reasons.join("; ")) };
         if let Some(b) = &best {
@@ -648,6 +655,7 @@ impl GenericWorker {
             o.max = b.max;
             o.over_limit = true;
             o.how = b.how.clone();
+            o.detail = b.detail.clone();
             o.equiv = b.equiv.clone();
             o.params = b.params.clone();
             if b.family == "params" {
@@ -657,7 +665,7 @@ impl GenericWorker {
                 return None;
             }
         }
-        if let Some((how, eq)) = nport {
+        if let Some((how, detail, eq)) = nport {
             o.nport = Some(eq);
             o.class = "placeholder".into();
             if best.is_some() {
@@ -665,6 +673,7 @@ impl GenericWorker {
             } else {
                 o.family = "nport".into();
                 o.how = how;
+                o.detail = detail;
                 o.reason = if reasons.is_empty() { "no specific family fitted; the generic N-port loads the pins only".into() } else { reasons.join("; ") };
             }
             return None;
@@ -1376,7 +1385,7 @@ fn write_outputs(out_dir: &Path, records: &BTreeMap<String, GenericOut>, ran: us
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let recs: Map<String, Value> = records.iter().map(|(id, o)| (id.clone(), serde_json::to_value(o).unwrap_or(Value::Null))).collect();
     let doc = json!({
-        "about": "Live-view automatic run records by catalog id: class, family, err, limit, over_limit, equiv (engine record), params (model-params record), nport (generic loading record), how, reason, attempts, hash. bspice models generic; see docs/MODELS.md.",
+        "about": "Live-view automatic run records by catalog id: class, family, err, limit, over_limit, equiv (engine record), params (model-params record), nport (generic loading record), how (the short sentence the live view shows), detail (the full text of a datasheet record), reason, attempts, hash. bspice models generic; see docs/MODELS.md.",
         "generator": format!("generic/{GENERIC_VERSION}"),
         "generated": stamp,
         "count": records.len(),

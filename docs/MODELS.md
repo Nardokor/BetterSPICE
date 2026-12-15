@@ -297,7 +297,7 @@ A DC probe at +-1 V sorts the part first (through 1 mOhm when an ideal inductor 
 
 Result of the first full run (2026-11-01, 73 845 two-terminal subcircuits that run and had no fit): 70 749 equivalents (95.8 %): 46 656 `cap`, 19 579 `ind`, 2 461 `res`, 1 333 `mov`, 720 `diode`; median error 0.8 % (`cap`), 0 % (`ind`: most vendor inductor models are exactly the fitted network), 1.5 % (`res`), 2.4 % (`mov`), 0.3 % (`diode`). Details and what is left: `project notes`.
 
-Record: `{equiv: {type, p, pins?}, err, max, band, how}`; `how` is the sentence the live view shows ("capacitor 100 nF, ESR 30 mOhm, ESL 500 pH, impedance fit within 3 % (100 Hz to 6 MHz)"). Files are sharded like model-params, `index.json` lists the kinds, `_rejected.json` (id, reason class and sentence, best error) and `_stats.json` (counts and error percentiles per family, rejection classes, mean time) stay next to them. The run is resumable (`--out` keeps the results; `--force` redoes them).
+Record: `{equiv: {type, p, pins?}, err, max, band, how}`; `how` is the short sentence the live view shows ("capacitor 100 nF, ESR 30 mOhm, ESL 500 pH, impedance fit within 3 % (100 Hz to 6 MHz)"), at most 240 characters. A datasheet-built record also carries `detail`: the full text (rows, limits, residuals, pin maps), which the live view does not show; `HowText` in `equiv_multi.rs` builds the short `how` from source, key figures, assumed figures and what is not modelled. Files are sharded like model-params, `index.json` lists the kinds, `_rejected.json` (id, reason class and sentence, best error) and `_stats.json` (counts and error percentiles per family, rejection classes, mean time) stay next to them. The run is resumable (`--out` keeps the results; `--force` redoes them).
 
 `cap` gained `esl`, `ind` gained `cp` and `rp` for this (`devices/passive.rs`; the ngspice export writes the extra elements). The UI (`panels/library/equivs.ts`) attaches the record as `p.equiv` (`approx: true`, `err`, `how` added) when a model is placed or assigned (`ModelDialog.tsx` `placementOf`) and, for a circuit opened or a part an agent adds with a `modelId` and no `equiv`, in the background without an undo step (`watchEquivs.ts`). The engine reports it as `W_LIVE_GENERIC` ("... runs in the live view as an approximation: <how>. Simulate runs the vendor model."). **Simulate ignores `equiv`**: the accurate path keys on `p.model` / `p.lib` / `p.modelId` and instantiates the vendor subcircuit.
 
@@ -339,7 +339,7 @@ element (opamp 216, regulator 336, nmos 106, logic 54, reference 40, other 2,836
 family runs on the diode kinds only, so they stay placeholders until it is opened to them (a translation and check of each,
 not done). Proof and the list per part: `.claude/agent-reports/v4-model-limits.md`.
 
-The N-port keeps pins from being left open and the supply rail from being unloaded; an output pin (a source in the model, more than 100 uS) is left open on purpose, since a resistor on it would load the circuit. All three report `W_LIVE_GENERIC` ("runs in the live view as an approximation ... Simulate runs the vendor model"). The logic blocks have no supply pin: their output swings between 0 and the record's `vdd`.
+The N-port keeps pins from being left open and the supply rail from being unloaded; an output pin (a source in the model, more than 100 uS) is left open on purpose, since a resistor on it would load the circuit. All three report `W_LIVE_GENERIC` ("runs in the live view as an approximation ... Simulate runs the vendor model"). The N-port's short `how` says what loads the pins and that the function is not modelled ("Measured on the vendor model at 5 V. Supply current 27 uA, 5 inputs loaded, 3 pins left open. Not modelled: the part's function."); the measured bias, supply pins and the families' last reason are in `detail`. The logic blocks have no supply pin: their output swings between 0 and the record's `vdd`.
 
 ## One automatic run (`bspice models generic`)
 
@@ -365,9 +365,16 @@ catalog model through the live-view templates in order and writes one record per
 5. **datasheet stand-ins** (`DatasheetFamily`): a Cadence-encrypted vendor file is never opened or run. A datasheet
    family may build a live record for an encrypted entry from datasheet values already on the machine; a built
    stand-in counts as live, with its own class (`approx`, `equivalent` or `functional`), its `family`
-   (`datasheet-<family>`) and `built_from_datasheet: true`. A nominal part built by rule from the maker's
-   part-number code (Murata inductors) is not a datasheet record: `family: "partnum-<kind>"`, its own class
-   (`class: "functional"`), `built_from_datasheet: false`. An encrypted entry without a stand-in is `encrypted`.
+   (`datasheet-<family>`) and `built_from_datasheet: true`. Its short `how` follows the user-text rule: at most 240
+   characters, no "md", "block", "residual", "facts", "usable typical" or engine parameter name, no brackets and no
+   semicolon chains; it reads source ("Built from the datasheet, p. 1 and 5."), up to five key figures a user knows
+   ("Threshold 1.8 V, hysteresis 50 mV, delay 17 ns."), the assumed figures ("Assumed: quiescent current 50 uA."),
+   a minimum or maximum used as the value ("Enable threshold 2 V, the datasheet maximum.") and what is not modelled
+   ("Not modelled: current limit 1 A."). The long text (rows, limits, residuals, pin maps) is the record's `detail`
+   and is not shown in the live view. `HowText` in `equiv_multi.rs` builds it for every family, and
+   `how_problems` checks a text against the rule. A nominal part built by rule from the maker's part-number code
+   (Murata inductors) is not a datasheet record: `family: "partnum-<kind>"`, its own class (`class: "functional"`),
+   `built_from_datasheet: false`. An encrypted entry without a stand-in is `encrypted`.
 6. **non-parts**: an id listed in the catalog's `non-parts.json` (helper blocks, fragments, thermal networks) is
    never measured and never live: its record is `class: "non-part"`, `family: "non-part"` with the listed reason.
    A catalog without `non-parts.json` has none.
@@ -379,8 +386,9 @@ over its limit. When no template is within its limit the best candidate (lowest 
 nothing ran, `encrypted` when the vendor file is encrypted and no stand-in was built, `accurate-only` when no model
 family fitted, or `non-part` for an id in `non-parts.json`. A record carries `class`, `family`, `err`, `limit`,
 `over_limit`, `max`, `equiv` (the engine record), `params` (the model-params record for a params fit), `nport` (the
-loading record when it ran), `built_from_datasheet`, `how`, `reason`, `attempts` (every template tried: stage,
-family, err, limit, over_limit, why), `retries`, `ms`, `hash` and `version`. Encrypted entries are hashed from the
+loading record when it ran), `built_from_datasheet`, `how` (the short sentence the live view shows, at most 240
+characters), `detail` (the full text of a datasheet record: rows, limits, residuals, pin maps), `reason`, `attempts`
+(every template tried: stage, family, err, limit, over_limit, why), `retries`, `ms`, `hash` and `version`. Encrypted entries are hashed from the
 catalog entry alone (their file is not read). `_stats.json` carries the counts per class, family and kind, `live`,
 `non_part`, `built_from_datasheet`, `over_limit`, `retried_records` and `no_verdict`.
 
@@ -438,10 +446,11 @@ kind, and one record per catalog model (`class`, `live`, `family`, `error`, `err
   with the number built from a datasheet (the others were fitted to PSpice runs of the vendor model);
   `encrypted` means an encrypted entry without a live stand-in (an N-port loading record or an accurate-only
   params record is not a stand-in). `encrypted` + `encrypted live` = the catalog's encrypted entries.
-- A model-equiv record with `built_from_datasheet: true` (datasheet-built stand-in) may state its class in `class`
-  (a nominal capacitor or inductor built from the maker's part-number code is `functional`, not `equivalent`) and
-  its family in `family` (`datasheet-<subfamily>`); a built stand-in's `limit` / `over_limit` are used. A built
-  N-port is functional, not a placeholder.
+- A model-equiv record may state its class in `class` (a nominal capacitor or inductor built from the maker's
+  part-number code is `functional`, not `equivalent`; a datasheet-built stand-in states its class too): a live
+  class on any record is read, whatever built it. A record with `built_from_datasheet: true` is a datasheet-built
+  stand-in and may state its family in `family` (`datasheet-<subfamily>`); its `limit` / `over_limit` are used. A
+  built N-port is functional, not a placeholder.
 - A model-params `exact` / `approx` record wins over a model-equiv record. A model-params `accurate-only` record with an N-port record is counted
   `placeholder`, not `accurate-only`.
 - An N-port record with a table or function payload (`table`, `function`, `outputs`, `func`) is a functional

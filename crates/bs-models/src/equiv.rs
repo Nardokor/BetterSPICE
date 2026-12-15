@@ -815,6 +815,10 @@ pub struct EquivOut {
     pub band: (f64, f64),
     #[serde(default)]
     pub how: String,
+    /// The full text of a datasheet-built record: rows, limits, residuals and pin maps. The live view does not show
+    /// it; `how` is the short sentence a user reads.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
     /// Short reason class for the statistics, then the sentence.
     #[serde(default)]
     pub reason: String,
@@ -886,6 +890,9 @@ impl EquivOut {
     /// The record stored in `model-equiv/<kind>.json`.
     pub fn record(&self) -> Value {
         let mut v = json!({ "equiv": self.equiv, "err": self.err, "max": self.max, "band": [self.band.0, self.band.1], "how": self.how });
+        if !self.detail.is_empty() {
+            v["detail"] = json!(self.detail);
+        }
         if self.limit > 0.0 {
             v["limit"] = json!(self.limit);
         }
@@ -1756,6 +1763,7 @@ fn previous(out: &Path, strict: bool) -> Result<BTreeMap<String, EquivOut>, Stri
                     max: v["max"].as_f64().unwrap_or(0.0),
                     band: (v["band"][0].as_f64().unwrap_or(0.0), v["band"][1].as_f64().unwrap_or(0.0)),
                     how: v["how"].as_str().unwrap_or("").to_string(),
+                    detail: v["detail"].as_str().unwrap_or("").to_string(),
                     ..Default::default()
                 },
             );

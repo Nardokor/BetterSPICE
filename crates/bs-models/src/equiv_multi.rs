@@ -18,7 +18,9 @@
 //!    keeps pins from being left open and rails from being unloaded, and says so (`W_LIVE_GENERIC`).
 //!
 //! Simulate keeps running the vendor model in every case. The record format is the one of `equiv.rs`:
-//! `{equiv: {type, variant?, p, pins?}, err, max, band, how}`.
+//! `{equiv: {type, variant?, p, pins?}, err, max, band, how, detail?}`. `how` is the short sentence the live view
+//! shows (at most 240 characters); [`HowText`] builds it from source, key figures, assumed figures and what is not
+//! modelled, and `detail` keeps the full text (rows, limits, residuals, pin maps) where a family has one.
 
 use crate::deck::Deck;
 use crate::equiv::{EquivJob, EquivOut};
@@ -1812,7 +1814,18 @@ pub fn measure_nport(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Resu
         }
     }
     let p: BTreeMap<String, f64> = branches.into_iter().map(|(k, v)| (k, sig(v))).collect();
-    let how = format!(
+    // the short user text says what loads the pins and that the function is not modelled; the measured details
+    // (supply pins, half-supply bias, family reasons) stay in `detail`
+    let mut user = HowText::new(format!("Measured on the vendor model at {vs} V"));
+    user.figure(format!("supply current {}", user_amp(iq_total)));
+    if supplies.len() > 1 {
+        user.figure(format!("over {} supply pins", supplies.len()));
+    }
+    user.figure(format!("{} high-impedance input{} loaded", inputs, if inputs == 1 { "" } else { "s" }));
+    user.figure(format!("{} pin{} left open", others, if others == 1 { "" } else { "s" }));
+    user.not_modelled("the part's function");
+    let how = user.how();
+    let detail = format!(
         "generic loading model measured at {} V with the inputs at half supply: supply current {}A{}, {} high-impedance input{} loaded, {} pin{} left open. It does not compute the part's function",
         vs,
         eng(iq_total),
@@ -1833,12 +1846,275 @@ pub fn measure_nport(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Resu
         max: 0.0,
         band: (0.0, 0.0),
         how,
+        detail,
         ..Default::default()
     })
 }
 
+// -------------------------------------------------------------------------------------------------- user text
+
+/// Longest text the live view shows for a record (`how`); the full text of a record is `detail`.
+pub const HOW_MAX: usize = 240;
+/// Most key figures the short `how` lists; every other figure stays in `detail`.
+pub const HOW_FIGURES: usize = 5;
+
+/// The sentence a user reads for a live-view stand-in (`how`), built from four parts: the source of the values, the
+/// key figures a user knows, the figures assumed where the source gives none, and what is not modelled.
+///
+/// `how` is short (at most [`HOW_MAX`] characters), concise and direct, and reads in this order: `Built from the
+/// datasheet, p. 1 and 5. Threshold 1.8 V, hysteresis 50 mV, delay 17 ns. Assumed: quiescent current 50 uA, rise
+/// time 1 ms. Not modelled: current limit 1 A.` The long text (rows, limits, residuals, pin maps) is the record's
+/// `detail`, which the live view does not show. Every family builds its `how` with this one helper so they read
+/// alike; [`how_problems`] checks a text against the rule.
+#[derive(Clone, Debug, Default)]
+pub struct HowText {
+    /// Where the values come from, without the final period: `Built from the datasheet, p. 1 and 5` or
+    /// `Built from the part number`; [`HowText::datasheet`] builds it for a datasheet record.
+    pub source: String,
+    /// Key figures a user knows (`threshold 1.8 V`, `hysteresis 50 mV`, `delay 17 ns`); at most [`HOW_FIGURES`]
+    /// are shown and only as many as keep the text within [`HOW_MAX`] characters.
+    pub figures: Vec<String>,
+    /// Figures assumed because the source gives none (`quiescent current 50 uA`, `rise time 1 ms`).
+    pub assumed: Vec<String>,
+    /// What the stand-in leaves out (`current limit 1 A`).
+    pub not_modelled: Vec<String>,
+}
+
+impl HowText {
+    /// A text around a free source phrase (`Built from the part number`, `Measured on the vendor model`).
+    pub fn new(source: impl Into<String>) -> HowText {
+        HowText { source: source.into(), ..Default::default() }
+    }
+
+    /// A datasheet record: `Built from the datasheet, p. 1 and 5`. The document name (no folder, no `.md`) is put
+    /// before `datasheet` only when the document is not the part's own (`Built from the LM5100A datasheet, p. 3`).
+    pub fn datasheet(mpn: &str, doc: &str, pages: &[u32]) -> HowText {
+        let stem = doc.rsplit(['/', '\\']).next().unwrap_or(doc);
+        let stem = stem.strip_suffix(".md").unwrap_or(stem);
+        let own = key(mpn).starts_with(&key(stem)) || key(stem).starts_with(&key(mpn));
+        let mut s = if own { "Built from the datasheet".to_string() } else { format!("Built from the {stem} datasheet") };
+        if !pages.is_empty() {
+            s.push_str(", p. ");
+            s.push_str(&page_text(pages));
+        }
+        HowText::new(s)
+    }
+
+    /// Add a key figure (`threshold 1.8 V`).
+    pub fn figure(&mut self, s: impl Into<String>) -> &mut Self {
+        self.figures.push(s.into());
+        self
+    }
+    /// Add an assumed figure (`quiescent current 50 uA`).
+    pub fn assumed(&mut self, s: impl Into<String>) -> &mut Self {
+        self.assumed.push(s.into());
+        self
+    }
+    /// Add what is not modelled (`current limit 1 A`).
+    pub fn not_modelled(&mut self, s: impl Into<String>) -> &mut Self {
+        self.not_modelled.push(s.into());
+        self
+    }
+
+    /// The short user text: source, up to [`HOW_FIGURES`] key figures, `Assumed: ...`, `Not modelled: ...`, at most
+    /// [`HOW_MAX`] characters. When the text would be longer, trailing parts are left out of `how` (they stay in
+    /// `detail`): first the last not-modelled item, then the last assumed figure, then the last key figure.
+    pub fn how(&self) -> String {
+        let mut figures: Vec<&str> = self.figures.iter().map(String::as_str).take(HOW_FIGURES).collect();
+        let mut assumed: Vec<&str> = self.assumed.iter().map(String::as_str).collect();
+        let mut not_modelled: Vec<&str> = self.not_modelled.iter().map(String::as_str).collect();
+        loop {
+            let text = render_how(&self.source, &figures, &assumed, &not_modelled);
+            if text.chars().count() <= HOW_MAX {
+                return text;
+            }
+            if not_modelled.pop().is_some() {
+                continue;
+            }
+            if assumed.pop().is_some() {
+                continue;
+            }
+            if figures.pop().is_some() {
+                continue;
+            }
+            return text.chars().take(HOW_MAX).collect();
+        }
+    }
+}
+
+fn render_how(source: &str, figures: &[&str], assumed: &[&str], not_modelled: &[&str]) -> String {
+    let mut s = String::new();
+    let src = source.trim().trim_end_matches('.');
+    if !src.is_empty() {
+        s.push_str(src);
+        s.push('.');
+    }
+    if !figures.is_empty() {
+        if !s.is_empty() {
+            s.push(' ');
+        }
+        let mut items: Vec<String> = figures.iter().map(|f| f.trim().trim_end_matches('.').to_string()).collect();
+        if let Some(first) = items.first_mut() {
+            if let Some(c) = first.chars().next() {
+                if c.is_ascii_lowercase() {
+                    let mut up = c.to_ascii_uppercase().to_string();
+                    up.push_str(&first[c.len_utf8()..]);
+                    *first = up;
+                }
+            }
+        }
+        s.push_str(&items.join(", "));
+        s.push('.');
+    }
+    if !assumed.is_empty() {
+        if !s.is_empty() {
+            s.push(' ');
+        }
+        s.push_str("Assumed: ");
+        s.push_str(&assumed.iter().map(|x| x.trim().trim_end_matches('.')).collect::<Vec<_>>().join(", "));
+        s.push('.');
+    }
+    if !not_modelled.is_empty() {
+        if !s.is_empty() {
+            s.push(' ');
+        }
+        s.push_str("Not modelled: ");
+        s.push_str(&not_modelled.iter().map(|x| x.trim().trim_end_matches('.')).collect::<Vec<_>>().join(", "));
+        s.push('.');
+    }
+    s
+}
+
+/// A current for the short user text: mA from 1 mA, uA from 1 uA, nA below (`1.9 mA`, `180 uA`, `420 nA`, `0 A`).
+fn user_amp(a: f64) -> String {
+    if a == 0.0 {
+        return "0 A".to_string();
+    }
+    let x = a.abs();
+    if x >= 1e-3 {
+        format!("{} mA", trim_num(a * 1e3))
+    } else if x >= 1e-6 {
+        format!("{} uA", trim_num(a * 1e6))
+    } else {
+        format!("{} nA", trim_num(a * 1e9))
+    }
+}
+
+/// Three significant digits, trailing zeros trimmed (`26.9`, `180`, `1.38`).
+fn trim_num(x: f64) -> String {
+    let s = if x.abs() >= 100.0 {
+        format!("{x:.1}")
+    } else if x.abs() >= 10.0 {
+        format!("{x:.1}")
+    } else if x.abs() >= 1.0 {
+        format!("{x:.2}")
+    } else {
+        format!("{x:.2}")
+    };
+    let t = s.trim_end_matches('0').trim_end_matches('.');
+    if t.is_empty() || t == "-" {
+        "0".to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+/// A document or part key for the own-document test: letters and digits only, upper case.
+fn key(s: &str) -> String {
+    s.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect()
+}
+
+/// `p. 1 and 5`, `p. 1, 3 and 6`, `p. 2-5` from a page list.
+fn page_text(pages: &[u32]) -> String {
+    let mut p: Vec<u32> = pages.to_vec();
+    p.sort_unstable();
+    p.dedup();
+    let mut items: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < p.len() {
+        let mut j = i;
+        while j + 1 < p.len() && p[j + 1] == p[j] + 1 {
+            j += 1;
+        }
+        if j > i {
+            items.push(format!("{}-{}", p[i], p[j]));
+        } else {
+            items.push(p[i].to_string());
+        }
+        i = j + 1;
+    }
+    match items.len() {
+        0 => String::new(),
+        1 => items[0].clone(),
+        2 => format!("{} and {}", items[0], items[1]),
+        n => format!("{}, {} and {}", items[..n - 2].join(", "), items[n - 2], items[n - 1]),
+    }
+}
+
+/// Parameter names an engine record carries (the `equiv.p` keys); a user text names the figure in words
+/// (`threshold`, `quiescent current`, `current limit`), never by its engine name.
+const CODE_WORDS: &[&str] = &[
+    "vth", "vhys", "vto", "tpd", "vdo", "vset", "vref", "vout", "ilim", "iq", "psrr_db", "rout", "lnr", "qod", "ron",
+    "vbr", "vclamp", "ipp", "cj0", "ciss", "crss", "coss", "vsd", "gm", "kp", "rd", "vrr", "vf", "vdd_uvlo", "vdd_hys",
+    "vdd_off", "vb_uvlo", "src_a", "snk_a", "t_rise", "t_flt", "vin_nom", "k_ilim", "r_ilim", "slew_on", "rdis",
+    "deadtime", "bodydiode", "opendrain", "activehigh", "leak_na",
+];
+
+/// The user-text rule for `how`: at most [`HOW_MAX`] characters, concise and direct; no "md", "block", "residual",
+/// "facts", "usable typical" or "default", no file name with `.md`, no item or role name ("V5", "V10", "BRIEF",
+/// "reviewer"), no brackets, no semicolons, no `=`, and no engine parameter name (`vth`, `k_ilim`, a `CODE_WORDS`
+/// entry or a lower-case snake_case name). Pin names (`IN_B`, `OUT_S`) and datasheet labels (`PSRR`) are not
+/// parameter names. One sentence per problem; empty when the text follows the rule.
+pub fn how_problems(how: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let n = how.chars().count();
+    if n == 0 {
+        out.push("empty".into());
+    }
+    if n > HOW_MAX {
+        out.push(format!("{n} characters, at most {HOW_MAX}"));
+    }
+    let low = how.to_ascii_lowercase();
+    if low.contains(".md") {
+        out.push("a .md file name".into());
+    }
+    if low.contains("usable typical") {
+        out.push("\"usable typical\"".into());
+    }
+    for w in ["block", "residual", "facts", "default"] {
+        if low.split(|c: char| !c.is_ascii_alphanumeric()).any(|t| t == w || t == format!("{w}s")) {
+            out.push(format!("\"{w}\""));
+        }
+    }
+    for tok in how.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+        if tok.is_empty() {
+            continue;
+        }
+        let t = tok.to_ascii_lowercase();
+        if t == "md" {
+            out.push("\"md\"".into());
+        }
+        if ["v5", "v10", "v130", "brief", "reviewer"].contains(&t.as_str()) {
+            out.push(format!("item or role name \"{t}\""));
+        }
+        // engine parameter names are lower case (`vth`, `k_ilim`); an upper-case name with an underscore is a pin
+        if CODE_WORDS.contains(&t.as_str()) || (tok.contains('_') && tok == t) {
+            out.push(format!("parameter name \"{t}\""));
+        }
+    }
+    for c in ['[', ']', '(', ')', '{', '}', ';', '='] {
+        if how.contains(c) {
+            out.push(format!("bracket or punctuation '{c}'"));
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 mod builtin;
 mod comb;
+mod encrypted;
 mod family;
 mod igbt;
 pub mod network;
@@ -1990,9 +2266,9 @@ pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Resul
 pub fn datasheet_families() -> &'static [&'static dyn DatasheetFamily] {
     // unit tests of the automatic run register a stand-in family for one test id prefix (`generic.rs` tests)
     #[cfg(test)]
-    static FAMILIES: &[&dyn DatasheetFamily] = &[&datasheet_test::TestDatasheet];
+    static FAMILIES: &[&dyn DatasheetFamily] = &[&encrypted::EncryptedFamily, &datasheet_test::TestDatasheet];
     #[cfg(not(test))]
-    static FAMILIES: &[&dyn DatasheetFamily] = &[];
+    static FAMILIES: &[&dyn DatasheetFamily] = &[&encrypted::EncryptedFamily];
     FAMILIES
 }
 
@@ -2043,12 +2319,13 @@ pub fn try_encrypted(job: &EquivJob, pins: &[String]) -> Option<EquivOut> {
     None
 }
 
-/// The generic N-port fallback of every family: the loading model, with the families' last reason in `how`.
+/// The generic N-port fallback of every family: the loading model; the families' last reason goes into `detail`
+/// (it is diagnostic text: brackets and colons do not belong in the short `how` a user reads).
 pub fn nport_fallback(job: &EquivJob, rig: &mut PinRig, names: &[String], why: Option<String>) -> Result<EquivOut, NgFail> {
     rig.nodes = vec!["0".into(); names.len()];
     let mut o = measure_nport(job, rig, names)?;
     if let Some(w) = why {
-        o.how = format!("{}, no specific model ({w})", o.how);
+        o.detail = format!("{}, no specific model ({w})", o.detail);
     }
     Ok(o)
 }
@@ -2662,7 +2939,11 @@ X3 QDN QC QD QDN MYDFF
         let o = w.run(&job("AOI22X"));
         assert!(matches!(o.family.as_str(), "network" | "nport"), "{} {}", o.family, o.how);
         if o.family == "nport" {
-            assert!(o.how.contains("wide-mismatch"), "{}", o.how);
+            // the family's last reason is diagnostic text and stays in `detail`; the short `how` says what loads the pins
+            assert!(o.detail.contains("wide-mismatch"), "{}", o.detail);
+            assert!(o.how.starts_with("Measured on the vendor model at 5 V. Supply current "), "{}", o.how);
+            assert!(o.how.ends_with("Not modelled: the part's function."), "{}", o.how);
+            assert!(how_problems(&o.how).is_empty(), "{:?}", how_problems(&o.how));
         }
         // tri-state buffers: active-low enable maps (with supply pins -> _p); an inverter; an active-high enable does not
         let o = w.run(&job("TRIBUF"));
@@ -2676,7 +2957,9 @@ X3 QDN QC QD QDN MYDFF
         assert!(matches!(o.family.as_str(), "network" | "nport"), "{} {}", o.family, o.how);
         if o.family == "nport" {
             // the active-high enable is not the block's polarity; the vendor network cannot translate the switch either
-            assert!(o.how.contains("tri-mismatch") || o.how.contains("network:"), "{}", o.how);
+            assert!(o.detail.contains("tri-mismatch") || o.detail.contains("network:"), "{}", o.detail);
+            assert!(o.how.ends_with("Not modelled: the part's function."), "{}", o.how);
+            assert!(how_problems(&o.how).is_empty(), "{:?}", how_problems(&o.how));
         }
         // D flip-flop, plain and with a clear (held inactive)
         let o = w.run(&job("MYDFF"));
@@ -2695,7 +2978,9 @@ X3 QDN QC QD QDN MYDFF
         let o = w.run(&job("DOWNCNT"));
         assert!(matches!(o.family.as_str(), "network" | "nport"), "{} {}", o.family, o.how);
         if o.family == "nport" {
-            assert!(o.how.contains("counter-mismatch") || o.how.contains("network:"), "{}", o.how);
+            assert!(o.detail.contains("counter-mismatch") || o.detail.contains("network:"), "{}", o.detail);
+            assert!(o.how.ends_with("Not modelled: the part's function."), "{}", o.how);
+            assert!(how_problems(&o.how).is_empty(), "{:?}", how_problems(&o.how));
         }
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -2828,5 +3113,93 @@ X7 QS RCLK QD M3 MYDFF2
         assert_eq!((e["variant"].as_str(), &e["pins"], e["p"]["inv"].as_u64()), (Some("sr4_clr_lat_qs"), &json!([2, 0, 1, 3, 4, 5, 6, 7, 8]), Some(2)), "{e} {}", o.how);
         assert!(o.how.contains("storage register"), "{}", o.how);
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod how_text_tests {
+    use super::*;
+
+    #[test]
+    fn user_text_reads_in_the_rule_order() {
+        let mut t = HowText::datasheet("LM5101A", "ti/LM5101A.md", &[1, 5]);
+        t.figure("threshold 1.8 V").figure("hysteresis 50 mV").figure("delay 17 ns");
+        t.assumed("quiescent current 50 uA").assumed("rise time 1 ms");
+        t.not_modelled("current limit 1 A");
+        let h = t.how();
+        assert_eq!(
+            h,
+            "Built from the datasheet, p. 1 and 5. Threshold 1.8 V, hysteresis 50 mV, delay 17 ns. Assumed: quiescent current 50 uA, rise time 1 ms. Not modelled: current limit 1 A."
+        );
+        assert!(how_problems(&h).is_empty(), "{:?}", how_problems(&h));
+        assert!(h.chars().count() <= HOW_MAX);
+    }
+
+    #[test]
+    fn a_foreign_document_is_named_and_pages_read_as_a_list() {
+        let t = HowText::datasheet("LM5100B", "ti/LM5100A.md", &[1, 3, 6]);
+        assert_eq!(t.source, "Built from the LM5100A datasheet, p. 1, 3 and 6");
+        let own = HowText::datasheet("TPS78342_TRANS", "ti/TPS78342.md", &[2, 5, 6]);
+        assert_eq!(own.source, "Built from the datasheet, p. 2 and 5-6");
+        let pair = HowText::datasheet("X", "ti/X.md", &[5, 6]);
+        assert_eq!(pair.source, "Built from the datasheet, p. 5-6");
+        let range = HowText::datasheet("X", "ti/X.md", &[2, 3, 4, 5]);
+        assert_eq!(range.source, "Built from the datasheet, p. 2-5");
+        let plain = HowText::datasheet("X", "ti/X.md", &[]);
+        assert_eq!(plain.source, "Built from the datasheet");
+    }
+
+    #[test]
+    fn too_long_text_leaves_trailing_parts_out_and_never_exceeds_the_limit() {
+        // the five figures and the assumed figure stay; the trailing not-modelled item is left out (it stays in detail)
+        let mut t = HowText::datasheet("LM5100B", "ti/LM5100B.md", &[1]);
+        for i in 0..8 {
+            t.figure(format!("key figure {i} is 1.5 V at 25 C"));
+        }
+        t.assumed("quiescent current 50 uA");
+        t.not_modelled("current limit 1 A");
+        let h = t.how();
+        assert!(h.chars().count() <= HOW_MAX, "{} ({})", h, h.chars().count());
+        assert!(h.contains("key figure 4"), "at most five figures, the fifth still fits: {h}");
+        assert!(!h.contains("key figure 5"), "at most five figures: {h}");
+        assert!(h.contains("Assumed: quiescent current 50 uA."), "the assumed figure stays: {h}");
+        assert!(!h.contains("Not modelled:"), "the trailing not-modelled item is left out: {h}");
+        assert!(how_problems(&h).is_empty(), "{:?}", how_problems(&h));
+        // with longer figures the trailing key figure is left out as well
+        let mut t = HowText::datasheet("LM5100B", "ti/LM5100B.md", &[1]);
+        for i in 0..8 {
+            t.figure(format!("a rather long key figure number {i} that says 1.5 V"));
+        }
+        let h = t.how();
+        assert!(h.chars().count() <= HOW_MAX, "{} ({})", h, h.chars().count());
+        assert!(!h.contains("figure number 4"), "a trailing key figure is left out: {h}");
+        assert!(h.contains("key figure number 3"), "the earlier figures stay: {h}");
+        assert!(how_problems(&h).is_empty(), "{:?}", how_problems(&h));
+    }
+
+    #[test]
+    fn the_rule_checker_reports_what_a_user_text_must_not_say() {
+        for bad in [
+            "built from datasheet values (ti/X.md p. 1): residual 0",
+            "the block default x",
+            "the md gives no usable typical",
+            "pins [A, B]",
+            "a; b",
+            "V5 limit",
+            "vth 1.8 V",
+            "vdd_uvlo 4 V",
+            "k_ilim 18000",
+            "BRIEF-V130",
+            "k_ilim = 18000",
+        ] {
+            assert!(!how_problems(bad).is_empty(), "{bad} must be reported");
+        }
+        // pin names (upper-case with an underscore), datasheet labels and figure words are allowed
+        for good in [
+            "Built from the datasheet, p. 1. Threshold 1.8 V, hysteresis 50 mV, delay 17 ns. PSRR 66 dB. Not modelled: IN_B, OUT_S, GND_S.",
+            "Built from the datasheet, p. 1. On-resistance 23 mOhm at 10 V, quiescent current 420 nA. Assumed: capacitance 0. Not modelled: body diode.",
+        ] {
+            assert!(how_problems(good).is_empty(), "{good}: {:?}", how_problems(good));
+        }
     }
 }

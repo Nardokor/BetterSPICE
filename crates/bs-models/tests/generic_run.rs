@@ -721,3 +721,74 @@ fn the_planted_catalog_has_the_planned_mix() {
         }
     }
 }
+
+/// A datasheet-built stand-in counts as live (its own class, flagged `built_from_datasheet`); a nominal inductor
+/// built from the maker's part-number code is `functional` and not flagged as a datasheet record; an encrypted
+/// entry without a stand-in stays `encrypted`. The vendor files do not exist: they are never read.
+#[test]
+fn encrypted_stand_ins_count_as_live_and_part_number_inductors_are_functional() {
+    let dir = fresh_dir("encfit");
+    let cat = mini_catalog(
+        &dir,
+        vec![
+            cat_entry("f42c97e6dcc71543", "UCC27712_TRANS", "other", &["HI", "LI", "VDD", "COM", "HB", "HO", "HS", "LO"], true, "missing-gatedrv.lib", 1),
+            cat_entry("308090b2af53d8f5", "SN74LVC125A_BUF", "logic", &["A", "OE", "Y", "VCC", "GND"], true, "missing-gate.lib", 1),
+            cat_entry("1a68199744496c83", "1217ASH100M", "other", &["port1", "port2"], true, "missing-inductor.lib", 1),
+            cat_entry("deadbeef00000001", "UNKNOWN_ENC", "other", &["A", "B"], true, "missing-unknown.lib", 1),
+        ],
+        &[],
+    );
+    let out = dir.join("out");
+    let mut cfg = cfg_for(&cat, &out, 1, 2);
+    let code = generic::run(&mut cfg, false);
+    assert_eq!(code, 0);
+    let recs = read_records(&out);
+    assert_eq!(recs.len(), 4);
+
+    // (a) datasheet-built gate driver: live class equivalent, flagged, its record kept
+    let gd = &recs["f42c97e6dcc71543"];
+    assert_eq!(gd.class, "equivalent", "{} / {}", gd.class, gd.reason);
+    assert_eq!(gd.family, "datasheet-gatedrv");
+    assert!(gd.built_from_datasheet, "a datasheet stand-in is flagged");
+    assert_eq!((gd.err, gd.limit, gd.over_limit), (Some(0.0), Some(1.0), false));
+    assert_eq!(gd.attempts[0].stage, "datasheet");
+    assert!(gd.reason.contains("datasheet-built") && gd.reason.contains("encrypted"), "{}", gd.reason);
+    let e = gd.equiv.as_ref().expect("equiv record");
+    assert_eq!((e["type"].as_str(), e["variant"].as_str()), (Some("gatedrv"), Some("half_bridge")));
+    assert_eq!(e["pins"], json!([0, 1, 2, 3, 5, 6, 7, 4]));
+    assert_eq!(e["p"]["vdd_uvlo"], 8.9);
+
+    // (a2) datasheet-built truth-table block: functional
+    let g = &recs["308090b2af53d8f5"];
+    assert_eq!((g.class.as_str(), g.family.as_str()), ("functional", "datasheet-gate"), "{} / {}", g.class, g.reason);
+    assert!(g.built_from_datasheet);
+    let e = g.equiv.as_ref().expect("equiv record");
+    assert_eq!((e["type"].as_str(), e["variant"].as_str()), (Some("gate"), Some("tri_buf_p")));
+    assert_eq!(e["pins"], json!([0, 1, 2, 3, 4]));
+
+    // (b) nominal inductor from the Murata part-number code: functional, not a datasheet record
+    let m = &recs["1a68199744496c83"];
+    assert_eq!((m.class.as_str(), m.family.as_str()), ("functional", "partnum-inductor"), "{} / {}", m.class, m.reason);
+    assert!(!m.built_from_datasheet, "built from the part number, not from a datasheet");
+    assert_eq!((m.err, m.limit, m.over_limit), (Some(0.0), None, false));
+    assert_eq!(m.attempts[0].stage, "datasheet");
+    assert!(m.reason.contains("part-number-built"), "{}", m.reason);
+    let e = m.equiv.as_ref().expect("equiv record");
+    assert_eq!(e["type"], "ind");
+    assert_eq!(e["p"]["l"], 1e-5);
+    assert_eq!(e["pins"], json!([0, 1]));
+
+    // (c) encrypted without a stand-in: encrypted, nothing ran, the vendor file was never read
+    let u = &recs["deadbeef00000001"];
+    assert_eq!((u.class.as_str(), u.family.as_str()), ("encrypted", "none"));
+    assert!(!u.built_from_datasheet);
+    assert!(u.attempts.is_empty(), "{:?}", u.attempts);
+    assert!(u.reason.contains("no datasheet stand-in"), "{}", u.reason);
+    assert!(u.err.is_none() && u.limit.is_none() && !u.over_limit);
+
+    let stats: Value = serde_json::from_str(&std::fs::read_to_string(out.join("_stats.json")).unwrap()).unwrap();
+    assert_eq!(stats["built_from_datasheet"], 2);
+    assert_eq!(stats["live"], 3);
+    assert_eq!(stats["classes"]["encrypted"], 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -188,10 +188,11 @@ fn built_record(record: &Value) -> bool {
 }
 
 fn equiv_class(t: &str, record: &Value) -> LiveClass {
-    if built_record(record) {
-        if let Some(c) = record.get("class").and_then(Value::as_str).and_then(parse_class).filter(|c| c.is_live()) {
-            return c;
-        }
+    // A live class stored on a record is read whatever built the record: a stand-in fitted from datasheet values
+    // states its class, and a part built by rule (a nominal inductor from the maker's part-number code) states
+    // `functional`. `built_from_datasheet` stays the separate question of where the values came from.
+    if let Some(c) = record.get("class").and_then(Value::as_str).and_then(parse_class).filter(|c| c.is_live()) {
+        return c;
     }
     if t == "nport" {
         // A loading N-port is a placeholder; a datasheet-built stand-in with a function payload (or a built
@@ -1765,6 +1766,29 @@ mod tests {
         assert_eq!(v["models"]["f_nolimit"]["error"], 0.2);
         assert_eq!(v["models"]["p1"]["error"], Value::Null);
         assert_eq!(v["over_limit"]["models"], expected_over);
+    }
+
+    /// A live `class` stored on any model-equiv record is read, not only on datasheet-built ones: a nominal
+    /// inductor built from the maker's part-number code is `functional` in the coverage report, as it is in the
+    /// automatic run; `encrypted_live` and `from_datasheet` stay false (the values did not come from a datasheet).
+    #[test]
+    fn a_live_class_on_any_record_is_read() {
+        let dir = plant(
+            &[entry("ind1", "IND1", false, &["1", "2"]), entry("cap1", "CAP1", false, &["1", "2"])],
+            &[],
+            &[],
+            &[
+                ("ind1", json!({ "equiv": { "type": "ind", "p": { "l": 1e-5 } }, "err": 0.0, "max": 0.0, "band": [0.0, 0.0], "how": "nominal value from the part number", "class": "functional", "family": "partnum-inductor", "built_from_datasheet": false })),
+                ("cap1", json!({ "equiv": { "type": "cap", "p": {} }, "err": 0.01, "max": 0.01, "band": [0.0, 0.0], "how": "fit", "class": "equivalent", "built_from_datasheet": false })),
+            ],
+        );
+        let cat = open(&dir);
+        let cov = cover(&cat, &["other".to_string()]).expect("cover");
+        assert_eq!(find(&cov, "ind1").class, LiveClass::Functional, "a live class on a record built by rule is read");
+        assert_eq!(find(&cov, "cap1").class, LiveClass::Equivalent);
+        assert_eq!(cov.encrypted_live, 0, "not a datasheet-built stand-in");
+        assert_eq!(cov.from_datasheet, 0, "not a datasheet-built stand-in");
+        assert!(!find(&cov, "ind1").encrypted_live);
     }
 
     /// The auto_equiv column: a mapped model with no stored fit or equivalent is caught at run time; a stored fit

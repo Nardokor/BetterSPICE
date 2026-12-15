@@ -6,6 +6,12 @@ vendor model is measured in ngspice and the mapping is accepted only when the en
 `bspice models equiv --family multi`, or as one stage of the automatic run `bspice models generic`. Test with
 `cargo test -p bs-models`.
 
+The short `how` a record shows in the live view is built with `HowText` in `../equiv_multi.rs` from four parts: the
+source of the values, the key figures a user knows, the figures assumed where the source gives none, and what is not
+modelled (`HowText::datasheet`, `.figure`, `.assumed`, `.not_modelled`, `.how()`; at most 240 characters, no "md",
+"block", "residual", "facts", "usable typical", brackets or semicolons). The full text (rows, limits, residuals, pin
+maps) stays in the record's `detail` and is not shown to users; `how_problems` checks a user text against the rule.
+
 A family is one file that implements `Family` (`family.rs`): `name`, `applies(job, pins)`, `fit(job, rig, pins, why)` returning `EquivOut` with its error (`err`, `max`) and its limit (`limit`, `over_limit`), and `serves_models` for `.model` cards.
 Add one line to `families()` in `../equiv_multi.rs` to plug it in.
 
@@ -16,6 +22,7 @@ Add one line to `families()` in `../equiv_multi.rs` to plug it in.
 | `family.rs` | The `Family` trait: applies, measures, fits, returns the record with its error and limit; `within()`. |
 | `builtin.rs` | The families that grew up in `../equiv_multi.rs`: vendor network, power MOSFET, logic gate, wide gate, D flip-flop, sequential, counter, register, tri-state buffer, IGBT and the measured truth table. |
 | `comb.rs` | Combinational parts that are a pure function of up to 12 input pins, mapped onto the engine's truth-table unit. |
+| `encrypted.rs` | Datasheet-built live stand-ins for Cadence-encrypted models: gate drivers, TVS/ESD and diodes, references, power MOSFETs, tri-state buffer, load switches/eFuses, supervisors, LDOs, and nominal inductors from the Murata part-number code (`datasheet_families()`, never runs the vendor file; facts in `encrypted_facts.json`). |
 | `igbt.rs` | IGBTs: finds collector, gate and emitter by measurement and fits `vth`, `kp` and `vce_sat` of the engine's `igbt` part. |
 | `network.rs` | Parts that are a network of engine primitives (dual diodes, bridges, ESD arrays): flattens the vendor text element for element. |
 | `reg.rs` | Counters and shift registers, mapped onto the `cnt<N>` and `sr<N>` gate variants and checked on a random transient. |
