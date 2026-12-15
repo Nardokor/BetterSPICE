@@ -3667,5 +3667,412 @@
     }
    }
   ]
+ },
+ {
+  "id": "gen_relay_spdt_timing_uic",
+  "group": "relay",
+  "priority": "P1",
+  "reference": "expect",
+  "covers": [
+   {
+    "type": "relay",
+    "variant": [
+     "spdt"
+    ],
+    "keys": [
+     "vcoil",
+     "rcoil",
+     "lcoil",
+     "lcoil_closed",
+     "t_op",
+     "vpick",
+     "vdrop",
+     "ron"
+    ],
+    "start": [
+     "uic"
+    ]
+   }
+  ],
+  "note": "SPDT relay, 5 V coil (70 ohm, 50 mH, 75 mH closed) driven at t = 0 by an ideal DC source with a capacitor ic = 0 across the coil: the transient starts at rest like ngspice .tran ... uic, so the all-zero point must leave the relay released (coil current 0), not operated. The datasheet operate time t_op counts from the rated-voltage step: pick at tau ln 4 after t = 0 (tau = L / R), then the armature travel t_op - tau ln 4; NO closes at t_op and NC breaks early in the travel, 0.4 of it after pick (2.594 ms) (DEVICES_EXT A1)",
+  "vars": {
+   "TR": "0.05/70*log(4)",
+   "TNC": "TR + 0.4*(5e-3 - TR)"
+  },
+  "parts": [
+   {
+    "id": "VC",
+    "type": "vdc",
+    "nets": [
+     "COIL",
+     "0"
+    ],
+    "p": {
+     "v": 5
+    }
+   },
+   {
+    "id": "C1",
+    "type": "cap",
+    "nets": [
+     "COIL",
+     "0"
+    ],
+    "p": {
+     "c": 1e-07,
+     "ic": 0
+    }
+   },
+   {
+    "id": "VS",
+    "type": "vdc",
+    "nets": [
+     "VS",
+     "0"
+    ],
+    "p": {
+     "v": 5
+    }
+   },
+   {
+    "id": "K1",
+    "type": "relay",
+    "variant": "spdt",
+    "nets": [
+     "COIL",
+     "0",
+     "VS",
+     "NO",
+     "NC"
+    ]
+   },
+   {
+    "id": "RNO",
+    "type": "res",
+    "nets": [
+     "NO",
+     "0"
+    ],
+    "p": {
+     "r": 1000
+    }
+   },
+   {
+    "id": "RNC",
+    "type": "res",
+    "nets": [
+     "NC",
+     "0"
+    ],
+    "p": {
+     "r": 1000
+    }
+   }
+  ],
+  "analyses": [
+   {
+    "type": "tran",
+    "stop": 0.012,
+    "maxStep": 5e-06
+   }
+  ],
+  "expect": [
+   {
+    "analysis": "tran",
+    "signal": "V(NO)",
+    "at": 0.004,
+    "value": 0.0,
+    "tol": "0.001",
+    "formula": "NO still open before t_op: nothing at the all-zero point picked the relay"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(NC)",
+    "at": 0.0015,
+    "value": "5*1000/1000.05",
+    "tol": "1e-5",
+    "formula": "NC closed before it breaks: contact ron 50 mohm"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(NO)",
+    "measure": "cross",
+    "level": 2.5,
+    "edge": "rise",
+    "value": "5e-3",
+    "tol": "3e-5",
+    "formula": "NO closes t_op = 5 ms after the rated-voltage step at t = 0"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(NC)",
+    "measure": "cross",
+    "level": 2.5,
+    "edge": "fall",
+    "value": "TNC",
+    "tol": "3e-5",
+    "formula": "NC opens 0.4 (t_op - tau ln 4) after pick at tau ln 4"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(NO)",
+    "at": 0.006,
+    "value": "5*1000/1000.05",
+    "tol": "1e-5",
+    "formula": "NO closed after t_op"
+   }
+  ]
+ },
+ {
+  "id": "gen_ssr_turn_on_uic",
+  "group": "ssr",
+  "priority": "P1",
+  "reference": "expect",
+  "covers": [
+   {
+    "type": "ssr",
+    "variant": [
+     "dc"
+    ],
+    "keys": [
+     "if_on",
+     "t_on",
+     "ron",
+     "roff",
+     "imax"
+    ],
+    "start": [
+     "uic"
+    ]
+   }
+  ],
+  "note": "DC SSR (5 V LED input through 390 ohm, 12 V / 100 ohm load) switched on at t = 0 with a capacitor ic = 0 on the input: the transient starts at rest like ngspice .tran ... uic. The LED current is 0 at the all-zero point, so the output starts off and closes t_on = 100 us after the LED reaches if_on = 5 mA. Off: 12 V across 100 ohm and roff 10 Mohm; on: 12 V over 100 + 0.1 + 0.001 ohm",
+  "parts": [
+   {
+    "id": "VI",
+    "type": "vdc",
+    "nets": [
+     "VI",
+     "0"
+    ],
+    "p": {
+     "v": 5
+    }
+   },
+   {
+    "id": "C1",
+    "type": "cap",
+    "nets": [
+     "VI",
+     "0"
+    ],
+    "p": {
+     "c": 1e-07,
+     "ic": 0
+    }
+   },
+   {
+    "id": "RI",
+    "type": "res",
+    "nets": [
+     "VI",
+     "INP"
+    ],
+    "p": {
+     "r": 390
+    }
+   },
+   {
+    "id": "K1",
+    "type": "ssr",
+    "variant": "dc",
+    "nets": [
+     "INP",
+     "0",
+     "O1",
+     "O2"
+    ]
+   },
+   {
+    "id": "VL",
+    "type": "vdc",
+    "nets": [
+     "VL",
+     "0"
+    ],
+    "p": {
+     "v": 12
+    }
+   },
+   {
+    "id": "RL",
+    "type": "res",
+    "nets": [
+     "VL",
+     "O1"
+    ],
+    "p": {
+     "r": 100
+    }
+   },
+   {
+    "id": "RG",
+    "type": "res",
+    "nets": [
+     "O2",
+     "0"
+    ],
+    "p": {
+     "r": 0.001
+    }
+   }
+  ],
+  "analyses": [
+   {
+    "type": "tran",
+    "stop": 0.0005,
+    "maxStep": 2e-06
+   }
+  ],
+  "expect": [
+   {
+    "analysis": "tran",
+    "signal": "V(O1)",
+    "at": 5e-05,
+    "value": "12*1e7/(100+1e7+1e-3)",
+    "tol": "2e-4",
+    "formula": "output off: 12 V across 100 ohm and roff 10 Mohm, before t_on"
+   },
+   {
+    "analysis": "tran",
+    "signal": "@K1[state]",
+    "at": 5e-05,
+    "value": 0.0,
+    "tol": "0.01",
+    "formula": "SSR state off"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(O1)",
+    "at": 0.0002,
+    "value": "12*0.101/100.101",
+    "tol": "2e-4",
+    "formula": "on: 12 V over 100 + 0.1 + 0.001 ohm"
+   },
+   {
+    "analysis": "tran",
+    "signal": "@K1[state]",
+    "at": 0.0002,
+    "value": 1.0,
+    "tol": "0.01",
+    "formula": "SSR state on after t_on"
+   }
+  ]
+ },
+ {
+  "id": "gen_ntc_inrush_uic",
+  "group": "thermal",
+  "priority": "P1",
+  "reference": "expect",
+  "covers": [
+   {
+    "type": "ntc",
+    "variant": [
+     "sensor"
+    ],
+    "keys": [
+     "r25",
+     "beta",
+     "t_amb"
+    ],
+    "start": [
+     "uic"
+    ]
+   }
+  ],
+  "note": "NTC 100 ohm B3950 in a 100 ohm divider from 5 V, switched on at t = 0 with a capacitor ic = 0: the transient starts at rest like ngspice .tran ... uic, so the thermal node is 0 K over ambient (25 C) at the all-zero point and the cold divider gives 2.5 V. A 0 degC start would give 5 x 336 / 436 = 3.84 V. tau = 10 s, Cth = 0.02 J/K: at 0.1 ms the heating is 0.3 mK",
+  "parts": [
+   {
+    "id": "V1",
+    "type": "vdc",
+    "nets": [
+     "VS",
+     "0"
+    ],
+    "p": {
+     "v": 5
+    }
+   },
+   {
+    "id": "C1",
+    "type": "cap",
+    "nets": [
+     "VS",
+     "0"
+    ],
+    "p": {
+     "c": 1e-07,
+     "ic": 0
+    }
+   },
+   {
+    "id": "R1",
+    "type": "res",
+    "nets": [
+     "VS",
+     "A"
+    ],
+    "p": {
+     "r": 100
+    }
+   },
+   {
+    "id": "RT1",
+    "type": "ntc",
+    "variant": "sensor",
+    "nets": [
+     "A",
+     "0"
+    ],
+    "p": {
+     "r25": 100,
+     "beta": 3950,
+     "t_amb": 25
+    }
+   }
+  ],
+  "analyses": [
+   {
+    "type": "tran",
+    "stop": 0.001,
+    "maxStep": 1e-05
+   }
+  ],
+  "expect": [
+   {
+    "analysis": "tran",
+    "signal": "@RT1[T]",
+    "at": 0.0001,
+    "value": 25.0,
+    "tol": "0.01",
+    "formula": "thermal node at ambient 25 C from the all-zero point (+0.3 mK heating)"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(A)",
+    "at": 0.0001,
+    "value": 2.5,
+    "tol": "1e-3",
+    "formula": "cold divider 5 x 100 / (100 + 100)"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(A)",
+    "at": 0.001,
+    "value": 2.5,
+    "tol": "5e-3",
+    "formula": "still cold after 1 ms: 3 mK rise"
+   }
+  ]
  }
 ]

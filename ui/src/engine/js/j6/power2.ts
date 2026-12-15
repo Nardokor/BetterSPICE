@@ -368,6 +368,17 @@ class Batprot extends P2 {
     if (!this.ok) return;
     const t = c.t;
     this.tAcc = t;
+    if (c.uic) {
+      // The all-zero first point of a uic start is not a settled DC undervoltage (VCC = 0 because every node is at 0 V, not
+      // because the cell is flat): the protector starts released, with no fault latched and no delay running. The first
+      // transient accept reads the real voltages and starts the DW01A's t_od from there; a solved operating point still
+      // latches a fault at once (engine.rs AcceptCtx uic, as batprot's Rust twin).
+      this.fault = [false, false, false]; this.since = [null, null, null];
+      this.lv = this.lv.map(e => new Edge(1, e.tr));
+      this.changed = false;
+      this.pins(c);
+      return;
+    }
     const k = this.cond(c), delays = [this.tOd, this.tOcp, this.tOc];
     let ch = false;
     for (let q = 0; q < 3; q++) {

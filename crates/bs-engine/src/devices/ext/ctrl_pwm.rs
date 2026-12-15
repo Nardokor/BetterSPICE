@@ -710,6 +710,14 @@ impl Device for Chg {
     }
     fn accept(&mut self, a: &AcceptCtx) -> bool {
         self.t_acc = a.t;
+        if a.uic {
+            // `.tran ... uic`: every node at 0 V and no operating point was solved (Engine::uic_start), so this point
+            // is not a settled state to take the precharge flag from. It starts clear and the first solved point sets
+            // it: a cell above vpre is in CC, as from a DC start.
+            self.pre = false;
+            self.done = false;
+            return false;
+        }
         let s = self.state(a.x);
         if s != (self.pre, self.done) {
             // at the operating point only the precharge state is taken (no termination)

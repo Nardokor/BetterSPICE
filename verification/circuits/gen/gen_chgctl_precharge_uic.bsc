@@ -1,0 +1,420 @@
+{
+ "bsc": 1,
+ "name": "gen_chgctl_precharge_uic",
+ "category": "Verification",
+ "description": "Linear CC/CV charger (100 mA, 0.1 ohm sense, PMOS pass element) with a 3.05 V cell (0.1 ohm) and a 1 nF gate capacitor with ic 5 V (the pass element starts off; every node 0 V at the uic start): the terminal settles at 3.059 V, between vpre 3.0 V and vpre + 0.1 V, so the precharge state comes from the first solved point: phase 1 (CC), the same as a DC start; the current is 0.09427 A either way",
+ "parts": [
+  {
+   "id": "V1",
+   "type": "vdc",
+   "pins": [
+    [
+     4,
+     4
+    ],
+    [
+     4,
+     8
+    ]
+   ],
+   "p": {
+    "v": 5
+   }
+  },
+  {
+   "id": "GND1",
+   "type": "gnd",
+   "pins": [
+    [
+     4,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "U1",
+   "type": "chgctl",
+   "pins": [
+    [
+     14,
+     6
+    ],
+    [
+     20,
+     4
+    ],
+    [
+     17,
+     12
+    ],
+    [
+     20,
+     6
+    ],
+    [
+     20,
+     8
+    ]
+   ],
+   "p": {
+    "ichg": 0.1,
+    "vfloat": 4.2,
+    "rsense": 0.1
+   },
+   "variant": "cccv"
+  },
+  {
+   "id": "GND2",
+   "type": "gnd",
+   "pins": [
+    [
+     17,
+     14
+    ]
+   ]
+  },
+  {
+   "id": "M1",
+   "type": "pmos",
+   "pins": [
+    [
+     33,
+     4
+    ],
+    [
+     30,
+     6
+    ],
+    [
+     33,
+     8
+    ],
+    [
+     34,
+     6
+    ]
+   ],
+   "p": {
+    "vto": -1.5,
+    "kp": 5,
+    "cgs": 5e-11,
+    "cgd": 1e-11
+   },
+   "variant": "4pin"
+  },
+  {
+   "id": "RS",
+   "type": "res",
+   "pins": [
+    [
+     44,
+     4
+    ],
+    [
+     48,
+     4
+    ]
+   ],
+   "p": {
+    "r": 0.1
+   }
+  },
+  {
+   "id": "RB",
+   "type": "res",
+   "pins": [
+    [
+     58,
+     4
+    ],
+    [
+     62,
+     4
+    ]
+   ],
+   "p": {
+    "r": 0.1
+   }
+  },
+  {
+   "id": "VB",
+   "type": "vdc",
+   "pins": [
+    [
+     72,
+     4
+    ],
+    [
+     72,
+     8
+    ]
+   ],
+   "p": {
+    "v": 3.05
+   }
+  },
+  {
+   "id": "GND3",
+   "type": "gnd",
+   "pins": [
+    [
+     72,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "C1",
+   "type": "cap",
+   "pins": [
+    [
+     4,
+     22
+    ],
+    [
+     8,
+     22
+    ]
+   ],
+   "p": {
+    "c": 1e-09,
+    "ic": 5
+   },
+   "variant": "ideal"
+  },
+  {
+   "id": "GND4",
+   "type": "gnd",
+   "pins": [
+    [
+     10,
+     22
+    ]
+   ]
+  }
+ ],
+ "wires": [
+  [
+   4,
+   4,
+   4,
+   2
+  ],
+  [
+   4,
+   8,
+   4,
+   10
+  ],
+  [
+   14,
+   6,
+   12,
+   6
+  ],
+  [
+   20,
+   4,
+   22,
+   4
+  ],
+  [
+   17,
+   12,
+   17,
+   14
+  ],
+  [
+   20,
+   6,
+   22,
+   6
+  ],
+  [
+   20,
+   8,
+   22,
+   8
+  ],
+  [
+   33,
+   4,
+   33,
+   2
+  ],
+  [
+   30,
+   6,
+   28,
+   6
+  ],
+  [
+   33,
+   8,
+   33,
+   10
+  ],
+  [
+   34,
+   6,
+   36,
+   6
+  ],
+  [
+   44,
+   4,
+   42,
+   4
+  ],
+  [
+   48,
+   4,
+   50,
+   4
+  ],
+  [
+   58,
+   4,
+   56,
+   4
+  ],
+  [
+   62,
+   4,
+   64,
+   4
+  ],
+  [
+   72,
+   4,
+   72,
+   2
+  ],
+  [
+   72,
+   8,
+   72,
+   10
+  ],
+  [
+   4,
+   22,
+   2,
+   22
+  ],
+  [
+   8,
+   22,
+   10,
+   22
+  ]
+ ],
+ "labels": [
+  {
+   "name": "IN",
+   "at": [
+    4,
+    2
+   ]
+  },
+  {
+   "name": "IN",
+   "at": [
+    12,
+    6
+   ]
+  },
+  {
+   "name": "BAT",
+   "at": [
+    22,
+    4
+   ]
+  },
+  {
+   "name": "CS",
+   "at": [
+    22,
+    6
+   ]
+  },
+  {
+   "name": "GATE",
+   "at": [
+    22,
+    8
+   ]
+  },
+  {
+   "name": "CS",
+   "at": [
+    33,
+    2
+   ]
+  },
+  {
+   "name": "GATE",
+   "at": [
+    28,
+    6
+   ]
+  },
+  {
+   "name": "IN",
+   "at": [
+    33,
+    10
+   ]
+  },
+  {
+   "name": "IN",
+   "at": [
+    36,
+    6
+   ]
+  },
+  {
+   "name": "CS",
+   "at": [
+    42,
+    4
+   ]
+  },
+  {
+   "name": "BAT",
+   "at": [
+    50,
+    4
+   ]
+  },
+  {
+   "name": "BAT",
+   "at": [
+    56,
+    4
+   ]
+  },
+  {
+   "name": "CELL",
+   "at": [
+    64,
+    4
+   ]
+  },
+  {
+   "name": "CELL",
+   "at": [
+    72,
+    2
+   ]
+  },
+  {
+   "name": "GATE",
+   "at": [
+    2,
+    22
+   ]
+  }
+ ],
+ "probes": []
+}

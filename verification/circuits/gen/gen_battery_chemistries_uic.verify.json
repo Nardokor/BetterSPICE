@@ -1,0 +1,148 @@
+{
+ "note": "Every battery chemistry at soc 0.8 (catalog defaults) with an uncharged 10 uF capacitor in parallel and a 1 k load, started at rest (C ic 0, every node at 0 V): the transient against ngspice and V = OCV x 1000 / (1000 + r) at 1 ms and 2 ms (coin cell, r 15 ohm: 3.0 x 1000 / 1015 x (1 - exp(-t / (10 uF x (15 || 1 k)))))",
+ "priority": "P1",
+ "group": "battery",
+ "covers": [
+  {
+   "type": "battery",
+   "variant": [
+    "liion",
+    "lifepo4",
+    "nimh",
+    "alkaline",
+    "coin",
+    "leadacid",
+    "lipo_pack"
+   ],
+   "keys": [
+    "soc",
+    "r",
+    "ic"
+   ],
+   "start": [
+    "uic"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "tran",
+   "stop": 0.002,
+   "maxStep": 1e-06
+  }
+ ],
+ "expect": [
+  {
+   "analysis": "tran",
+   "signal": "V(P0)",
+   "at": 0.001,
+   "value": 3.969801509924504,
+   "formula": "Li-ion 3.97 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P0)",
+   "at": 0.002,
+   "value": 3.969801509924504,
+   "formula": "Li-ion 3.97 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P1)",
+   "at": 0.001,
+   "value": 3.329833508324584,
+   "formula": "LiFePO4 3.33 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P1)",
+   "at": 0.002,
+   "value": 3.329833508324584,
+   "formula": "LiFePO4 3.33 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P2)",
+   "at": 0.001,
+   "value": 1.2999350032498376,
+   "formula": "NiMH 1.3 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P2)",
+   "at": 0.002,
+   "value": 1.2999350032498376,
+   "formula": "NiMH 1.3 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P3)",
+   "at": 0.001,
+   "value": 1.4999250037498126,
+   "formula": "alkaline 1.5 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P3)",
+   "at": 0.002,
+   "value": 1.4999250037498126,
+   "formula": "alkaline 1.5 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P4)",
+   "at": 0.001,
+   "value": 2.952261497488937,
+   "formula": "coin cell 3.0 V behind r 15 ohm into 1 k and 10 uF: 31.75 ms charging time constant",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P4)",
+   "at": 0.002,
+   "value": 2.9556611053782222,
+   "formula": "coin cell 3.0 V behind r 15 ohm into 1 k and 10 uF: 31.75 ms charging time constant",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P5)",
+   "at": 0.001,
+   "value": 2.0998950052497376,
+   "formula": "lead-acid 2.1 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P5)",
+   "at": 0.002,
+   "value": 2.0998950052497376,
+   "formula": "lead-acid 2.1 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P6)",
+   "at": 0.001,
+   "value": 11.909404529773512,
+   "formula": "3-cell Li-ion pack 11.91 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(P6)",
+   "at": 0.002,
+   "value": 11.909404529773512,
+   "formula": "3-cell Li-ion pack 11.91 V at 80 % behind r 0.05 ohm into 1 k",
+   "abs": 0.0001
+  }
+ ]
+}

@@ -414,3 +414,101 @@ fn buckic_ripple_switches_and_regulates() {
         assert!(lo < 0.1 && lo > -0.8, "{var}: SW low {lo}");
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Stateful ext/power.rs parts at a start from rest (`ic` on a capacitor: every node at 0 V at t = 0, no operating
+// point). Each must start from its rest state, not from a settled state read at the all-zero uic point.
+
+/// LDO (fixed3) with tss = 1 ms from rest: at the all-zero point the input is 0, so no soft start has run; the first
+/// transient point brings the input up and the ramp counts from there: V(OUT) = 0.66 V at 0.2 ms, 1.65 V at 0.5 ms,
+/// 3.29 V at 1 ms, 3.30 V at 2 ms (a settled operating point at the all-zero point would have it at 3.3 V at t = 0).
+#[test]
+fn ldo_soft_start_runs_from_the_rest_start() {
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["src", "0"], r#"{"v":5}"#),
+            ("R1", "res", &["src", "in"], r#"{"r":1}"#),
+            ("C1", "cap", &["in", "0"], r#"{"c":1e-6,"ic":0}"#),
+            ("U1", "ldo", &["in", "0", "out"], r#"{"tss":1e-3}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":1000}"#),
+        ],
+        &[("U1", "fixed3")],
+    );
+    let w = analysis::tran(&c, 3e-3, 1e-5).unwrap_or_else(|d| panic!("{d:#?}"));
+    for (t, want, tol) in [(0.2e-3, 0.6587, 3e-2), (0.5e-3, 1.6486, 3e-2), (1e-3, 3.2939, 1e-2), (2e-3, 3.2999, 5e-3)] {
+        let got = wave_at(&w, "V(out)", t);
+        assert!(close(got, want, tol), "V(out) at {t}: {got}, want {want}");
+    }
+}
+
+/// eFuse (loadsw:efuse) with EN tied to IN from rest, t_rise = 2.5 ms into 100 uF with ic = 0: at the all-zero point
+/// EN = 0, so the switch is off; the first transient point enables it and the linear ramp runs from 0 at 2 V/ms:
+/// 0.25 V at 0.125 ms, 2.5 V at 1.25 ms, 4.75 V at 2.375 ms.
+#[test]
+fn efuse_soft_start_runs_from_the_rest_start() {
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":5}"#),
+            ("U1", "loadsw", &["in", "out", "in", "il", "0"], r#"{"t_rise":2.5e-3,"ron":0.0282,"qod":0}"#),
+            ("RI", "res", &["il", "0"], r#"{"r":1e4}"#),
+            ("CO", "cap", &["out", "0"], r#"{"c":1e-4,"ic":0}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":50}"#),
+        ],
+        &[("U1", "efuse")],
+    );
+    let w = analysis::tran(&c, 4e-3, 2e-6).unwrap_or_else(|d| panic!("{d:#?}"));
+    for (t, want) in [(0.125e-3, 0.25), (1.25e-3, 2.5), (2.375e-3, 4.75)] {
+        let got = wave_at(&w, "V(out)", t);
+        assert!((got - want).abs() < 0.03, "V(out) at {t}: {got}, want {want}");
+    }
+}
+
+/// buckic (async) with EN tied to VIN and ss_time = 1 ms from rest (47 uF output capacitor, ic 0): at the all-zero
+/// point EN = 0, so the converter is off and the soft start counts from the first transient point: 0.36 V at 0.2 ms,
+/// 1.24 V at 0.5 ms, 2.79 V at 1 ms, 3.29 V at 5 ms, no overshoot above 3.3 V * 1.1.
+#[test]
+fn buckic_soft_start_runs_from_the_rest_start() {
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":12}"#),
+            ("U1", "buckic", &["in", "sw", "0", "fb", "in", ""], r#"{"ss_time":1e-3}"#),
+            ("L1", "ind", &["sw", "out"], r#"{"l":22e-6}"#),
+            ("C1", "cap", &["out", "0"], r#"{"c":47e-6,"ic":0}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":10}"#),
+            ("R1", "res", &["out", "fb"], r#"{"r":31250}"#),
+            ("R2", "res", &["fb", "0"], r#"{"r":10000}"#),
+        ],
+        &[("U1", "async")],
+    );
+    let w = analysis::tran(&c, 6e-3, 1e-5).unwrap_or_else(|d| panic!("{d:#?}"));
+    let early = wave_at(&w, "V(out)", 0.2e-3);
+    assert!(early < 0.8, "V(out) at 0.2 ms: {early}");
+    for (t, want, tol) in [(0.5e-3, 1.244, 5e-2), (1e-3, 2.7945, 5e-2), (5e-3, 3.2929, 1e-2)] {
+        let got = wave_at(&w, "V(out)", t);
+        assert!(close(got, want, tol), "V(out) at {t}: {got}, want {want}");
+    }
+    let vmax = wave(&w, "V(out)").iter().cloned().fold(0.0, f64::max);
+    assert!(vmax < 3.3 * 1.1, "overshoot {vmax}");
+}
+
+/// ws2812 from rest: at the all-zero point DIN is low, so no bit or colour is read from it; the frame logic starts
+/// empty and no colour is latched without a falling edge. VDD is at 5 V after the first transient point, colour 0.
+#[test]
+fn ws2812_starts_with_no_colour_at_a_uic_start() {
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["vdd", "0"], r#"{"v":5}"#),
+            ("C1", "cap", &["vdd", "0"], r#"{"c":1e-6,"ic":0}"#),
+            ("U1", "ws2812", &["vdd", "dout", "0", "din"], "{}"),
+            ("RD", "res", &["din", "0"], r#"{"r":1e5}"#),
+            ("RO", "res", &["dout", "0"], r#"{"r":1e5}"#),
+        ],
+        &[("U1", "ws2812b")],
+    );
+    let w = analysis::tran(&c, 1e-3, 1e-5).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert!(close(wave_at(&w, "V(vdd)", 1e-3), 5.0, 1e-3), "{}", wave_at(&w, "V(vdd)", 1e-3));
+    for n in ["r", "g", "b"] {
+        let name = format!("@U1[{n}]");
+        assert_eq!(wave_at(&w, &name, 1e-3), 0.0, "{name}");
+    }
+}

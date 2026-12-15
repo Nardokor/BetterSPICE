@@ -305,3 +305,174 @@ fn charger_without_battery_runs() {
     }
     assert!(flips >= 2 && flips <= 12, "{flips}");
 }
+
+/// A transient that starts from rest (`C1` has `ic`, and the live view's `start: rest` uses the same start) solves
+/// no operating point: every node is at 0 V at t = 0. The all-zero point is not a settled undervoltage, so the
+/// DW01A's overdischarge fault must not latch there: its delay t_od (40 ms) has not run. VCC comes up here through
+/// a 10 k / 1 uF filter: VCC crosses v_od = 2.4 V at 10.1 ms, so OD (high on a healthy cell) stays high.
+#[test]
+fn batprot_starts_without_an_overdischarge_fault_at_rest_with_uic() {
+    let c = net(&[
+        ("V1", "vdc", &["src", "0"], r#"{"v":3.7}"#),
+        ("R1", "res", &["src", "vcc"], r#"{"r":10000}"#),
+        ("C1", "cap", &["vcc", "0"], r#"{"c":1e-6,"ic":0}"#),
+        ("U1", "batprot", &["od", "0", "oc", "", "vcc", "0"], "{}"),
+        ("ROD", "res", &["od", "0"], r#"{"r":1e6}"#),
+        ("ROC", "res", &["oc", "0"], r#"{"r":1e6}"#),
+    ]);
+    let w = analysis::tran(&c, 0.02, 2e-5).unwrap_or_else(|d| panic!("{d:#?}"));
+    // VCC = 3.7 (1 - e^-t/10 ms): 1.45 V at 5 ms, 2.03 V at 8 ms, 3.20 V at 20 ms.
+    for t in [5e-3, 8e-3] {
+        let vcc = wave_at(&w, "V(vcc)", t);
+        assert!(vcc > 1.3 && vcc < 2.2, "V(vcc) at {t}: {vcc}");
+        let od = wave_at(&w, "V(od)", t);
+        assert!(close(od, vcc, 2e-2), "V(od) at {t} s: {od} with V(vcc) = {vcc}: the all-zero uic point latched the overdischarge fault");
+    }
+    // once the cell is up, OD is high at VCC; OC never dropped
+    let vcc = wave_at(&w, "V(vcc)", 20e-3);
+    assert!(close(vcc, 3.2, 5e-2), "{vcc}");
+    assert!(close(wave_at(&w, "V(od)", 20e-3), vcc, 2e-2), "{}", wave_at(&w, "V(od)", 20e-3));
+    assert!(close(wave_at(&w, "V(oc)", 20e-3), vcc, 2e-2), "{}", wave_at(&w, "V(oc)", 20e-3));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The rest of the stateful parts of ext/power2.rs at a start from rest. Each must start from its rest state, not
+// from a settled state read at the all-zero uic point; these checks pass on the base code and stay green.
+
+/// Charger (TP4056) from rest: at the all-zero point VCC = 0 -> Off (no charge state is read there); with VCC = 5 V
+/// at the first transient point the 3.7 V cell starts CC charging (state 1), CHRG low, STDBY released.
+#[test]
+fn charger_starts_charging_at_a_uic_start() {
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["vcc", "0"], r#"{"v":5}"#),
+            ("VB", "vdc", &["bat", "0"], r#"{"v":3.7}"#),
+            ("RP", "res", &["prog", "0"], r#"{"r":1200}"#),
+            ("RC", "res", &["vcc", "chrg"], r#"{"r":10000}"#),
+            ("RS", "res", &["vcc", "stdby"], r#"{"r":10000}"#),
+            ("C1", "cap", &["vcc", "0"], r#"{"c":1e-6,"ic":0}"#),
+            ("U1", "charger", &["0", "prog", "0", "vcc", "bat", "stdby", "chrg", "vcc"], "{}"),
+        ],
+        &[("U1", "tp4056")],
+    );
+    let w = analysis::tran(&c, 5e-3, 1e-5).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert_eq!(wave_at(&w, "@U1[state]", 1e-3), 1.0, "state at 1 ms");
+    assert_eq!(wave_at(&w, "@U1[state]", 4e-3), 1.0, "state at 4 ms");
+    assert!(wave_at(&w, "V(chrg)", 2e-3) < 0.2, "V(chrg) at 2 ms: {}", wave_at(&w, "V(chrg)", 2e-3));
+    assert!(wave_at(&w, "V(stdby)", 2e-3) > 4.9, "V(stdby) at 2 ms: {}", wave_at(&w, "V(stdby)", 2e-3));
+}
+
+/// Boost (MT3608-style) with EN tied to VIN from rest: at the all-zero point EN = 0, so the converter is off and
+/// its soft start counts from the first transient point. The output starts at 0 (12 mV at 2 us), not at the 5 V
+/// operating point, and settles at 5 V.
+#[test]
+fn boost_starts_from_rest_at_a_uic_start() {
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["vin", "0"], r#"{"v":3.7}"#),
+            ("L1", "ind", &["vin", "sw"], r#"{"l":22e-6}"#),
+            ("U1", "boostic", &["sw", "0", "fb", "vin", "vin"], r#"{"fsw":500e3,"ss_time":2e-4}"#),
+            ("D1", "diode", &["sw", "out"], "{}"),
+            ("C1", "cap", &["out", "0"], r#"{"c":22e-6,"ic":0}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":50}"#),
+            ("R1", "res", &["out", "fb"], r#"{"r":73333}"#),
+            ("R2", "res", &["fb", "0"], r#"{"r":10000}"#),
+        ],
+        &[("U1", "async")],
+    );
+    let w = analysis::tran(&c, 4e-3, 1e-6).unwrap_or_else(|d| panic!("{d:#?}"));
+    let early = wave_at(&w, "V(out)", 2e-6);
+    assert!(early < 1.0, "V(out) at 2 us: {early}: the boost started at its operating point");
+    let avg = avg_between(&w, "V(out)", 3.5e-3, 4e-3);
+    assert!(close(avg, 5.0, 3e-2), "V(out) 3.5-4 ms: {avg}");
+}
+
+/// psu_module (dcdc) from rest with VIN = 12 V and a 1 uF output capacitor (ic 0): at the all-zero point VIN = 0 so
+/// the module is not ok and sources no power; the first transient point enables it, the output comes up at 4.975 V
+/// (5 V behind 0.05 ohm into 10 ohm) and no rating warning is raised.
+#[test]
+fn psu_module_starts_from_rest_at_a_uic_start() {
+    let c = net(&[
+        ("V1", "vdc", &["vin", "0"], r#"{"v":12}"#),
+        ("U1", "psu_module", &["vin", "0", "vout", ""], "{}"),
+        ("CO", "cap", &["vout", "0"], r#"{"c":1e-6,"ic":0}"#),
+        ("RL", "res", &["vout", "0"], r#"{"r":10}"#),
+    ]);
+    let w = analysis::tran(&c, 5e-3, 1e-5).unwrap_or_else(|d| panic!("{d:#?}"));
+    for t in [0.2e-3, 4e-3] {
+        let vo = wave_at(&w, "V(vout)", t);
+        assert!(close(vo, 4.975, 2e-2), "V(vout) at {t}: {vo}");
+    }
+    assert!(!w.diags.iter().any(|d| d.code == "W_RATING"), "{:?}", w.diags);
+}
+
+/// hbridge2 (in_in) from rest: at the all-zero point the inputs are 0, so every switch is open; the first transient
+/// point sees AIN1 high (nSLEEP = VM) and drives AOUT1 = VM, AOUT2 = GND (4.913 V and 0.087 V into 10 ohm).
+#[test]
+fn hbridge2_starts_from_rest_at_a_uic_start() {
+    let c = net_var(
+        &[
+            ("VM", "vdc", &["vm", "0"], r#"{"v":5}"#),
+            ("V1", "vdc", &["ain1", "0"], r#"{"v":3.3}"#),
+            ("C1", "cap", &["vm", "0"], r#"{"c":1e-6,"ic":0}"#),
+            ("U1", "hbridge2", &["ain1", "0", "0", "0", "o1", "o2", "", "", "vm", "0", "vm"], "{}"),
+            ("RL", "res", &["o1", "o2"], r#"{"r":10}"#),
+        ],
+        &[("U1", "in_in")],
+    );
+    let w = analysis::tran(&c, 2e-3, 1e-5).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert!(close(wave_at(&w, "V(o1)", 1e-3), 4.913, 2e-2), "{}", wave_at(&w, "V(o1)", 1e-3));
+    assert!(wave_at(&w, "V(o2)", 1e-3) < 0.2, "{}", wave_at(&w, "V(o2)", 1e-3));
+    assert!(close(wave_at(&w, "I(RL)", 1e-3), 0.4826, 2e-2), "{}", wave_at(&w, "I(RL)", 1e-3));
+}
+
+/// stepdrv (A4988) from rest, enabled (EN low, SLP and RST high), no STEP: at the all-zero point the control pins
+/// read 0 (disabled) so no winding current flows; the first transient point enables the driver and the home
+/// (45 degree) phase currents 0.707 A appear. The all-zero point sets the target currents in `targets`, but with
+/// `pv.en` 0 they drive nothing.
+#[test]
+fn stepdrv_starts_from_rest_at_a_uic_start() {
+    let c = net_var(
+        &[
+            ("VM", "vdc", &["vm", "0"], r#"{"v":12}"#),
+            ("VD", "vdc", &["vdd", "0"], r#"{"v":3.3}"#),
+            ("C1", "cap", &["vm", "0"], r#"{"c":1e-6,"ic":0}"#),
+            ("U1", "stepdrv", &["0", "0", "0", "0", "vdd", "vdd", "0", "vdd", "vm", "0", "a1", "b1", "a2", "b2", "vdd", ""], "{}"),
+            ("L1", "ind", &["a1", "m1"], r#"{"l":3e-3}"#),
+            ("R1", "res", &["m1", "b1"], r#"{"r":2.8}"#),
+            ("L2", "ind", &["a2", "m2"], r#"{"l":3e-3}"#),
+            ("R2", "res", &["m2", "b2"], r#"{"r":2.8}"#),
+        ],
+        &[("U1", "a4988")],
+    );
+    let w = analysis::tran(&c, 2e-3, 1e-5).unwrap_or_else(|d| panic!("{d:#?}"));
+    let r = std::f64::consts::FRAC_1_SQRT_2;
+    assert!(close(wave_at(&w, "I(L1)", 1e-3), r, 1e-2), "{}", wave_at(&w, "I(L1)", 1e-3));
+    assert!(close(wave_at(&w, "I(L2)", 1e-3), r, 1e-2), "{}", wave_at(&w, "I(L2)", 1e-3));
+}
+
+/// offline (buck) from rest: the control integrator is an internal capacitor with no ic, so it starts uncharged
+/// (0 V), as ngspice's capacitor without ic; the BP supply ramps from 0 through its 1 k (3.70 V at 1 ms) and the
+/// switch passes the current limit 0.125 A into 100 ohm (V(s) = 12.72 V).
+#[test]
+fn offline_starts_from_rest_at_a_uic_start() {
+    let c = net_var(
+        &[
+            ("VD", "vdc", &["d", "0"], r#"{"v":100}"#),
+            ("RL", "res", &["s", "0"], r#"{"r":100}"#),
+            ("VF", "vdc", &["fb", "s"], r#"{"v":0}"#),
+            ("CB", "res", &["bp", "s"], r#"{"r":1e6}"#),
+            ("C1", "cap", &["bp", "s"], r#"{"c":1e-6,"ic":0}"#),
+            ("U1", "offline", &["d", "s", "fb", "bp"], "{}"),
+        ],
+        &[("U1", "buck")],
+    );
+    let w = analysis::tran(&c, 5e-3, 1e-5).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert!(close(wave_at(&w, "@U1[i_sw]", 1e-3), 0.125, 2e-2), "{}", wave_at(&w, "@U1[i_sw]", 1e-3));
+    let vs = wave_at(&w, "V(s)", 1e-3);
+    assert!(close(vs, 12.715, 2e-2), "{vs}");
+    let bp = wave_at(&w, "V(bp)", 1e-3) - vs;
+    assert!(close(bp, 3.696, 3e-2), "{bp}");
+    let bp5 = wave_at(&w, "V(bp)", 5e-3) - wave_at(&w, "V(s)", 5e-3);
+    assert!(bp5 > 5.6 && bp5 < 5.9, "{bp5}");
+}

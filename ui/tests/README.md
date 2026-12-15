@@ -146,6 +146,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `js-op-source-step.test.mjs` | When gmin stepping fails, the JS operating point steps the sources (then the pseudo-transient continuation), as the WASM engine does: an OTA in its output knee against the root of its equations. |
 | `js-source-freq-range.test.mjs` | The JS engine refuses a source frequency above 1e15 Hz at load, with the WASM engine's wording. |
 | `js-sparse-lu-f18.test.mjs` | The JS fallback's sparse LU gives the same bits as the dense LU over thousands of MNA-like matrices. |
+| `js-uic-start-state.test.mjs` | Stateful parts start at rest at a uic start: the battery protector's overdischarge fault, the charger controller's precharge state and an SCR's dv/dt trigger do not latch from the all-zero point, and the battery's polarisation network starts uncharged. |
 | `key-nets.test.mjs` | Key nets for the empty scope's probe suggestions: output, labelled nets, rails, switching nodes and input. |
 | `keybindings.test.mjs` | Rebinding keys: conflicts, clear, reset, only the differences are saved, and hints read from the registry. |
 | `keyfigures.test.mjs` | Key figures: which rows a kind has, numbers as written, the source mark, and golden lines the Rust reader must match. |

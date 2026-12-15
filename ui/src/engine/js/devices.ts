@@ -27,6 +27,10 @@ export interface Ctx {
   gear?: [number, number, number];
   /** a step of the DC operating point (Rust Mode::Dc / AcceptCtx dc) */
   dc?: boolean;
+  /** the start point of a circuit that starts at rest (an ic on a capacitor or inductor, or `start: rest`): every node
+   *  at 0 V and no operating point solved (engine.rs uic_start / AcceptCtx uic). Only the parts' accept at that point
+   *  sees it; a state that would settle to the currents there starts at rest instead. */
+  uic?: boolean;
   /** the live max step (Rust LoadCtx max_step) */
   ms?: number;
   /** the solution and time at the start of this step (Rust AcceptCtx x_prev, t_prev) */

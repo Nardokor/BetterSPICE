@@ -1,0 +1,55 @@
+{
+ "note": "NTC 100 ohm B3950 in a 100 ohm divider from 5 V, switched on at t = 0 with a capacitor ic = 0: the transient starts at rest like ngspice .tran ... uic, so the thermal node is 0 K over ambient (25 C) at the all-zero point and the cold divider gives 2.5 V. A 0 degC start would give 5 x 336 / 436 = 3.84 V. tau = 10 s, Cth = 0.02 J/K: at 0.1 ms the heating is 0.3 mK",
+ "priority": "P1",
+ "group": "thermal",
+ "covers": [
+  {
+   "type": "ntc",
+   "variant": [
+    "sensor"
+   ],
+   "keys": [
+    "r25",
+    "beta",
+    "t_amb"
+   ],
+   "start": [
+    "uic"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "tran",
+   "stop": 0.001,
+   "maxStep": 1e-05
+  }
+ ],
+ "reference": "expect",
+ "expect": [
+  {
+   "analysis": "tran",
+   "signal": "@RT1[T]",
+   "at": 0.0001,
+   "value": 25.0,
+   "formula": "thermal node at ambient 25 C from the all-zero point (+0.3 mK heating)",
+   "abs": 0.01
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(A)",
+   "at": 0.0001,
+   "value": 2.5,
+   "formula": "cold divider 5 x 100 / (100 + 100)",
+   "abs": 0.001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(A)",
+   "at": 0.001,
+   "value": 2.5,
+   "formula": "still cold after 1 ms: 3 mK rise",
+   "abs": 0.005
+  }
+ ]
+}

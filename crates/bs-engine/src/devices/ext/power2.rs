@@ -656,6 +656,17 @@ impl Device for Batprot {
     fn accept(&mut self, a: &AcceptCtx) -> bool {
         let t = a.t;
         self.t_acc = t;
+        if a.uic {
+            // `.tran ... uic` (and the live view's `start: rest`): every node is at 0 V and no operating point was
+            // solved, so the all-zero point is not a settled undervoltage and the overdischarge delay t_od has not
+            // run. Start from rest (no fault, outputs released); the first transient point starts the delays.
+            self.fault = [false; 3];
+            self.since = [None; 3];
+            for e in self.lv.iter_mut() {
+                *e = Edge::new(1.0, e.tr);
+            }
+            return false;
+        }
         let c = self.cond(a.x);
         let delays = [self.t_od, self.t_ocp, self.t_oc];
         let mut ch = false;

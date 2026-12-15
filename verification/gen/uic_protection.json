@@ -1,0 +1,286 @@
+[
+ {
+  "id": "gen_batprot_uic",
+  "group": "power",
+  "priority": "P1",
+  "reference": "expect",
+  "covers": [
+   {
+    "type": "batprot",
+    "keys": [
+     "v_od",
+     "t_od"
+    ]
+   }
+  ],
+  "note": "DW01A in a transient that starts from rest (C1 ic 0: every node at 0 V at t = 0, no operating point, like ngspice .tran uic): VCC rises through a 10 k / 1 uF filter from 3.7 V and crosses v_od 2.4 V at 10.1 ms. The all-zero point is not a settled undervoltage: OD (discharge FET gate) stays high at VCC (1.46 V at 5 ms, 2.04 V at 8 ms, 3.2 V at 20 ms) and the t_od 40 ms delay never runs",
+  "parts": [
+   {
+    "id": "VSRC",
+    "type": "vdc",
+    "nets": [
+     "VSRC",
+     "0"
+    ],
+    "p": {
+     "v": 3.7
+    }
+   },
+   {
+    "id": "R1",
+    "type": "res",
+    "nets": [
+     "VSRC",
+     "VCC"
+    ],
+    "p": {
+     "r": 10000
+    }
+   },
+   {
+    "id": "C1",
+    "type": "cap",
+    "nets": [
+     "VCC",
+     "0"
+    ],
+    "p": {
+     "c": 1e-06,
+     "ic": 0
+    }
+   },
+   {
+    "id": "U1",
+    "type": "batprot",
+    "nets": [
+     "OD",
+     "0",
+     "OC",
+     "",
+     "VCC",
+     "0"
+    ]
+   },
+   {
+    "id": "ROD",
+    "type": "res",
+    "nets": [
+     "OD",
+     "0"
+    ],
+    "p": {
+     "r": 1000000.0
+    }
+   },
+   {
+    "id": "ROC",
+    "type": "res",
+    "nets": [
+     "OC",
+     "0"
+    ],
+    "p": {
+     "r": 1000000.0
+    }
+   }
+  ],
+  "analyses": [
+   {
+    "type": "tran",
+    "stop": 0.02,
+    "maxStep": 2e-05
+   }
+  ],
+  "expect": [
+   {
+    "analysis": "tran",
+    "signal": "V(OD)",
+    "at": 0.005,
+    "min": "1.25",
+    "max": "1.6",
+    "formula": "OD high at VCC = 3.7 (1 - e^-t/10 ms) = 1.46 V at 5 ms"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(OD)",
+    "at": 0.008,
+    "min": "1.85",
+    "max": "2.2",
+    "formula": "OD high at VCC = 2.04 V at 8 ms"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(OD)",
+    "at": 0.02,
+    "min": "3.0",
+    "max": "3.3",
+    "formula": "OD high at VCC = 3.2 V at 20 ms (10 uA load through the 10 k)"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(OC)",
+    "at": 0.005,
+    "min": "1.25",
+    "max": "1.6",
+    "formula": "OC high at VCC = 1.46 V"
+   }
+  ]
+ },
+ {
+  "id": "gen_scr_uic",
+  "group": "protection",
+  "priority": "P1",
+  "reference": "expect",
+  "covers": [
+   {
+    "type": "scr",
+    "keys": [
+     "vdrm",
+     "dvdt_crit"
+    ]
+   }
+  ],
+  "note": "SCR in a transient that starts from rest (C1 ic 0: every node at 0 V at t = 0, no operating point): 12 V DC through 100 ohm on the anode, gate at 0 V. The first step from the all-zero point is an ideal-source step, not a dv/dt the SCR was driven through: the SCR (vdrm 600 V, dvdt_crit 50 V/us) stays off, V(A) = 12 V. With a short first step the secant 12 V / h used to exceed dvdt_crit and the SCR latched at t = 0 (V(A) = 0.97 V; with a 1 ms gate pulse it fired before the pulse)",
+  "parts": [
+   {
+    "id": "VA",
+    "type": "vdc",
+    "nets": [
+     "VA",
+     "0"
+    ],
+    "p": {
+     "v": 12
+    }
+   },
+   {
+    "id": "RA",
+    "type": "res",
+    "nets": [
+     "VA",
+     "A"
+    ],
+    "p": {
+     "r": 100
+    }
+   },
+   {
+    "id": "RG",
+    "type": "res",
+    "nets": [
+     "G",
+     "0"
+    ],
+    "p": {
+     "r": 100000.0
+    }
+   },
+   {
+    "id": "C1",
+    "type": "cap",
+    "nets": [
+     "G",
+     "0"
+    ],
+    "p": {
+     "c": 1e-09,
+     "ic": 0
+    }
+   },
+   {
+    "id": "X1",
+    "type": "scr",
+    "nets": [
+     "A",
+     "0",
+     "G"
+    ]
+   }
+  ],
+  "analyses": [
+   {
+    "type": "tran",
+    "stop": 0.2,
+    "maxStep": 1e-05
+   }
+  ],
+  "expect": [
+   {
+    "analysis": "tran",
+    "signal": "V(A)",
+    "at": 0.001,
+    "min": "11.8",
+    "max": "12.1",
+    "formula": "SCR off (vdrm 600 V, no gate current): V(A) = 12 V"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(A)",
+    "at": 0.2,
+    "min": "11.8",
+    "max": "12.1",
+    "formula": "still off at the end"
+   }
+  ]
+ },
+ {
+  "id": "gen_mov_uic",
+  "group": "protection",
+  "priority": "P1",
+  "reference": "ngspice",
+  "covers": [
+   {
+    "type": "mov",
+    "keys": [
+     "v1ma",
+     "alpha",
+     "c"
+    ]
+   }
+  ],
+  "note": "MOV from rest (C1 ic 0: every node at 0 V at t = 0, like ngspice .tran uic): 10 A into the varistor (v1ma 470 V, alpha 30, c 100 pF) || 1 uF. The export is the same network (bulk resistance, power-law branch, capacitance), so engine and ngspice agree point by point: V rises at 10 V/us and clamps near 640 V",
+  "parts": [
+   {
+    "id": "I1",
+    "type": "idc",
+    "nets": [
+     "OUT",
+     "0"
+    ],
+    "p": {
+     "i": 10
+    }
+   },
+   {
+    "id": "C1",
+    "type": "cap",
+    "nets": [
+     "OUT",
+     "0"
+    ],
+    "p": {
+     "c": 1e-06,
+     "ic": 0
+    }
+   },
+   {
+    "id": "U1",
+    "type": "mov",
+    "nets": [
+     "OUT",
+     "0"
+    ],
+    "p": {
+     "v1ma": 470
+    }
+   }
+  ],
+  "analyses": [
+   {
+    "type": "tran",
+    "stop": 0.0002,
+    "maxStep": 1e-06
+   }
+  ]
+ }
+]

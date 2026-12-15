@@ -1,0 +1,367 @@
+{
+ "bsc": 1,
+ "name": "gen_ssr_turn_on_uic",
+ "category": "Verification",
+ "description": "DC SSR (5 V LED input through 390 ohm, 12 V / 100 ohm load) switched on at t = 0 with a capacitor ic = 0 on the input: the transient starts at rest like ngspice .tran ... uic. The LED current is 0 at the all-zero point, so the output starts off and closes t_on = 100 us after the LED reaches if_on = 5 mA. Off: 12 V across 100 ohm and roff 10 Mohm; on: 12 V over 100 + 0.1 + 0.001 ohm",
+ "parts": [
+  {
+   "id": "VI",
+   "type": "vdc",
+   "pins": [
+    [
+     4,
+     4
+    ],
+    [
+     4,
+     8
+    ]
+   ],
+   "p": {
+    "v": 5
+   }
+  },
+  {
+   "id": "GND1",
+   "type": "gnd",
+   "pins": [
+    [
+     4,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "C1",
+   "type": "cap",
+   "pins": [
+    [
+     14,
+     4
+    ],
+    [
+     18,
+     4
+    ]
+   ],
+   "p": {
+    "c": 1e-07,
+    "ic": 0
+   },
+   "variant": "ideal"
+  },
+  {
+   "id": "GND2",
+   "type": "gnd",
+   "pins": [
+    [
+     20,
+     4
+    ]
+   ]
+  },
+  {
+   "id": "RI",
+   "type": "res",
+   "pins": [
+    [
+     28,
+     4
+    ],
+    [
+     32,
+     4
+    ]
+   ],
+   "p": {
+    "r": 390
+   }
+  },
+  {
+   "id": "K1",
+   "type": "ssr",
+   "pins": [
+    [
+     42,
+     4
+    ],
+    [
+     42,
+     6
+    ],
+    [
+     48,
+     4
+    ],
+    [
+     48,
+     6
+    ]
+   ],
+   "p": {
+    "if_on": 0.005,
+    "ron": 0.1
+   },
+   "variant": "dc"
+  },
+  {
+   "id": "GND3",
+   "type": "gnd",
+   "pins": [
+    [
+     40,
+     6
+    ]
+   ]
+  },
+  {
+   "id": "VL",
+   "type": "vdc",
+   "pins": [
+    [
+     58,
+     4
+    ],
+    [
+     58,
+     8
+    ]
+   ],
+   "p": {
+    "v": 12
+   }
+  },
+  {
+   "id": "GND4",
+   "type": "gnd",
+   "pins": [
+    [
+     58,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "RL",
+   "type": "res",
+   "pins": [
+    [
+     68,
+     4
+    ],
+    [
+     72,
+     4
+    ]
+   ],
+   "p": {
+    "r": 100
+   }
+  },
+  {
+   "id": "RG",
+   "type": "res",
+   "pins": [
+    [
+     4,
+     18
+    ],
+    [
+     8,
+     18
+    ]
+   ],
+   "p": {
+    "r": 0.001
+   }
+  },
+  {
+   "id": "GND5",
+   "type": "gnd",
+   "pins": [
+    [
+     10,
+     18
+    ]
+   ]
+  }
+ ],
+ "wires": [
+  [
+   4,
+   4,
+   4,
+   2
+  ],
+  [
+   4,
+   8,
+   4,
+   10
+  ],
+  [
+   14,
+   4,
+   12,
+   4
+  ],
+  [
+   18,
+   4,
+   20,
+   4
+  ],
+  [
+   28,
+   4,
+   26,
+   4
+  ],
+  [
+   32,
+   4,
+   34,
+   4
+  ],
+  [
+   42,
+   4,
+   40,
+   4
+  ],
+  [
+   42,
+   6,
+   40,
+   6
+  ],
+  [
+   48,
+   4,
+   50,
+   4
+  ],
+  [
+   48,
+   6,
+   50,
+   6
+  ],
+  [
+   58,
+   4,
+   58,
+   2
+  ],
+  [
+   58,
+   8,
+   58,
+   10
+  ],
+  [
+   68,
+   4,
+   66,
+   4
+  ],
+  [
+   72,
+   4,
+   74,
+   4
+  ],
+  [
+   4,
+   18,
+   2,
+   18
+  ],
+  [
+   8,
+   18,
+   10,
+   18
+  ]
+ ],
+ "labels": [
+  {
+   "name": "VI",
+   "at": [
+    4,
+    2
+   ]
+  },
+  {
+   "name": "VI",
+   "at": [
+    12,
+    4
+   ]
+  },
+  {
+   "name": "VI",
+   "at": [
+    26,
+    4
+   ]
+  },
+  {
+   "name": "INP",
+   "at": [
+    34,
+    4
+   ]
+  },
+  {
+   "name": "INP",
+   "at": [
+    40,
+    4
+   ]
+  },
+  {
+   "name": "O1",
+   "at": [
+    50,
+    4
+   ]
+  },
+  {
+   "name": "O2",
+   "at": [
+    50,
+    6
+   ]
+  },
+  {
+   "name": "VL",
+   "at": [
+    58,
+    2
+   ]
+  },
+  {
+   "name": "VL",
+   "at": [
+    66,
+    4
+   ]
+  },
+  {
+   "name": "O1",
+   "at": [
+    74,
+    4
+   ]
+  },
+  {
+   "name": "O2",
+   "at": [
+    2,
+    18
+   ]
+  }
+ ],
+ "probes": []
+}

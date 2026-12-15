@@ -8416,5 +8416,134 @@
    }
   ],
   "reference": "expect"
+ },
+ {
+  "id": "gen_selfheat_vdmos_uic",
+  "group": "selfheat",
+  "priority": "P1",
+  "reference": "expect",
+  "covers": [
+   {
+    "type": "nmos",
+    "variant": [
+     "power"
+    ],
+    "keys": [
+     "rth_jc",
+     "rth_ca",
+     "cth"
+    ],
+    "start": [
+     "uic"
+    ]
+   }
+  ],
+  "note": "Power NMOS (VDMOS preset) with rth_jc 1 + rth_ca 20 K/W and cth 0.01 J/K, 10 V through 2 ohm, gate 4 V already on at t = 0, capacitor ic = 0 on the supply: the transient starts at rest like ngspice .tran ... uic, so the junction is at the ambient 27 C at the all-zero point, not at 0 C. The thermal state follows Cth dT/dt = P - (T - Ta)/Rth from t = 0: at 1 ms Tj = 27 + P t / Cth = 27.074 C with P = V(D) I(RD) = 0.7401 W of the 27 C operating point (tau = 0.21 s, loss 0.5 %). ngspice's .tran uic starts its thermal node at 0 C (V(TJ) = 0.004 V at 20 us), so it is not a reference for a rest start; the engine is right (DEVICES.md junction self-heating, thermal node = rise over ambient)",
+  "vars": {
+   "P0": "0.150285*4.92486"
+  },
+  "parts": [
+   {
+    "id": "VDD",
+    "type": "vdc",
+    "nets": [
+     "VDD",
+     "0"
+    ],
+    "p": {
+     "v": 10
+    }
+   },
+   {
+    "id": "C1",
+    "type": "cap",
+    "nets": [
+     "VDD",
+     "0"
+    ],
+    "p": {
+     "c": 1e-06,
+     "ic": 0
+    }
+   },
+   {
+    "id": "RD",
+    "type": "res",
+    "nets": [
+     "VDD",
+     "D"
+    ],
+    "p": {
+     "r": 2
+    }
+   },
+   {
+    "id": "VG",
+    "type": "vdc",
+    "nets": [
+     "G",
+     "0"
+    ],
+    "p": {
+     "v": 4
+    }
+   },
+   {
+    "id": "M1",
+    "type": "nmos",
+    "variant": "power",
+    "nets": [
+     "D",
+     "G",
+     "0"
+    ],
+    "p": {
+     "vto": 1.5,
+     "kp": 20,
+     "vdmos": 1,
+     "lambda": 0.01,
+     "rd": 0.007,
+     "rs": 0.003,
+     "rg": 1.5,
+     "cgs": 1.55e-09,
+     "cgdmin": 4e-11,
+     "cgdmax": 2.9e-09,
+     "a": 0.4,
+     "is": 1e-12,
+     "cjo": 1.4e-09,
+     "vj": 0.8,
+     "m": 0.5,
+     "tt": 8e-09,
+     "rth_jc": 1,
+     "rth_ca": 20,
+     "cth": 0.01
+    }
+   }
+  ],
+  "analyses": [
+   {
+    "type": "tran",
+    "stop": 0.002,
+    "maxStep": 2e-05
+   }
+  ],
+  "expect": [
+   {
+    "analysis": "tran",
+    "signal": "@M1[tj]",
+    "at": 0.001,
+    "value": "27 + P0*1e-3/0.01",
+    "tol": "0.005",
+    "formula": "Tj = Ta + P t / Cth = 27.074 C at 1 ms; a 0 degC start would give 0.074 C"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(D)",
+    "at": 0.001,
+    "value": "0.150285",
+    "tol": "0.002",
+    "formula": "cold 27 C operating point: 10 V through 2 ohm, VDMOS gate 4 V"
+   }
+  ]
  }
 ]

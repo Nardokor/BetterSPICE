@@ -244,7 +244,7 @@
  },
  {
   "id": "gen_t555_cmos", "group": "timer555", "priority": "P0",
-  "covers": [{"type": "timer555", "keys": ["rdiv", "voh_drop", "vol", "iq", "tpd", "rdis"]}],
+  "covers": [{"type": "timer555", "keys": ["rdiv", "voh_drop", "vol", "iq", "tpd", "rdis"], "start": ["uic"]}],
   "note": "CMOS-style 555 (TLC555 numbers: rdiv 100 k, voh_drop 0, vol 0, iq 100 uA) astable at 5 V, RA 10 k, RB 100 k, C 100 nF with ic 0. Closed form with the discharge switch: t_high = (RA + RB) C ln 2, t_low = (RB + RA || rdis) C ln((2/3 Vcc - v0) / (1/3 Vcc - v0)), v0 = Vcc rdis / (RA + rdis)",
   "vars": {"RA": 10000, "RB": 100000, "C": 1e-7, "RD": 10, "V0": "5*RD/(RA+RD)",
            "TH": "(RA+RB)*C*log(2)", "TL": "(RB + RA*RD/(RA+RD))*C*log((10/3 - V0)/(5/3 - V0))"},
@@ -266,7 +266,7 @@
  },
  {
   "id": "gen_t555_noic", "group": "timer555", "priority": "P0", "reference": "expect",
-  "covers": [{"type": "timer555", "keys": ["rdis"]}],
+  "covers": [{"type": "timer555", "keys": ["rdis"], "start": ["dc"]}],
   "note": "Bipolar 555 astable at 5 V, RA 1 k, RB 10 k, C 100 nF without an initial condition on the timing capacitor: the engine starts it from its own operating point (latch reset, capacitor at 0) and it must oscillate at the closed form. Not compared with ngspice: an astable with no ic has no DC state for ngspice, which stops at the operating point (D26, not comparable, not a bug). Closed form with the discharge switch (rdis 10 ohm): t_high = (RA + RB) C ln 2, t_low = (RB + RA || rdis) C ln((2/3 Vcc - v0) / (1/3 Vcc - v0)), v0 = Vcc rdis / (RA + rdis), measured after the first charge from 0 V (1.2 ms)",
   "vars": {"RA": 1000, "RB": 10000, "C": 1e-7, "RD": 10, "V0": "5*RD/(RA+RD)",
            "TH": "(RA+RB)*C*log(2)", "TL": "(RB + RA*RD/(RA+RD))*C*log((10/3 - V0)/(5/3 - V0))"},

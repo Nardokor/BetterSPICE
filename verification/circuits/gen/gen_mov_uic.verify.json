@@ -1,0 +1,22 @@
+{
+ "note": "MOV from rest (C1 ic 0: every node at 0 V at t = 0, like ngspice .tran uic): 10 A into the varistor (v1ma 470 V, alpha 30, c 100 pF) || 1 uF. The export is the same network (bulk resistance, power-law branch, capacitance), so engine and ngspice agree point by point: V rises at 10 V/us and clamps near 640 V",
+ "priority": "P1",
+ "group": "protection",
+ "covers": [
+  {
+   "type": "mov",
+   "keys": [
+    "v1ma",
+    "alpha",
+    "c"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "tran",
+   "stop": 0.0002,
+   "maxStep": 1e-06
+  }
+ ]
+}

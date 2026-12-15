@@ -9,6 +9,9 @@
     "keys": [
      "v",
      "r"
+    ],
+    "start": [
+     "uic"
     ]
    }
   ],
@@ -266,6 +269,9 @@
      "r",
      "r1",
      "c1"
+    ],
+    "start": [
+     "dc"
     ]
    }
   ],
@@ -366,6 +372,9 @@
      "r",
      "r1",
      "c1"
+    ],
+    "start": [
+     "uic"
     ]
    }
   ],
@@ -431,6 +440,228 @@
     "at": 0.002,
     "value": "12*1000/1000.1",
     "tol": "1e-4"
+   }
+  ]
+ },
+ {
+  "id": "gen_battery_chemistries_uic",
+  "group": "battery",
+  "priority": "P1",
+  "covers": [
+   {
+    "type": "battery",
+    "variant": [
+     "liion",
+     "lifepo4",
+     "nimh",
+     "alkaline",
+     "coin",
+     "leadacid",
+     "lipo_pack"
+    ],
+    "keys": [
+     "soc",
+     "r",
+     "ic"
+    ],
+    "start": [
+     "uic"
+    ]
+   }
+  ],
+  "note": "Every battery chemistry at soc 0.8 (catalog defaults) with an uncharged 10 uF capacitor in parallel and a 1 k load, started at rest (C ic 0, every node at 0 V): the transient against ngspice and V = OCV x 1000 / (1000 + r) at 1 ms and 2 ms (coin cell, r 15 ohm: 3.0 x 1000 / 1015 x (1 - exp(-t / (10 uF x (15 || 1 k)))))",
+  "parts": [
+   {
+    "each": {
+     "v": [
+      "liion",
+      "lifepo4",
+      "nimh",
+      "alkaline",
+      "coin",
+      "leadacid",
+      "lipo_pack"
+     ]
+    },
+    "part": {
+     "id": "B{k}",
+     "type": "battery",
+     "variant": "{v}",
+     "nets": [
+      "P{k}",
+      "0"
+     ]
+    }
+   },
+   {
+    "each": {
+     "v": [
+      "liion",
+      "lifepo4",
+      "nimh",
+      "alkaline",
+      "coin",
+      "leadacid",
+      "lipo_pack"
+     ]
+    },
+    "part": {
+     "id": "C{k}",
+     "type": "cap",
+     "nets": [
+      "P{k}",
+      "0"
+     ],
+     "p": {
+      "c": 1e-05,
+      "ic": 0
+     }
+    }
+   },
+   {
+    "each": {
+     "v": [
+      "liion",
+      "lifepo4",
+      "nimh",
+      "alkaline",
+      "coin",
+      "leadacid",
+      "lipo_pack"
+     ]
+    },
+    "part": {
+     "id": "R{k}",
+     "type": "res",
+     "nets": [
+      "P{k}",
+      "0"
+     ],
+     "p": {
+      "r": 1000
+     }
+    }
+   }
+  ],
+  "analyses": [
+   {
+    "type": "tran",
+    "stop": 0.002,
+    "maxStep": 1e-06
+   }
+  ],
+  "expect": [
+   {
+    "analysis": "tran",
+    "signal": "V(P0)",
+    "at": 0.001,
+    "value": "3.97*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "Li-ion 3.97 V at 80 % behind r 0.05 ohm into 1 k"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P0)",
+    "at": 0.002,
+    "value": "3.97*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "Li-ion 3.97 V at 80 % behind r 0.05 ohm into 1 k"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P1)",
+    "at": 0.001,
+    "value": "3.33*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "LiFePO4 3.33 V at 80 % behind r 0.05 ohm into 1 k"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P1)",
+    "at": 0.002,
+    "value": "3.33*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "LiFePO4 3.33 V at 80 % behind r 0.05 ohm into 1 k"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P2)",
+    "at": 0.001,
+    "value": "1.3*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "NiMH 1.3 V at 80 % behind r 0.05 ohm into 1 k"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P2)",
+    "at": 0.002,
+    "value": "1.3*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "NiMH 1.3 V at 80 % behind r 0.05 ohm into 1 k"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P3)",
+    "at": 0.001,
+    "value": "1.5*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "alkaline 1.5 V at 80 % behind r 0.05 ohm into 1 k"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P3)",
+    "at": 0.002,
+    "value": "1.5*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "alkaline 1.5 V at 80 % behind r 0.05 ohm into 1 k"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P4)",
+    "at": 0.001,
+    "value": "3.0*1000/1015*(1-exp(-0.001/(1e-5*(15*1000/1015))))",
+    "tol": "1e-4",
+    "formula": "coin cell 3.0 V behind r 15 ohm into 1 k and 10 uF: 31.75 ms charging time constant"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P4)",
+    "at": 0.002,
+    "value": "3.0*1000/1015*(1-exp(-0.002/(1e-5*(15*1000/1015))))",
+    "tol": "1e-4",
+    "formula": "coin cell 3.0 V behind r 15 ohm into 1 k and 10 uF: 31.75 ms charging time constant"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P5)",
+    "at": 0.001,
+    "value": "2.1*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "lead-acid 2.1 V at 80 % behind r 0.05 ohm into 1 k"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P5)",
+    "at": 0.002,
+    "value": "2.1*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "lead-acid 2.1 V at 80 % behind r 0.05 ohm into 1 k"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P6)",
+    "at": 0.001,
+    "value": "11.91*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "3-cell Li-ion pack 11.91 V at 80 % behind r 0.05 ohm into 1 k"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(P6)",
+    "at": 0.002,
+    "value": "11.91*1000/1000.05",
+    "tol": "1e-4",
+    "formula": "3-cell Li-ion pack 11.91 V at 80 % behind r 0.05 ohm into 1 k"
    }
   ]
  },
@@ -2627,6 +2858,113 @@
      "value": "0.5",
      "tol": "2%"
     }
+   }
+  ]
+ },
+ {
+  "id": "gen_fuse_melt_uic",
+  "group": "fuse",
+  "priority": "P1",
+  "reference": "expect",
+  "covers": [
+   {
+    "type": "fuse",
+    "variant": [
+     "fast"
+    ],
+    "keys": [
+     "irated",
+     "r",
+     "itrip",
+     "i2t",
+     "r_hot"
+    ],
+    "start": [
+     "uic"
+    ]
+   }
+  ],
+  "note": "Fast fuse (1 A: itrip 1.9 A, i2t 0.7 A^2 s, cold r 0.1 ohm, r_hot 4) fed by a 10 A current source at t = 0 with a capacitor ic = 0: the transient starts at rest like ngspice .tran ... uic, so the element is cold at the all-zero point (a current source is on at t = 0, but the voltage across the fuse is 0 there). W = i^2 tau (1 - e^-t/tau), tau = i2t / itrip^2 = 0.19391 s; it melts when W = i2t at -tau ln(1 - i2t/(i^2 tau)) = 7.128 ms; r(W) = 0.1 (1 + 3 W / i2t). The ngspice export is the cold resistor by design, so this is a closed-form check",
+  "vars": {
+   "TAU": "0.7/1.9**2",
+   "WF": "lambda t: 100/1.9**2*(1 - exp(-t/TAU))"
+  },
+  "parts": [
+   {
+    "id": "I1",
+    "type": "idc",
+    "nets": [
+     "A",
+     "0"
+    ],
+    "p": {
+     "i": 10
+    }
+   },
+   {
+    "id": "C1",
+    "type": "cap",
+    "nets": [
+     "A",
+     "0"
+    ],
+    "p": {
+     "c": 1e-07,
+     "ic": 0
+    }
+   },
+   {
+    "id": "F1",
+    "type": "fuse",
+    "variant": "fast",
+    "nets": [
+     "A",
+     "0"
+    ],
+    "p": {
+     "irated": 1
+    }
+   }
+  ],
+  "analyses": [
+   {
+    "type": "tran",
+    "stop": 0.009,
+    "maxStep": 1e-05
+   }
+  ],
+  "expect": [
+   {
+    "analysis": "tran",
+    "signal": "@F1[w]",
+    "at": 0.001,
+    "value": "WF(1e-3)",
+    "tol": "0.001",
+    "formula": "i^2 tau (1 - e^-t/tau) / i2t at 1 ms = 0.14250"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(A)",
+    "at": 0.005,
+    "value": "10*0.1*(1 + 3*WF(5e-3))",
+    "tol": "0.01",
+    "formula": "i r(W) at 5 ms: 10 x 0.1 x (1 + 3 x 0.7052) = 3.116 V"
+   },
+   {
+    "analysis": "tran",
+    "signal": "@F1[blown]",
+    "at": 0.005,
+    "value": 0.0,
+    "tol": "0.01",
+    "formula": "not yet melted at 5 ms"
+   },
+   {
+    "analysis": "tran",
+    "signal": "@F1[blown]",
+    "at": 0.008,
+    "value": 1.0,
+    "tol": "0.01",
+    "formula": "melted at 7.13 ms, open at 8 ms"
    }
   ]
  }

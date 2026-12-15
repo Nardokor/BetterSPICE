@@ -1,0 +1,153 @@
+{
+ "bsc": 1,
+ "name": "gen_mov_uic",
+ "category": "Verification",
+ "description": "MOV from rest (C1 ic 0: every node at 0 V at t = 0, like ngspice .tran uic): 10 A into the varistor (v1ma 470 V, alpha 30, c 100 pF) || 1 uF. The export is the same network (bulk resistance, power-law branch, capacitance), so engine and ngspice agree point by point: V rises at 10 V/us and clamps near 640 V",
+ "parts": [
+  {
+   "id": "I1",
+   "type": "idc",
+   "pins": [
+    [
+     4,
+     4
+    ],
+    [
+     4,
+     8
+    ]
+   ],
+   "p": {
+    "i": 10
+   }
+  },
+  {
+   "id": "GND1",
+   "type": "gnd",
+   "pins": [
+    [
+     4,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "C1",
+   "type": "cap",
+   "pins": [
+    [
+     14,
+     4
+    ],
+    [
+     18,
+     4
+    ]
+   ],
+   "p": {
+    "c": 1e-06,
+    "ic": 0
+   },
+   "variant": "ideal"
+  },
+  {
+   "id": "GND2",
+   "type": "gnd",
+   "pins": [
+    [
+     20,
+     4
+    ]
+   ]
+  },
+  {
+   "id": "U1",
+   "type": "mov",
+   "pins": [
+    [
+     28,
+     4
+    ],
+    [
+     32,
+     4
+    ]
+   ],
+   "p": {
+    "v1ma": 470
+   }
+  },
+  {
+   "id": "GND3",
+   "type": "gnd",
+   "pins": [
+    [
+     34,
+     4
+    ]
+   ]
+  }
+ ],
+ "wires": [
+  [
+   4,
+   4,
+   4,
+   2
+  ],
+  [
+   4,
+   8,
+   4,
+   10
+  ],
+  [
+   14,
+   4,
+   12,
+   4
+  ],
+  [
+   18,
+   4,
+   20,
+   4
+  ],
+  [
+   28,
+   4,
+   26,
+   4
+  ],
+  [
+   32,
+   4,
+   34,
+   4
+  ]
+ ],
+ "labels": [
+  {
+   "name": "OUT",
+   "at": [
+    4,
+    2
+   ]
+  },
+  {
+   "name": "OUT",
+   "at": [
+    12,
+    4
+   ]
+  },
+  {
+   "name": "OUT",
+   "at": [
+    26,
+    4
+   ]
+  }
+ ],
+ "probes": []
+}

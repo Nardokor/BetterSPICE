@@ -702,7 +702,17 @@ impl Device for Thyristor {
             }
         }
         self.v_prev = self.vmain(a.x);
-        self.t_prev = a.t;
+        if a.uic && self.kind == ThyKind::Scr {
+            // `.tran ... uic`: every node is at 0 V and no operating point was solved, so the all-zero point is not a
+            // previous accepted point of the transient. The first step from it is an ideal-source step, not a dv/dt
+            // the part was driven through: a negative-infinite t_prev makes the first secant zero (it used to be
+            // 12 V / h, which exceeded dvdt_crit whenever the first step was short - the maximum step decided the
+            // latch). A gdt keeps the all-zero point in its history: its impulse ratio only raises the spark-over
+            // inside the 100 ns window, and the gap then fires at the DC level as it does from an operating point.
+            self.t_prev = f64::NEG_INFINITY;
+        } else {
+            self.t_prev = a.t;
+        }
         if self.kind == ThyKind::Gdt {
             self.push_hist(a.t, self.v_prev, a.dc);
         }

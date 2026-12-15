@@ -1,0 +1,260 @@
+{
+ "bsc": 1,
+ "name": "gen_scr_uic",
+ "category": "Verification",
+ "description": "SCR in a transient that starts from rest (C1 ic 0: every node at 0 V at t = 0, no operating point): 12 V DC through 100 ohm on the anode, gate at 0 V. The first step from the all-zero point is an ideal-source step, not a dv/dt the SCR was driven through: the SCR (vdrm 600 V, dvdt_crit 50 V/us) stays off, V(A) = 12 V. With a short first step the secant 12 V / h used to exceed dvdt_crit and the SCR latched at t = 0 (V(A) = 0.97 V; with a 1 ms gate pulse it fired before the pulse)",
+ "parts": [
+  {
+   "id": "VA",
+   "type": "vdc",
+   "pins": [
+    [
+     4,
+     4
+    ],
+    [
+     4,
+     8
+    ]
+   ],
+   "p": {
+    "v": 12
+   }
+  },
+  {
+   "id": "GND1",
+   "type": "gnd",
+   "pins": [
+    [
+     4,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "RA",
+   "type": "res",
+   "pins": [
+    [
+     14,
+     4
+    ],
+    [
+     18,
+     4
+    ]
+   ],
+   "p": {
+    "r": 100
+   }
+  },
+  {
+   "id": "RG",
+   "type": "res",
+   "pins": [
+    [
+     28,
+     4
+    ],
+    [
+     32,
+     4
+    ]
+   ],
+   "p": {
+    "r": 100000.0
+   }
+  },
+  {
+   "id": "GND2",
+   "type": "gnd",
+   "pins": [
+    [
+     34,
+     4
+    ]
+   ]
+  },
+  {
+   "id": "C1",
+   "type": "cap",
+   "pins": [
+    [
+     42,
+     4
+    ],
+    [
+     46,
+     4
+    ]
+   ],
+   "p": {
+    "c": 1e-09,
+    "ic": 0
+   },
+   "variant": "ideal"
+  },
+  {
+   "id": "GND3",
+   "type": "gnd",
+   "pins": [
+    [
+     48,
+     4
+    ]
+   ]
+  },
+  {
+   "id": "X1",
+   "type": "scr",
+   "pins": [
+    [
+     56,
+     4
+    ],
+    [
+     60,
+     4
+    ],
+    [
+     59,
+     6
+    ]
+   ],
+   "p": {
+    "igt": 0.0002,
+    "ih": 0.005
+   }
+  },
+  {
+   "id": "GND4",
+   "type": "gnd",
+   "pins": [
+    [
+     62,
+     4
+    ]
+   ]
+  }
+ ],
+ "wires": [
+  [
+   4,
+   4,
+   4,
+   2
+  ],
+  [
+   4,
+   8,
+   4,
+   10
+  ],
+  [
+   14,
+   4,
+   12,
+   4
+  ],
+  [
+   18,
+   4,
+   20,
+   4
+  ],
+  [
+   28,
+   4,
+   26,
+   4
+  ],
+  [
+   32,
+   4,
+   34,
+   4
+  ],
+  [
+   42,
+   4,
+   40,
+   4
+  ],
+  [
+   46,
+   4,
+   48,
+   4
+  ],
+  [
+   56,
+   4,
+   54,
+   4
+  ],
+  [
+   60,
+   4,
+   62,
+   4
+  ],
+  [
+   59,
+   6,
+   59,
+   8
+  ]
+ ],
+ "labels": [
+  {
+   "name": "VA",
+   "at": [
+    4,
+    2
+   ]
+  },
+  {
+   "name": "VA",
+   "at": [
+    12,
+    4
+   ]
+  },
+  {
+   "name": "A",
+   "at": [
+    20,
+    4
+   ]
+  },
+  {
+   "name": "G",
+   "at": [
+    26,
+    4
+   ]
+  },
+  {
+   "name": "G",
+   "at": [
+    40,
+    4
+   ]
+  },
+  {
+   "name": "A",
+   "at": [
+    54,
+    4
+   ]
+  },
+  {
+   "name": "G",
+   "at": [
+    59,
+    8
+   ]
+  }
+ ],
+ "probes": []
+}

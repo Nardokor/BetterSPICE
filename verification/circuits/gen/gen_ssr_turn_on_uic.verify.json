@@ -1,0 +1,65 @@
+{
+ "note": "DC SSR (5 V LED input through 390 ohm, 12 V / 100 ohm load) switched on at t = 0 with a capacitor ic = 0 on the input: the transient starts at rest like ngspice .tran ... uic. The LED current is 0 at the all-zero point, so the output starts off and closes t_on = 100 us after the LED reaches if_on = 5 mA. Off: 12 V across 100 ohm and roff 10 Mohm; on: 12 V over 100 + 0.1 + 0.001 ohm",
+ "priority": "P1",
+ "group": "ssr",
+ "covers": [
+  {
+   "type": "ssr",
+   "variant": [
+    "dc"
+   ],
+   "keys": [
+    "if_on",
+    "t_on",
+    "ron",
+    "roff",
+    "imax"
+   ],
+   "start": [
+    "uic"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "tran",
+   "stop": 0.0005,
+   "maxStep": 2e-06
+  }
+ ],
+ "reference": "expect",
+ "expect": [
+  {
+   "analysis": "tran",
+   "signal": "V(O1)",
+   "at": 5e-05,
+   "value": 11.999880000000012,
+   "formula": "output off: 12 V across 100 ohm and roff 10 Mohm, before t_on",
+   "abs": 0.0002
+  },
+  {
+   "analysis": "tran",
+   "signal": "@K1[state]",
+   "at": 5e-05,
+   "value": 0.0,
+   "formula": "SSR state off",
+   "abs": 0.01
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(O1)",
+   "at": 0.0002,
+   "value": 0.012107771151137352,
+   "formula": "on: 12 V over 100 + 0.1 + 0.001 ohm",
+   "abs": 0.0002
+  },
+  {
+   "analysis": "tran",
+   "signal": "@K1[state]",
+   "at": 0.0002,
+   "value": 1.0,
+   "formula": "SSR state on after t_on",
+   "abs": 0.01
+  }
+ ]
+}

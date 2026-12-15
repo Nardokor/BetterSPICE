@@ -16,7 +16,7 @@ every string (a string that is exactly `{name}` takes the raw value).
 | key | meaning |
 |---|---|
 | `id` | `gen_...`, the file name |
-| `group`, `priority` (P0, P1, P2), `covers` | for the report: the part types, variants and keys the circuit covers |
+| `group`, `priority` (P0, P1, P2), `covers` | for the report: the part types, variants and keys the circuit covers, and the start mode of its transient: `start: ["dc"]` (the default: it starts from the DC operating point) or `start: ["uic"]` (a capacitor or inductor sets `ic`, so every node starts at 0 V with no operating point, as ngspice `.tran ... uic`). `--specs --list` prints that axis for every circuit and `--specs --check` refuses a `start` that disagrees with the parts |
 | `note` | one line, shown in the report; for a closed form it states the formula |
 | `bug` | known bug id (D07, W1-01): the circuit stays failing and every failing row names it |
 | `parts` | `{id, type, variant, nets, p}`; `nets` in the device's pin order, `"0"` is ground, `""` an open pin. `noDefaults` skips the catalog defaults, `offs` gives pin offsets by hand. A type the editor has no symbol for (`bsrc`) needs `offs` and gets no catalog defaults A value `"=expr"` is evaluated. `{"each": {name: [values]}, "zip": true, "part": {...}}` repeats a part, `{k}` is its index |

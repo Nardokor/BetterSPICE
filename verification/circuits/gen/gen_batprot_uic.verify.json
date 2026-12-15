@@ -1,0 +1,56 @@
+{
+ "note": "DW01A in a transient that starts from rest (C1 ic 0: every node at 0 V at t = 0, no operating point, like ngspice .tran uic): VCC rises through a 10 k / 1 uF filter from 3.7 V and crosses v_od 2.4 V at 10.1 ms. The all-zero point is not a settled undervoltage: OD (discharge FET gate) stays high at VCC (1.46 V at 5 ms, 2.04 V at 8 ms, 3.2 V at 20 ms) and the t_od 40 ms delay never runs",
+ "priority": "P1",
+ "group": "power",
+ "covers": [
+  {
+   "type": "batprot",
+   "keys": [
+    "v_od",
+    "t_od"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "tran",
+   "stop": 0.02,
+   "maxStep": 2e-05
+  }
+ ],
+ "reference": "expect",
+ "expect": [
+  {
+   "analysis": "tran",
+   "signal": "V(OD)",
+   "at": 0.005,
+   "min": 1.25,
+   "max": 1.6,
+   "formula": "OD high at VCC = 3.7 (1 - e^-t/10 ms) = 1.46 V at 5 ms"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(OD)",
+   "at": 0.008,
+   "min": 1.85,
+   "max": 2.2,
+   "formula": "OD high at VCC = 2.04 V at 8 ms"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(OD)",
+   "at": 0.02,
+   "min": 3.0,
+   "max": 3.3,
+   "formula": "OD high at VCC = 3.2 V at 20 ms (10 uA load through the 10 k)"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(OC)",
+   "at": 0.005,
+   "min": 1.25,
+   "max": 1.6,
+   "formula": "OC high at VCC = 1.46 V"
+  }
+ ]
+}

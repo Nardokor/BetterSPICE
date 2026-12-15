@@ -1,0 +1,80 @@
+{
+ "note": "SPDT relay, 5 V coil (70 ohm, 50 mH, 75 mH closed) driven at t = 0 by an ideal DC source with a capacitor ic = 0 across the coil: the transient starts at rest like ngspice .tran ... uic, so the all-zero point must leave the relay released (coil current 0), not operated. The datasheet operate time t_op counts from the rated-voltage step: pick at tau ln 4 after t = 0 (tau = L / R), then the armature travel t_op - tau ln 4; NO closes at t_op and NC breaks early in the travel, 0.4 of it after pick (2.594 ms) (DEVICES_EXT A1)",
+ "priority": "P1",
+ "group": "relay",
+ "covers": [
+  {
+   "type": "relay",
+   "variant": [
+    "spdt"
+   ],
+   "keys": [
+    "vcoil",
+    "rcoil",
+    "lcoil",
+    "lcoil_closed",
+    "t_op",
+    "vpick",
+    "vdrop",
+    "ron"
+   ],
+   "start": [
+    "uic"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "tran",
+   "stop": 0.012,
+   "maxStep": 5e-06
+  }
+ ],
+ "reference": "expect",
+ "expect": [
+  {
+   "analysis": "tran",
+   "signal": "V(NO)",
+   "at": 0.004,
+   "value": 0.0,
+   "formula": "NO still open before t_op: nothing at the all-zero point picked the relay",
+   "abs": 0.001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(NC)",
+   "at": 0.0015,
+   "value": 4.9997500124993755,
+   "formula": "NC closed before it breaks: contact ron 50 mohm",
+   "abs": 1e-05
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(NO)",
+   "measure": "cross",
+   "level": 2.5,
+   "edge": "rise",
+   "value": 0.005,
+   "formula": "NO closes t_op = 5 ms after the rated-voltage step at t = 0",
+   "abs": 3e-05
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(NC)",
+   "measure": "cross",
+   "level": 2.5,
+   "edge": "fall",
+   "value": 0.0025941261547656677,
+   "formula": "NC opens 0.4 (t_op - tau ln 4) after pick at tau ln 4",
+   "abs": 3e-05
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(NO)",
+   "at": 0.006,
+   "value": 4.9997500124993755,
+   "formula": "NO closed after t_op",
+   "abs": 1e-05
+  }
+ ]
+}

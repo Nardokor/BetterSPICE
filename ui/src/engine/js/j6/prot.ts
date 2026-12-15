@@ -142,7 +142,11 @@ class Thy {
       const arc = this.main.on() && this.glowArc(c, c.t);
       if (arc !== this.arc) { this.arc = arc; this.main.vtm = arc ? this.vArc : this.vGlow; ch = true; }
     }
-    this.vPrev = this.vmain(c); this.tPrev = c.t;
+    this.vPrev = this.vmain(c);
+    // A uic start's all-zero point is not a previous accepted point: the first transient secant would read 12 V over the
+    // first (short) step as a dv/dt and fire the SCR that the circuit never drove through a slew (prot.rs
+    // Thyristor::accept sets t_prev = -infinity for an scr at a uic point). The GDT's 100 ns history keeps the point.
+    this.tPrev = this.kind === 'scr' && c.uic ? -Infinity : c.t;
     if (this.kind === 'gdt') this.pushHist(c.t, this.vPrev, dc);
     this.cap?.accept(cl, 1e-12);
     if (this.third && this.third.accept(c, cl)) ch = true;

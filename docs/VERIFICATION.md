@@ -236,6 +236,11 @@ parts are listed as SKIP with the parts named.
   entry with its proof (the diode `D1.rs` row: ngspice's `d1:rs` is 0, ours is +3.4571425e-4 V/ohm, hand-confirmed by a
   whole-operating-point central difference).
 - `bug`: a known bug the circuit exposes; it stays failing and every failing row names the id.
+- `covers`: the spec's coverage metadata, copied into the sidecar: the part types, variants and keys, and the start
+  mode of the transient, `start: ["dc"]` (the default: the transient starts from the DC operating point) or
+  `start: ["uic"]` (a capacitor or inductor sets `ic`, so the transient starts with no operating point and every node at
+  0 V, like ngspice `.tran ... uic`). `python verification/tools/gen_suite.py --specs --list` prints that axis for
+  every generated circuit and `--specs --check` refuses a `start` that disagrees with the circuit's parts.
 - A default signal whose net has no element in the reference deck (the open null pins of an 8-pin op-amp) is not compared
   and the analysis note names it (D25). A circuit with a part the exporter leaves out is SKIP with the part named (D19).
 - A folder run reports a `.bsc` without a sidecar as an error (D18); sheets used by another circuit of the folder are
@@ -247,6 +252,19 @@ parts are listed as SKIP with the parts named.
 
 `verification/circuits/gen/` is written by `python verification/tools/gen_suite.py --specs` from `verification/gen/`
 (see the README there).
+
+### Start mode (dc / uic)
+
+Start mode is an axis of the coverage list: `python verification/tools/gen_suite.py --specs --list` prints, for every
+generated circuit, the part types and variants it covers and whether its transient starts from the DC operating point
+(`dc`, the default) or from rest (`uic`: a capacitor or inductor sets `ic`, so every node starts at 0 V and no operating
+point is solved, as ngspice `.tran ... uic`). A `covers` entry may name its axis in `start`, and `--specs --check`
+refuses a `start` that disagrees with the circuit's parts. The `uic` axis holds 13 circuits: `gen_t555_cmos`, `gen_relay_spdt_timing_uic`, `gen_ssr_turn_on_uic`,
+`gen_ntc_inrush_uic`, `gen_selfheat_vdmos_uic`, `gen_battery_plain`, `gen_battery_polarisation_uic`, `gen_battery_chemistries_uic`,
+`gen_fuse_melt_uic`, `gen_chgctl_precharge_uic`, `gen_batprot_uic`, `gen_scr_uic` and `gen_mov_uic`; the `dc` axis holds the rest of the generated suite (272 circuits), including the
+dc counterparts `gen_battery_polarisation` and `gen_t555_noic`. `gen_battery_polarisation_uic` is the battery's
+polarisation network started from rest (its note gives the closed form: 11.998800 V once C1 has charged; it was added
+after the 1.2.0 run).
 
 ## Current results
 

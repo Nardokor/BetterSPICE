@@ -488,7 +488,7 @@ def main():
 #
 #   python verification/tools/gen_suite.py --specs [spec.json ...]   write the generated suite (all specs by default)
 #   python verification/tools/gen_suite.py --specs --check           exit 1 when a written file is not what the specs give
-#   python verification/tools/gen_suite.py --specs --list            one line per circuit: id, priority, reference, covers
+#   python verification/tools/gen_suite.py --specs --list            one line per circuit: id, priority, reference, expect, start, covers
 #
 # Pins come from verification/gen/pins.json (the editor's own pin positions, node verification/tools/dump_pins.mjs),
 # so every part is drawn as its real symbol. Each part sits in its own cell, a 2-unit stub leaves every pin and ends in
@@ -723,6 +723,28 @@ def load_specs(files):
     return specs
 
 
+def start_modes(spec):
+    """The transient start modes the spec exercises (the `start` axis of the coverage list): `uic` when a capacitor or
+    inductor sets `ic`, so the transient starts with no operating point and every node at 0 V (like ngspice
+    `.tran ... uic`); else `dc`, the transient starting from the DC operating point."""
+    for q in _expand(spec.get("parts", [])):
+        if q.get("type") in ("cap", "ind") and "ic" in (q.get("p") or {}):
+            return ["uic"]
+    return ["dc"]
+
+
+def cover_starts(spec):
+    """The start modes the spec's `covers` entries name; a name that is not dc / uic is an error."""
+    out = []
+    for c in spec.get("covers", []) or []:
+        for s in c.get("start", []) or []:
+            if s not in ("dc", "uic"):
+                raise ValueError(f"{spec['id']}: covers start {s!r} is not dc or uic")
+            if s not in out:
+                out.append(s)
+    return out
+
+
 def gen_specs(argv):
     check = "--check" in argv
     listing = "--list" in argv
@@ -736,12 +758,16 @@ def gen_specs(argv):
     for spec in specs:
         if not spec["id"].startswith("gen_"):
             raise ValueError(f"{spec['id']}: generated circuit ids start with gen_")
+        start = start_modes(spec)
+        named = cover_starts(spec)
+        if named and set(named) != set(start):
+            raise ValueError(f"{spec['id']}: covers start {named} does not match the circuit's start mode {start} (a cap or inductor with ic starts with uic)")
         doc, side, net = build_spec(spec)
         pr = side["priority"]
         counts[pr] = counts.get(pr, 0) + 1
         if listing:
             cov = ";".join(f"{c.get('type')}:{','.join(map(str, c.get('variant', []) or []))}" for c in side["covers"])
-            print(f"{spec['id']}\t{pr}\t{side.get('reference', 'ngspice')}\t{len(side.get('expect', []))}\t{cov}")
+            print(f"{spec['id']}\t{pr}\t{side.get('reference', 'ngspice')}\t{len(side.get('expect', []))}\t{','.join(start)}\t{cov}")
             continue
         files_out = [(spec["id"] + ".bsc", json.dumps(doc, indent=1) + "\n"), (spec["id"] + ".verify.json", json.dumps(side, indent=1) + "\n")]
         if net is not None:

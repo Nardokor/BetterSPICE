@@ -172,7 +172,10 @@ class ChgCtl extends Dev {
     if (!this.ok) return;
     this.tAcc = c.t;
     const [p, d] = this.state(c);
-    if (p !== this.pre || d !== this.done) {
+    // A uic start's all-zero point is not a solved point (every node at 0 V, not a flat cell): taking its precharge state
+    // would latch pre = true for a cell in [vpre, vpre + 0.1) V through the hysteresis, where a dc start is in CC. Leave
+    // the state as built; the first transient accept decides from the real battery voltage (ctrl_pwm.rs Chg::accept).
+    if (!c.uic && (p !== this.pre || d !== this.done)) {
       // at the operating point only the precharge state is taken (no termination)
       this.pre = p;
       if (!c.dc) this.done = d;

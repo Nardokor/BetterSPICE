@@ -1,0 +1,60 @@
+{
+ "note": "Linear CC/CV charger (100 mA, 0.1 ohm sense, PMOS pass element) with a 3.05 V cell (0.1 ohm) and a 1 nF gate capacitor with ic 5 V (the pass element starts off; every node 0 V at the uic start): the terminal settles at 3.059 V, between vpre 3.0 V and vpre + 0.1 V, so the precharge state comes from the first solved point: phase 1 (CC), the same as a DC start; the current is 0.09427 A either way",
+ "priority": "P1",
+ "group": "controllers",
+ "covers": [
+  {
+   "type": "chgctl",
+   "variant": [
+    "cccv"
+   ],
+   "keys": [
+    "ichg",
+    "vpre",
+    "precharge"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "tran",
+   "stop": 0.001,
+   "maxStep": 2e-06
+  }
+ ],
+ "reference": "expect",
+ "expect": [
+  {
+   "analysis": "tran",
+   "signal": "@U1[phase]",
+   "at": 0.0001,
+   "value": 1,
+   "formula": "CC: V(BAT) 3.059 V is above vpre 3.0 V (a DC start reads 1; the all-zero uic point must not latch precharge)",
+   "abs": 1e-09
+  },
+  {
+   "analysis": "tran",
+   "signal": "@U1[phase]",
+   "at": 0.001,
+   "value": 1,
+   "formula": "still CC",
+   "abs": 1e-09
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(BAT)",
+   "at": 0.001,
+   "value": 3.0594,
+   "formula": "3.05 V cell + 0.1 ohm x 0.09427 A",
+   "abs": 0.001
+  },
+  {
+   "analysis": "tran",
+   "signal": "@U1[i_chg]",
+   "at": 0.001,
+   "min": 0.09,
+   "max": 0.1,
+   "formula": "the smooth precharge blend's CC current, 0.09427 A, unchanged by the state"
+  }
+ ]
+}

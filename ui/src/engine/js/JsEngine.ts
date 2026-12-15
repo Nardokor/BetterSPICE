@@ -174,9 +174,10 @@ export class JsEngine implements LiveEngine {
     }
     // engine.rs uic_start: every node at 0 V, then every part's accept at the DC point there, so a part with a discrete state
     // takes the state its inputs at 0 V give (a NOR gate with both inputs low starts high, where it started low here: the
-    // synchronous boost's gate drive began 5 V apart from WASM's)
+    // synchronous boost's gate drive began 5 V apart from WASM's). The flag uic marks the point as not a settled DC point:
+    // a part that would latch a current or a fault from it starts at rest instead (engine.rs AcceptCtx uic).
     if (this.ok && rest && this.S > 0) {
-      const c: Ctx = { S: this.S, A: this.A, z: this.z, x: this.x, t: 0, dt: OP_DT, trap: false, dc: true, ms: this._dt };
+      const c: Ctx = { S: this.S, A: this.A, z: this.z, x: this.x, t: 0, dt: OP_DT, trap: false, dc: true, uic: true, ms: this._dt };
       for (const d of this.devs) {
         if (!DISCRETE.has(d.part.type)) continue;
         d.changed = false; d.dcAccept(c); d.changed = false;

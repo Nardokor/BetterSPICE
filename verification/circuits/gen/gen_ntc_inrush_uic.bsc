@@ -1,0 +1,199 @@
+{
+ "bsc": 1,
+ "name": "gen_ntc_inrush_uic",
+ "category": "Verification",
+ "description": "NTC 100 ohm B3950 in a 100 ohm divider from 5 V, switched on at t = 0 with a capacitor ic = 0: the transient starts at rest like ngspice .tran ... uic, so the thermal node is 0 K over ambient (25 C) at the all-zero point and the cold divider gives 2.5 V. A 0 degC start would give 5 x 336 / 436 = 3.84 V. tau = 10 s, Cth = 0.02 J/K: at 0.1 ms the heating is 0.3 mK",
+ "parts": [
+  {
+   "id": "V1",
+   "type": "vdc",
+   "pins": [
+    [
+     4,
+     4
+    ],
+    [
+     4,
+     8
+    ]
+   ],
+   "p": {
+    "v": 5
+   }
+  },
+  {
+   "id": "GND1",
+   "type": "gnd",
+   "pins": [
+    [
+     4,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "C1",
+   "type": "cap",
+   "pins": [
+    [
+     14,
+     4
+    ],
+    [
+     18,
+     4
+    ]
+   ],
+   "p": {
+    "c": 1e-07,
+    "ic": 0
+   },
+   "variant": "ideal"
+  },
+  {
+   "id": "GND2",
+   "type": "gnd",
+   "pins": [
+    [
+     20,
+     4
+    ]
+   ]
+  },
+  {
+   "id": "R1",
+   "type": "res",
+   "pins": [
+    [
+     28,
+     4
+    ],
+    [
+     32,
+     4
+    ]
+   ],
+   "p": {
+    "r": 100
+   }
+  },
+  {
+   "id": "RT1",
+   "type": "ntc",
+   "pins": [
+    [
+     42,
+     4
+    ],
+    [
+     46,
+     4
+    ]
+   ],
+   "p": {
+    "r25": 100,
+    "beta": 3950,
+    "t_amb": 25
+   },
+   "variant": "sensor"
+  },
+  {
+   "id": "GND3",
+   "type": "gnd",
+   "pins": [
+    [
+     48,
+     4
+    ]
+   ]
+  }
+ ],
+ "wires": [
+  [
+   4,
+   4,
+   4,
+   2
+  ],
+  [
+   4,
+   8,
+   4,
+   10
+  ],
+  [
+   14,
+   4,
+   12,
+   4
+  ],
+  [
+   18,
+   4,
+   20,
+   4
+  ],
+  [
+   28,
+   4,
+   26,
+   4
+  ],
+  [
+   32,
+   4,
+   34,
+   4
+  ],
+  [
+   42,
+   4,
+   40,
+   4
+  ],
+  [
+   46,
+   4,
+   48,
+   4
+  ]
+ ],
+ "labels": [
+  {
+   "name": "VS",
+   "at": [
+    4,
+    2
+   ]
+  },
+  {
+   "name": "VS",
+   "at": [
+    12,
+    4
+   ]
+  },
+  {
+   "name": "VS",
+   "at": [
+    26,
+    4
+   ]
+  },
+  {
+   "name": "A",
+   "at": [
+    34,
+    4
+   ]
+  },
+  {
+   "name": "A",
+   "at": [
+    40,
+    4
+   ]
+  }
+ ],
+ "probes": []
+}

@@ -83,6 +83,106 @@ fn battery_polarisation_starts_at_rest_with_uic() {
 }
 
 #[test]
+fn battery_chemistries_start_at_rest_with_uic() {
+    // Every chemistry is the same Battery, so the uic guard above covers all of them: a capacitor with ic starts the
+    // transient with every node at 0 V and the r1 || c1 network uncharged, never with vp = i r1 from the all-zero point.
+    // The 1 k load then sees the open-circuit voltage at soc 0.8 behind r once the 10 uF has charged:
+    // V(P) = OCV * 1000 / (1000 + r); a coin cell (r 15 ohm) still charges through tau = 10 uF * (15 || 1 k) = 148 us.
+    // gen_battery_chemistries_uic checks the same seven waveforms against ngspice .tran ... uic (0.03 % at most).
+    let cases: [(&str, f64, f64); 7] = [
+        ("liion", 3.97, 0.05),
+        ("lifepo4", 3.33, 0.05),
+        ("nimh", 1.3, 0.05),
+        ("alkaline", 1.5, 0.05),
+        ("coin", 3.0, 15.0),
+        ("leadacid", 2.1, 0.05),
+        ("lipo_pack", 11.91, 0.05),
+    ];
+    for (var, ocv, r) in cases {
+        let c = net_var(
+            &[("B1", "battery", &["p", "0"], r#"{"soc":0.8}"#), ("C1", "cap", &["p", "0"], r#"{"c":1e-5,"ic":0}"#), ("R1", "res", &["p", "0"], r#"{"r":1000}"#)],
+            &[("B1", var)],
+        );
+        let w = analysis::tran(&c, 2e-3, 1e-6).unwrap();
+        // the first recorded point is the first step from rest (1e-8 s), not the loaded operating point
+        let first = wave(&w, "V(p)")[0];
+        assert!(first < 0.5, "{var}: V(p) at the first point is {first} V");
+        let tau = 1e-5 * r * 1000.0 / (r + 1000.0);
+        for t in [1e-3, 2e-3] {
+            let want = ocv * 1000.0 / (1000.0 + r) * (1.0 - (-t / tau).exp());
+            let got = wave_at(&w, "V(p)", t);
+            assert!(close(got, want, 1e-4), "{var}: V(p) at {t} s is {got} V, want {want} V");
+        }
+    }
+}
+
+#[test]
+fn board_stateful_parts_start_at_rest_with_uic() {
+    // The rest of the stateful board parts started from rest with a capacitor ic 0: their state is the rest state
+    // (uncharged supercap branches, zero flux and zero DC bias in the ferrite, no charge in the feed-through
+    // capacitor's capacitor and coils, zero flux in the choke, contacts at the state the file holds), not a value read
+    // from an operating point that was not solved. Each check is the closed form from rest; the DC operating point
+    // would be the fully charged value and fail every one of them.
+    // supercap: c 0.1 F, esr 0.1 ohm, slow branch off (r2 1 G, c2 1 pF), 10 ohm from 5 V, 1 nF ic 0 in parallel: the
+    // main branch charges with tau = (10 + 0.1) * 0.1 = 1.01 s, V(p) = 5 (1 - 10/10.1 e^(-t / 1.01)).
+    let c = net_var(
+        &[("V1", "vdc", &["in", "0"], r#"{"v":5}"#), ("R1", "res", &["in", "p"], r#"{"r":10}"#), ("C1", "cap", &["p", "0"], r#"{"c":0.1,"esr":0.1,"r2":1e9,"c2":1e-12}"#), ("CX", "cap", &["p", "0"], r#"{"c":1e-9,"ic":0}"#)],
+        &[("C1", "supercap")],
+    );
+    let w = analysis::tran(&c, 0.5, 1e-3).unwrap();
+    for t in [0.101f64, 0.5f64] {
+        let want = 5.0 * (1.0 - (10.0 / 10.1) * (-t / 1.01).exp());
+        let got = wave_at(&w, "V(p)", t);
+        assert!(close(got, want, 2e-3), "supercap V(p) at {t} s is {got} V, want {want} V");
+    }
+    // ferrite bead at a low current (0.05 V, so a 50 mA peak against irated 0.5 A): 0.955 uH (z100 600), 0.15 ohm DCR,
+    // 1 k and 1 uF ic 0. From rest the current starts at 0 and the bead saturates hardly; once the ringing has decayed
+    // the bead is its DCR into the load: V(out) = 0.05 * 1000 / 1000.15 = 0.0499925 V.
+    let c = net_var(
+        &[("V1", "vdc", &["in", "0"], r#"{"v":0.05}"#), ("F1", "ferrite", &["in", "out"], r#"{"z100":600,"dcr":0.15,"irated":0.5,"f_srf":1e9}"#), ("R1", "res", &["out", "0"], r#"{"r":1000}"#), ("CX", "cap", &["out", "0"], r#"{"c":1e-6,"ic":0}"#)],
+        &[],
+    );
+    let w = analysis::tran(&c, 1e-4, 1e-7).unwrap();
+    assert!(wave(&w, "V(out)")[0] < 1e-3, "ferrite: V(out) at the first point is {} V", wave(&w, "V(out)")[0]);
+    let want = 0.05 * 1000.0 / 1000.15;
+    let got = wave_at(&w, "V(out)", 1e-4);
+    assert!(close(got, want, 5e-4), "ferrite V(out) at 100 us is {got} V, want {want} V");
+    let peak = wave(&w, "I(F1)").iter().fold(0.0f64, |m, &i| m.max(i.abs()));
+    assert!(peak < 0.2, "ferrite peak current {peak} A");
+    // feed-through capacitor: 5 V through 10 mohm and 2 nH into 1 k and 1 nF ic 0: V(out) = 5 * 1000 / 1000.01
+    let c = net_var(
+        &[("V1", "vdc", &["in", "0"], r#"{"v":5}"#), ("C3", "cap3", &["in", "out", "0"], r#"{"c":1e-7,"l_thru":2e-9,"rdc":0.01}"#), ("R1", "res", &["out", "0"], r#"{"r":1000}"#), ("CX", "cap", &["out", "0"], r#"{"c":1e-9,"ic":0}"#)],
+        &[],
+    );
+    let w = analysis::tran(&c, 2e-4, 2e-8).unwrap();
+    let got = wave_at(&w, "V(out)", 2e-4);
+    assert!(close(got, 5.0 * 1000.0 / 1000.01, 2e-4), "cap3 V(out) at 200 us is {got} V");
+    // common-mode choke: both windings in parallel (common mode), 1 mH, k 0.995 -> 0.9975 mH, 25 mohm, into 100 ohm
+    // and 10 nF ic 0: the current ramps from 0 with tau = 0.9975 mH / 100.025 ohm = 9.97 us; V(out) = 5 * 100 / 100.025
+    let c = net_var(
+        &[("V1", "vdc", &["in", "0"], r#"{"v":5}"#), ("L1", "cmc", &["in", "out", "in", "out"], r#"{"l":1e-3,"k":0.995,"dcr":0.05}"#), ("R1", "res", &["out", "0"], r#"{"r":100}"#), ("CX", "cap", &["out", "0"], r#"{"c":1e-8,"ic":0}"#)],
+        &[],
+    );
+    let w = analysis::tran(&c, 2e-3, 2e-7).unwrap();
+    let got = wave_at(&w, "V(out)", 2e-3);
+    assert!(close(got, 5.0 * 100.0 / 100.025, 2e-4), "cmc V(out) at 2 ms is {got} V");
+    // solder jumper: a closed contact conducts at the uic start (it does not wait for a ramp), an open one does not
+    let j = |state: &str| {
+        let p = format!(r#"{{"state":{state}}}"#);
+        let c = net_var(
+            &[("V1", "vdc", &["a", "0"], r#"{"v":5}"#), ("J1", "jumper", &["a", "b"], &p), ("R1", "res", &["b", "0"], r#"{"r":1000}"#), ("CX", "cap", &["b", "0"], r#"{"c":1e-5,"ic":0}"#)],
+            &[("J1", "open")],
+        );
+        let w = analysis::tran(&c, 2e-5, 1e-7).unwrap();
+        wave_at(&w, "V(b)", 2e-5)
+    };
+    let closed = j("1");
+    assert!(close(closed, 5.0 * 1000.0 / 1000.001, 1e-3), "closed jumper V(b) is {closed} V");
+    let open = j("0");
+    assert!(open.abs() < 1e-6, "open jumper V(b) is {open} V");
+}
+
+#[test]
 fn supercap_charges_with_two_branches() {
     let c = net_var(
         &[("V1", "vpwl", &["v", "0"], r#"{"points":[[0,0],[1e-3,5]]}"#), ("R1", "res", &["v", "p"], r#"{"r":10}"#), ("C1", "cap", &["p", "0"], r#"{"c":0.1,"esr":0.1}"#)],

@@ -1,0 +1,40 @@
+{
+ "note": "SCR in a transient that starts from rest (C1 ic 0: every node at 0 V at t = 0, no operating point): 12 V DC through 100 ohm on the anode, gate at 0 V. The first step from the all-zero point is an ideal-source step, not a dv/dt the SCR was driven through: the SCR (vdrm 600 V, dvdt_crit 50 V/us) stays off, V(A) = 12 V. With a short first step the secant 12 V / h used to exceed dvdt_crit and the SCR latched at t = 0 (V(A) = 0.97 V; with a 1 ms gate pulse it fired before the pulse)",
+ "priority": "P1",
+ "group": "protection",
+ "covers": [
+  {
+   "type": "scr",
+   "keys": [
+    "vdrm",
+    "dvdt_crit"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "tran",
+   "stop": 0.2,
+   "maxStep": 1e-05
+  }
+ ],
+ "reference": "expect",
+ "expect": [
+  {
+   "analysis": "tran",
+   "signal": "V(A)",
+   "at": 0.001,
+   "min": 11.8,
+   "max": 12.1,
+   "formula": "SCR off (vdrm 600 V, no gate current): V(A) = 12 V"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(A)",
+   "at": 0.2,
+   "min": 11.8,
+   "max": 12.1,
+   "formula": "still off at the end"
+  }
+ ]
+}

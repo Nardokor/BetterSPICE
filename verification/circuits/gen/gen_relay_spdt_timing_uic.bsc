@@ -1,0 +1,347 @@
+{
+ "bsc": 1,
+ "name": "gen_relay_spdt_timing_uic",
+ "category": "Verification",
+ "description": "SPDT relay, 5 V coil (70 ohm, 50 mH, 75 mH closed) driven at t = 0 by an ideal DC source with a capacitor ic = 0 across the coil: the transient starts at rest like ngspice .tran ... uic, so the all-zero point must leave the relay released (coil current 0), not operated. The datasheet operate time t_op counts from the rated-voltage step: pick at tau ln 4 after t = 0 (tau = L / R), then the armature travel t_op - tau ln 4; NO closes at t_op and NC breaks early in the travel, 0.4 of it after pick (2.594 ms) (DEVICES_EXT A1)",
+ "parts": [
+  {
+   "id": "VC",
+   "type": "vdc",
+   "pins": [
+    [
+     4,
+     4
+    ],
+    [
+     4,
+     8
+    ]
+   ],
+   "p": {
+    "v": 5
+   }
+  },
+  {
+   "id": "GND1",
+   "type": "gnd",
+   "pins": [
+    [
+     4,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "C1",
+   "type": "cap",
+   "pins": [
+    [
+     14,
+     4
+    ],
+    [
+     18,
+     4
+    ]
+   ],
+   "p": {
+    "c": 1e-07,
+    "ic": 0
+   },
+   "variant": "ideal"
+  },
+  {
+   "id": "GND2",
+   "type": "gnd",
+   "pins": [
+    [
+     20,
+     4
+    ]
+   ]
+  },
+  {
+   "id": "VS",
+   "type": "vdc",
+   "pins": [
+    [
+     28,
+     4
+    ],
+    [
+     28,
+     8
+    ]
+   ],
+   "p": {
+    "v": 5
+   }
+  },
+  {
+   "id": "GND3",
+   "type": "gnd",
+   "pins": [
+    [
+     28,
+     10
+    ]
+   ]
+  },
+  {
+   "id": "K1",
+   "type": "relay",
+   "pins": [
+    [
+     38,
+     4
+    ],
+    [
+     38,
+     10
+    ],
+    [
+     42,
+     10
+    ],
+    [
+     43,
+     4
+    ],
+    [
+     41,
+     4
+    ]
+   ],
+   "p": {
+    "vcoil": 5,
+    "rcoil": 70,
+    "ron": 0.05,
+    "t_op": 0.005,
+    "t_rel": 0.003
+   },
+   "variant": "spdt"
+  },
+  {
+   "id": "GND4",
+   "type": "gnd",
+   "pins": [
+    [
+     38,
+     12
+    ]
+   ]
+  },
+  {
+   "id": "RNO",
+   "type": "res",
+   "pins": [
+    [
+     53,
+     4
+    ],
+    [
+     57,
+     4
+    ]
+   ],
+   "p": {
+    "r": 1000
+   }
+  },
+  {
+   "id": "GND5",
+   "type": "gnd",
+   "pins": [
+    [
+     59,
+     4
+    ]
+   ]
+  },
+  {
+   "id": "RNC",
+   "type": "res",
+   "pins": [
+    [
+     67,
+     4
+    ],
+    [
+     71,
+     4
+    ]
+   ],
+   "p": {
+    "r": 1000
+   }
+  },
+  {
+   "id": "GND6",
+   "type": "gnd",
+   "pins": [
+    [
+     73,
+     4
+    ]
+   ]
+  }
+ ],
+ "wires": [
+  [
+   4,
+   4,
+   4,
+   2
+  ],
+  [
+   4,
+   8,
+   4,
+   10
+  ],
+  [
+   14,
+   4,
+   12,
+   4
+  ],
+  [
+   18,
+   4,
+   20,
+   4
+  ],
+  [
+   28,
+   4,
+   28,
+   2
+  ],
+  [
+   28,
+   8,
+   28,
+   10
+  ],
+  [
+   38,
+   4,
+   38,
+   2
+  ],
+  [
+   38,
+   10,
+   38,
+   12
+  ],
+  [
+   42,
+   10,
+   42,
+   12
+  ],
+  [
+   43,
+   4,
+   45,
+   4
+  ],
+  [
+   41,
+   4,
+   41,
+   2
+  ],
+  [
+   53,
+   4,
+   51,
+   4
+  ],
+  [
+   57,
+   4,
+   59,
+   4
+  ],
+  [
+   67,
+   4,
+   65,
+   4
+  ],
+  [
+   71,
+   4,
+   73,
+   4
+  ]
+ ],
+ "labels": [
+  {
+   "name": "COIL",
+   "at": [
+    4,
+    2
+   ]
+  },
+  {
+   "name": "COIL",
+   "at": [
+    12,
+    4
+   ]
+  },
+  {
+   "name": "VS",
+   "at": [
+    28,
+    2
+   ]
+  },
+  {
+   "name": "COIL",
+   "at": [
+    38,
+    2
+   ]
+  },
+  {
+   "name": "VS",
+   "at": [
+    42,
+    12
+   ]
+  },
+  {
+   "name": "NO",
+   "at": [
+    45,
+    4
+   ]
+  },
+  {
+   "name": "NC",
+   "at": [
+    41,
+    2
+   ]
+  },
+  {
+   "name": "NO",
+   "at": [
+    51,
+    4
+   ]
+  },
+  {
+   "name": "NC",
+   "at": [
+    65,
+    4
+   ]
+  }
+ ],
+ "probes": []
+}

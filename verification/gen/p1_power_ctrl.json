@@ -2408,5 +2408,155 @@
     "formula": "window: leaves at vth_hi"
    }
   ]
+ },
+ {
+  "id": "gen_chgctl_precharge_uic",
+  "group": "controllers",
+  "priority": "P1",
+  "reference": "expect",
+  "covers": [
+   {
+    "type": "chgctl",
+    "variant": [
+     "cccv"
+    ],
+    "keys": [
+     "ichg",
+     "vpre",
+     "precharge"
+    ]
+   }
+  ],
+  "note": "Linear CC/CV charger (100 mA, 0.1 ohm sense, PMOS pass element) with a 3.05 V cell (0.1 ohm) and a 1 nF gate capacitor with ic 5 V (the pass element starts off; every node 0 V at the uic start): the terminal settles at 3.059 V, between vpre 3.0 V and vpre + 0.1 V, so the precharge state comes from the first solved point: phase 1 (CC), the same as a DC start; the current is 0.09427 A either way",
+  "parts": [
+   {
+    "id": "V1",
+    "type": "vdc",
+    "nets": [
+     "IN",
+     "0"
+    ],
+    "p": {
+     "v": 5
+    }
+   },
+   {
+    "id": "U1",
+    "type": "chgctl",
+    "variant": "cccv",
+    "nets": [
+     "IN",
+     "BAT",
+     "0",
+     "CS",
+     "GATE"
+    ],
+    "p": {
+     "ichg": 0.1,
+     "rsense": 0.1
+    }
+   },
+   {
+    "id": "M1",
+    "type": "pmos",
+    "variant": "4pin",
+    "nets": [
+     "CS",
+     "GATE",
+     "IN",
+     "IN"
+    ],
+    "p": {
+     "vto": -1.5,
+     "kp": 5
+    }
+   },
+   {
+    "id": "RS",
+    "type": "res",
+    "nets": [
+     "CS",
+     "BAT"
+    ],
+    "p": {
+     "r": 0.1
+    }
+   },
+   {
+    "id": "RB",
+    "type": "res",
+    "nets": [
+     "BAT",
+     "CELL"
+    ],
+    "p": {
+     "r": 0.1
+    }
+   },
+   {
+    "id": "VB",
+    "type": "vdc",
+    "nets": [
+     "CELL",
+     "0"
+    ],
+    "p": {
+     "v": 3.05
+    }
+   },
+   {
+    "id": "C1",
+    "type": "cap",
+    "nets": [
+     "GATE",
+     "0"
+    ],
+    "p": {
+     "c": 1e-09,
+     "ic": 5
+    }
+   }
+  ],
+  "analyses": [
+   {
+    "type": "tran",
+    "stop": 0.001,
+    "maxStep": 2e-06
+   }
+  ],
+  "expect": [
+   {
+    "analysis": "tran",
+    "signal": "@U1[phase]",
+    "at": 0.0001,
+    "value": 1,
+    "tol": 1e-09,
+    "formula": "CC: V(BAT) 3.059 V is above vpre 3.0 V (a DC start reads 1; the all-zero uic point must not latch precharge)"
+   },
+   {
+    "analysis": "tran",
+    "signal": "@U1[phase]",
+    "at": 0.001,
+    "value": 1,
+    "tol": 1e-09,
+    "formula": "still CC"
+   },
+   {
+    "analysis": "tran",
+    "signal": "V(BAT)",
+    "at": 0.001,
+    "value": 3.0594,
+    "tol": 0.001,
+    "formula": "3.05 V cell + 0.1 ohm x 0.09427 A"
+   },
+   {
+    "analysis": "tran",
+    "signal": "@U1[i_chg]",
+    "at": 0.001,
+    "min": 0.09,
+    "max": 0.1,
+    "formula": "the smooth precharge blend's CC current, 0.09427 A, unchanged by the state"
+   }
+  ]
  }
 ]

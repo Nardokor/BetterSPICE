@@ -147,6 +147,7 @@ The modules of the one `it` test binary of the engine. `crates/bs-engine/tests/i
 | `passive_parasitics.rs` | `cap` with `esl` and `ind` with `cp` / `rp`: the real-component parasitics the live-view equivalents of vendor |
 | `power_flag_source.rs` | A power flag with a voltage (`v`) is an ideal DC source from its net to the main ground (0.6.1): the net holds the voltage, |
 | `predictor.rs` | The Newton predictor (`SimOptions::predictor`, `Engine::predictor`, agent c1, 13 November): off by default and then the |
+| `prot_uic.rs` | Stateful protection parts (`ext/prot.rs`) at a start from rest (`ic` on a capacitor: every node at 0 V, no operating point): the SCR does not fire on the all-zero point, the GDT sparks at its DC level, MOV, bridge, CRD and triac start from rest. |
 | `pwl_repeat.rs` | vpwl time offset (`td`, SPICE td=) and repeat (`r`, SPICE r=): values, breakpoints, a transient run, the |
 | `readout_signals.rs` | Physical quantities of the behavioural parts as signals (`@ID[key]`, crate::readouts): every readout is a series of |
 | `review_core.rs` | Regression tests for the engine-core review (live-edit state, analysis limits, export names). |
@@ -177,6 +178,7 @@ The modules of the one `it` test binary of the engine. `crates/bs-engine/tests/i
 | `trap_guard.rs` | The trapezoidal ringing guard (agent acc-trap, 11 November): a state whose derivative zig-zags from step to step |
 | `ui_param_keys.rs` | Item 3.7: every SPICE parameter the Inspector lists is a key the engine really reads, with the engine's defaults. |
 | `ui_readout_units.rs` | Item 3.7: the units of a part's readouts (`@ID[key]`) are the engine's own (`crates/bs-engine/src/readouts.rs`). |
+| `uic_machines.rs` | Stateful motors, mechanical parts, oscillators, converters and drivers, a transformer with a saturating core and a choke with an inductance curve at a uic start: chgctl's precharge state comes from the first solved point, and the rest start at rest, uncharged or off (xfmr_wdg, xtal and cmc also against ngspice). |
 | `unknown_keys.rs` | A mistyped part parameter key used to be ignored without a word (ENG-09: `temp` on an `ntc`, whose key is `t_amb`). |
 | `v4_bsrc.rs` | The behavioural source `bsrc` (devices/bsrc.rs): SPICE B sources and E / G VALUE expressions of vendor networks. |
 | `v4_comparator.rs` | The comparator's open-drain output and its delay against overdrive (V4, verify-approx LM393 85 %). |
