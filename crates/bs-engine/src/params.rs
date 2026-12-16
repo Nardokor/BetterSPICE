@@ -541,6 +541,9 @@ fn specs_raw(kind: &str) -> Vec<Spec> {
             ge0("rd"),
             ge0("rs"),
             ge0("rg"),
+            // series resistance per width (ohm x metre): RD = rdw / W at the part's W (mos.rs)
+            ge0("rdw"),
+            ge0("rsw"),
             // TOX = 0: not given (ngspice mos1temp.c; mos.rs)
             ge0("tox"),
             gt0("phi"),

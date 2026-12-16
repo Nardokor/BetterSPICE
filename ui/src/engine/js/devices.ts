@@ -1625,6 +1625,7 @@ class Mos extends Dev {
     this.md = {
       vto: vto ?? NaN, vtoG: vto !== undefined ? 1 : 0, kp: kp ?? NaN, kpG: kp !== undefined ? 1 : 0, lambda,
       gamma: g(['gamma']) ?? NaN, phi: g(['phi']) ?? NaN, rd: g(['rd']) ?? NaN, rs: g(['rs']) ?? NaN, rsh: g(['rsh']) ?? NaN,
+      rdw: g(['rdw']) ?? NaN, rsw: g(['rsw']) ?? NaN,
       cbd: g(['cbd']) ?? NaN, cbs: g(['cbs']) ?? NaN, is: or(['is'], 1e-14), pb: or(['pb'], 0.8), cgso: or(['cgso'], 0), cgdo: or(['cgdo'], 0), cgbo: or(['cgbo'], 0),
       cj: g(['cj']) ?? NaN, mj: or(['mj'], 0.5), cjsw: g(['cjsw']) ?? NaN, mjsw: or(['mjsw'], level === 1 ? 0.5 : 0.33), js: or(['js'], 0), tox: tox ?? NaN, ld: or(['ld'], 0),
       level, delta: or(['delta'], 0), uexp: or(['uexp'], 0), ucrit: or(['ucrit'], 1e4), vmax: or(['vmax'], 0), xj: or(['xj'], 0), neff: or(['neff'], 1), nfs: or(['nfs'], 0),
@@ -1722,12 +1723,15 @@ class Mos extends Dev {
       return [f2, f3, f4];
     };
     const [f2d, f3d, f4d] = fs(czbd, czbdsw), [f2s, f3s, f4s] = fs(czbs, czbssw);
+    // rdw/rsw are series resistances per width (ohm x metre): RD = rdw / W at the width the part runs at; an explicit
+    // rd/rs wins (mos.rs)
+    const series = (r: number, rw: number) => Number.isFinite(r) ? r : (Number.isFinite(rw) && md.w > 0 ? rw / md.w : NaN);
     const cond = (r: number, sq: number) => Number.isFinite(r) ? (r !== 0 ? m / r : 0) : (Number.isFinite(md.rsh) && md.rsh !== 0 && sq !== 0 ? m / (md.rsh * sq) : 0);
     const leff = lvl === 3 ? md.l - 2 * md.ld + md.xl : md.l - 2 * md.ld, weff = lvl === 3 ? md.w - 2 * md.wd + md.xw : md.w;
     const dsat = dens ? tsatd * m * md.ad : m * tsat, ssat = dens ? tsatd * m * md.as : m * tsat;
     return {
       vt, tphi, tvbi, tvto, tbulkpot, tdepcap, gamma, dsat, ssat, vcrit_d, vcrit_s, czbd, czbdsw, czbs, czbssw, f2d, f3d, f4d, f2s, f3s, f4s,
-      gdr: cond(md.rd, md.nrd), gsr: cond(md.rs, md.nrs), beta: tkp * m * weff / leff, oxcap: cox * leff * m * weff,
+      gdr: cond(series(md.rd, md.rdw), md.nrd), gsr: cond(series(md.rs, md.rsw), md.nrs), beta: tkp * m * weff / leff, oxcap: cox * leff * m * weff,
       leff, weff, cox, tuo, xd, alpha, coeffDep, narrow3,
       cgs_ov: md.cgso * m * weff, cgd_ov: md.cgdo * m * weff, cgb_ov: md.cgbo * m * leff,
     };

@@ -498,9 +498,14 @@ fn quantity_at(low: &str, from: usize) -> Option<(f64, usize)> {
     while i < b.len() && (b[i] == b' ' || b[i] == b'\t') {
         i += 1;
     }
-    let start = i;
+    let mut start = i;
     if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
         i += 1;
+    }
+    // a vendor note sometimes spells a leading zero as the letter O (`NRS=O.54` in a CD4007 header)
+    if i + 1 < b.len() && b[i] == b'o' && b[i + 1] == b'.' {
+        i += 1;
+        start = i;
     }
     let mut digits = false;
     while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
@@ -1509,7 +1514,20 @@ fn mos_error(params: &BTreeMap<String, f64>, meas: &MosSize, vdmos: bool) -> Opt
     let tr_x: Vec<f64> = meas.curves[0].pts.iter().map(|q| q.0).collect();
     let tr_y: Vec<f64> = eng[0].clone();
     let imax = tr_y.iter().fold(0.0_f64, |m, v| m.max(*v));
-    let vth_model = if imax > 0.0 { x_at_level(&tr_x.iter().copied().zip(tr_y.iter().copied()).collect::<Vec<_>>(), 1e-3 * imax).unwrap_or(0.0) } else { 0.0 };
+    let mut vth_model = if imax > 0.0 { x_at_level(&tr_x.iter().copied().zip(tr_y.iter().copied()).collect::<Vec<_>>(), 1e-3 * imax).unwrap_or(0.0) } else { 0.0 };
+    if imax > 0.0 && tr_y.first().is_some_and(|y| *y > 1e-2 * imax) {
+        // a depletion-mode set conducts at Vgs = 0: the same negative-gate sweep as the vendor bench gives its
+        // turn-off crossing (the 0.1 %-of-maximum level of the transfer maximum)
+        let off: Vec<(f64, f64)> = tr_x.iter().rev().map(|x| (-*x, 0.0)).collect();
+        if off.len() >= 2 {
+            let c = Curve { fixed: 0.1, transfer: true, pts: off, weight: 1.5 };
+            if let Ok(y) = engine_mos_curve(params, &c, vdmos) {
+                if let Some(v) = x_at_level(&c.pts.iter().map(|q| q.0).zip(y).collect::<Vec<_>>(), 1e-3 * imax) {
+                    vth_model = v;
+                }
+            }
+        }
+    }
     let ion_model = eng.last().and_then(|c| c.last().copied()).unwrap_or(0.0);
     Some(SizeErr { l: meas.l, w: meas.w, rms, worst, rds_err, rds_model, rds_vendor: meas.rds_vendor, vth_model, ion_model })
 }
@@ -1791,6 +1809,7 @@ fn record_sentence(record: &BTreeMap<String, f64>, order: &[&str]) -> String {
             "kappa" | "mtriode" | "lambda" => "",
             "vmax" => "m/s",
             "rd" | "rs" => "Ω",
+            "rdw" | "rsw" => "Ω m",
             _ => "",
         };
         let txt = match *k {
@@ -1913,7 +1932,7 @@ fn size_json(e: &SizeErr, meas: Option<&MosSize>) -> Value {
 
 /// The record sentence shared by every MOS fit: the fitted parameters, geometry, bench errors and verdict.
 fn mos_detail(target: &str, mtype: &str, card_is_vdmos: bool, record: &BTreeMap<String, f64>, geom: Option<&Geom>, set: Option<&L3Set>, per: &[SizeErr], meas: &[MosSize], benches: &[String], verdict: &str, extra_notes: &str) -> String {
-    let mut s = format!("{target} fitted to the vendor {} card ({mtype}): {}", if card_is_vdmos { "VDMOS" } else { "MOS" }, record_sentence(record, &["vto", "kp", "theta", "nsub", "kappa", "vmax", "rd", "rs", "mtriode", "lambda"]));
+    let mut s = format!("{target} fitted to the vendor {} card ({mtype}): {}", if card_is_vdmos { "VDMOS" } else { "MOS" }, record_sentence(record, &["vto", "kp", "theta", "nsub", "kappa", "vmax", "rdw", "rsw", "rd", "rs", "mtriode", "lambda"]));
     if let (Some(g), Some(set)) = (geom, set) {
         s.push_str(&format!("; geometry {}", g.describe()));
         s.push_str(&format!(", w {} m, l {} m", si(set.w), si(set.l)));
@@ -1922,7 +1941,7 @@ fn mos_detail(target: &str, mtype: &str, card_is_vdmos: bool, record: &BTreeMap<
             s.push_str(&format!(", {}", ex.join(", ")));
         }
         if per.len() > 1 {
-            s.push_str("; RD/RS scale with 1/W");
+            s.push_str("; RD/RS scale with 1/W (stored as RDW/RSW = ohms x reference W)");
         }
     }
     s.push_str(". Bench: ");
@@ -1951,6 +1970,8 @@ struct MosOut {
     err: SizeErr,
     geom: Option<Geom>,
     set: Option<L3Set>,
+    /// the vendor size `(w, l)` when the fit has no level-3 set (a discrete card fitted onto the VDMOS target)
+    size_geom: Option<(f64, f64)>,
     extra_notes: String,
     gate: Value,
 }
@@ -1978,6 +1999,8 @@ fn mos_equiv(job: &EquivJob, pch: bool, out: MosOut, per: &[SizeErr], meas: &[Mo
         HowText::new(format!("Fitted to the vendor model card at L {}, W {} over six sizes{}", len_unit(l), len_unit(w), limits))
     } else if let Some(s) = out.set.as_ref() {
         HowText::new(format!("Fitted to the vendor model card at W {}, L {}{}", len_unit(s.w), len_unit(s.l), limits))
+    } else if let Some((w, l)) = out.size_geom {
+        HowText::new(format!("Fitted to the vendor model card at W {}, L {}{}", len_unit(w), len_unit(l), limits))
     } else {
         HowText::new(format!("Fitted to the vendor model card{}", limits))
     };
@@ -2095,7 +2118,7 @@ fn fit_vdmos(job: &EquivJob, card: &Card, geom: &Geom, rig: &mut PinRig, model: 
     }
     let flags = gate_flags(Some(meas.rds_vendor), meas.ion);
     let gate = gate_json(Some(meas.rds_vendor), meas.ion, Some(meas.vth), &flags, small);
-    let out = MosOut { record, target_vdmos: true, err: e, geom: None, set: None, extra_notes: String::new(), gate };
+    let out = MosOut { record, target_vdmos: true, err: e, geom: None, set: None, size_geom: None, extra_notes: String::new(), gate };
     let benches = vec![meas.bench.clone()];
     let per = vec![out.err.clone()];
     Ok(Some(mos_equiv(job, pch, out, &per, &[meas], &benches, true, &card.mtype, why)))
@@ -2183,8 +2206,11 @@ fn fit_mos(job: &EquivJob, card: &Card, geom: &Geom, rig: &mut PinRig, raw: &Raw
         if r.vmax > 1.0 {
             record.insert("vmax".into(), r.vmax);
         }
-        record.insert("rd".into(), r.rd);
-        record.insert("rs".into(), r.rs);
+        // the series resistances of a process card are stored per width (ohm x metre) at the reference width: the live
+        // engine computes RD = rdw / W at the width the part runs at, so a W changed after placement follows 1/W; an
+        // explicit rd/rs on the part wins. A discrete card (one size) keeps the absolute rd/rs.
+        record.insert("rdw".into(), r.rd * set.w);
+        record.insert("rsw".into(), r.rs * set.w);
         record.insert("phi".into(), 0.7);
         record.insert("gamma".into(), 0.0);
         record.insert("ld".into(), sig(set.ld));
@@ -2195,7 +2221,7 @@ fn fit_mos(job: &EquivJob, card: &Card, geom: &Geom, rig: &mut PinRig, raw: &Raw
         }
         record.insert("w".into(), sig(set.w));
         record.insert("l".into(), sig(set.l));
-        let out = MosOut { record, target_vdmos: false, err: per[0].clone(), geom: Some(geom.clone()), set: Some(set), extra_notes: format!("; sizes L = {}, {} and {} with W = 10 L and 100 L; LMIN = {} ({}), LMAX = {}", si(geom.lmin.unwrap_or(0.0)), si(2.0 * geom.lmin.unwrap_or(0.0)), si(geom.sizes()[4].1), si(geom.lmin.unwrap_or(0.0)), geom.lmin_src, si(geom.lmax.unwrap_or(0.0))), gate: json!({ "applies": false }) };
+        let out = MosOut { record, target_vdmos: false, err: per[0].clone(), geom: Some(geom.clone()), set: Some(set), size_geom: None, extra_notes: format!("; sizes L = {}, {} and {} with W = 10 L and 100 L; LMIN = {} ({}), LMAX = {}", si(geom.lmin.unwrap_or(0.0)), si(2.0 * geom.lmin.unwrap_or(0.0)), si(geom.sizes()[4].1), si(geom.lmin.unwrap_or(0.0)), geom.lmin_src, si(geom.lmax.unwrap_or(0.0))), gate: json!({ "applies": false }) };
         return Ok(Some(mos_equiv(job, pch, out, &per, &meas, &benches, false, &card.mtype, why)));
     }
     // 2b. discrete card: measure at its size and fit level 3 at that size
@@ -2255,7 +2281,7 @@ fn fit_mos(job: &EquivJob, card: &Card, geom: &Geom, rig: &mut PinRig, raw: &Raw
         // record carries them so the live part runs the same device
         let flags = gate_flags(Some(meas.rds_vendor), meas.ion);
         let gate = gate_json(Some(meas.rds_vendor), meas.ion, Some(meas.vth), &flags, small);
-        let o = MosOut { record, target_vdmos: false, err: per[0].clone(), geom: Some(geom.clone()), set: Some(set), extra_notes: format!("; size {} ({})", size.label(), size.source), gate };
+        let o = MosOut { record, target_vdmos: false, err: per[0].clone(), geom: Some(geom.clone()), set: Some(set), size_geom: None, extra_notes: format!("; size {} ({})", size.label(), size.source), gate };
         if ratio_l3 <= 1.0 {
             chosen = Some(o);
         } else {
@@ -2291,7 +2317,7 @@ fn fit_mos(job: &EquivJob, card: &Card, geom: &Geom, rig: &mut PinRig, raw: &Raw
             let flags = gate_flags(Some(meas.rds_vendor), meas.ion);
             let gate = gate_json(Some(meas.rds_vendor), meas.ion, Some(meas.vth), &flags, small);
             let ratio_v = (e.rms / MAX_MOS_RMS).max(e.rds_err / MAX_RDS_ERR);
-            let o = MosOut { record, target_vdmos: true, err: e, geom: None, set: None, extra_notes: format!("; size {} ({})", size.label(), size.source), gate };
+            let o = MosOut { record, target_vdmos: true, err: e, geom: None, set: None, size_geom: Some((size.w, size.l)), extra_notes: format!("; size {} ({})", size.label(), size.source), gate };
             if ratio_v < ratio_l3 + 1e-12 && ratio_l3 > 1.0 {
                 chosen = Some(o);
             } else {
@@ -2651,7 +2677,7 @@ fn fit_bjt(job: &EquivJob, card: &Card, rig: &mut PinRig, model: &str, pnp: bool
     rec.insert("params".into(), json!(record));
     rec.insert("note".into(), json!(how));
     rec.insert("detail".into(), json!(long));
-    rec.insert("fit_err".into(), json!({ "hfe_1m": sig(per_key["hfe_1m"]), "vbe_1m": sig(per_key["vbe_1m"]), "ic_ib100u_5v": sig(per_key["ic_ib100u_5v"]), "worst": sig(worst) }));
+    rec.insert("fit_err".into(), json!({ "hfe_1m": sig(per_key["hfe_1m"]), "vbe_1m": sig(per_key["vbe_1m"]), "ic_ib100u_5v": sig(per_key["ic_ib100u_5v"]), "worst": sig(ratio) }));
     rec.insert("limit".into(), json!(1.0));
     rec.insert("over_limit".into(), json!(!within));
     rec.insert("gate".into(), gate);
@@ -2681,6 +2707,15 @@ fn fit_bjt(job: &EquivJob, card: &Card, rig: &mut PinRig, model: &str, pnp: bool
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_vendor_note_may_spell_a_leading_zero_as_the_letter_o() {
+        let a = scan_assignments("*Note: Properties L=10u W=360u AD=18000p AS=18000p PD=820u PS=820u NRS=O.54 NRD=0.54", &["w", "l", "ad", "as", "pd", "ps", "m", "nrd", "nrs"]);
+        let get = |k: &str| a.iter().find(|(x, _)| x == k).map(|(_, v)| *v);
+        assert!((get("nrs").unwrap() - 0.54).abs() < 1e-12, "the letter O is a leading zero: {a:?}");
+        assert!((get("nrd").unwrap() - 0.54).abs() < 1e-12, "{a:?}");
+        assert!((get("w").unwrap() - 360e-6).abs() < 1e-12, "{a:?}");
+    }
 
     #[test]
     fn model_cards_join_continuations_across_comments_and_blanks() {

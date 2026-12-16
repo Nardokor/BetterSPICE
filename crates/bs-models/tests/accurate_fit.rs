@@ -111,6 +111,8 @@ fn assert_fit<'a>(o: &'a EquivOut, kind: &str, what: &str) -> &'a serde_json::Va
     assert_eq!(rec["type"].as_str(), Some(kind), "{}: {}", o.mpn, rec);
     assert_eq!(rec["class"].as_str(), Some("approx"), "{}: {}", o.mpn, rec);
     assert!(rec["params"].is_object(), "{}: no parameters: {}", o.mpn, rec);
+    // the recorded worst error is the fraction of the limit, the same scale as `err` (MOS and BJT alike)
+    assert!((rec["fit_err"]["worst"].as_f64().unwrap_or(f64::NAN) - o.err).abs() <= 1e-4, "{}: fit_err.worst {} must equal err {} (fraction of the limit)", o.mpn, rec["fit_err"]["worst"], o.err);
     assert_eq!(rec["note"].as_str(), Some(o.how.as_str()), "{}: note must be the short how", o.mpn);
     let detail = rec["detail"].as_str().unwrap_or_else(|| panic!("{}: no detail", o.mpn));
     assert!(detail.len() > 60, "{}: detail too short: {detail}", o.mpn);
@@ -160,6 +162,29 @@ fn discrete_cards_are_measured_at_their_size() {
     let rds = rec["gate"]["rds_on"].as_f64().unwrap();
     assert!((0.05..=0.6).contains(&rds), "2SK1058 Rds(on) is about 0.24 Ohm, got {rds}: {}", o.how);
     assert_eq!(rec["gate"]["fix"].as_bool(), Some(false), "{}", rec["gate"]);
+    // its depletion threshold is measured on the model side the same way as on the vendor card (the negative-gate
+    // sweep), not left at 0 V
+    let vth_v = rec["headline"]["vth_vendor"].as_f64().unwrap();
+    let vth_m = rec["headline"]["vth_model"].as_f64().unwrap();
+    assert!(vth_v < 0.0 && vth_m < 0.0, "2SK1058 depletion threshold: vendor {vth_v} V, model {vth_m} V: {}", o.how);
+    assert!((vth_m - vth_v).abs() < 0.2, "2SK1058 model threshold {vth_m} V should be near the vendor {vth_v} V: {}", o.how);
+
+    // 2SK1854: a level-3 card at W=4.4 m L=2 um whose level-3 fit misses; fitted onto the VDMOS target at the vendor
+    // size, and the short text names that size as for every discrete card
+    let (o, why) = fit(&cat, "nmos", "2SK1854");
+    let o = o.unwrap_or_else(|| panic!("2SK1854: no fit ({why:?})"));
+    let rec = assert_fit(&o, "nmos", "W 4.40 m, L 2.00 um");
+    assert_eq!(rec["variant"].as_str(), Some("vdmos"), "{}", o.how);
+    assert!((rec["sizes"][0]["w"].as_f64().unwrap() - 4.4).abs() < 1e-12 && (rec["sizes"][0]["l"].as_f64().unwrap() - 2e-6).abs() < 1e-12, "{}", rec["sizes"]);
+
+    // RIT4007P7: a level-7 card at the header size; the vendor note spells NRS with a letter O (`NRS=O.54`), read as
+    // 0.54 like the NRD beside it
+    let (o, why) = fit(&cat, "pmos", "RIT4007P7");
+    let o = o.unwrap_or_else(|| panic!("RIT4007P7: no fit ({why:?})"));
+    let rec = assert_fit(&o, "pmos", "W 360 um, L 10.0 um");
+    assert_eq!(rec["params"]["nrd"].as_f64(), Some(0.54), "{}", rec["params"]);
+    assert_eq!(rec["params"]["nrs"].as_f64(), Some(0.54), "{}", rec["params"]);
+    assert!((rec["params"]["ad"].as_f64().unwrap() - 18000e-12).abs() < 1e-15, "{}", rec["params"]);
 
     // FDV301N_AB: a VDMOS card (a whole vertical device, no size): fitted onto the engine VDMOS
     let (o, why) = fit(&cat, "nmos", "FDV301N_AB");
@@ -227,6 +252,47 @@ fn process_cards_follow_the_user_size_over_six_sizes() {
     assert!(hl["rds_on_vendor"].as_f64().unwrap() > 100.0 && hl["ion_vendor"].as_f64().unwrap() > 0.0, "{hl}");
     assert!(hl["vth_vendor"].as_f64().unwrap() > 0.0 && hl["vth_vendor"].as_f64().unwrap() < 1.0, "BSIM3 180 nm Vth: {hl}");
 
+    // The series resistances of a six-size record are stored per width (ohm x metre) at the reference width: the live
+    // engine computes RD = RDW / W at the width the part runs at, so a W changed on an ALREADY PLACED part follows
+    // 1/W (placement never rewrites RD/RS; an explicit rd/rs still wins).
+    for k in ["rd", "rs"] {
+        assert!(rec["params"].get(k).is_none(), "a six-size record stores RDW/RSW, not {k}: {}", rec["params"]);
+    }
+    let (rdw, rsw) = (rec["params"]["rdw"].as_f64().unwrap(), rec["params"]["rsw"].as_f64().unwrap());
+    let wref = rec["params"]["w"].as_f64().unwrap();
+    let lref = rec["params"]["l"].as_f64().unwrap();
+    assert!((rdw / wref - 111.4).abs() < 0.5, "RDW/W at the reference width: {}", rdw / wref);
+    assert!((rsw / wref - 0.3838).abs() < 0.01, "RSW/W at the reference width: {}", rsw / wref);
+    let (vgs, vds) = (2.4_f64, 0.1_f64);
+    let c = bs_engine::load(&mos_circuit(&rec["params"], wref, lref, vgs, vds)).unwrap_or_else(|d| panic!("{d:#?}"));
+    let opts = bs_engine::analysis::SimOptions { rescue: false, ..Default::default() };
+    let mut l = bs_engine::Live::new_with(&c, &opts).unwrap_or_else(|d| panic!("{d:#?}"));
+    let rds_ref = rds_of(&l, vds);
+    assert!((rds_ref - 354.9).abs() < 2.0, "the reference size is unchanged: Rds {rds_ref} Ohm (354.9 with the fitted rd/rs)");
+    // W and L changed on the already placed part (Inspector / set_param): RD/RS follow 1/W
+    l.set_param("M1", "w", 18e-6).unwrap_or_else(|d| panic!("{d:?}"));
+    l.set_param("M1", "l", 0.36e-6).unwrap_or_else(|d| panic!("{d:?}"));
+    l.reset().unwrap_or_else(|d| panic!("{d:#?}"));
+    let rds_10x = rds_of(&l, vds);
+    assert!((rds_10x - 74.94).abs() < 1.5, "10x W on the placed part: Rds {rds_10x} Ohm, expected 74.94 (172.6 with RD/RS as constants)");
+    assert!(((rds_10x / 83.17) - 1.0).abs() <= 0.35, "Rds at W=18u L=0.36u must be within the 35 % limit of the vendor's 83.17 Ohm: {rds_10x}");
+    // an explicit rd/rs on the part wins over RDW/RSW: the same 10x part with the reference ohms as constants gives
+    // the old 172.6 Ohm
+    let mut pconst = rec["params"].clone();
+    pconst["rd"] = serde_json::json!(111.4);
+    pconst["rs"] = serde_json::json!(0.3838);
+    let cc = bs_engine::load(&mos_circuit(&pconst, 18e-6, 0.36e-6, vgs, vds)).unwrap_or_else(|d| panic!("{d:#?}"));
+    let lc = bs_engine::Live::new_with(&cc, &opts).unwrap_or_else(|d| panic!("{d:#?}"));
+    let rds_const = rds_of(&lc, vds);
+    assert!((rds_const - 172.6).abs() < 3.0, "an explicit rd/rs wins: Rds {rds_const} Ohm (the old 172.6)");
+    // the export writes the computed ohms at each part's width: 111.4 at the reference, 11.14 at 18 um
+    let cref = bs_engine::load(&mos_circuit(&rec["params"], wref, lref, vgs, vds)).unwrap();
+    let c10 = bs_engine::load(&mos_circuit(&rec["params"], 18e-6, 0.36e-6, vgs, vds)).unwrap();
+    let (sref, s10) = (bs_engine::export::to_spice(&cref), bs_engine::export::to_spice(&c10));
+    assert!((exported_rd(&sref) - 111.4).abs() < 0.5, "reference export RD: {}", exported_rd(&sref));
+    assert!((exported_rd(&s10) - 11.14).abs() < 0.1, "18 um export RD: {}", exported_rd(&s10));
+    assert!(!s10.contains("RDW") && !s10.contains("RSW"), "the export writes ohms, not the per-width keys: {s10}");
+
     // N.1: a BSIM3 card of the 035.L library; its card uses `.param`s of the corner section above it (TT) and
     // LMIN/LMAX = 1.2 um / 20 um
     let (o, why) = fit(&cat, "nmos", "N.1");
@@ -245,6 +311,32 @@ fn process_cards_follow_the_user_size_over_six_sizes() {
     assert!(o.err <= 1.0 && !o.over_limit, "{}", o.how);
     assert!(rec["detail"].as_str().unwrap().contains("LMIN = 1.20e-6 (card)"), "{}", rec["detail"]);
     assert!(rec["detail"].as_str().unwrap().contains("RD/RS scale with 1/W"), "{}", rec["detail"]);
+}
+
+/// A three-terminal NMOS circuit at a bias: `VD` from d to 0 at `vds`, `VG` from g to 0 at `vgs`, the part's `w`/`l`
+/// set in its parameters.
+fn mos_circuit(p: &serde_json::Value, w: f64, l: f64, vgs: f64, vds: f64) -> String {
+    let mut pp = p.clone();
+    pp["w"] = serde_json::json!(w);
+    pp["l"] = serde_json::json!(l);
+    format!(
+        r#"{{"bsc":1,"name":"t","parts":[{{"id":"VD","type":"vdc","pins":[[2,0],[4,0]],"p":{{"v":{vds}}}}},{{"id":"VG","type":"vdc","pins":[[6,0],[8,0]],"p":{{"v":{vgs}}}}},{{"id":"M1","type":"nmos","pins":[[10,0],[12,0],[14,0]],"p":{pp}}},{{"id":"G1","type":"gnd","pins":[[14,0]]}}],"wires":[],"labels":[{{"name":"d","at":[2,0]}},{{"name":"d","at":[10,0]}},{{"name":"g","at":[6,0]}},{{"name":"g","at":[12,0]}},{{"name":"0","at":[4,0]}},{{"name":"0","at":[8,0]}},{{"name":"0","at":[14,0]}}]}}"#
+    )
+}
+
+/// Rds = Vds / Id of part M1 in a `mos_circuit` operating point (pin current into the drain).
+fn rds_of(l: &bs_engine::Live, vds: f64) -> f64 {
+    let c = l.circuit();
+    let pi = c.part_index("M1").unwrap_or_else(|| panic!("M1 in the circuit"));
+    vds / l.frame().pin_i[pi][0]
+}
+
+/// The RD value an exported `.model` card carries (the computed ohms).
+fn exported_rd(text: &str) -> f64 {
+    let i = text.find("RD=").unwrap_or_else(|| panic!("no RD= in the exported netlist: {text}"));
+    let rest = &text[i + 3..];
+    let end = rest.find(|c: char| c == ' ' || c == ')' || c == '\n').unwrap_or(rest.len());
+    rest[..end].parse::<f64>().unwrap_or_else(|e| panic!("RD value {:?}: {e}", &rest[..end]))
 }
 
 #[test]

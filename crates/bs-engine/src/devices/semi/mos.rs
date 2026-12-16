@@ -4,7 +4,8 @@
 //! devsup.c; BSD-3, Copyright 1990 Regents of the University of California,
 //! T. Quarles, A. Vladimirescu, S. Liu, K. Kundert).
 //!
-//! Common to all levels: RD/RS or RSH·NRD/NRS (internal drain'/source'),
+//! Common to all levels: RD/RS or RSH·NRD/NRS (internal drain'/source'), or the per-width RDW/RSW (RD = RDW / W at
+//! the part's W, so a W changed after placement follows 1/W; an explicit RD/RS wins),
 //! IS/JS·AD/AS bulk junctions, CBD/CBS or CJ·AD/AS + CJSW·PD/PS depletion
 //! charge with MJ/MJSW/PB/FC, Meyer gate capacitances with CGSO/CGDO/CGBO
 //! overlaps (charges integrated the way ngspice does: half of the Meyer
@@ -43,6 +44,9 @@ pub struct MosModel {
     pub rd: Option<f64>,
     pub rs: Option<f64>,
     pub rsh: Option<f64>,
+    /// series resistance per width (ohm x metre): RD = rdw / W at the width the part runs at; an explicit rd/rs wins
+    pub rdw: Option<f64>,
+    pub rsw: Option<f64>,
     pub cbd: Option<f64>,
     pub cbs: Option<f64>,
     pub is: f64,
@@ -144,6 +148,8 @@ impl MosModel {
             rd: r.get(&["rd"]),
             rs: r.get(&["rs"]),
             rsh: r.get(&["rsh"]),
+            rdw: r.get(&["rdw"]),
+            rsw: r.get(&["rsw"]),
             cbd: r.get(&["cbd"]),
             cbs: r.get(&["cbs"]),
             is: r.or(&["is"], 1e-14),
@@ -203,9 +209,12 @@ impl MosModel {
         }
     }
 
-    /// ngspice `.model` parameters.
+    /// ngspice `.model` parameters. `rdw`/`rsw` are written as the absolute ohms this part runs at its own width
+    /// (RD = rdw / W, as the load computes them); an explicit rd/rs wins.
     pub fn spice_params(&self) -> String {
         let f = crate::export::num;
+        let rd = self.rd.or_else(|| self.rdw.filter(|_| self.w > 0.0).map(|rw| rw / self.w));
+        let rs = self.rs.or_else(|| self.rsw.filter(|_| self.w > 0.0).map(|rw| rw / self.w));
         let mut s = format!("LEVEL={}", self.level);
         let mut add = |k: &str, v: f64| s.push_str(&format!(" {k}={}", f(v)));
         for (k, v) in [
@@ -213,8 +222,8 @@ impl MosModel {
             ("KP", self.kp),
             ("GAMMA", self.gamma),
             ("PHI", self.phi),
-            ("RD", self.rd),
-            ("RS", self.rs),
+            ("RD", rd),
+            ("RS", rs),
             ("RSH", self.rsh),
             ("CBD", self.cbd),
             ("CBS", self.cbs),
@@ -443,8 +452,11 @@ impl MosModel {
                 },
             }
         };
-        let gdr = cond(self.rd, self.nrd);
-        let gsr = cond(self.rs, self.nrs);
+        // `rdw`/`rsw` are series resistances per width (ohm x metre): RD = rdw / W at the width the part runs at, so a
+        // W changed after placement follows 1/W; an explicit rd/rs wins
+        let series = |r: Option<f64>, rw: Option<f64>| r.or_else(|| rw.filter(|_| self.w > 0.0).map(|rw| rw / self.w));
+        let gdr = cond(series(self.rd, self.rdw), self.nrd);
+        let gsr = cond(series(self.rs, self.rsw), self.nrs);
 
         let (leff, weff) = if lvl == 3 { (self.l - 2.0 * self.ld + self.xl, self.w - 2.0 * self.wd + self.xw) } else { (self.l - 2.0 * self.ld, self.w) };
         let (dsat, ssat) = if !use_dens || self.ad == 0.0 || self.as_ == 0.0 { (m * tsat, m * tsat) } else { (tsatd * m * self.ad, tsatd * m * self.as_) };
