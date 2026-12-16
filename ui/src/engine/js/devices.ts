@@ -3696,6 +3696,163 @@ class XfmrMulti extends Dev {
   restore(s: any) { if (Array.isArray(s) && s.length === this.fx.length) s.forEach((x: number[], k: number) => { [this.fx[k].q, this.fx[k].v] = x; }); }
 }
 
+/* ------------------------------------------------------------ coupled inductors with a full inductance matrix (ind_matrix.rs) */
+/** ind_matrix.rs R_MIN: the smallest series resistance of a winding (ohm); a nano-ohm keeps a shorted winding well posed
+ *  at DC */
+export const IND_MATRIX_R_MIN = 1e-9;
+/** ind_matrix.rs MAX_WINDINGS: a 256 x 256 matrix is already 65 536 numbers in one record */
+export const IND_MATRIX_MAX_WINDINGS = 256;
+/** The Rust `number()` / `parse_value()` reading of a matrix entry, r or n: a number, or SPICE-style text ("10m", "6mH",
+ *  "2.2e-3"), with the text forms of inf / nan that Rust's f64 parse takes. Undefined where Rust has None. */
+function indMatrixNumber(v: any): number | undefined {
+  if (typeof v === 'number') return v;
+  if (typeof v === 'string' && v.trim() !== '') {
+    const s = v.trim();
+    // a plain number in full, overflow included ("1e999" is inf in Rust's parse); engineValue would turn it into NaN
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s)) return Number(s);
+    if (/^[+-]?(?:inf|infinity)$/i.test(s)) return s[0] === '-' ? -Infinity : Infinity;
+    if (/^[+-]?nan$/i.test(s)) return NaN;
+    const x = engineValue(v);
+    return Number.isNaN(x) ? undefined : x;
+  }
+  return undefined;
+}
+/** ind_matrix.rs Model::from_part: the inductance matrix `l` (n rows of n numbers, H; finite, symmetric, positive
+ *  diagonal, each off-diagonal within the geometric mean of its two self inductances), the optional winding count `n`
+ *  (default: the rows of l) and the per-winding series resistance `r` (ohm, default R_MIN). Error text as the Rust
+ *  parser has it. */
+export function indMatrixModel(sp: Record<string, any>): { err?: string; m?: { n: number; l: number[]; r: number } } {
+  const v = sp.l;
+  if (v === undefined || v === null) return { err: 'the inductance matrix l is missing' };
+  if (!Array.isArray(v)) return { err: 'l must be a list of rows of numbers' };
+  const rows: any[][] = [];
+  for (const r of v) { if (!Array.isArray(r)) return { err: 'l must be a list of rows of numbers' }; rows.push(r); }
+  const n = rows.length;
+  if (n === 0) return { err: 'l is empty' };
+  if (n > IND_MATRIX_MAX_WINDINGS) return { err: `l has ${n} windings; at most ${IND_MATRIX_MAX_WINDINGS} are supported` };
+  for (let i = 0; i < n; i++) if (rows[i].length !== n) return { err: `row ${i + 1} of l has ${rows[i].length} values for ${n} windings` };
+  const l: number[] = new Array(n * n).fill(0);
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      const x = indMatrixNumber(rows[i][j]);
+      if (x === undefined) return { err: `l[${i + 1},${j + 1}] is not a number` };
+      if (!Number.isFinite(x)) return { err: `l[${i + 1},${j + 1}] is not finite` };
+      l[i * n + j] = x;
+    }
+  }
+  if (sp.n !== undefined && sp.n !== null) {
+    const k = indMatrixNumber(sp.n);
+    if (k === undefined) return { err: 'n is not a number' };
+    if (Math.abs(k - n) > 1e-9) return { err: `n = ${k} but l has ${n} rows` };
+  }
+  for (let i = 0; i < n; i++) {
+    if (!(l[i * n + i] > 0)) return { err: `l[${i + 1},${i + 1}] = ${l[i * n + i]} must be above 0` };
+    for (let j = i + 1; j < n; j++) {
+      const a = l[i * n + j], b = l[j * n + i];
+      if (Math.abs(a - b) > 1e-9 * (Math.abs(a) + Math.abs(b)) + 1e-18) return { err: `l is not symmetric: l[${i + 1},${j + 1}] = ${a} but l[${j + 1},${i + 1}] = ${b}` };
+      // an off-diagonal entry cannot exceed the geometric mean of its two self inductances
+      if (Math.abs(a) > Math.sqrt(l[i * n + i] * l[j * n + j]) * (1 + 1e-9)) return { err: `l[${i + 1},${j + 1}] = ${a} is larger than sqrt(l[${i + 1},${i + 1}] l[${j + 1},${j + 1}])` };
+    }
+  }
+  let r = IND_MATRIX_R_MIN;
+  if (sp.r !== undefined && sp.r !== null) {
+    const x = indMatrixNumber(sp.r);
+    if (x === undefined || !Number.isFinite(x) || x < 0) return { err: 'r must be a number of 0 or more' };
+    r = Math.max(x, IND_MATRIX_R_MIN);
+  }
+  return { m: { n, l, r } };
+}
+/** ind_matrix.rs cholesky: the Cholesky test of an n x n symmetric matrix given row-major, `[smallest pivot, true]`
+ *  when every pivot is above zero (a physical coupled-inductor matrix), `[the pivot, false]` at the first that is not.
+ *  The engine runs an indefinite matrix as ngspice does; the catalogue uses this check before it builds a record. */
+export function cholesky(m: number[], n: number): [number, boolean] {
+  const a = m.slice();
+  let minPivot = Infinity;
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j <= i; j++) {
+      let s = a[i * n + j];
+      for (let t = 0; t < j; t++) s -= a[i * n + t] * a[j * n + t];
+      if (i === j) {
+        if (!(s > 0) || !Number.isFinite(s)) return [s, false];
+        if (s < minPivot) minPivot = s;
+        a[i * n + i] = Math.sqrt(s);
+      } else a[i * n + j] = s / a[j * n + j];
+    }
+  }
+  return [minPivot, true];
+}
+/** ind_matrix.rs matrix_is_positive_definite: all Cholesky pivots above zero. */
+export function matrixIsPositiveDefinite(m: number[], n: number): boolean { return cholesky(m, n)[1]; }
+/** ind_matrix.rs IndMatrix: v(a_k) - v(b_k) = r i_k + d/dt sum_j L_kj i_j, k = 0 .. n-1. Pins: winding k is pins 2k (a,
+ *  current in) and 2k+1 (b). The flux linkage of winding k is one integration state, q_k = sum_j L_kj i_j, so no matrix is
+ *  inverted anywhere: DC, transient and the small-signal analyses all use the matrix as given (the JS engine has DC and
+ *  transient; AC is not an analysis of this engine for any part). Each winding carries at least R_MIN in series. */
+class IndMatrix extends Dev {
+  spec: ParamSpec = {};
+  m: { n: number; l: number[]; r: number } | null = null;
+  fx: JFlux[] = [];
+  setup() {
+    // Rust Device::update returns Ok(false) on a matrix it cannot take and the live engine keeps the part as it was: an
+    // edit that does not parse leaves the running model in place (m stays what it was; null on the first load)
+    const prev = this.m;
+    const r = indMatrixModel(this.part.p ?? {});
+    if (r.err !== undefined) {
+      this.m = prev; this.loadDiags = [{ code: 'E_PARAM', message: `${this.id} (ind_matrix): ${r.err}.`, fix: `Fix the inductance matrix of ${this.id}: l is a list of n rows of n numbers (H), symmetric, positive diagonal.` }];
+      return;
+    }
+    const m = r.m!;
+    if (m.n * 2 !== this.n.length) {
+      this.m = prev; this.loadDiags = [{ code: 'E_MODEL', message: `${this.id} has ${this.n.length} pins, but its inductance matrix needs ${2 * m.n}.`, fix: `Change the windings of ${this.id} back, or re-place it from the library.` }];
+      return;
+    }
+    this.loadDiags = [];
+    const same = prev !== null && prev.n === m.n;
+    this.m = m;
+    this.nBranch = m.n;
+    if (!same || this.fx.length !== m.n) this.fx = Array.from({ length: m.n }, () => new JFlux());
+  }
+  /** the flux linkage of winding w at the solution in c.x: q_w = sum_j L_wj i_j */
+  q(c: Ctx, w: number) { const m = this.m!, n = m.n; let s = 0; for (let j = 0; j < n; j++) s += m.l[w * n + j] * c.x[this.br + j]; return s; }
+  // ind_matrix.rs load: v(a_w) - v(b_w) - r i_w - d/dt sum_j L_wj i_j = 0, with the flux state q_w = sum_j L_wj i_j. The
+  // matrix takes -ag0 L_wj (and -r on the diagonal); the right-hand side cq - ag0 q_w is the state's history (qhist).
+  stampA(c: Ctx) {
+    const m = this.m;
+    if (!m) return;
+    const n = m.n, k = ag0(c);
+    for (let w = 0; w < n; w++) {
+      const a = row(this.n[2 * w]), b = row(this.n[2 * w + 1]), br = this.br + w;
+      at(c, a, br, 1); at(c, b, br, -1); at(c, br, a, 1); at(c, br, b, -1);
+      at(c, br, br, -m.r);
+      for (let j = 0; j < n; j++) at(c, br, this.br + j, -k * m.l[w * n + j]);
+    }
+  }
+  stampZ(c: Ctx) {
+    const m = this.m;
+    if (!m) return;
+    for (let w = 0; w < m.n; w++) c.z[this.br + w] += this.fx[w].hist(c);
+  }
+  accept(c: Ctx) {
+    const m = this.m;
+    if (!m) return;
+    const pin = this.n.map(() => 0);
+    for (let w = 0; w < m.n; w++) {
+      const i = c.x[this.br + w];
+      pin[2 * w] += i; pin[2 * w + 1] -= i;
+      this.fx[w].accept(c, this.q(c, w));
+    }
+    this.pinI = pin;
+  }
+  /** ind_matrix.rs load's integrate: one flux state per winding (the flux q_w, whose derivative is the winding's
+   *  inductive voltage) */
+  lte(c: Ctx, o: LteRec) {
+    const m = this.m;
+    if (!m) return;
+    for (let w = 0; w < m.n; w++) this.fx[w].rec(c, o, this.q(c, w));
+  }
+  save() { return this.fx.map(f => [f.q, f.v]); }
+  restore(s: any) { if (Array.isArray(s) && s.length === this.fx.length) s.forEach((x: number[], k: number) => { [this.fx[k].q, this.fx[k].v] = x; }); }
+}
+
 /* ------------------------------------------------------------ single gate units (digital.rs Chip, type gate)
  * The combinational `gate` variants without supply pins (and2..and8, nand, or, nor, xor2, xnor2, buf, inv, the Schmitt
  * buf_st / inv_st, tri_buf / tri_inv with an active-low oe), as digital.rs Chip builds them with the HC family: the inputs
@@ -4997,7 +5154,7 @@ export const DEVICES: Record<string, DevCtor> = {
   vdc: Vdc, vsin: Vsin, vpulse: Vpulse, vpwl: Vpwl, vfunc: Vfunc, vsquare: Vsquare, battery: Battery, idc: Idc, isin: Isin, ifunc: Ifunc, vcvs: pickModel(Vcvs, PolySrc, polyWants), vccs: pickModel(Vccs, PolySrc, polyWants), ccvs: pickModel(Ccvs, PolySrc, polyWants), cccs: pickModel(Cccs, PolySrc, polyWants),
   diode: DiodeOrTvs, led: Led, npn: Bjt, pnp: Bjt, nmos: Mosfet, pmos: Mosfet,
   opamp: OpAmp, comparator: Comparator, vref: Vref, timer555: Timer555, reg: Reg, pwmgen: PwmGen, ctrl: Ctrl,
-  gate: Gate, xfmr_wdg: XfmrWdg, xfmr_multi: XfmrMulti, njf: Jfet, pjf: Jfet, tline: TLine, ldo: Ldo, dcmotor: DcMotor, xtal: Bvd, resonator: Bvd, solar: Solar, pptc: ThermR, ntc: ThermR, ptc: ThermR, rtd: ThermR, isense_hall: AnaAmp, asensor: AnaAmp,
+  gate: Gate, xfmr_wdg: XfmrWdg, xfmr_multi: XfmrMulti, ind_matrix: IndMatrix, njf: Jfet, pjf: Jfet, tline: TLine, ldo: Ldo, dcmotor: DcMotor, xtal: Bvd, resonator: Bvd, solar: Solar, pptc: ThermR, ntc: ThermR, ptc: ThermR, rtd: ThermR, isense_hall: AnaAmp, asensor: AnaAmp,
   not: Logic, and: Logic, or: Logic, nand: Logic, nor: Logic, xor: Logic, dff: Logic, counter4: Logic, jkff: Logic, tff: Logic, dlatch: Logic, srlatch: Logic,
 };
 
@@ -5025,6 +5182,9 @@ export function dcGroups(part: BscPart): number[][] {
       return f === n ? g : [Array.from({ length: n }, (_, i) => i)];
     }
     case 'vswitch': return [[0, 1]];
+    // checks.rs dc_info: each winding carries a nano-ohm at DC, so its two pins are one group; the matrix joins no two
+    // windings
+    case 'ind_matrix': return Array.from({ length: Math.floor(n / 2) }, (_, k) => [2 * k, 2 * k + 1]);
     // tline.rs dc_info: A+ to B+, and A- to B- through rref (default 1 mOhm)
     case 'tline': return Number(part.p?.rref ?? 1e-3) > 0 ? [[0, 2], [1, 3]] : [[0, 2]];
     // power.rs dc_info: every pin but PG joined
