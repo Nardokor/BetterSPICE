@@ -428,3 +428,66 @@ fn pwmctl_hyst_and_cot_bucks() {
     let n = rising_crossings(&w, "V(gate)", 6.0).iter().filter(|&&t| t > 2.5e-3).count() as f64 / 0.5e-3;
     assert!(n > 3e5 && n < 6e5, "cot {n} Hz");
 }
+
+/// Detector template: a voltage detector as the live block runs it, `supervisor` variant `reset` with the thresholds
+/// and the release delay of the Rohm BD45xx models: open drain with a pull-up, push-pull levels, clean from rest.
+#[test]
+fn detector_supervisor_open_drain_push_pull_and_release_delay() {
+    // open drain with a 100 kOhm pull-up to 6 V: VDD 5 V -> 1.9 V at 0.2 ms -> 5 V at 0.5 ms. Low while detected,
+    // released 100 ms after VDD crosses back above vth + hys = 2.42 V
+    let w = tran(
+        &[
+            ("V1", "vpwl", &["vdd", "0"], r#"{"points":[[0,5],[0.2e-3,5],[0.201e-3,1.9],[0.5e-3,1.9],[0.501e-3,5],[0.3,5]]}"#),
+            ("VP", "vdc", &["vpu", "0"], r#"{"v":6}"#),
+            ("RP", "res", &["vout", "vpu"], r#"{"r":1e5}"#),
+            ("U1", "supervisor", &["vdd", "0", "vout"], r#"{"vth":2.3,"hys":0.12,"delay":0.1,"rout":40,"open_drain":1}"#),
+        ],
+        &[("U1", "reset")],
+        0.25,
+        1e-4,
+    );
+    assert!(wave_at(&w, "V(vout)", 0.1e-3) > 5.5, "released: pulled up to 6 V, got {}", wave_at(&w, "V(vout)", 0.1e-3));
+    assert!(wave_at(&w, "V(vout)", 0.4e-3) < 0.1, "detected: sunk to ground, got {}", wave_at(&w, "V(vout)", 0.4e-3));
+    assert!(wave_at(&w, "V(vout)", 0.6e-3) < 0.1, "still in the release delay, got {}", wave_at(&w, "V(vout)", 0.6e-3));
+    assert!(wave_at(&w, "V(vout)", 0.2) > 5.5, "released after the delay, got {}", wave_at(&w, "V(vout)", 0.2));
+    let up = rising_crossings(&w, "V(vout)", 3.0);
+    assert!(up.len() == 1 && (up[0] - 0.1005).abs() < 2e-3, "{up:?}");
+    // push-pull from VDD behind rout: high at VDD, low at ground
+    let op = op_v(
+        &[
+            ("V1", "vdc", &["vdd", "0"], r#"{"v":5}"#),
+            ("U1", "supervisor", &["vdd", "0", "out"], r#"{"vth":2.3,"hys":0.12,"open_drain":0,"rout":40}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":1e6}"#),
+        ],
+        &[("U1", "reset")],
+    );
+    assert!(close(v(&op, "out"), 5.0, 5e-3), "{}", v(&op, "out"));
+    let op = op_v(
+        &[
+            ("V1", "vdc", &["vdd", "0"], r#"{"v":1.9}"#),
+            ("U1", "supervisor", &["vdd", "0", "out"], r#"{"vth":2.3,"hys":0.12,"open_drain":0,"rout":40}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":1e6}"#),
+        ],
+        &[("U1", "reset")],
+    );
+    assert!(v(&op, "out") < 0.05, "{}", v(&op, "out"));
+    // from rest (uic): VDD rises through a 1 kOhm / 1 uF RC charged from 5 V; the capacitor has ic = 0, so there is no
+    // operating point. VDD crosses 2.42 V at 0.657 ms, the release comes 1 ms later; low from rest, high after it
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["vin", "0"], r#"{"v":5}"#),
+            ("R1", "res", &["vin", "vdd"], r#"{"r":1e3}"#),
+            ("C1", "cap", &["vdd", "0"], r#"{"c":1e-6,"ic":0}"#),
+            ("VP", "vdc", &["vpu", "0"], r#"{"v":5}"#),
+            ("RP", "res", &["vout", "vpu"], r#"{"r":1e5}"#),
+            ("U1", "supervisor", &["vdd", "0", "vout"], r#"{"vth":2.3,"hys":0.12,"delay":1e-3,"rout":40,"open_drain":1}"#),
+        ],
+        &[("U1", "reset")],
+    );
+    let w = analysis::tran(&c, 8e-3, 2e-6).unwrap();
+    assert!(wave_at(&w, "V(vout)", 0.2e-3) < 0.2, "detected from rest: {}", wave_at(&w, "V(vout)", 0.2e-3));
+    assert!(wave_at(&w, "V(vout)", 1.4e-3) < 0.2, "still in the release delay: {}", wave_at(&w, "V(vout)", 1.4e-3));
+    assert!(wave_at(&w, "V(vout)", 2.2e-3) > 4.5, "released after the delay: {}", wave_at(&w, "V(vout)", 2.2e-3));
+    let up = rising_crossings(&w, "V(vout)", 2.5);
+    assert!(up.len() == 1 && (up[0] - 1.657e-3).abs() < 3e-5, "{up:?}");
+}

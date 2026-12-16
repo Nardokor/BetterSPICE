@@ -215,6 +215,126 @@ fn load_switch_efuse_ideal_diode() {
     assert!(op.pin_i[k][1].abs() < 1e-6, "{}", op.pin_i[k][1]);
 }
 
+/// Switch template: the plain load switch with an internal current limit (`ilim`), the enable hysteresis (`von_hys`)
+/// and an active-low enable (`en_low`), from an operating point and from rest (uic).
+#[test]
+fn load_switch_internal_limit_hysteresis_and_active_low_enable() {
+    // internal current limit set on the part: 2 A into 0.5 ohm -> 1.0 V; an unset ilim leaves the switch ohmic
+    // (5 V into 0.5 + 0.03 ohm: 9.43 A)
+    let op = op_v(
+        &[("V1", "vdc", &["in", "0"], r#"{"v":5}"#), ("VON", "vdc", &["on", "0"], r#"{"v":3.3}"#), ("U1", "loadsw", &["in", "out", "on", "0"], r#"{"ilim":2,"qod":0}"#), ("RL", "res", &["out", "0"], r#"{"r":0.5}"#)],
+        &[("U1", "loadsw")],
+    );
+    assert!(close(v(&op, "out"), 1.0, 2e-2), "{}", v(&op, "out"));
+    let op = op_v(
+        &[("V1", "vdc", &["in", "0"], r#"{"v":5}"#), ("VON", "vdc", &["on", "0"], r#"{"v":3.3}"#), ("U1", "loadsw", &["in", "out", "on", "0"], r#"{"qod":0}"#), ("RL", "res", &["out", "0"], r#"{"r":0.5}"#)],
+        &[("U1", "loadsw")],
+    );
+    assert!(close(v(&op, "out"), 5.0 * 0.5 / 0.53, 2e-2), "{}", v(&op, "out"));
+    // enable hysteresis (von 1.0, von_hys 0.2): 0.9 V does not turn it on; after 1.1 V it stays on at 0.9 V; 0.7 V off
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":5}"#),
+            ("VE", "vpwl", &["on", "0"], r#"{"points":[[0,0],[0.5e-3,0],[0.501e-3,0.9],[1e-3,0.9],[1.001e-3,1.1],[1.5e-3,1.1],[1.501e-3,0.9],[2e-3,0.9],[2.001e-3,0.7],[2.5e-3,0.7]]}"#),
+            ("U1", "loadsw", &["in", "out", "on", "0"], r#"{"von":1,"von_hys":0.2,"t_rise":5e-5,"qod":0}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":50}"#),
+        ],
+        &[("U1", "loadsw")],
+    );
+    let w = analysis::tran(&c, 2.4e-3, 2e-6).unwrap();
+    assert!(wave_at(&w, "V(out)", 0.9e-3) < 0.1, "0.9 V before the turn-on threshold: {}", wave_at(&w, "V(out)", 0.9e-3));
+    assert!(wave_at(&w, "V(out)", 1.4e-3) > 4.9, "1.1 V turns it on: {}", wave_at(&w, "V(out)", 1.4e-3));
+    assert!(wave_at(&w, "V(out)", 1.9e-3) > 4.9, "0.9 V keeps it on (hysteresis): {}", wave_at(&w, "V(out)", 1.9e-3));
+    assert!(wave_at(&w, "V(out)", 2.4e-3) < 0.1, "0.7 V turns it off: {}", wave_at(&w, "V(out)", 2.4e-3));
+    // active-low enable (en_low 1, von 0.8, von_hys 0.2): on at 0.7 V, off at 1.1 V; 0.9 V keeps it on once on
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":5}"#),
+            ("VE", "vpwl", &["on", "0"], r#"{"points":[[0,5],[0.5e-3,5],[0.501e-3,0.9],[1e-3,0.9],[1.001e-3,0.7],[1.5e-3,0.7],[1.501e-3,0.9],[2e-3,0.9],[2.001e-3,1.1],[2.5e-3,1.1]]}"#),
+            ("U1", "loadsw", &["in", "out", "on", "0"], r#"{"von":0.8,"von_hys":0.2,"en_low":1,"t_rise":5e-5,"qod":0}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":50}"#),
+        ],
+        &[("U1", "loadsw")],
+    );
+    let w = analysis::tran(&c, 2.4e-3, 2e-6).unwrap();
+    assert!(wave_at(&w, "V(out)", 0.9e-3) < 0.1, "0.9 V above the active-low turn-on threshold 0.8 V: {}", wave_at(&w, "V(out)", 0.9e-3));
+    assert!(wave_at(&w, "V(out)", 1.4e-3) > 4.9, "0.7 V turns it on: {}", wave_at(&w, "V(out)", 1.4e-3));
+    assert!(wave_at(&w, "V(out)", 1.9e-3) > 4.9, "0.9 V keeps it on (off only above 1.0 V): {}", wave_at(&w, "V(out)", 1.9e-3));
+    assert!(wave_at(&w, "V(out)", 2.4e-3) < 0.1, "1.1 V turns it off: {}", wave_at(&w, "V(out)", 2.4e-3));
+    // from rest (uic): an output capacitor with ic = 0, the active-low enable, the internal limit and the hysteresis; no
+    // operating point is solved, and the switch still turns on and limits
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":5}"#),
+            ("VE", "vpwl", &["on", "0"], r#"{"points":[[0,3.3],[1e-3,3.3],[1.001e-3,0],[4e-3,0]]}"#),
+            ("U1", "loadsw", &["in", "out", "on", "0"], r#"{"ron":0.03,"t_rise":1e-4,"von":0.8,"von_hys":0.4,"en_low":1,"ilim":1.5,"qod":0}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":1}"#),
+            ("CO", "cap", &["out", "0"], r#"{"c":1e-6,"ic":0}"#),
+        ],
+        &[("U1", "loadsw")],
+    );
+    let w = analysis::tran(&c, 4e-3, 2e-6).unwrap();
+    // 5 V into 1 ohm would be 5 A; the internal limit holds it at 1.5 A -> 1.5 V
+    let vo = wave_at(&w, "V(out)", 3.5e-3);
+    assert!(close(vo, 1.5, 3e-2), "{}", vo);
+    assert!(wave_at(&w, "V(out)", 0.5e-3).abs() < 0.2, "off from rest: {}", wave_at(&w, "V(out)", 0.5e-3));
+}
+/// Switch template: a gate-input high-side switch (`von_ref` 1): the control pin is a gate that must stand `von`
+/// above VIN (the high-side N-FET gate of a half-bridge power stage); from an operating point and from rest (uic).
+#[test]
+fn load_switch_gate_input_threshold_is_above_vin() {
+    // 5 V rail, von 2.1 V above VIN: gate 0 V and 6.5 V (1.5 V above) are off; 8.5 V (3.5 V above) and 15 V are on
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":5}"#),
+            ("VE", "vpwl", &["on", "0"], r#"{"points":[[0,0],[0.5e-3,0],[0.501e-3,6.5],[1e-3,6.5],[1.001e-3,8.5],[1.5e-3,8.5],[1.501e-3,5],[2e-3,5],[2.001e-3,15],[2.5e-3,15]]}"#),
+            ("U1", "loadsw", &["in", "out", "on", "0"], r#"{"ron":0.05,"t_rise":5e-5,"von":2.1,"von_ref":1,"qod":0}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":50}"#),
+        ],
+        &[("U1", "loadsw")],
+    );
+    let w = analysis::tran(&c, 2.4e-3, 2e-6).unwrap();
+    assert!(wave_at(&w, "V(out)", 0.4e-3) < 0.1, "gate 0 V: {}", wave_at(&w, "V(out)", 0.4e-3));
+    assert!(wave_at(&w, "V(out)", 0.9e-3) < 0.1, "gate 6.5 V is 1.5 V above VIN, below von 2.1: {}", wave_at(&w, "V(out)", 0.9e-3));
+    assert!(wave_at(&w, "V(out)", 1.4e-3) > 4.9, "gate 8.5 V is 3.5 V above VIN: {}", wave_at(&w, "V(out)", 1.4e-3));
+    assert!(wave_at(&w, "V(out)", 1.9e-3) < 0.1, "gate 5 V equals VIN: {}", wave_at(&w, "V(out)", 1.9e-3));
+    assert!(wave_at(&w, "V(out)", 2.4e-3) > 4.9, "gate 15 V: {}", wave_at(&w, "V(out)", 2.4e-3));
+    // 12 V rail: gate at the rail is off; 14.5 V (2.5 V above) is on
+    let op = op_v(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":12}"#),
+            ("VG", "vdc", &["on", "0"], r#"{"v":12}"#),
+            ("U1", "loadsw", &["in", "out", "on", "0"], r#"{"ron":0.05,"von":2.1,"von_ref":1,"qod":0}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":120}"#),
+        ],
+        &[("U1", "loadsw")],
+    );
+    assert!(v(&op, "out") < 0.1, "gate at the rail: {}", v(&op, "out"));
+    let op = op_v(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":12}"#),
+            ("VG", "vdc", &["on", "0"], r#"{"v":14.5}"#),
+            ("U1", "loadsw", &["in", "out", "on", "0"], r#"{"ron":0.05,"von":2.1,"von_ref":1,"qod":0}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":120}"#),
+        ],
+        &[("U1", "loadsw")],
+    );
+    assert!(close(v(&op, "out"), 12.0 * 120.0 / 120.002, 5e-2), "gate 2.5 V above the rail: {}", v(&op, "out"));
+    // from rest (uic): gate 10 V above the rail from a 1 uF output capacitor with ic = 0
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":5}"#),
+            ("VE", "vpwl", &["on", "0"], r#"{"points":[[0,0],[1e-3,0],[1.001e-3,15],[3e-3,15]]}"#),
+            ("U1", "loadsw", &["in", "out", "on", "0"], r#"{"ron":0.05,"t_rise":1e-4,"von":2.1,"von_ref":1,"qod":0}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":50}"#),
+            ("CO", "cap", &["out", "0"], r#"{"c":1e-6,"ic":0}"#),
+        ],
+        &[("U1", "loadsw")],
+    );
+    let w = analysis::tran(&c, 3e-3, 2e-6).unwrap();
+    assert!(wave_at(&w, "V(out)", 0.5e-3).abs() < 0.2, "off from rest: {}", wave_at(&w, "V(out)", 0.5e-3));
+    assert!(wave_at(&w, "V(out)", 2.8e-3) > 4.9, "gate 10 V above the rail from rest: {}", wave_at(&w, "V(out)", 2.8e-3));
+}
 /// Report aYrpzZMKL5 (1.0.0): an eFuse's dV/dt pin sets a constant slew (TPS2595 class: dV/dt = I_dVdt / C_dVdt), so
 /// the output ramps linearly over t_rise and the inrush into C_OUT is C V(IN) / t_rise. The smoothstep edge peaked at
 /// 1.5 times that: 0.300 A instead of 0.200 A here (5 V over 2.5 ms into 100 uF).
@@ -511,4 +631,28 @@ fn ws2812_starts_with_no_colour_at_a_uic_start() {
         let name = format!("@U1[{n}]");
         assert_eq!(wave_at(&w, &name, 1e-3), 0.0, "{name}");
     }
+}
+
+/// The live view starts with a switch of a few milliohm or less (a power stage's high side), off and on, with and
+/// without its output discharge. No convergence aids: the web build's time budget ran out in them.
+#[test]
+fn loadsw_low_on_resistance_starts_in_the_live_view() {
+    let plain = analysis::SimOptions { rescue: false, ..Default::default() };
+    let mut bad = vec![];
+    for ron in [0.1, 0.01, 0.005, 0.002, 0.001, 0.0002] {
+        for (on, qod, rl) in [(0.0, 0, 50.0), (0.0, 1, 50.0), (0.0, 0, 1.0), (3.3, 0, 50.0), (3.3, 1, 1.0)] {
+            let (von, p, r) = (format!(r#"{{"v":{on}}}"#), format!(r#"{{"ron":{ron},"qod":{qod}}}"#), format!(r#"{{"r":{rl}}}"#));
+            let c = net_var(
+                &[("V1", "vdc", &["in", "0"], r#"{"v":5}"#), ("VON", "vdc", &["on", "0"], &von), ("U1", "loadsw", &["in", "out", "on", "0"], &p), ("RL", "res", &["out", "0"], &r)],
+                &[("U1", "loadsw")],
+            );
+            if Live::new_with(&c, &plain).is_err() {
+                bad.push(format!("ron {ron} on {on} qod {qod} load {rl}"));
+            }
+            let want = if on > 1.0 { 5.0 * rl / (rl + ron) } else { 0.0 };
+            let op = analysis::op(&c).unwrap_or_else(|d| panic!("{d:#?}"));
+            assert!((v(&op, "out") - want).abs() < 1e-3, "ron {ron} on {on} qod {qod} load {rl}: {} V, not {want} V", v(&op, "out"));
+        }
+    }
+    assert!(bad.is_empty(), "no operating point: {bad:#?}");
 }

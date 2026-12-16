@@ -1,0 +1,174 @@
+{
+ "bsc": 1,
+ "name": "p3_detector_reset",
+ "category": "Verification",
+ "description": "voltage detector as the supervisor reset block: thresholds 2.3 V / 2.42 V, 1 ms release delay, open-drain output pulled up to 6 V",
+ "parts": [
+  {
+   "id": "V1",
+   "type": "vpwl",
+   "pins": [
+    [
+     8,
+     0
+    ],
+    [
+     8,
+     4
+    ]
+   ],
+   "p": {
+    "points": [
+     [
+      0,
+      0
+     ],
+     [
+      0.0002,
+      0
+     ],
+     [
+      0.000201,
+      5
+     ],
+     [
+      0.002,
+      5
+     ],
+     [
+      0.002001,
+      1.9
+     ],
+     [
+      0.0024,
+      1.9
+     ],
+     [
+      0.002401,
+      5
+     ],
+     [
+      0.02,
+      5
+     ]
+    ]
+   }
+  },
+  {
+   "id": "G1",
+   "type": "gnd",
+   "pins": [
+    [
+     8,
+     4
+    ]
+   ]
+  },
+  {
+   "id": "U1",
+   "type": "supervisor",
+   "pins": [
+    [
+     8,
+     0
+    ],
+    [
+     16,
+     0
+    ],
+    [
+     24,
+     0
+    ]
+   ],
+   "p": {
+    "vth": 2.3,
+    "hys": 0.12,
+    "delay": 0.001,
+    "rout": 40,
+    "open_drain": 1
+   }
+  },
+  {
+   "id": "G2",
+   "type": "gnd",
+   "pins": [
+    [
+     16,
+     0
+    ]
+   ]
+  },
+  {
+   "id": "VP",
+   "type": "vdc",
+   "pins": [
+    [
+     24,
+     8
+    ],
+    [
+     24,
+     12
+    ]
+   ],
+   "p": {
+    "v": 6.0
+   }
+  },
+  {
+   "id": "G3",
+   "type": "gnd",
+   "pins": [
+    [
+     24,
+     12
+    ]
+   ]
+  },
+  {
+   "id": "RP",
+   "type": "res",
+   "pins": [
+    [
+     24,
+     0
+    ],
+    [
+     24,
+     8
+    ]
+   ],
+   "p": {
+    "r": 100000.0
+   }
+  }
+ ],
+ "wires": [],
+ "labels": [
+  {
+   "name": "VDD",
+   "at": [
+    8,
+    0
+   ]
+  },
+  {
+   "name": "VOUT",
+   "at": [
+    24,
+    0
+   ]
+  }
+ ],
+ "probes": [
+  {
+   "label": "VOUT",
+   "kind": "v",
+   "at": [
+    24,
+    0
+   ]
+  }
+ ]
+}

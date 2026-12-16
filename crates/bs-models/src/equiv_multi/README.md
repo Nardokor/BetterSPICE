@@ -23,9 +23,11 @@ Add one line to `families()` in `../equiv_multi.rs` to plug it in.
 | `builtin.rs` | The families that grew up in `../equiv_multi.rs`: vendor network, power MOSFET, logic gate, wide gate, D flip-flop, sequential, counter, register, tri-state buffer, IGBT and the measured truth table. |
 | `accurate.rs` | Accurate-only `.model` cards (MOS level 3, VDMOS, Gummel-Poon BJT) fitted from measured curves (`serves_models()`, the automatic run's accurate-only stage). |
 | `comb.rs` | Combinational parts that are a pure function of up to 12 input pins, mapped onto the engine's truth-table unit. |
+| `detector.rs` | Voltage detectors (supervisors): detection and release thresholds, hysteresis, release delay (the detect delay is not modelled), push-pull or open-drain output and its sink resistance, mapped onto `supervisor` variant `reset`. |
 | `encrypted.rs` | Datasheet-built live stand-ins for Cadence-encrypted models: gate drivers, TVS/ESD and diodes, references, power MOSFETs, tri-state buffer, load switches/eFuses, supervisors, LDOs, and nominal inductors from the Murata part-number code (`datasheet_families()`, never runs the vendor file; facts in `encrypted_facts.json`). |
 | `igbt.rs` | IGBTs: finds collector, gate and emitter by measurement and fits `vth`, `kp` and `vce_sat` of the engine's `igbt` part. |
 | `network.rs` | Parts that are a network of engine primitives (dual diodes, bridges, ESD arrays): flattens the vendor text element for element. |
 | `reg.rs` | Counters and shift registers, mapped onto the `cnt<N>` and `sr<N>` gate variants and checked on a random transient. |
 | `regulators.rs` | Linear regulators (fixed, negative, enable, adjustable) and voltage references: measures the vendor model on line, load, dropout, PSRR and enable benches and fits the engine's `ldo` / `reg` (`ref`) / `vref` blocks. |
 | `seq.rs` | Flip-flops, latches and multi-unit packages, mapped onto the sequential gate units. |
+| `switch.rs` | Load switches, protected switches (e-fuses) and power muxes: on-resistance, enable threshold and hysteresis (or the high-side gate threshold above VIN for a half-bridge power stage), rise time and current limit (`ilim`, or `k_ilim / R_ILIM` on an e-fuse with an ILIM pin), mapped onto `loadsw` / `efuse`; gate-input power stages also report the low-side on-resistance. |

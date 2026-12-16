@@ -164,7 +164,7 @@ const T: Record<string, Row[]> = {
   triac: [['igt', 'Gate trigger current', 'A', 10e-3, 'M'], ['ih', 'Holding current', 'A', 15e-3], ['vgt', 'Gate trigger voltage', 'V', 1], ['vtm', 'On-state voltage', 'V', 1.5], ['itm', 'at on-state current', 'A', 10], ['vdrm', 'Breakover voltage', 'V', 600], ['quadrants', 'Trigger quadrants', '', '123', '', { options: ['123', '1234'] }]],
   gdt: [['v_spark', 'DC spark-over voltage', 'V', 90, 'M'], ['v_arc', 'Arc voltage', 'V', 15], ['v_glow', 'Glow voltage', 'V', 'auto', '', auto('Default 0.7 × spark-over voltage.')], ['i_glow', 'Glow-to-arc current', 'A', 0.5], ['i_hold', 'Extinguish current', 'A', 0.1], ['k_imp', 'Impulse spark-over rise per decade', '', 0.1]],
   darr: [['vce_sat', 'Vce(sat) at 200 mA', 'V', 0.9, 'M'], ['imax', 'Output current rating', 'A', 0.5], ['rin', 'Input resistance', 'Ω', 2.7e3]],
-  loadsw: [['ron', 'On resistance', 'Ω', 0.03, 'M'], ['t_rise', 'Output rise time', 's', 1e-3], ['von', 'ON / EN threshold', 'V', 1], ['ilim', 'Current limit', 'A', 2], ['k_ilim', 'eFuse ILIM constant (Ilim = k / R)', 'A·Ω', 1e5], ['t_flt', 'eFuse fault delay', 's', 1e-3], ['qod', 'Output discharge when off', '', 1, 'b']],
+  loadsw: [['ron', 'On resistance', 'Ω', 0.03, 'M'], ['t_rise', 'Output rise time', 's', 1e-3], ['von', 'ON / EN threshold', 'V', 1], ['von_hys', 'Enable hysteresis', 'V', 0], ['en_low', 'Enable active low', '', 0, 'b'], ['von_ref', 'Threshold from VIN', '', 0, 'b'], ['ilim', 'Current limit', 'A', 2], ['k_ilim', 'eFuse ILIM constant (Ilim = k / R)', 'A·Ω', 1e5], ['t_flt', 'eFuse fault delay', 's', 1e-3], ['qod', 'Output discharge when off', '', 1, 'b']],
   hbridge2: [['ron', 'On resistance (high + low side)', 'Ω', 0.36, 'M'], ['ilim', 'Overcurrent trip', 'A', 2], ['deadtime', 'Dead time', 's', 2e-7]],
   stepdrv: [['ilim', 'Phase current limit', 'A', 1, 'M', { note: 'With VREF wired, VREF sets it: VREF / (8 Rsense) A4988, VREF / (5 Rsense) DRV8825.' }], ['rsense', 'Sense resistor', 'Ω', 0.1], ['ron', 'On resistance', 'Ω', 0.32], ['toff', 'Chopper off time', 's', 20e-6], ['ripple', 'Current ripple (averaged)', '', 0, '', { min: 0, max: 1 }]],
   inamp: [
@@ -381,7 +381,7 @@ const FIRST: Record<string, string[]> = {
   xtal: ['freq', 'cl', 'esr'], resonator: ['freq', 'cl_int', 'rm'], xo: ['freq', 'vpp', 'pull', 'ppm'], stepper: ['t_load', 'steps', 'r_phase', 'i_rated'], servo: ['range', 'speed', 'pw_min', 'pw_max'],
   bldc: ['t_load', 'kv', 'r_phase', 'poles'], pot_dual: ['pos', 'r'], rnet: ['r'], cmc: ['l', 'dcr', 'k'], cap3: ['c'],
   xfmr_multi: ['ratio', 'n', 'ratio2', 'ratio_aux', 'lp', 'k'], jumper: ['state'], bridge: ['vf', 'irated'], diode2: ['kind', 'bv'], esd: ['vrwm', 'cj'],
-  scr: ['igt', 'ih', 'vdrm'], triac: ['igt', 'ih', 'vdrm'], gdt: ['v_spark', 'v_arc'], darr: ['vce_sat', 'imax'], loadsw: ['ron', 't_rise', 'k_ilim'], hbridge2: ['ron', 'ilim'],
+  scr: ['igt', 'ih', 'vdrm'], triac: ['igt', 'ih', 'vdrm'], gdt: ['v_spark', 'v_arc'], darr: ['vce_sat', 'imax'], loadsw: ['ron', 't_rise', 'von', 'k_ilim', 'ilim'], hbridge2: ['ron', 'ilim'],
   stepdrv: ['ilim', 'rsense', 'ron'], inamp: ['rf', 'gain', 'gbw', 'slew'], csa: ['gain', 'bw', 'vos'], isense_hall: ['sens', 'bw'], mult: ['scale', 'bw'], ota: ['rout'],
   audioamp: ['gain', 'iq', 'eff', 'rail'], ldo: ['vset', 'vref', 'vdo', 'ilim'], buckic: ['vref', 'fsw', 'ilim'], boostic: ['vref', 'fsw', 'ilim'],
   charger: ['vfloat', 'k_prog', 'i_term'], batprot: ['v_oc', 'v_od', 'v_ocp'], psu_module: ['vout', 'pout', 'eff'], offline: ['ilim', 'vfb'],

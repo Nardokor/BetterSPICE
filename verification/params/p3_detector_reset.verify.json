@@ -1,0 +1,73 @@
+{
+ "note": "voltage detector as the supervisor reset block: open-drain output with a 100 kOhm pull-up to 6 V; detect below 2.3 V, release above 2.42 V (hysteresis 0.12 V) 1 ms after VDD crosses it; VDD starts at 0 V (from rest)",
+ "priority": "P1",
+ "group": "power",
+ "covers": [
+  {
+   "type": "supervisor",
+   "variant": [
+    "reset",
+    "uvlo",
+    "window"
+   ],
+   "keys": [
+    "vth",
+    "hys",
+    "delay",
+    "rout",
+    "open_drain",
+    "active_high"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "tran",
+   "stop": 0.01,
+   "maxStep": 5e-06
+  }
+ ],
+ "reference": "expect",
+ "expect": [
+  {
+   "analysis": "tran",
+   "signal": "V(VOUT)",
+   "at": 0.0001,
+   "value": 0.0,
+   "abs": 0.05,
+   "formula": "VDD = 0 V (rest): detected, the open-drain output sinks to ground"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(VOUT)",
+   "at": 0.0016,
+   "value": 6.0,
+   "rel": 0.02,
+   "formula": "VDD rose through 2.42 V at 0.201 ms; released 1 ms later: the 100 kOhm pull-up brings VOUT to the 6 V pull-up rail"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(VOUT)",
+   "at": 0.0021,
+   "value": 0.0,
+   "abs": 0.05,
+   "formula": "VDD dropped to 1.9 V at 2.001 ms (below 2.3 V): detected at once"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(VOUT)",
+   "at": 0.0032,
+   "value": 0.0,
+   "abs": 0.05,
+   "formula": "VDD returned to 5 V at 2.401 ms: still inside the 1 ms release delay at 3.2 ms"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(VOUT)",
+   "at": 0.0038,
+   "value": 6.0,
+   "rel": 0.02,
+   "formula": "released 1 ms after VDD crossed 2.42 V (3.401 ms)"
+  }
+ ]
+}

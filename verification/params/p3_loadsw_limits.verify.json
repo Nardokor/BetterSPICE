@@ -1,0 +1,73 @@
+{
+ "note": "load-switch block (variant loadsw): 5 V into 1 ohm, internal current limit 1.5 A -> V(OUT) = 1.5 V; active-low enable with hysteresis: on below 0.8 V, off above 1.2 V; output capacitor ic = 0 (uic from rest)",
+ "priority": "P1",
+ "group": "power",
+ "covers": [
+  {
+   "type": "loadsw",
+   "variant": [
+    "loadsw",
+    "efuse"
+   ],
+   "keys": [
+    "ron",
+    "t_rise",
+    "von",
+    "von_hys",
+    "en_low",
+    "ilim",
+    "qod"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "tran",
+   "stop": 0.004,
+   "maxStep": 2e-06
+  }
+ ],
+ "reference": "expect",
+ "expect": [
+  {
+   "analysis": "tran",
+   "signal": "V(OUT)",
+   "at": 0.0005,
+   "value": 0.0,
+   "abs": 0.05,
+   "formula": "off at EN 3.3 V from rest (VOUT = 0)"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(OUT)",
+   "at": 0.0019,
+   "value": 1.5,
+   "rel": 0.02,
+   "formula": "on at EN 0.7 V: 5 V into 1 ohm would be 5 A; the internal limit 1.5 A gives 1.5 A * 1 ohm = 1.5 V"
+  },
+  {
+   "analysis": "tran",
+   "signal": "I(V1)",
+   "at": 0.0019,
+   "value": -1.5,
+   "rel": 0.03,
+   "formula": "internal current limit 1.5 A (I(V1) negative: current into the switch)"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(OUT)",
+   "at": 0.0029,
+   "value": 1.5,
+   "rel": 0.02,
+   "formula": "EN back to 0.9 V after 0.7 V: on state kept until 1.2 V (von + von_hys)"
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(OUT)",
+   "at": 0.0037,
+   "value": 0.0,
+   "abs": 0.05,
+   "formula": "off at EN 1.3 V (above von + von_hys = 1.2 V); the 1 ohm load discharges the 1 uF output"
+  }
+ ]
+}

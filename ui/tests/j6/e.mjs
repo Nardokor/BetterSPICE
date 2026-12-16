@@ -36,6 +36,41 @@ test('loadsw loadsw: ON at 0.5 ms ramps VOUT over t_rise to 5 V x 10 / 10.03, as
   assert.deepEqual(j.frame.extra.U1, w.frame.extra.U1);
 });
 
+test('loadsw loadsw: internal current limit, enable hysteresis and an active-low enable, as the WASM engine', { skip: noWasm }, () => {
+  const d = circ('lsw-ilim-hyst', 1e-6, [
+    ['V1', 'vdc', ['IN', '0'], { v: 5 }],
+    ['V2', 'vpwl', ['ON', '0'], { points: [[0, 3.3], [0.5e-3, 3.3], [0.501e-3, 0.9], [1e-3, 0.9], [1.001e-3, 0.7], [1.5e-3, 0.7], [1.501e-3, 0.9], [2e-3, 0.9], [2.001e-3, 1.3], [2.5e-3, 1.3]] }],
+    ['U1', 'loadsw', ['IN', 'OUT', 'ON', '0'], { ron: 0.03, t_rise: 5e-5, von: 0.8, von_hys: 0.4, en_low: 1, ilim: 1.5, qod: 0 }, { variant: 'loadsw' }],
+    ['RL', 'res', ['OUT', '0'], { r: 1 }],
+  ]);
+  const j = jsRun(d, 4e-3, ['OUT'], [['U1', 0]]), w = wasmRun(d, 4e-3, ['OUT'], [['U1', 0]]);
+  assertClose(j.rows, w.rows, ['OUT', 'I(U1.VIN)'], [1e-5, 1e-5]);
+  assert.ok(at(j.rows, 0.45e-3) < 1e-3, `off at ON 3.3 V: ${at(j.rows, 0.45e-3)} V`);
+  assert.ok(at(j.rows, 0.75e-3) < 1e-3, `ON 0.9 V does not turn it on from off: ${at(j.rows, 0.75e-3)} V`);
+  // 5 V into 1 ohm would be 5 A; the internal limit 1.5 A gives 1.5 A * 1 ohm = 1.5 V
+  assert.ok(Math.abs(at(j.rows, 1.4e-3) - 1.5) < 0.03, `limited: ${at(j.rows, 1.4e-3)} V`);
+  assert.ok(at(j.rows, 1.9e-3) > 1.45, `ON 0.9 V keeps it on: ${at(j.rows, 1.9e-3)} V`);
+  assert.ok(at(j.rows, 2.4e-3) < 0.05, `ON 1.3 V turns it off: ${at(j.rows, 2.4e-3)} V`);
+  assert.deepEqual(j.frame.extra.U1, w.frame.extra.U1);
+});
+
+test('loadsw loadsw: gate-input switch, threshold referenced to VIN (von_ref), as the WASM engine', { skip: noWasm }, () => {
+  const d = circ('lsw-gate', 1e-6, [
+    ['V1', 'vdc', ['IN', '0'], { v: 5 }],
+    ['V2', 'vpwl', ['GATE', '0'], { points: [[0, 0], [0.5e-3, 0], [0.501e-3, 6.5], [1e-3, 6.5], [1.001e-3, 8.5], [1.5e-3, 8.5], [1.501e-3, 5], [2e-3, 5], [2.001e-3, 15], [2.5e-3, 15]] }],
+    ['U1', 'loadsw', ['IN', 'OUT', 'GATE', '0'], { ron: 0.002, t_rise: 5e-5, von: 2.1, von_ref: 1, qod: 0 }, { variant: 'loadsw' }],
+    ['RL', 'res', ['OUT', '0'], { r: 50 }],
+  ]);
+  const j = jsRun(d, 2.4e-3, ['OUT'], [['U1', 0]]), w = wasmRun(d, 2.4e-3, ['OUT'], [['U1', 0]]);
+  assertClose(j.rows, w.rows, ['OUT', 'I(U1.VIN)'], [1e-5, 1e-5]);
+  assert.ok(at(j.rows, 0.4e-3) < 1e-3, `gate 0 V: ${at(j.rows, 0.4e-3)} V`);
+  assert.ok(at(j.rows, 0.9e-3) < 1e-3, `gate 1.5 V above VIN is below von: ${at(j.rows, 0.9e-3)} V`);
+  assert.ok(at(j.rows, 1.4e-3) > 4.9, `gate 3.5 V above VIN: ${at(j.rows, 1.4e-3)} V`);
+  assert.ok(at(j.rows, 1.9e-3) < 1e-3, `gate at the rail: ${at(j.rows, 1.9e-3)} V`);
+  assert.ok(at(j.rows, 2.4e-3) > 4.9, `gate 10 V above VIN: ${at(j.rows, 2.4e-3)} V`);
+  assert.deepEqual(j.frame.extra.U1, w.frame.extra.U1);
+});
+
 test('loadsw efuse: 12 V into 1 ohm limited to k_ilim / R(ILIM) = 2 A, tripped after t_flt, as the WASM engine', { skip: noWasm }, () => {
   const d = circ('efuse', 5e-6, [
     ['V1', 'vdc', ['IN', '0'], { v: 12 }], ['V2', 'vdc', ['EN', '0'], { v: 5 }],

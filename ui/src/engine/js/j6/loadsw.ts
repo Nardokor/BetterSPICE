@@ -4,7 +4,10 @@
 // gon = 1 / ron), then it is ron, with no reverse current and a 1 nS leak. The efuse holds ILIM at 1 V through 1 kOhm and
 // limits the current to k_ilim / R(ILIM), and after t_flt in the limit it trips off until ON is taken low. The ideal diode
 // conducts only forward (V(IN) > V(OUT) + 20 mV, a sigmoid of 5 mV). ON above von (relative to GND) is located as an event;
-// the quick output discharge (qod, not on the ideal diode) is 100 ohm from VOUT to GND while off.
+// the quick output discharge (qod, not on the ideal diode) is 100 ohm from VOUT to GND while off. The plain switch
+// limits its current at ilim when the part sets it (an absent ilim is no limit). The enable is a comparator with
+// hysteresis von_hys (on above von, off below von - von_hys); en_low = 1 inverts it (on below von, off above von + von_hys).
+// von_ref = 1 measures ON against VIN instead of GND: a gate input that stands above the supply rail (high-side switch).
 import type { BscPart } from '../../types';
 import { Dev, Edge, nv, stG, fdStamp, sigmoid, smin2, smax2, type Ctx, type FdOut, type ParamSpec } from '../devices';
 import type { DevCtor } from './index';
@@ -30,7 +33,11 @@ function lswI(p: LswP, s: number, v: ArrayLike<number>, i: FdOut) {
   } else if (p.kind === K.Ideal) {
     ip *= sigmoid((vin - vout - 0.02) / 0.005);
     i[2] = 0;
-  } else i[2] = 0;
+  } else {
+    i[2] = 0;
+    // a plain switch with an internal current limit (ilim > 0)
+    if (p.ilim > 0) ip = smin2(ip, p.ilim, 1e-3 * Math.max(p.ilim, 1e-6));
+  }
   i[0] = ip;
   i[1] = -ip;
 }
@@ -42,7 +49,7 @@ class LoadSw extends Dev {
   pv: LswP = { kind: K.Plain, gon: 1 / 0.03, kIlim: 1e5, ilim: 2 };
   /** block pins VIN, VOUT, ILIM (-1 none), the control and GND pins */
   bp = [0, 1, -1]; ctl = 2; gnd = 3;
-  edge = new Edge(0, 1e-3); von = 1; qod = true; tAcc = 0; on = false; inLimitSince: number | null = null; tFlt = 1e-3; tripped = false;
+  edge = new Edge(0, 1e-3); von = 1; vonHys = 0; enLow = false; vonRef = false; qod = true; tAcc = 0; on = false; inLimitSince: number | null = null; tFlt = 1e-3; tripped = false;
   fv = [0, 0, 0];
   setup() {
     const p = this.part, v = p.variant ?? 'loadsw';
@@ -55,13 +62,16 @@ class LoadSw extends Dev {
     const prev = this.built ? this.save() : null;
     const names = PINS[v], ix = (s: string) => names.indexOf(s);
     const kind = v === 'efuse' ? K.Efuse : v === 'ideal_diode' ? K.Ideal : K.Plain;
-    this.pv = { kind, gon: 1 / num(p, 'ron', 0.03), kIlim: num(p, 'k_ilim', 1e5), ilim: num(p, 'ilim', 2) };
+    this.pv = { kind, gon: 1 / num(p, 'ron', 0.03), kIlim: num(p, 'k_ilim', 1e5), ilim: p.p != null && 'ilim' in p.p ? num(p, 'ilim', 2) : 0 };
     const vin = ix('VIN') >= 0 ? ix('VIN') : ix('IN'), vout = ix('VOUT') >= 0 ? ix('VOUT') : ix('OUT');
     this.bp = [vin, vout, ix('ILIM')];
     this.ctl = ix('ON') >= 0 ? ix('ON') : ix('EN') >= 0 ? ix('EN') : ix('CE');
     this.gnd = ix('GND');
     this.edge = new Edge(0, num(p, 't_rise', 1e-3));
     this.von = num(p, 'von', 1);
+    this.vonHys = num(p, 'von_hys', 0);
+    this.enLow = num(p, 'en_low', 0) >= 0.5;
+    this.vonRef = num(p, 'von_ref', 0) >= 0.5;
     this.qod = num(p, 'qod', 1) >= 0.5 && kind !== K.Ideal;
     this.tAcc = 0; this.on = false; this.inLimitSince = null; this.tFlt = num(p, 't_flt', 1e-3); this.tripped = false;
     if (prev) this.restore(prev);
@@ -69,7 +79,13 @@ class LoadSw extends Dev {
   }
   node(k: number) { return k < 0 ? 0 : this.n[k]; }
   nodes() { return [this.node(this.bp[0]), this.node(this.bp[1]), this.node(this.bp[2])]; }
-  onLevel(c: Ctx) { return nv(c, this.n[this.ctl]) - nv(c, this.n[this.gnd]) > this.von; }
+  /** power.rs LoadSw::on_level: von is the turn-on threshold, von_hys the hysteresis width; en_low inverts the input;
+   * von_ref = 1 measures ON against VIN instead of GND (a gate input that stands above the supply rail) */
+  onLevel(c: Ctx) {
+    const ve = nv(c, this.n[this.ctl]) - (this.vonRef ? nv(c, this.n[this.bp[0]]) : nv(c, this.n[this.gnd]));
+    if (this.enLow) return this.on ? ve < this.von + this.vonHys : ve < this.von;
+    return this.on ? ve > this.von - this.vonHys : ve > this.von;
+  }
   /** power.rs LoadSw::ramp: an eFuse ramps its output linearly over t_rise (constant dV/dt), the others by the smoothstep edge */
   ramp(t: number) {
     const e = this.edge;
@@ -80,7 +96,8 @@ class LoadSw extends Dev {
     if (!this.ok) return;
     const s = this.ramp(c.t), p = this.pv, nd = this.nodes(), v = this.fv;
     for (let k = 0; k < 3; k++) v[k] = nv(c, nd[k]);
-    fdStamp(c, nd, v, (x, i) => lswI(p, s, x, i));
+    // a fine step: the pass element turns on within w0 / gon (0.2 uV at 2 mOhm), well under the default 1 uV step
+    fdStamp(c, nd, v, (x, i) => lswI(p, s, x, i), 1e-9);
     // quick output discharge 100 ohm while off
     if (this.qod) stG(c, this.n[this.bp[1]], this.n[this.gnd], (1 - s) / 100 + 1e-12);
   }

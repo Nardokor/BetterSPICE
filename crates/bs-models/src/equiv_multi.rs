@@ -2115,6 +2115,7 @@ pub fn how_problems(how: &str) -> Vec<String> {
 mod accurate;
 mod builtin;
 mod comb;
+mod detector;
 mod encrypted;
 mod family;
 mod igbt;
@@ -2122,6 +2123,7 @@ pub mod network;
 mod regulators;
 mod reg;
 mod seq;
+mod switch;
 
 pub use family::{within, DatasheetFamily, Family};
 
@@ -2230,6 +2232,8 @@ pub fn families() -> &'static [&'static dyn Family] {
         &builtin::RegFamily,
         &builtin::TriFamily,
         &regulators::RegulatorFamily,
+        &switch::SwitchFamily,
+        &detector::DetectorFamily,
         &builtin::NetworkFamily,
         &builtin::IgbtFamily,
         &builtin::CombFamily,

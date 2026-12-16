@@ -14,9 +14,14 @@
 //! over ss_time after EN rises; PG is open drain at 0.92 vref.
 //!
 //! loadsw: pass MOSFET whose conductance ramps over t_rise when ON / EN
-//! rises; efuse adds the current limit k_ilim / R_ILIM (ILIM pin held at
-//! 1 V, its current measured) and a thermal shutdown after t_flt in limit;
-//! ideal_diode conducts while V(IN) > V(OUT) + 20 mV.
+//! rises; the enable is a comparator at von with hysteresis von_hys and an
+//! optional active-low input (`en_low`); with `von_ref` = 1 the comparator
+//! measures ON against VIN instead of GND (a gate input that must stand above
+//! the supply rail, the high-side switch of a half-bridge power stage); the
+//! plain switch limits its current at `ilim` when the part sets it; efuse adds the current limit
+//! k_ilim / R_ILIM (ILIM pin held at 1 V, its current measured) and a
+//! thermal shutdown after t_flt in limit; ideal_diode conducts while
+//! V(IN) > V(OUT) + 20 mV.
 //!
 //! ws2812: decodes DIN high times (> t_th = 1), keeps the first 24 (GRB)
 //! or 32 bits, then repeats DIN on DOUT, latches after a low longer than
@@ -91,7 +96,7 @@ pub fn specs(kind: &str) -> Option<Vec<Spec>> {
             ge0("tss"), ge0("ifold"), gt0("fu"), gt0("rol"), gt0("fp2"), ge0("neg"),
         ],
         "buckic" => vec![gt0("vref"), gt0("fsw"), gt0("ilim"), gt0("ron_hs"), gt0("ron_ls"), ge0("ss_time"), range("dmax", 0.05, 1.0), ge0("ven_on"), ge0("iq"), range("ripple", 0.0, 1.0), gt0("kp"), ge0("deadtime"), ge0("ilim_neg")],
-        "loadsw" => vec![gt0("ron"), gt0("t_rise"), gt0("ilim"), gt0("k_ilim"), ge0("von"), ge0("iq"), range("qod", 0.0, 1.0), gt0("t_flt")],
+        "loadsw" => vec![gt0("ron"), gt0("t_rise"), gt0("ilim"), gt0("k_ilim"), ge0("von"), ge0("von_hys"), range("en_low", 0.0, 1.0), range("von_ref", 0.0, 1.0), ge0("iq"), range("qod", 0.0, 1.0), gt0("t_flt")],
         "ws2812" => vec![ge0("i_led"), gt0("t_th"), gt0("t_reset"), ge0("idd")],
         _ => return None,
     })
@@ -1022,7 +1027,11 @@ fn lsw_i(p: &LswP, s: f64, v: &[f64], i: &mut [f64]) {
         }
         LswKind::Plain => {
             i[2] = 0.0;
-            let _ = p.ilim;
+            // a plain switch with an internal current limit (`ilim` set; an absent one is 0 = no limit)
+            if p.ilim > 0.0 {
+                let w = 1e-3 * p.ilim.max(1e-6);
+                ip = smin(ip, p.ilim, w);
+            }
         }
     }
     i[0] = ip;
@@ -1032,12 +1041,18 @@ fn lsw_i(p: &LswP, s: f64, v: &[f64], i: &mut [f64]) {
 pub struct LoadSw {
     pv: LswP,
     nets: Vec<usize>,
-    fd: FdBlock,
+    fd: FdLim,
     pins: [usize; 3],
     ctl: usize,
     gnd: usize,
     edge: Edge,
     von: f64,
+    /// enable hysteresis (V): the switch turns on above `von` and off below `von - von_hys`; with `en_low` the input
+    /// is inverted (on below `von`, off above `von + von_hys`)
+    von_hys: f64,
+    en_low: bool,
+    /// threshold reference: false = GND (a logic enable), true = VIN (a gate input that must stand above the rail)
+    von_ref: bool,
     qod: bool,
     gq: G2,
     t_acc: f64,
@@ -1065,14 +1080,24 @@ impl LoadSw {
         let ctl = idx(names, "ON").or_else(|| idx(names, "EN")).or_else(|| idx(names, "CE")).unwrap();
         let gnd = idx(names, "GND").unwrap();
         Ok(Box::new(LoadSw {
-            pv: LswP { kind, gon: 1.0 / p.num("ron", 0.03), k_ilim: p.num("k_ilim", 1e5), ilim: p.num("ilim", 2.0) },
+            // `ilim` on a plain switch is an internal limit only when the part sets it (default 2 A stays for the
+            // placed part's Quick tab; an absent key means no limit, as before)
+            pv: LswP {
+                kind,
+                gon: 1.0 / p.num("ron", 0.03),
+                k_ilim: p.num("k_ilim", 1e5),
+                ilim: if p.has("ilim") { p.num("ilim", 2.0) } else { 0.0 },
+            },
             nets: p.nets.clone(),
-            fd: FdBlock::default(),
+            fd: FdLim::default(),
             pins: [vin, vout, ilim.unwrap_or(usize::MAX)],
             ctl,
             gnd,
             edge: Edge::new(0.0, p.num("t_rise", 1e-3)),
             von: p.num("von", 1.0),
+            von_hys: p.num("von_hys", 0.0),
+            en_low: p.num("en_low", 0.0) >= 0.5,
+            von_ref: p.num("von_ref", 0.0) >= 0.5,
             qod: p.num("qod", 1.0) >= 0.5 && kind != LswKind::Ideal,
             gq: G2::default(),
             t_acc: 0.0,
@@ -1089,8 +1114,24 @@ impl LoadSw {
             self.nets[k]
         }
     }
+    /// The enable comparator: `von` is the turn-on threshold and `von_hys` the hysteresis width (turn-off threshold
+    /// `von - von_hys`); an active-low input (`en_low`) turns on below `von` and off above `von + von_hys`. With
+    /// `von_ref` = 1 the threshold is measured against the input rail instead of ground: the control pin is a gate
+    /// input that turns the switch on when it stands `von` above VIN (a high-side N-FET gate).
     fn on_level(&self, x: &[f64]) -> bool {
-        x[self.nets[self.ctl]] - x[self.nets[self.gnd]] > self.von
+        let vref = if self.von_ref { x[self.nets[self.pins[0]]] } else { x[self.nets[self.gnd]] };
+        let ve = x[self.nets[self.ctl]] - vref;
+        if self.en_low {
+            if self.on {
+                ve < self.von + self.von_hys
+            } else {
+                ve < self.von
+            }
+        } else if self.on {
+            ve > self.von - self.von_hys
+        } else {
+            ve > self.von
+        }
     }
     /// The turn-on fraction at `t`. An eFuse ramps its output linearly over t_rise: its dV/dt pin sets a constant
     /// slew (TPS2595 class), so the inrush into C_OUT is C V(IN) / t_rise from start to end. A smoothstep peaked at
@@ -1107,7 +1148,9 @@ impl LoadSw {
 impl Device for LoadSw {
     fn setup(&mut self, s: &mut Setup) {
         let nodes = [self.node(self.pins[0]), self.node(self.pins[1]), self.node(self.pins[2])];
-        self.fd = FdBlock::new(s, &nodes);
+        // the fine step: the pass element turns on within 1e-4 A x ron (0.2 uV at 2 mOhm), and on the 1 uV secant Newton
+        // found no operating point for a switch below about 5 mOhm
+        self.fd = FdLim::new(s, &nodes, &[], 0.0).fine();
         self.gq = G2::new(s, self.nets[self.pins[1]], self.nets[self.gnd]);
     }
     fn load(&mut self, cx: &mut LoadCtx) {
