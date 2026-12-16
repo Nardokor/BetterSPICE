@@ -100,6 +100,10 @@ impl Family for LogicFamily {
         "logic"
     }
 
+    fn yields_to_network(&self) -> bool {
+        true
+    }
+
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
         mode_of(job, pins) == "logic"
     }
@@ -114,7 +118,7 @@ impl Family for LogicFamily {
         match measure_gate(rig, pins, &g, &gp) {
             Ok((ok, rows)) if ok == rows => {
                 let tpd = measure_tpd(rig, pins, &g, &gp);
-                Ok(Some(gate_record(job, &g, &gp, tpd)))
+                Ok(Some(gate_record(job, &g, &gp, tpd, pins)))
             }
             Ok((ok, rows)) => {
                 *why = Some(format!("logic-mismatch: the vendor model gives the {} truth table in {ok} of {rows} rows", g.kind));
@@ -137,6 +141,10 @@ pub struct WideFamily;
 impl Family for WideFamily {
     fn name(&self) -> &'static str {
         "wide"
+    }
+
+    fn yields_to_network(&self) -> bool {
+        true
     }
 
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
@@ -178,6 +186,10 @@ impl Family for DffFamily {
         "dff"
     }
 
+    fn yields_to_network(&self) -> bool {
+        true
+    }
+
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
         mode_of(job, pins) == "dff"
     }
@@ -213,6 +225,10 @@ impl Family for SeqFamily {
         "seq"
     }
 
+    fn yields_to_network(&self) -> bool {
+        true
+    }
+
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
         mode_of(job, pins) == "seq"
     }
@@ -243,6 +259,10 @@ pub struct CounterFamily;
 impl Family for CounterFamily {
     fn name(&self) -> &'static str {
         "counter"
+    }
+
+    fn yields_to_network(&self) -> bool {
+        true
     }
 
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
@@ -278,6 +298,10 @@ impl Family for RegFamily {
         "reg"
     }
 
+    fn yields_to_network(&self) -> bool {
+        true
+    }
+
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
         counter_mode(job, pins)
     }
@@ -294,6 +318,10 @@ pub struct TriFamily;
 impl Family for TriFamily {
     fn name(&self) -> &'static str {
         "tri"
+    }
+
+    fn yields_to_network(&self) -> bool {
+        true
     }
 
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
@@ -375,8 +403,18 @@ impl Family for CombFamily {
         "comb"
     }
 
+    fn yields_to_network(&self) -> bool {
+        true
+    }
+
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
         mode_of(job, pins) != "mos" && (job.kind == "logic" || (job.kind == "other" && matches!(supply_pins(pins), (Some(_), Some(_)))))
+    }
+
+    /// A measured truth table is the part's function: when only its fitted delay misses the limit the table is kept as
+    /// the block (`over_limit`, class functional); a wrong table returns `None` and falls through to the N-port.
+    fn keeps_over_limit(&self) -> bool {
+        true
     }
 
     fn fit(&self, job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
@@ -388,7 +426,18 @@ impl Family for CombFamily {
                 None => m,
             });
         };
-        match comb::measure_comb(rig, pins, vdd, &job.id) {
+        let mut vdd = vdd;
+        let mut r = comb::measure_comb(rig, pins, vdd, &job.id);
+        // a model without supply pins has fixed input thresholds, whatever supply its part number suggests (FOSSEE
+        // SN74AUP1G58 is a 1.8 V part that switches at 5 V levels)
+        if vdd < 5.0 && supply_pins(pins) == (None, None) && !rig.dead && !matches!(r, Ok(Ok(_))) {
+            rig.nodes = vec!["0".into(); pins.len()];
+            let at5 = comb::measure_comb(rig, pins, 5.0, &job.id);
+            if matches!(at5, Ok(Ok(_))) {
+                (vdd, r) = (5.0, at5);
+            }
+        }
+        match r {
             Ok(Ok(t)) => Ok(Some(comb::comb_record(job, &t, pins, vdd, fam))),
             Ok(Err(m)) => {
                 note(why, m);

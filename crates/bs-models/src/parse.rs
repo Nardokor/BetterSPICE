@@ -524,6 +524,12 @@ pub fn parse_model_card(card: &str) -> Option<(String, String, Option<String>, V
         return None;
     }
     let mut rest = after[name_end..].trim().to_string();
+    // a card written `.model NAME (TYPE params)` (KiCad 7400.LIB and other vendor libraries): the model type is inside
+    // the parentheses; read it, and drop the closing parenthesis with the parameter text
+    let mut paren = rest.starts_with('(');
+    if paren {
+        rest = rest[1..].trim_start().to_string();
+    }
     let mut ako = None;
     // `get`: byte 4 may fall inside a multi-byte character (Latin-1 / UTF-8 vendor files)
     if rest.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("ako:")) {
@@ -531,13 +537,20 @@ pub fn parse_model_card(card: &str) -> Option<(String, String, Option<String>, V
         let end = r.find(|c: char| c.is_whitespace() || c == '(').unwrap_or(r.len());
         ako = Some(r[..end].to_string());
         rest = r[end..].trim_start().to_string();
+        if rest.starts_with('(') {
+            paren = true;
+            rest = rest[1..].trim_start().to_string();
+        }
     }
     let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(rest.len());
     let mtype = rest[..end].to_ascii_uppercase();
     if mtype.is_empty() && ako.is_none() {
         return None;
     }
-    let ptext = model_param_text(&rest[end..]);
+    let mut ptext = model_param_text(&rest[end..]);
+    if paren {
+        ptext = ptext.trim_end().strip_suffix(')').unwrap_or(&ptext).trim_end().to_string();
+    }
     // a stray `=` before a name (`n=1.713 =rs=0.03513`, General Semiconductor rectifiers) would glue the two parameters
     let ptext = {
         let c: Vec<char> = ptext.chars().collect();

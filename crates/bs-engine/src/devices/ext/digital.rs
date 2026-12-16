@@ -254,6 +254,10 @@ fn seq_pins(v: &str) -> Option<&'static [&'static str]> {
 // string parameter `tt`: hex digits, entry `e` (bit k of `e` = input k+1) holds output `o` at bit `e * NO + o` of the
 // string (digit c carries bits 4c .. 4c+3, least significant first). The optional string `zt` has the same layout:
 // a 1 releases that output (high impedance) for that input pattern. Without `tt` every output is low.
+//
+// Timing: `family` gives the thresholds, the output drive and the edge time `tr`; `tpd` is the delay to the start of
+// the output edge and `tr` overrides the family's edge time (the truth-table fit writes both from the measured
+// edges, so the 50 % crossing of `tpd + edge` matches the vendor model's measured delay and its 10-90 % edge time).
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LutSpec {
@@ -916,7 +920,7 @@ pub fn pin_counts(kind: &str, variant: Option<&str>) -> Option<&'static [usize]>
 pub fn specs(kind: &str) -> Option<Vec<Spec>> {
     // `tt` / `zt` are hex text, not numbers: `lut_words` checks them here and in `Chip::finish` (`check_part` reads
     // them before the numeric rules can call a valid table "not a number").
-    matches!(kind, "logic" | "gate").then(|| vec![ge0("tpd"), gt0("vcc"), ge0("icc"), range("od", 0.0, 1.0), range("schmitt", 0.0, 1.0), range("neg", 0.0, 1.0), range("slow", 0.0, 1.0), range("jinv", 0.0, 1.0), range("kinv", 0.0, 1.0), range("mod", 2.0, 65536.0), range("jmask", 0.0, 7.0), range("kmask", 0.0, 7.0), range("inv", 0.0, 255.0), range("sclr", 0.0, 1.0), range("sld", 0.0, 1.0)])
+    matches!(kind, "logic" | "gate").then(|| vec![ge0("tpd"), gt0("tr"), gt0("vcc"), ge0("icc"), range("od", 0.0, 1.0), range("schmitt", 0.0, 1.0), range("neg", 0.0, 1.0), range("slow", 0.0, 1.0), range("jinv", 0.0, 1.0), range("kinv", 0.0, 1.0), range("mod", 2.0, 65536.0), range("jmask", 0.0, 7.0), range("kmask", 0.0, 7.0), range("inv", 0.0, 255.0), range("sclr", 0.0, 1.0), range("sld", 0.0, 1.0)])
 }
 
 pub fn check_part(p: &Part, out: &mut Vec<Diag>) {
@@ -1057,6 +1061,9 @@ pub struct Chip {
     rh: f64,
     rl: f64,
     tpd: f64,
+    /// edge time when the record fits it (`tr`; otherwise the family's: a measured truth-table part whose vendor
+    /// model has another edge time, or a much faster one than the family's default)
+    tr: Option<f64>,
     icc: f64,
     schmitt: bool,
     lv: u64,
@@ -1182,12 +1189,16 @@ impl Chip {
         let v_nom = if vcc.is_some() { 5.0 } else { vfix };
         let (rh, rl) = if p.has("rout") { (p.num("rout", 50.0).max(1e-3), p.num("rout", 50.0).max(1e-3)) } else { fam.rout(v_nom) };
         let schmitt = p.num("schmitt", 0.0) >= 0.5 || p.variant.as_deref().is_some_and(|v| v == "14" || v == "1g14" || v.contains("_st"));
+        // a record may fit the edge time too (`tr`): a measured truth table whose vendor model has a much faster or
+        // slower output edge than the family's default (an ideal gate, or a TTL model with its own rise / fall)
+        let tr = if p.has("tr") { Some(p.num("tr", 6e-9).clamp(1e-12, 1e-3)) } else { None };
+        let tr_nom = tr.unwrap_or_else(|| fam.tr(v_nom));
         let ins_v = ins.iter().map(|n| idx(n).expect("input pin")).map(|k| DIn { net: p.nets[k], pin: k, cin: Cap2::default(), up: None, dn: None }).collect();
         let od = p.num("od", 0.0) >= 0.5;
         let outs_v = outs
             .iter()
             .map(|n| idx(n).expect("output pin"))
-            .map(|k| DOut { net: p.nets[k], pin: k, hi: G2::default(), lo: G2::default(), lvl: Edge::new(0.0, fam.tr(v_nom)), oe: Edge::new(1.0, fam.tr(v_nom)), od })
+            .map(|k| DOut { net: p.nets[k], pin: k, hi: G2::default(), lo: G2::default(), lvl: Edge::new(0.0, tr_nom), oe: Edge::new(1.0, tr_nom), od })
             .collect();
         Ok(Box::new(Chip {
             id: p.id.clone(),
@@ -1203,6 +1214,7 @@ impl Chip {
             rh,
             rl,
             tpd: if p.has("tpd") { p.num("tpd", 9e-9) } else { fam.tpd(v_nom) },
+            tr,
             icc: if p.has("icc") { p.num("icc", 0.0).max(0.0) } else { fam.icc() },
             schmitt,
             lv: 0,
@@ -1723,9 +1735,10 @@ impl Device for Chip {
         let mut ch = false;
         let vs = self.vsup(a.x);
         if let Some((tpd, rout)) = self.vdd_scaled {
-            // CD4000: delay, edges and drive at the supply the chip sees (the families' laws take Vdd >= 1 V)
+            // CD4000: delay, edges and drive at the supply the chip sees (the families' laws take Vdd >= 1 V); a
+            // fitted `tr` and `tpd` keep their 5 V value and scale with the same 1 / Vdd law as the family's
             self.tpd = tpd.unwrap_or_else(|| self.fam.tpd(vs));
-            let tr = self.fam.tr(vs);
+            let tr = self.tr.map_or_else(|| self.fam.tr(vs), |t| t * 5.0 / vs.max(0.2));
             for o in self.outs.iter_mut() {
                 o.lvl.tr = tr;
                 o.oe.tr = tr;

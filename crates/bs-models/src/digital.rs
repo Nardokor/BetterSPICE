@@ -322,8 +322,30 @@ fn supply_default(node: &str) -> Option<f64> {
     } else if r.contains("gnd") || r.contains("vss") || (r.contains("ecl") && r.contains("vcc")) {
         0.0
     } else {
-        5.0
+        rail_voltage(r).unwrap_or(5.0)
     })
+}
+
+/// The voltage a global supply rail's name gives (`$G_DPWR_3V` is the 3.3 V logic supply of the PSpice libraries,
+/// `$G_VDD_1_8V` 1.8 V, `$G_DPWR_5V` 5 V). None for a plain name such as `$G_DPWR` (the library's default, 5 V).
+fn rail_voltage(rail: &str) -> Option<f64> {
+    let body = rail.strip_suffix('v')?;
+    let mut parts: Vec<&str> =
+        body.rsplit('_').take_while(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())).collect();
+    if parts.is_empty() || parts.len() > 2 {
+        return None;
+    }
+    parts.reverse();
+    let v: f64 = if parts.len() == 2 {
+        format!("{}.{}", parts[0], parts[1]).parse().ok()?
+    } else {
+        format!("{}.0", parts[0]).parse().ok()?
+    };
+    if !(1.0..=100.0).contains(&v) {
+        return None;
+    }
+    // a bare `3V` rail is the 3.3 V logic supply (`DPWR_3V`), not exactly 3.0 V
+    Some(if (v - 3.0).abs() < 1e-9 { 3.3 } else { v })
 }
 
 /// Lower every PSpice U-device of `src` (see the module docs). None when the deck has none.

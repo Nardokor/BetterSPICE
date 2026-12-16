@@ -928,22 +928,57 @@ fn with_signal_pins(mut o: EquivOut, sig: &[usize], n: usize) -> EquivOut {
     o
 }
 
-/// A deck with PSpice tri-state primitives (`U1 BUF3A(4) ...`, `INV3`, `AO3`). ngspice's own emulation of them in `ltpsa`
-/// mode ignores the enable (74AC125: the output stays driven and its truth table reads B0 instead of high impedance),
-/// while the converter's XSPICE primitives follow it. The live-view benches run only the converted text for such a deck
-/// when it converts cleanly. Every other digital deck keeps the raw text first: the flip-flop and counter benches read
-/// the raw text of parts whose converted text they cannot follow (74F193, 74HC597).
+/// The `U` card a deck line starts: (instance name, primitive kind lowercase), None for any other line.
+fn u_card(l: &str) -> Option<(String, String)> {
+    let mut t = l.split(|c: char| c.is_whitespace() || c == '(').filter(|x| !x.is_empty());
+    let (name, kind) = (t.next()?, t.next()?);
+    if !name.starts_with(['u', 'U']) {
+        return None;
+    }
+    Some((name.to_string(), kind.to_ascii_lowercase()))
+}
+
+/// A deck with PSpice tri-state primitives (`U1 BUF3A(4) ...`, `INV3`, `AO3`) or a `PINDLY` card with a `TRISTATE:`
+/// section (74ALS258, 74LS353). ngspice's own emulation of them in `ltpsa` mode ignores the enable (74AC125: the output
+/// stays driven and its truth table reads B0 instead of high impedance; 74ALS258: a disabled output reads 0), while the
+/// converter's XSPICE primitives follow it. The live-view benches run only the converted text for such a deck when it
+/// converts cleanly. Every other digital deck keeps the raw text first: the flip-flop and counter benches read the raw
+/// text of parts whose converted text they cannot follow (74F193, 74HC597, and a PINDLY without a TRISTATE section).
 fn tristate_deck(deck: &Deck) -> bool {
-    deck.lines.iter().any(|l| {
-        let mut t = l.split(|c: char| c.is_whitespace() || c == '(').filter(|x| !x.is_empty());
-        let (Some(name), Some(kind)) = (t.next(), t.next()) else { return false };
-        if !name.starts_with(['u', 'U']) {
-            return false;
-        }
-        let k = kind.to_ascii_lowercase();
+    let tri_u = |l: &str| {
+        let Some((_, k)) = u_card(l) else { return false };
         let k = k.strip_suffix('a').unwrap_or(&k);
         matches!(k, "buf3" | "inv3" | "and3" | "nand3" | "or3" | "nor3" | "xor3" | "nxor3" | "ao3" | "oa3" | "aoi3" | "oai3")
-    })
+    };
+    if deck.lines.iter().any(|l| tri_u(l)) {
+        return true;
+    }
+    // A PINDLY card and its sections are one logical line: the card's continuation lines are joined, so `TRISTATE:` sits
+    // in the same line as the `U... PINDLY(...)` card (`BOOLEAN: ... TRISTATE: ENABLE LO=GBAR ...`).
+    let pindly_tri = |l: &str| {
+        let Some((_, k)) = u_card(l) else { return false };
+        k == "pindly" && l.to_ascii_uppercase().split(|c: char| c.is_whitespace() || c == '(' || c == ')').any(|t| t == "TRISTATE:")
+    };
+    if deck.lines.iter().any(|l| pindly_tri(l)) {
+        return true;
+    }
+    // a deck that keeps the sections as their own lines (a converted or re-wrapped deck): they follow the PINDLY card up
+    // to the next card of the same subcircuit
+    for (i, l) in deck.lines.iter().enumerate() {
+        if !u_card(l).is_some_and(|(_, k)| k == "pindly") {
+            continue;
+        }
+        for body in &deck.lines[i + 1..] {
+            let u = body.trim().to_ascii_uppercase();
+            if u.starts_with('.') || u_card(body).is_some() {
+                break;
+            }
+            if u.starts_with("TRISTATE:") {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 // ------------------------------------------------------------------------------------------------------ worker (ngspice)
@@ -1129,7 +1164,10 @@ pub struct EquivWorker {
 
 impl EquivWorker {
     pub fn new(search: Vec<PathBuf>) -> EquivWorker {
-        EquivWorker { lib: None, search, timeout: Duration::from_secs(10), dead: false }
+        // BSPICE_EQUIV_BENCH_TIMEOUT=<seconds>: the per-bench ngspice limit (the driver sets it from `--timeout`; a
+        // converted A-device shift register takes more than the 10 s fallback for its 70-slot run)
+        let bench = std::env::var("BSPICE_EQUIV_BENCH_TIMEOUT").ok().and_then(|s| s.parse::<u64>().ok()).map_or(10, |n| n.clamp(5, 120));
+        EquivWorker { lib: None, search, timeout: Duration::from_secs(bench), dead: false }
     }
 
     pub fn run(&mut self, job: &EquivJob) -> EquivOut {
@@ -1191,11 +1229,18 @@ impl EquivWorker {
         let mut modes: Vec<Mode> = vec![];
         // a deck with tri-state primitives runs its converted text only: ngspice's own PSpice emulation ignores the enable
         let native = conv.unsupported().is_none();
-        if !job.native_only && conv.required().is_none() && !(tristate_deck(&deck) && native) {
+        let raw_runs = !job.native_only && conv.required().is_none();
+        let raw_skipped = raw_runs && native && tristate_deck(&deck);
+        if raw_runs && !raw_skipped {
             modes.push(Mode::Ltpsa);
         }
         if native {
             modes.push(Mode::Native);
+        }
+        if raw_skipped && job.mode == "multi" {
+            if let Some(o) = self.raw_register(job, &deck, &name, &pins) {
+                return o;
+            }
         }
         if modes.is_empty() {
             return EquivOut::rejected(job, "no-run", "neither the raw text nor the converted deck is usable");
@@ -1476,6 +1521,15 @@ impl EquivWorker {
         r
     }
 
+    /// A register whose tri-state outputs make the other benches use the converted text: the raw text first, register
+    /// families only. It proves the register in about a second, where the converted text can run into the time limit.
+    fn raw_register(&mut self, job: &EquivJob, deck: &Deck, name: &str, pins: &[String]) -> Option<EquivOut> {
+        let mut rig = crate::equiv_multi::PinRig { deck, mode: Mode::Ltpsa, model: name.to_string(), nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![] };
+        let r = crate::equiv_multi::try_registers(job, &mut rig, pins);
+        self.dead |= rig.dead;
+        r.ok().flatten()
+    }
+
     fn run_multi_lib(&mut self, job: &EquivJob, lib: &mut Library, path: &PathBuf) -> MultiRun {
         let mut out = MultiRun::default();
         let Some(fid) = lib.file_index(path).or(if lib.files.is_empty() { None } else { Some(0) }) else {
@@ -1511,11 +1565,31 @@ impl EquivWorker {
         let mut modes: Vec<Mode> = vec![];
         // a deck with tri-state primitives runs its converted text only: ngspice's own PSpice emulation ignores the enable
         let native = conv.unsupported().is_none();
-        if !job.native_only && conv.required().is_none() && !(tristate_deck(&deck) && native) {
+        if std::env::var_os("BSPICE_EQUIV_DEBUG").is_some() {
+            eprintln!(
+                "equiv {}: native {native}, unsupported {:?}, required {:?}, tristate_deck {}, modes after:",
+                job.mpn,
+                conv.unsupported().map(|d| d.message.clone()),
+                conv.required(),
+                tristate_deck(&deck)
+            );
+        }
+        let raw_runs = !job.native_only && conv.required().is_none();
+        let raw_skipped = raw_runs && native && tristate_deck(&deck);
+        if raw_runs && !raw_skipped {
             modes.push(Mode::Ltpsa);
         }
         if native {
             modes.push(Mode::Native);
+        }
+        if std::env::var_os("BSPICE_EQUIV_DEBUG").is_some() {
+            eprintln!("equiv {}: modes {:?}", job.mpn, modes);
+        }
+        if raw_skipped && job.mode != "nport" {
+            if let Some(o) = self.raw_register(job, &deck, &name, &pins) {
+                out.chosen = Some(o);
+                return out;
+            }
         }
         if modes.is_empty() {
             out.rejected = Some(EquivOut::rejected(job, "no-run", "neither the raw text nor the converted deck is usable"));
@@ -1780,6 +1854,10 @@ fn previous(out: &Path, strict: bool) -> Result<BTreeMap<String, EquivOut>, Stri
                     band: (v["band"][0].as_f64().unwrap_or(0.0), v["band"][1].as_f64().unwrap_or(0.0)),
                     how: v["how"].as_str().unwrap_or("").to_string(),
                     detail: v["detail"].as_str().unwrap_or("").to_string(),
+                    limit: v["limit"].as_f64().unwrap_or(0.0),
+                    over_limit: v["over_limit"].as_bool().unwrap_or(false),
+                    built_from_datasheet: v["built_from_datasheet"].as_bool().unwrap_or(false),
+                    class: v["class"].as_str().map(|s| s.to_string()),
                     ..Default::default()
                 },
             );
@@ -1959,6 +2037,9 @@ pub fn cmd(opts: &[(String, String)], flags: &[String]) -> i32 {
             let spawn = |exe: &Path| -> Option<W> {
                 let mut cmd = Command::new(exe);
                 cmd.args(["models", "equiv-worker"]).stdin(Stdio::piped()).stdout(Stdio::piped());
+                // one bench gets at most a sixth of the job's time, so a job that hits several slow benches still ends
+                let bench = (job_timeout.as_secs() / 4).clamp(10, 60);
+                cmd.env("BSPICE_EQUIV_BENCH_TIMEOUT", bench.to_string());
                 // BSPICE_EQUIV_STDERR=<file>: the workers' debug output (BSPICE_EQUIV_DEBUG) goes there instead of nowhere
                 match std::env::var_os("BSPICE_EQUIV_STDERR").and_then(|f| std::fs::OpenOptions::new().create(true).append(true).open(f).ok()) {
                     Some(f) => cmd.stderr(Stdio::from(f)),
@@ -2129,6 +2210,46 @@ mod tests {
         for l in ["U1 JKFF(4) DPWR DGND A Y T IO", "U1 NAND(3) DPWR DGND A B C Y T IO", "U1 AO(2,3) DPWR DGND A Y T IO", "R1 BUF3 Y 1k", "A1 A 0 0 0 0 0 Y 0 BUF"] {
             assert!(!tristate_deck(&deck(l)), "{l}");
         }
+    }
+
+    #[test]
+    fn a_pindly_card_with_a_tristate_section_runs_converted_only() {
+        let deck = |body: &[&str]| {
+            let mut lines = vec![".SUBCKT X A Y GBAR".to_string(), "U1 PINDLY(1,1,1) DPWR DGND Y_O GBAR A Y IO_STD".to_string()];
+            lines.extend(body.iter().map(|s| s.to_string()));
+            lines.push(".ENDS".to_string());
+            Deck { lines, ..Default::default() }
+        };
+        // The real deck: a card's continuation lines are joined, so the whole PINDLY card with its BOOLEAN and
+        // TRISTATE sections is one logical line (74ALS258 / 74LS353 in microcap dig250.lib)
+        let joined = |tri: bool| Deck {
+            lines: vec![
+                ".SUBCKT 74ALS258 ABAR/B GBAR 1A 1B 2A 2B 3A 3B 4A 4B 1Y 2Y 3Y 4Y optional: DPWR=$G_DPWR DGND=$G_DGND".into(),
+                "U1LOG LOGICEXP(9,4) DPWR DGND 1A 1B 2A 2B 3A 3B 4A 4B ABAR/B 1Y_O 2Y_O 3Y_O 4Y_O D0_GATE IO_ALS00 LOGIC: a/bbar = {~ABAR/B}".into(),
+                format!(
+                    "U2DLY PINDLY(4,1,9) DPWR DGND 1Y_O 2Y_O 3Y_O 4Y_O GBAR 1A 1B 2A 2B 3A 3B 4A 4B ABAR/B 1Y 2Y 3Y 4Y IO_ALS00 BOOLEAN: DATA = {{CHANGED(1A,0)}} SELECT = {{CHANGED(ABAR/B,0)}} {}",
+                    if tri { "TRISTATE: ENABLE LO=GBAR 1Y 2Y 3Y 4Y = {CASE(SELECT & TRN_LH, DELAY(8ns,-1,20ns), DELAY(9ns,-1,26ns))}" } else { "PINDLY: 1Y 2Y 3Y 4Y = {CASE(DATA & TRN_LH, DELAY(2ns,-1,8ns))}" }
+                ),
+                ".ENDS 74ALS258".into(),
+            ],
+            ..Default::default()
+        };
+        assert!(tristate_deck(&joined(true)));
+        // the same card without a TRISTATE section is not a tri-state deck
+        assert!(!tristate_deck(&joined(false)));
+        // a deck that keeps the sections as their own lines: still found (a second section may follow for the other
+        // output), each up to the next card of the subcircuit
+        let tri = deck(&["BOOLEAN:", "DATA = {CHANGED(A,0)}", "TRISTATE:", "ENABLE LO=GBAR", "Y = {CASE(DATA & TRN_LH, DELAY(2ns,-1,8ns))}"]);
+        assert!(tristate_deck(&tri));
+        let two = deck(&["TRISTATE:", "ENABLE LO=GBAR", "Y = {CASE(DATA & TRN_LH, DELAY(2ns,-1,8ns))}", "TRISTATE:", "ENABLE LO=GBAR", "Y = {DELAY(9ns,-1,26ns)}"]);
+        assert!(tristate_deck(&two));
+        // a PINDLY card without a TRISTATE section keeps the raw text first (74F193, 74HC597): the counter benches
+        // read the raw text of such models
+        let dly = deck(&["PINDLY:", "Y = {CASE(DATA & TRN_LH, DELAY(2ns,-1,8ns))}"]);
+        assert!(!tristate_deck(&dly));
+        // a subcircuit's TRISTATE section ends at the next card: another subcircuit's section does not count
+        let mut other = vec![".SUBCKT X A Y GBAR".into(), "U1 PINDLY(1,1,1) DPWR DGND Y_O GBAR A Y IO_STD".into(), "PINDLY:".into(), "Y = {DELAY(2ns,-1,8ns)}".into(), ".ENDS".into(), ".SUBCKT Z".into(), "TRISTATE:".into(), "ENABLE LO=GBAR".into(), ".ENDS".into()];
+        assert!(!tristate_deck(&Deck { lines: std::mem::take(&mut other), ..Default::default() }));
     }
 
     #[test]
@@ -2303,6 +2424,44 @@ mod tests {
             eprintln!("  {b}");
         }
         assert!(bad.is_empty(), "{} of {n} records do not load", bad.len());
+    }
+
+    /// A kept over-limit truth table (its delay misses the 20 % limit but the table is right) stores its flag, its
+    /// functional class and its limit; a resumed run reads all three back, so the live-view class stays functional.
+    #[test]
+    fn an_over_limit_table_record_stores_its_flag_class_and_limit() {
+        let o = EquivOut {
+            id: "x".into(),
+            mpn: "X".into(),
+            kind: "logic".into(),
+            status: "fit".into(),
+            family: "gate".into(),
+            equiv: Some(json!({ "type": "gate", "variant": "lut2x1", "p": { "tt": "4" }, "pins": [0, 1, 2] })),
+            err: 0.45,
+            max: 0.45,
+            limit: 0.2,
+            over_limit: true,
+            class: Some("functional".into()),
+            how: "a table over its delay limit".into(),
+            ..Default::default()
+        };
+        let r = o.record();
+        assert_eq!((r["over_limit"].as_bool(), r["class"].as_str(), r["limit"].as_f64()), (Some(true), Some("functional"), Some(0.2)));
+        // a within-limit record writes neither flag: the stored catalogue keeps its shape
+        let w = EquivOut { over_limit: false, class: None, ..o.clone() };
+        let r = w.record();
+        assert!(r.get("over_limit").is_none() && r.get("class").is_none(), "{r}");
+        assert_eq!(r["limit"], json!(0.2));
+        // round trip through the shards a run writes and a resumed run reads
+        let dir = std::env::temp_dir().join(format!("bs-equiv-over-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut m: BTreeMap<String, EquivOut> = Default::default();
+        m.insert("x".into(), o);
+        write_outputs(&dir, &m).unwrap();
+        let back = load_previous(&dir);
+        let b = &back["x"];
+        assert_eq!((b.over_limit, b.class.as_deref(), b.limit, b.err), (true, Some("functional"), 0.2, 0.45));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The live view runs the equivalent; Simulate (the accurate path) still runs the vendor subcircuit.

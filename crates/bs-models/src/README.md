@@ -44,5 +44,5 @@ The modules of the `bs-models` library. `lib.rs` lists them. The flow for one ca
 
 | Folder | What it holds |
 |---|---|
-| `equiv_multi/` | The per-family fitters for multi-pin equivalents behind the `Family` interface: built-in families (`builtin.rs`), combinational, IGBT, magnetics, network, counters and registers, sequential, and one file per new family. |
+| `equiv_multi/` | The per-family fitters for multi-pin equivalents behind the `Family` interface: built-in families (`builtin.rs`), combinational, IGBT, magnetics, network, counters and registers, sequential, timers (555 / 556), and one file per new family. |
 | `ic/` | Extra benches for subcircuits filed as op-amps. |

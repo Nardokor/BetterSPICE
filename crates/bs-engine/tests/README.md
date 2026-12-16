@@ -50,7 +50,7 @@ Integration tests of the engine, one file per topic. Most build a small circuit 
 | `ext_leds.rs` | LED assemblies and lamps. |
 | `ext_live_update.rs` | Live parameter edits of extension devices end where a circuit built with that value starts, and neither `set_param` nor `edit` may panic. |
 | `ext_logic.rs` | `gate` and `logic` (74xx and 4000) on the shared input and output blocks. |
-| `ext_lut.rs` | Truth-table units (`gate` variant `lut`) as a subcircuit equivalent. |
+| `ext_lut.rs` | Truth-table units (`gate` variant `lut`) as a subcircuit equivalent: the table, a released output (`zt`), the output-enable transitions, the measured `tpd` delay and a fitted edge time (`tr`). |
 | `ext_mcu.rs` | `mcu`: `ctrl` programs on MCU pins. |
 | `ext_mech.rs` | `solenoid`, `servo` and `encoder`. |
 | `ext_models_b.rs` | The `models-b` types (MCU GPIO, displays, sensors, RF parts) load without `W_NO_MODEL` and meet datasheet-level checks. |

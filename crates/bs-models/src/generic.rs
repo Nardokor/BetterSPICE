@@ -668,8 +668,13 @@ impl GenericWorker {
                 candidates.push(f);
             }
             if let Some(f) = r.chosen {
-                note(o, "family", &f.family, f.err, f.limit, false, &f.how);
+                note(o, "family", &f.family, f.err, f.limit, f.over_limit, &f.how);
                 accepted(o, f);
+                // a kept block whose fitted figure is over its limit (a truth table with a delay over 20 %): it runs as
+                // functional, flagged, and the reason says so
+                if o.over_limit {
+                    o.reason = format!("over the limit: {}", short(&o.how));
+                }
                 return None;
             }
         }

@@ -178,6 +178,20 @@ fn sig(x: f64) -> f64 {
     format!("{x:.3e}").parse().unwrap_or(x)
 }
 
+/// A supply voltage as the user text writes it: at least one decimal (`2.0 V`, `5.5 V`, `4.75 V`).
+fn volts(x: f64) -> String {
+    if (x - x.round()).abs() < 1e-9 {
+        format!("{x:.1}")
+    } else {
+        format!("{x}")
+    }
+}
+
+/// A time as a short number with its unit (`4.08 ns`), for the user text (`how`).
+fn ns_of(x: f64) -> String {
+    format!("{}s", eng(x).trim())
+}
+
 /// "4.7 µ" style number (3 significant digits, SI prefix).
 fn eng(x: f64) -> String {
     if x == 0.0 || !x.is_finite() {
@@ -629,7 +643,7 @@ fn function_code(mpn: &str) -> Option<(u32, f64)> {
             if d.is_empty() || d.len() > 3 {
                 return None;
             }
-            let vdd = if fam.starts_with("LV") || fam.starts_with("ALVC") || fam.starts_with("LCX") || fam == "VHC" && false { 3.3 } else if fam.starts_with("AUC") { 1.8 } else { 5.0 };
+            let vdd = if fam.starts_with("LV") || fam.starts_with("ALVC") || fam.starts_with("LCX") || fam == "VHC" && false { 3.3 } else if fam.starts_with("AUC") || fam.starts_with("AUP") { 1.8 } else { 5.0 };
             // the digits must end the function field: a letter suffix (A, N, D...) is fine, more digits are not
             return d.parse().ok().map(|c| (c, vdd));
         }
@@ -793,8 +807,105 @@ pub fn measure_tpd(rig: &mut PinRig, names: &[String], g: &Gate, pins: &[usize])
     (d > 0.0 && d <= 200e-9).then_some(d)
 }
 
-/// The record of a verified gate.
-pub fn gate_record(job: &EquivJob, g: &Gate, pins: &[usize], tpd: Option<f64>) -> EquivOut {
+/// The record of a verified gate. A part with its own supply and ground pins (VCC / GND, VDD / VSS, VCC / AGND ...)
+/// runs as the powered engine `gate` variant (`nand2_p`, `inv_p`, `buf_p`, ...): the threshold and the output levels
+/// follow the supply pins of the circuit, so the same record works at 1.8 V, 3.3 V and 5 V. A gate without supply pins
+/// keeps the `logic` block with its own fixed supply value.
+pub fn gate_record(job: &EquivJob, g: &Gate, pins: &[usize], tpd: Option<f64>, names: &[String]) -> EquivOut {
+    let (vcc, gnd) = supply_pins(names);
+    let delay_txt = match tpd {
+        Some(d) => format!("{}s measured at 1 pF", eng(d).trim()),
+        None => "10 ns (default)".to_string(),
+    };
+    if let (Some(vcc), Some(gnd)) = (vcc, gnd) {
+        // the engine's powered gate variants: inputs, out, VCC, GND
+        let base = match (g.kind, g.buffer) {
+            ("not", _) => "inv",
+            ("and", true) => "buf",
+            ("and", false) => "and2",
+            ("or", _) => "or2",
+            ("nand", _) => "nand2",
+            ("nor", _) => "nor2",
+            ("xor", _) => "xor2",
+            _ => "buf",
+        };
+        let variant = format!("{base}_p");
+        let (fam, _) = logic_family(&job.mpn);
+        // a Schmitt-trigger gate (7414 / 74132 function) keeps a hysteresis band at the family threshold
+        let schmitt = matches!(function_code(&job.mpn), Some((14 | 132, _)));
+        let mut p = Map::new();
+        p.insert("family".into(), json!(fam));
+        if let Some(d) = tpd {
+            p.insert("tpd".into(), json!(sig(d)));
+        }
+        if schmitt {
+            p.insert("schmitt".into(), json!(1));
+        }
+        let mut map = pins.to_vec();
+        map.push(vcc);
+        map.push(gnd);
+        let fam_default = bs_engine::devices::ext::common::Family::parse(fam).map_or(10e-9, |f| f.tpd(g.vdd));
+        let what = format!(
+            "{}{} gate{}",
+            if g.buffer { "buffer as " } else { "" },
+            g.kind.to_ascii_uppercase(),
+            if schmitt { " with a Schmitt-trigger input" } else { "" }
+        );
+        // the family's own snap threshold: mid-supply for the CMOS families and for an LVC part below 2.7 V, the TTL
+        // 1.4 V above; a Schmitt-trigger input adds 7.5 % of VCC on each side of it
+        let threshold = match fam {
+            "hc" | "ahc" | "cd4000" => "threshold at half VCC",
+            "hct" | "ls" => "TTL threshold 1.4 V",
+            _ => "threshold at half VCC below 2.7 V and 1.4 V above",
+        };
+        let (vlo, vhi) = bs_engine::devices::ext::common::Family::parse(fam).map_or((2.0, 5.5), |f| f.vrange());
+        let detail = format!(
+            "{what} from the part name, truth table checked against the vendor model at {} V. Live block `gate` {variant}, family {fam}, powered from the part's own {} / {} pins: its input snaps at the family threshold ({}{}) and its output levels follow the supply in the circuit (supply range {} V to {} V); delay {} (family default {})",
+            g.vdd,
+            names[vcc],
+            names[gnd],
+            match fam {
+                "hc" | "ahc" | "cd4000" => "half of VCC, the family input levels are 0.3 / 0.7 of VCC",
+                "hct" | "ls" => "TTL 1.4 V, the family input levels are 0.8 / 2 V",
+                _ => "half of VCC below 2.7 V and TTL 1.4 V above",
+            },
+            if schmitt { "; the Schmitt-trigger input adds 15 % of VCC of hysteresis" } else { "" },
+            volts(vlo),
+            volts(vhi),
+            delay_txt,
+            eng(fam_default).trim()
+        );
+        let mut ht = HowText::new(format!("Built from the part number, truth table checked at {} V", g.vdd));
+        ht.figure(what);
+        match tpd {
+            Some(d) => {
+                ht.figure(format!("delay {} measured", ns_of(d)));
+            }
+            None => {
+                ht.assumed(format!("delay {}", ns_of(fam_default)));
+            }
+        }
+        ht.figure(threshold);
+        if schmitt {
+            ht.figure("hysteresis 15 % of VCC");
+        }
+        ht.figure(format!("powered from {} and {}", names[vcc], names[gnd]));
+        ht.figure(format!("output levels follow the supply from {} V to {} V", volts(vlo), volts(vhi)));
+        return EquivOut {
+            id: job.id.clone(),
+            mpn: job.mpn.clone(),
+            kind: job.kind.clone(),
+            status: "fit".into(),
+            family: "gate".into(),
+            equiv: Some(json!({ "type": "gate", "variant": variant, "p": p, "pins": map })),
+            err: 0.0,
+            max: 0.0,
+            band: (0.0, 0.0),
+            how: ht.how(),
+            detail,
+            ..Default::default()
+        };
+    }
     // engine pin order: not: in, out; two-input: in1, in2, out. A buffer (and) takes its one input on both pins.
     let map: Vec<usize> = if g.buffer { vec![pins[0], pins[0], pins[1]] } else { pins.to_vec() };
     let mut p: BTreeMap<String, f64> = BTreeMap::new();
@@ -802,16 +913,23 @@ pub fn gate_record(job: &EquivJob, g: &Gate, pins: &[usize], tpd: Option<f64>) -
     if let Some(d) = tpd {
         p.insert("tpd".into(), sig(d));
     }
-    let how = format!(
-        "{}{} gate from the part name, truth table checked against the vendor model at {} V. The live block has its own supply value and a threshold at half of it, delay {}",
-        if g.buffer { "buffer as " } else { "" },
-        g.kind.to_ascii_uppercase(),
-        g.vdd,
-        match tpd {
-            Some(d) => format!("{}s measured at 1 pF", eng(d).trim()),
-            None => "10 ns (default)".to_string(),
-        }
+    let what = format!("{}{} gate", if g.buffer { "buffer as " } else { "" }, g.kind.to_ascii_uppercase());
+    let detail = format!(
+        "{what} from the part name, truth table checked against the vendor model at {} V. The live block has its own supply value and a threshold at half of it, delay {}",
+        g.vdd, delay_txt
     );
+    let mut ht = HowText::new(format!("Built from the part number, truth table checked at {} V", g.vdd));
+    ht.figure(what);
+    match tpd {
+        Some(d) => {
+            ht.figure(format!("delay {} measured", ns_of(d)));
+        },
+        None => {
+            ht.assumed("delay 10 ns");
+        }
+    }
+    ht.assumed(format!("threshold at half of {} V", g.vdd));
+    ht.not_modelled("the threshold's change with the supply");
     EquivOut {
         id: job.id.clone(),
         mpn: job.mpn.clone(),
@@ -822,7 +940,8 @@ pub fn gate_record(job: &EquivJob, g: &Gate, pins: &[usize], tpd: Option<f64>) -
         err: 0.0,
         max: 0.0,
         band: (0.0, 0.0),
-        how,
+        how: ht.how(),
+        detail,
         ..Default::default()
     }
 }
@@ -856,8 +975,8 @@ fn family_letters(mpn: &str) -> Option<String> {
 pub fn logic_family(mpn: &str) -> (&'static str, f64) {
     let up = mpn.trim().to_ascii_uppercase();
     if let Some(f) = family_letters(mpn) {
-        // 3.3 V families (LV, ALVC, LVC, LVT, LCX), 1.8 V AUC; the function code is not needed (SN74ALVCH162244 has a 6-digit one)
-        let vdd = if f.starts_with("AUC") {
+        // 3.3 V families (LV, ALVC, LVC, LVT, LCX), 1.8 V AUC / AUP; the function code is not needed (SN74ALVCH162244 has a 6-digit one)
+        let vdd = if f.starts_with("AUC") || f.starts_with("AUP") {
             1.8
         } else if f.starts_with("LV") || f.starts_with("ALV") || f.starts_with("LCX") {
             3.3
@@ -869,7 +988,7 @@ pub fn logic_family(mpn: &str) -> (&'static str, f64) {
             "AC" | "AHC" | "ACS" => "ahc",
             "HC" | "HCS" | "C" => "hc",
             "" | "L" | "LS" | "ALS" | "AS" | "S" | "F" | "H" | "LSS" => "ls",
-            x if x.starts_with("LV") || x.starts_with("ALVC") || x.starts_with("AUC") || x.starts_with("LCX") => "lvc",
+            x if x.starts_with("LV") || x.starts_with("ALVC") || x.starts_with("AUC") || x.starts_with("AUP") || x.starts_with("LCX") => "lvc",
             _ => "hc",
         };
         return (fam, vdd);
@@ -1146,11 +1265,9 @@ pub fn wide_record(job: &EquivJob, w: &WidePins, kind: &'static str, vdd: f64, f
     if let Some(d) = tpd {
         p.insert("tpd".into(), json!(sig(d)));
     }
-    let how = format!(
-        "{}-input {} gate{}: the vendor model's truth table ({} input combinations) was measured in ngspice at {} V and matches. Live block `gate` {variant}, family {family}{}, delay {}",
-        n,
-        kind.to_ascii_uppercase(),
-        if od { " with an open-collector output (the truth table shows with a pull-up)" } else { "" },
+    let what = format!("{}-input {}{} gate", n, kind.to_ascii_uppercase(), if od { " with an open-collector output" } else { "" });
+    let detail = format!(
+        "{what}: the vendor model's truth table ({} input combinations) was measured in ngspice at {} V and matches. Live block `gate` {variant}, family {family}{}, delay {}",
         wide_rows(n).len(),
         vdd,
         if m > n { format!(" ({} inputs of the {m}-input block repeat input 1)", m - n) } else { String::new() },
@@ -1159,6 +1276,24 @@ pub fn wide_record(job: &EquivJob, w: &WidePins, kind: &'static str, vdd: f64, f
             None => "the family's default".to_string(),
         }
     );
+    let fam_default = bs_engine::devices::ext::common::Family::parse(family).map_or(10e-9, |f| f.tpd(vdd));
+    let mut ht = HowText::new(format!("Measured on the vendor model at {vdd} V"));
+    ht.figure(what);
+    if powered {
+        ht.figure("powered from the part's supply pins");
+    }
+    ht.figure(format!("truth table over {} input combinations", wide_rows(n).len()));
+    match tpd {
+        Some(d) => {
+            ht.figure(format!("delay {} measured", ns_of(d)));
+        },
+        None => {
+            ht.assumed(format!("delay {}", ns_of(fam_default)));
+        }
+    }
+    if m > n {
+        ht.not_modelled(format!("the {} extra input pins of the {m}-input gate", m - n));
+    }
     EquivOut {
         id: job.id.clone(),
         mpn: job.mpn.clone(),
@@ -1169,7 +1304,8 @@ pub fn wide_record(job: &EquivJob, w: &WidePins, kind: &'static str, vdd: f64, f
         err: 0.0,
         max: 0.0,
         band: (0.0, 0.0),
-        how,
+        how: ht.how(),
+        detail,
         ..Default::default()
     }
 }
@@ -1377,7 +1513,7 @@ pub fn dff_record(job: &EquivJob, f: &FfPins, c: &FfCheck, names: &[String], vdd
         p.insert("tpd".into(), json!(sig(d)));
     }
     let held: Vec<String> = c.held.iter().map(|&(k, l)| format!("{} {}", names[k], if l { "high" } else { "low" })).collect();
-    let how = format!(
+    let detail = format!(
         "D flip-flop: the vendor model captures D on the rising clock edge and holds it (8 clock edges with the data inverted after each edge, Q and QN complementary) in ngspice at {} V{}. Live block `dff`, clock-to-output delay {}. {}",
         vdd,
         if held.is_empty() { String::new() } else { format!(" with {} held", held.join(", ")) },
@@ -1387,6 +1523,19 @@ pub fn dff_record(job: &EquivJob, f: &FfPins, c: &FfCheck, names: &[String], vdd
         },
         if f.ctl.is_empty() { "No asynchronous pins.".to_string() } else { format!("The live block has no {}: they do nothing there.", f.ctl.iter().map(|c| names[c.0].as_str()).collect::<Vec<_>>().join(" / ")) }
     );
+    let mut ht = HowText::new(format!("Measured on the vendor model at {vdd} V"));
+    ht.figure("D flip-flop, clocked on the rising edge");
+    match c.tpd {
+        Some(d) => {
+            ht.figure(format!("clock-to-output delay {} measured", ns_of(d)));
+        },
+        None => {
+            ht.assumed("delay 10 ns");
+        }
+    }
+    if !f.ctl.is_empty() {
+        ht.not_modelled("the asynchronous pins");
+    }
     EquivOut {
         id: job.id.clone(),
         mpn: job.mpn.clone(),
@@ -1397,7 +1546,8 @@ pub fn dff_record(job: &EquivJob, f: &FfPins, c: &FfCheck, names: &[String], vdd
         err: 0.0,
         max: 0.0,
         band: (0.0, 0.0),
-        how,
+        how: ht.how(),
+        detail,
         ..Default::default()
     }
 }
@@ -1580,7 +1730,7 @@ pub fn counter_record(job: &EquivJob, c: &CntPins, ck: &CntCheck, names: &[Strin
     }
     let held: Vec<String> = c.ctl.iter().zip(&ck.held).map(|(x, &l)| format!("{} {}", names[x.0], if l { "high" } else { "low" })).collect();
     let skipped: Vec<&str> = c.ctl.iter().map(|x| names[x.0].as_str()).chain(c.carry.iter().map(|&k| names[k].as_str())).collect();
-    let how = format!(
+    let detail = format!(
         "4-bit binary counter: the vendor model counts 0 to 15 on the rising clock edge (20 clocks, count unchanged at the falling edge) in ngspice at {} V{}. Live block `counter4`, clock-to-Q0 delay {}. {}",
         vdd,
         if held.is_empty() { String::new() } else { format!(" with {} held", held.join(", ")) },
@@ -1590,6 +1740,20 @@ pub fn counter_record(job: &EquivJob, c: &CntPins, ck: &CntCheck, names: &[Strin
         },
         if skipped.is_empty() { String::new() } else { format!("The live block has no {}: they do nothing there.", skipped.join(" / ")) }
     );
+    let mut ht = HowText::new(format!("Measured on the vendor model at {vdd} V"));
+    ht.figure("4-bit binary counter");
+    ht.figure("counts 0 to 15 on the rising clock edge");
+    match ck.tpd {
+        Some(d) => {
+            ht.figure(format!("clock-to-output delay {} measured", ns_of(d)));
+        },
+        None => {
+            ht.assumed("delay 10 ns");
+        }
+    }
+    if !skipped.is_empty() {
+        ht.not_modelled(format!("the {} pins outside the live view", skipped.join(" and ")));
+    }
     EquivOut {
         id: job.id.clone(),
         mpn: job.mpn.clone(),
@@ -1600,7 +1764,8 @@ pub fn counter_record(job: &EquivJob, c: &CntPins, ck: &CntCheck, names: &[Strin
         err: 0.0,
         max: 0.0,
         band: (0.0, 0.0),
-        how,
+        how: ht.how(),
+        detail,
         ..Default::default()
     }
 }
@@ -1696,12 +1861,20 @@ pub fn tri_record(job: &EquivJob, t: &TriPins, inverting: bool, vdd: f64, family
     if !powered {
         p.insert("vcc".into(), json!(vdd));
     }
-    let how = format!(
+    let detail = format!(
         "tri-state {}: the vendor model drives the output as {} when the enable pin is low and leaves it high-impedance when it is high (measured in ngspice at {} V with a 10 kOhm load to mid-supply). Live block `gate` {variant}, family {family}, the family's default delay",
         if inverting { "inverter" } else { "buffer" },
         if inverting { "the inverse of the input" } else { "the input" },
         vdd
     );
+    let fam_default = bs_engine::devices::ext::common::Family::parse(family).map_or(10e-9, |f| f.tpd(vdd));
+    let mut ht = HowText::new(format!("Measured on the vendor model at {vdd} V"));
+    ht.figure(format!("tri-state {}", if inverting { "inverter" } else { "buffer" }));
+    ht.figure(format!(
+        "drives the output as {} while the enable is low and releases it when high",
+        if inverting { "the inverse of the input" } else { "the input" }
+    ));
+    ht.assumed(format!("delay {}", ns_of(fam_default)));
     EquivOut {
         id: job.id.clone(),
         mpn: job.mpn.clone(),
@@ -1712,7 +1885,8 @@ pub fn tri_record(job: &EquivJob, t: &TriPins, inverting: bool, vdd: f64, family
         err: 0.0,
         max: 0.0,
         band: (0.0, 0.0),
-        how,
+        how: ht.how(),
+        detail,
         ..Default::default()
     }
 }
@@ -2125,6 +2299,9 @@ mod regulators;
 mod reg;
 mod seq;
 mod switch;
+#[cfg(test)]
+mod retext;
+mod timer;
 
 pub use family::{within, DatasheetFamily, Family};
 
@@ -2236,9 +2413,10 @@ pub fn families() -> &'static [&'static dyn Family] {
         &regulators::RegulatorFamily,
         &switch::SwitchFamily,
         &detector::DetectorFamily,
+        &builtin::CombFamily,
+        &timer::TimerFamily,
         &builtin::NetworkFamily,
         &builtin::IgbtFamily,
-        &builtin::CombFamily,
         &accurate::AccurateFamily,
     ];
     FAMILIES
@@ -2275,7 +2453,9 @@ pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Resul
             r => r?,
         };
         match fit {
-            Some(o) if within(&o) => {
+            // A family that keeps its over-limit fits (the truth table: the function is right and the delay is over)
+            // runs as the block over its limit instead of falling to the N-port placeholder.
+            Some(o) if within(&o) || f.keeps_over_limit() => {
                 // the exact network already is this fit when the fitting family is the network itself: no second bench
                 let exact = if f.yields_to_network() && f.name() != "network" { builtin::NetworkFamily.fit(job, rig, names, &mut None).ok().flatten().filter(within) } else { None };
                 return Ok(FamilyTrial { chosen: Some(exact.unwrap_or(o)), over, why });
@@ -2288,6 +2468,21 @@ pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Resul
         return Err(e);
     }
     Ok(FamilyTrial { chosen: None, over, why })
+}
+
+/// The flip-flop, counter and shift register families only. A deck with tri-state outputs runs its converted text, and
+/// these benches cannot follow the converted text of every register (74HC595, 74HC4094): the raw text still proves them,
+/// because the engine unit has to match it on every clock slot.
+pub fn try_registers(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<Option<EquivOut>, NgFail> {
+    for f in families().iter().filter(|f| matches!(f.name(), "dff" | "seq" | "counter" | "reg")) {
+        if !f.applies(job, names) {
+            continue;
+        }
+        if let Some(o) = f.fit(job, rig, names, &mut None)?.filter(within) {
+            return Ok(Some(o));
+        }
+    }
+    Ok(None)
 }
 
 /// Families that build a live-view record for a Cadence-encrypted model from datasheet values already on this machine.
@@ -2479,10 +2674,77 @@ mod tests {
         assert_eq!(gate_pins(&names("Y A B VCC AGND"), 2), Some(vec![1, 2, 0]));
         assert_eq!(gate_pins(&names("1A 1B 1Y"), 2), Some(vec![0, 1, 2]));
         assert!(gate_out("xor", true, false) && !gate_out("nand", true, true) && gate_out("nor", false, false));
-        // a buffer takes its one input on both engine pins
+        // a gate without supply pins keeps the fixed-supply `logic` block; a buffer takes its one input on both pins
         let job = EquivJob { id: "x".into(), mpn: "SN74AC07".into(), kind: "logic".into(), path: Default::default(), line: 0, native_only: false, mode: "multi".into() };
-        let o = gate_record(&job, &g("SN74AC07", "Y A VCC AGND").unwrap(), &[1, 0], None);
-        assert_eq!(o.equiv.unwrap()["pins"], json!([1, 1, 0]));
+        let plain = names("Y A");
+        let o = gate_record(&job, &g("SN74AC07", "Y A").unwrap(), &[1, 0], None, &plain);
+        let e = o.equiv.unwrap();
+        assert_eq!(e["pins"], json!([1, 1, 0]));
+        assert_eq!(e["type"], json!("and"));
+        // a gate with supply pins runs as the powered `gate` variant: its threshold and output follow the supply pins
+        // of the circuit (the pins are mapped by name, never by position)
+        let sup = names("Y A VCC AGND");
+        let o = gate_record(&job, &g("SN74AC07", "Y A VCC AGND").unwrap(), &[1, 0], Some(4e-9), &sup);
+        let e = o.equiv.unwrap();
+        assert_eq!(e["type"], json!("gate"));
+        assert_eq!(e["variant"], json!("buf_p"));
+        assert_eq!(e["pins"], json!([1, 0, 2, 3]));
+        assert_eq!(e["p"]["family"], json!("ahc"));
+        assert_eq!(e["p"]["tpd"], json!(4e-9));
+        assert!(o.how.contains("VCC and AGND") && o.how.contains("follow the supply") && how_problems(&o.how).is_empty(), "{} | {:?}", o.how, how_problems(&o.how));
+        // a 7414 / 74132 function is a Schmitt-trigger gate (hysteresis at the family threshold); an AUP part is 1.8 V
+        // low-voltage CMOS like AUC, and its supply pins land on the power pins of the block
+        let job14 = EquivJob { mpn: "SN74AHC1G14".into(), ..job.clone() };
+        let n14 = names("Y A VCC AGND");
+        let o = gate_record(&job14, &g("SN74AHC1G14", "Y A VCC AGND").unwrap(), &[1, 0], Some(3.9e-9), &n14);
+        let e = o.equiv.unwrap();
+        assert_eq!(e["variant"], json!("inv_p"));
+        assert_eq!(e["pins"], json!([1, 0, 2, 3]));
+        assert_eq!(e["p"]["schmitt"], json!(1));
+        assert_eq!(function_code("SN74AUP1G00"), Some((0, 1.8)));
+        assert_eq!(logic_family("SN74AUP1G00"), ("lvc", 1.8));
+        let job00 = EquivJob { mpn: "SN74AUP1G00".into(), ..job.clone() };
+        let n00 = names("Y A B VCC AGND");
+        let o = gate_record(&job00, &g("SN74AUP1G00", "Y A B VCC AGND").unwrap(), &[1, 2, 0], Some(6e-9), &n00);
+        let e = o.equiv.unwrap();
+        assert_eq!(e["variant"], json!("nand2_p"));
+        assert_eq!(e["pins"], json!([1, 2, 0, 3, 4]));
+        assert_eq!(e["p"]["family"], json!("lvc"));
+        assert!(e["p"].get("schmitt").is_none());
+    }
+
+    /// The detail of a powered gate names the threshold text with the optional Schmitt clause inside the same
+    /// parenthesis, then the supply range in the right order (`2.0 V to 5.5 V`, never `to  V`): the Schmitt sentence
+    /// appears only for a Schmitt-trigger gate (7414 / 74132), and the range is the family's own.
+    #[test]
+    fn a_powered_gate_detail_names_its_threshold_and_supply_range() {
+        let g = |m: &str, p: &str| gate_of(m, &names(p));
+        let job = EquivJob { id: "x".into(), mpn: "SN74AC07".into(), kind: "logic".into(), path: Default::default(), line: 0, native_only: false, mode: "multi".into() };
+        let sup = names("Y A VCC AGND");
+        // non-Schmitt gate, family ahc: no hysteresis sentence; threshold and range in order
+        let o = gate_record(&job, &g("SN74AC07", "Y A VCC AGND").unwrap(), &[1, 0], Some(4e-9), &sup);
+        assert!(!o.detail.contains("Schmitt-trigger"), "non-Schmitt detail: {}", o.detail);
+        assert!(o.detail.contains("(half of VCC, the family input levels are 0.3 / 0.7 of VCC) and its output levels follow the supply in the circuit (supply range 2.0 V to 5.5 V); delay 4 ns measured at 1 pF (family default 5 n)"), "{}", o.detail);
+        assert!(!o.detail.contains("to  V") && !o.detail.contains("V)4") && o.detail.contains("VCC) and its output levels"), "{}", o.detail);
+        // Schmitt-trigger gate (7414): the hysteresis clause sits inside the threshold parenthesis, before the range
+        let job14 = EquivJob { mpn: "SN74AHC1G14".into(), ..job.clone() };
+        let n14 = names("Y A VCC AGND");
+        let o = gate_record(&job14, &g("SN74AHC1G14", "Y A VCC AGND").unwrap(), &[1, 0], Some(4.078e-9), &n14);
+        assert!(o.detail.contains("(half of VCC, the family input levels are 0.3 / 0.7 of VCC; the Schmitt-trigger input adds 15 % of VCC of hysteresis) and its output levels follow the supply in the circuit (supply range 2.0 V to 5.5 V)"), "{}", o.detail);
+        assert!(o.how.contains("hysteresis 15 % of VCC"), "{}", o.how);
+        // family lvc: 1.65 V to 5.5 V, no hysteresis sentence
+        let job00 = EquivJob { mpn: "SN74AUP1G00".into(), ..job.clone() };
+        let n00 = names("Y A B VCC AGND");
+        let o = gate_record(&job00, &g("SN74AUP1G00", "Y A B VCC AGND").unwrap(), &[1, 2, 0], Some(6e-9), &n00);
+        assert!(!o.detail.contains("Schmitt-trigger"), "{}", o.detail);
+        assert!(o.detail.contains("(half of VCC below 2.7 V and TTL 1.4 V above) and its output levels follow the supply in the circuit (supply range 1.65 V to 5.5 V)"), "{}", o.detail);
+        assert!(o.how.contains("output levels follow the supply from 1.65 V to 5.5 V"), "{}", o.how);
+        // family ls: TTL levels and 4.75 V to 5.25 V
+        let jobls = EquivJob { mpn: "SN74LS00".into(), ..job.clone() };
+        let nls = names("Y A B VCC GND");
+        let o = gate_record(&jobls, &g("SN74LS00", "Y A B VCC GND").unwrap(), &[1, 2, 0], Some(9e-9), &nls);
+        assert!(!o.detail.contains("Schmitt-trigger"), "{}", o.detail);
+        assert!(o.detail.contains("(TTL 1.4 V, the family input levels are 0.8 / 2 V) and its output levels follow the supply in the circuit (supply range 4.75 V to 5.25 V)"), "{}", o.detail);
     }
 
     /// The record a MOSFET fit produces is accepted by the live engine, and the engine's drain current at Vgs = 10 V,
@@ -2602,6 +2864,7 @@ Rt Tj Tcase 1
 .ENDS MYFET
 .SUBCKT SN74AC00 Y A B VCC GND
 BY Y GND V = {V(VCC,GND)} * ((V(A,GND) > V(VCC,GND)/2 && V(B,GND) > V(VCC,GND)/2) ? 0 : 1)
+QSTOP 0 0 0 0 NETSTOP
 .ENDS SN74AC00
 .SUBCKT MYAMP INP INN OUT VCC GND
 Rin INP GND 10Meg
@@ -2609,6 +2872,7 @@ Rin2 INN GND 10Meg
 Iq VCC GND 2m
 E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
 .ENDS MYAMP
+.MODEL NETSTOP NPN(CJS=1p)
 ",
         )
         .unwrap();
@@ -2629,10 +2893,11 @@ E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
         assert!(o.err < 0.1, "rms {}", o.err);
         let o = w.run(&job("SN74AC00", 14));
         assert_eq!(o.status, "fit", "{}", o.reason);
-        assert_eq!(o.family, "logic", "{}", o.how);
+        // a gate with supply pins runs as the powered block (QSTOP keeps the one-element vendor network out)
+        assert_eq!(o.family, "gate", "{}", o.how);
         let e = o.equiv.as_ref().unwrap();
-        assert_eq!((e["type"].as_str(), &e["pins"]), (Some("nand"), &json!([1, 2, 0])));
-        let o = w.run(&job("MYAMP", 17));
+        assert_eq!((e["variant"].as_str(), &e["pins"]), (Some("nand2_p"), &json!([1, 2, 0, 3, 4])));
+        let o = w.run(&job("MYAMP", 18));
         assert_eq!(o.status, "fit", "{}", o.reason);
         // an amplifier is no template's part: the vendor network runs it when its elements translate, else the
         // generic N-port loads the pins
@@ -2792,7 +3057,7 @@ E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
         let f = ff_pins(&names("CLRBAR D CLK PREBAR Q QBAR")).unwrap();
         let c = FfCheck { tpd: Some(12e-9), held: vec![(0, true), (3, true)] };
         let o = dff_record(&job, &f, &c, &names("CLRBAR D CLK PREBAR Q QBAR"), 5.0);
-        assert!(o.how.contains("CLRBAR high") && o.how.contains("rising clock edge"), "{}", o.how);
+        assert!(o.how.contains("rising edge") && o.detail.contains("CLRBAR high") && how_problems(&o.how).is_empty(), "{} | {} | {:?}", o.how, o.detail, how_problems(&o.how));
         let e = o.equiv.unwrap();
         assert_eq!(e["pins"], json!([1, 2, 4, 5]));
         let clk = json!({ "v1": 0, "v2": 5, "delay": 1e-7, "rise": 1e-8, "fall": 1e-8, "width": 5e-7, "period": 1e-6 });
@@ -2813,7 +3078,7 @@ E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
         let nm = names("CLK CLRBAR QA QB QC QD RCO");
         let c = cnt_pins(&nm).unwrap();
         let o = counter_record(&job, &c, &CntCheck { tpd: Some(15e-9), held: vec![true] }, &nm, 5.0);
-        assert!(o.how.contains("CLRBAR high") && o.how.contains("RCO"), "{}", o.how);
+        assert!(o.how.contains("counts 0 to 15") && o.detail.contains("CLRBAR high") && o.detail.contains("RCO") && how_problems(&o.how).is_empty(), "{} | {} | {:?}", o.how, o.detail, how_problems(&o.how));
         let e = o.equiv.unwrap();
         assert_eq!(e["pins"], json!([0, 2, 3, 4, 5]));
         let clk = json!({ "v1": 0, "v2": 5, "delay": 1e-7, "rise": 1e-8, "fall": 1e-8, "width": 5e-7, "period": 1e-6 });
@@ -2889,12 +3154,16 @@ E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
 
     // a vendor-style library for the bench: a 3-input NAND with supply pins, a 4-input AND with implicit supply, an AND-OR-INVERT
     // that is not a plain gate, a master-slave D flip-flop (plain, and with a clear), an up counter of four of them, a down counter, an open-collector NAND3
+    // QSTOP is a grounded transistor with a substrate capacitance: the vendor network refuses such a model, so these
+    // parts test the engine blocks
     const SEQ_LIB: &str = "* sequential and wide-gate test models
 .SUBCKT NAND3X Y A B C VCC GND
 BY Y GND V = {V(VCC,GND)} * (((V(A,GND) > V(VCC,GND)/2) && (V(B,GND) > V(VCC,GND)/2) && (V(C,GND) > V(VCC,GND)/2)) ? 0 : 1)
+QSTOP 0 0 0 0 NETSTOP
 .ENDS NAND3X
 .SUBCKT AND4X IN1 IN2 IN3 IN4 OUT
 BO OUT 0 V = ((V(IN1) > 2.5) && (V(IN2) > 2.5) && (V(IN3) > 2.5) && (V(IN4) > 2.5)) ? 5 : 0
+QSTOP 0 0 0 0 NETSTOP
 .ENDS AND4X
 .SUBCKT AOI22X A B C D Y
 BO Y 0 V = (((V(A) > 2.5) && (V(B) > 2.5)) || ((V(C) > 2.5) && (V(D) > 2.5))) ? 0 : 5
@@ -2909,6 +3178,7 @@ S2 M S CLK 0 SWH
 CS S 0 1p
 BQ Q 0 V = V(S) > 2.5 ? 5 : 0
 BQN QN 0 V = V(S) > 2.5 ? 0 : 5
+QSTOP 0 0 0 0 NETSTOP
 .ENDS MYDFF
 .SUBCKT FFCLR CLRBAR D CLK Q QBAR
 X1 DD CLK Q QBAR MYDFF
@@ -2922,16 +3192,19 @@ X3 QDN QCN QD QDN MYDFF
 .ENDS UPCNT
 .SUBCKT OCNAND3 A B C Y
 BY Y 0 I = ((V(A) > 2.5) && (V(B) > 2.5) && (V(C) > 2.5)) ? V(Y)/10 : 0
+QSTOP 0 0 0 0 NETSTOP
 .ENDS OCNAND3
 .SUBCKT TRIBUF Y A OEZ VCC AGND
 BN N1 0 V = V(A) > 2.5 ? 5 : 0
 BE EN 0 V = V(OEZ) < 2.5 ? 5 : 0
 S1 N1 Y EN 0 SWM
+QSTOP 0 0 0 0 NETSTOP
 .ENDS TRIBUF
 .SUBCKT TRIINV Y A OE
 BN N1 0 V = V(A) > 2.5 ? 0 : 5
 BE EN 0 V = V(OE) < 2.5 ? 5 : 0
 S1 N1 Y EN 0 SWM
+QSTOP 0 0 0 0 NETSTOP
 .ENDS TRIINV
 .SUBCKT TRIHIGH Y A OE
 BN N1 0 V = V(A) > 2.5 ? 5 : 0
@@ -2944,6 +3217,7 @@ X1 QBN QA QB QBN MYDFF
 X2 QCN QB QC QCN MYDFF
 X3 QDN QC QD QDN MYDFF
 .ENDS DOWNCNT
+.MODEL NETSTOP NPN(CJS=1p)
 ";
 
     #[test]
@@ -3006,7 +3280,7 @@ X3 QDN QC QD QDN MYDFF
         assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "dff"), "{} {}", o.reason, o.how);
         let e = o.equiv.as_ref().unwrap();
         assert_eq!(e["pins"], json!([1, 2, 3, 4]));
-        assert!(o.how.contains("CLRBAR high"), "{}", o.how);
+        assert!(o.detail.contains("CLRBAR high") && o.how.contains("rising edge"), "{} | {}", o.how, o.detail);
         assert!(e["p"]["tpd"].as_f64().is_some_and(|t| t > 0.0 && t < 50e-9), "{e}");
         // binary up counter: counter4; a down counter is refused
         let o = w.run(&job("UPCNT"));
@@ -3127,7 +3401,7 @@ X7 QS RCLK QD M3 MYDFF2
         assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "seq"), "{} {}", o.reason, o.how);
         let e = o.equiv.as_ref().unwrap();
         assert_eq!((e["variant"].as_str(), &e["pins"], e["p"]["mod"].as_u64(), e["p"]["sclr"].as_u64()), (Some("cnt4_clr"), &json!([1, 0, 2, 3, 4, 5]), Some(10), Some(1)), "{e} {}", o.how);
-        assert!(o.how.contains("decade") && o.how.contains("RCO"), "{}", o.how);
+        assert!(o.how.contains("decade") && o.detail.contains("RCO") && how_problems(&o.how).is_empty(), "{} | {}", o.how, o.detail);
         // counts on the falling edge of its clock: the sample between the two edges of the clock pulse tells it from a rising-edge counter
         let o = w.run(&job("FALLCNT"));
         assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "seq"), "{} {}", o.reason, o.how);

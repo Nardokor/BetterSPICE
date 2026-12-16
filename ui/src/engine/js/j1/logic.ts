@@ -144,7 +144,10 @@ class Chip extends Dev {
   nl = true; iter = true; perStep = true; rust = true;
   ok = true; fam: Family = 'hc'; func: Func = 'nand4x'; fnN = 0; inv = false;
   vcc = -1; gnd = -1; vfix = 5; ins: DIn[] = []; outs: DOut[] = [];
-  rh = 50; rl = 40; tpd = 9e-9; icc = 2e-6; schmitt = false;
+  rh = 50; rl = 40; tpd = 9e-9;
+  /** the edge time given on the part (`tr`), else the family's */
+  trFit: number | null = null;
+  icc = 2e-6; schmitt = false;
   lv = 0; st = [0, 0, 0, 0]; outNow = 0; oeNow = ALL; q: [number, number, number][] = []; supOk = true; warned = false;
   diags: Wd[] = []; tAcc = 0;
   /** CD4000 with supply pins: the delay, edge and drive follow the supply, read at every accepted point (tpd given, rout given) */
@@ -175,7 +178,7 @@ class Chip extends Dev {
       const pin = idx(nm), net = this.n[pin];
       return { net, pin, cin: new Cap2(net, gN), up: clamp ? new CLed(net, vN, 1e-14, 1) : null, dn: clamp ? new CLed(gN, net, 1e-14, 1) : null };
     });
-    const od = num(p, 'od', 0) >= 0.5, tr = FAM.tr(fam, vNom);
+    const od = num(p, 'od', 0) >= 0.5, tr = (this.trFit = has(p, 'tr') ? Math.min(Math.max(num(p, 'tr', 6e-9), 1e-12), 1e-3) : null) ?? FAM.tr(fam, vNom);
     this.outs = outs.map(nm => { const pin = idx(nm); return { net: this.n[pin], pin, lvl: new Edge(0, tr), oe: new Edge(1, tr), od }; });
     this.tpd = has(p, 'tpd') ? num(p, 'tpd', 9e-9) : FAM.tpd(fam, vNom);
     this.icc = has(p, 'icc') ? Math.max(num(p, 'icc', 0), 0) : FAM.icc(fam);
@@ -414,7 +417,7 @@ class Chip extends Dev {
     if (this.vddScaled) {
       // CD4000: delay, edges and drive at the supply the chip sees (the families' laws take Vdd >= 1 V)
       this.tpd = this.vddScaled.tpd ?? FAM.tpd(this.fam, vs);
-      const tr = FAM.tr(this.fam, vs);
+      const tr = this.trFit != null ? this.trFit * 5 / Math.max(vs, 0.2) : FAM.tr(this.fam, vs);
       for (const o of this.outs) { o.lvl.tr = tr; o.oe.tr = tr; }
       if (!this.vddScaled.rout) {
         const [rh, rl] = FAM.rout(this.fam, vs);

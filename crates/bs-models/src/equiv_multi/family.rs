@@ -58,6 +58,14 @@ pub trait Family: Send + Sync {
     fn retries_converted(&self) -> bool {
         false
     }
+
+    /// True for a family whose fit is kept even when it misses its limit: the part still computes its function from the
+    /// table and only a fitted figure (a delay) is over the limit, so the block runs as functional with `over_limit`
+    /// set rather than falling to the N-port placeholder. Only the truth-table family says so: a table that is wrong
+    /// is no fit at all (`fit` returns `None`), a table whose delay is over the limit is a candidate worth keeping.
+    fn keeps_over_limit(&self) -> bool {
+        false
+    }
 }
 
 /// A family that builds a live-view record for a Cadence-encrypted model from datasheet values already on this

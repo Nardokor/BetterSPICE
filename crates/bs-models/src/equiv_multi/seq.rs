@@ -72,22 +72,33 @@ struct Tok {
 }
 
 fn tok(name: &str) -> Tok {
-    let mut s = name.trim().to_ascii_uppercase().replace(['_', ' ', '~', '-'], "");
-    let mut low = name.trim().starts_with('~');
-    for suf in ["BAR"] {
-        if s.len() > suf.len() && s.ends_with(suf) {
-            s.truncate(s.len() - suf.len());
-            low = true;
+    let raw = name.trim();
+    // an active-low pin is marked by a leading `~`, `/`, `!` or `_` (FOSSEE `_CLR`, `_Q1`) or a trailing `BAR`
+    let mut low = raw.starts_with(['~', '/', '!', '_']);
+    let mut s = raw.to_ascii_uppercase().replace(['_', ' ', '~', '-', '/', '!'], "");
+    if let Some(t) = s.strip_suffix("BAR") {
+        s = t.to_string();
+        low = true;
+    }
+    // the unit number is the digit run anywhere in the name: 1CLK, D0, Q1B (Q1 bar), CLK2
+    let (mut idx, mut base, mut digits) = (None, String::new(), String::new());
+    for c in s.chars() {
+        if c.is_ascii_digit() {
+            digits.push(c);
+        } else {
+            if !digits.is_empty() {
+                if idx.is_none() {
+                    idx = digits.parse().ok();
+                }
+                digits.clear();
+            }
+            base.push(c);
         }
     }
-    let lead: String = s.chars().take_while(|c| c.is_ascii_digit()).collect();
-    let rest = &s[lead.len()..];
-    let trail: String = rest.chars().rev().take_while(|c| c.is_ascii_digit()).collect::<Vec<_>>().into_iter().rev().collect();
-    let core = &rest[..rest.len() - trail.len()];
-    let idx = if !lead.is_empty() { lead.parse().ok() } else if !trail.is_empty() && !core.is_empty() { trail.parse().ok() } else { None };
-    // no core word (a bare number) or a number that is part of the word (A0 ..) is not an index
-    let base = if core.is_empty() { s.clone() } else { core.to_string() };
-    Tok { idx: if core.is_empty() { None } else { idx }, base, low }
+    if !digits.is_empty() && idx.is_none() {
+        idx = digits.parse().ok();
+    }
+    Tok { idx, base, low }
 }
 
 /// Control word of a pin name: kind and whether it is active low (names such as `CLRBAR`, `PRE_N`, `nCLR`, `OCBAR`).
@@ -318,7 +329,19 @@ pub fn seq_pins(names: &[String]) -> Vec<SeqPins> {
             (Some((jp, _, jm, km)), SeqKind::Jk) => (jp.len(), *jm, *km),
             _ => (1, 0, 0),
         };
-        out.push(SeqPins { kind, clk, units, ctl: pin_ctl, jinv: if nj > 1 { jmask & 1 == 1 } else { jinv }, kinv: if nj > 1 { kmask & 1 == 1 } else { kinv }, nj, jmask, kmask });
+        let base = SeqPins { kind, clk, units, ctl: pin_ctl, jinv: if nj > 1 { jmask & 1 == 1 } else { jinv }, kinv: if nj > 1 { kmask & 1 == 1 } else { kinv }, nj, jmask, kmask };
+        // a model whose J or K input acts inverted without its pin name saying so (74HCT109's K): the bench tries
+        // the other polarities after the plain reading, and the record then sets `jinv` / `kinv`
+        let try_inv = base.kind == SeqKind::Jk && base.nj == 1 && !base.jinv && !base.kinv;
+        out.push(base.clone());
+        if try_inv {
+            for (ji, ki) in [(false, true), (true, false), (true, true)] {
+                let mut alt = base.clone();
+                alt.jinv = ji;
+                alt.kinv = ki;
+                out.push(alt);
+            }
+        }
     }
     out
 }
@@ -773,6 +796,13 @@ pub fn seq_record(job: &EquivJob, sp: &SeqPins, c: &SeqCheck, names: &[String], 
         SeqKind::D => "D flip-flop".to_string(),
         SeqKind::Latch => "D latch".to_string(),
     };
+    // the same without the brackets: the user text (`how`) carries the kind and the edge only; the detail keeps the rest
+    let kind_plain = match sp.kind {
+        SeqKind::Jk if sp.nj > 1 => format!("JK flip-flop with {} ANDed J and K inputs{}", sp.nj, if sp.jmask != 0 || sp.kmask != 0 { " with some inputs inverted" } else { "" }),
+        SeqKind::Jk => format!("JK flip-flop{}", if sp.jinv || sp.kinv { " with inverted J / K inputs" } else { "" }),
+        SeqKind::D => "D flip-flop".to_string(),
+        SeqKind::Latch => "D latch".to_string(),
+    };
     let edge = match (sp.kind, c.neg) {
         (SeqKind::Latch, false) => "transparent while the enable is high".to_string(),
         (SeqKind::Latch, true) => "transparent while the enable is low".to_string(),
@@ -791,7 +821,7 @@ pub fn seq_record(job: &EquivJob, sp: &SeqPins, c: &SeqCheck, names: &[String], 
         })
         .map(|x| names[x.pin].clone())
         .collect();
-    let how = format!(
+    let detail = format!(
         "{}{}: the vendor model is a {kind_txt}, {edge} (16 clocks with pseudo-random data{} in ngspice at {} V{}). Live block `gate` {variant}{}, family {family}, delay {}.{}{}{}",
         if nu > 1 { format!("{nu}-unit package of one {kind_txt} each") } else { kind_txt.clone() },
         if mixed { " (set and reset of opposite polarity)" } else { "" },
@@ -807,7 +837,27 @@ pub fn seq_record(job: &EquivJob, sp: &SeqPins, c: &SeqCheck, names: &[String], 
         if ignored.is_empty() { String::new() } else { format!(" The live block has no {}: they do nothing there.", ignored.join(" / ")) },
         if !c.async_ok && sp.units.iter().any(|u| u.set.is_some() || u.rst.is_some()) { " The set / reset pins did not force the outputs in the bench, so they are left out." } else { "" },
     );
-    EquivOut { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), status: "fit".into(), family: "seq".into(), equiv: Some(equiv), err: 0.0, max: 0.0, band: (0.0, 0.0), how, ..Default::default() }
+    let mut ht = HowText::new(format!("Measured on the vendor model at {vdd} V"));
+    ht.figure(if nu > 1 { format!("{nu}-unit package of one {kind_plain} each") } else { kind_plain.clone() });
+    ht.figure(format!("{}{}", edge, if mixed { ", set and reset of opposite polarity" } else { "" }));
+    match c.tpd {
+        Some(d) => {
+            ht.figure(format!("delay {} measured", ns_of(d)));
+        },
+        None => {
+            ht.assumed("delay the family value");
+        }
+    }
+    if oe_pin.is_some() {
+        ht.not_modelled("the released state of the outputs");
+    }
+    if !ignored.is_empty() {
+        ht.not_modelled("the unused control pins");
+    }
+    if !c.async_ok && sp.units.iter().any(|u| u.set.is_some() || u.rst.is_some()) {
+        ht.not_modelled("the set and reset pins");
+    }
+    EquivOut { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), status: "fit".into(), family: "seq".into(), equiv: Some(equiv), err: 0.0, max: 0.0, band: (0.0, 0.0), how: ht.how(), detail, ..Default::default() }
 }
 
 #[cfg(test)]
@@ -822,7 +872,8 @@ mod tests {
     fn jk_flip_flops_and_their_controls() {
         let n = names("CLK PREBAR CLRBAR J K Q QBAR");
         let v = seq_pins(&n);
-        assert_eq!(v.len(), 1);
+        // the plain reading first, then the J/K polarity trials a model may need without its pin names saying so
+        assert_eq!(v.iter().skip(1).map(|s| (s.jinv, s.kinv)).collect::<Vec<_>>(), vec![(false, true), (true, false), (true, true)]);
         let s = &v[0];
         assert_eq!((s.kind, s.clk, s.units.len()), (SeqKind::Jk, 0, 1));
         assert_eq!(s.units[0].data, vec![3, 4]);
@@ -844,6 +895,20 @@ mod tests {
         assert_eq!((s.nj, s.jmask, s.kmask), (3, 0b100, 0b100));
         // a dual package with numbered J / K is still two units
         assert_eq!(seq_pins(&names("CLK 1J 1K 1Q 2J 2K 2Q"))[0].units.len(), 2);
+    }
+
+    #[test]
+    fn numbered_bar_outputs_and_leading_underscore_controls() {
+        // 54ALS175 / 54S175: quad D flip-flop, shared clock and clear, Q1B means Q1 bar
+        let s = &seq_pins(&names("clrb clk d1 d2 d3 d4 q1 q2 q3 q4 q1b q2b q3b q4b"))[0];
+        assert_eq!((s.kind, s.units.len(), s.clk), (SeqKind::D, 4, 1));
+        assert_eq!((s.units[0].data.clone(), s.units[0].q, s.units[0].qn), (vec![2], 6, Some(10)));
+        assert_eq!(s.ctl.iter().map(|c| (c.kind, c.idle)).collect::<Vec<_>>(), vec![(CtlKind::Rst, true)]);
+        // CD40175B: `_CLR` and `_Q1` / `_Q2` ... carry the active-low / bar meaning in a leading underscore
+        let s = &seq_pins(&names("CLK D1 D2 D3 D4 _CLR Q1 _Q1 Q2 _Q2 Q3 _Q3 Q4 _Q4"))[0];
+        assert_eq!((s.kind, s.units.len()), (SeqKind::D, 4));
+        assert!(s.ctl.iter().any(|c| c.kind == CtlKind::Rst && c.idle), "{:?}", s.ctl);
+        assert_eq!(s.units[0].qn, Some(7));
     }
 
     #[test]
@@ -1038,7 +1103,7 @@ BY Y 0 V = V(S) > 2.5 ? V(B) : V(A)
         let e = o.equiv.as_ref().unwrap();
         assert_eq!((e["type"].as_str(), e["variant"].as_str(), &e["pins"]), (Some("gate"), Some("ff_jk_s_r"), &json!([3, 4, 0, 1, 2, 5, 6])), "{e}");
         assert_eq!((e["p"]["neg"].as_i64(), e["p"]["slow"].as_i64()), (Some(1), Some(1)), "{e}");
-        assert!(o.how.contains("falling edge") && o.how.contains("force the outputs"), "{}", o.how);
+        assert!(o.how.contains("falling edge") && o.detail.contains("force the outputs") && how_problems(&o.how).is_empty(), "{} | {}", o.how, o.detail);
         // transparent latch
         let o = w.run(&job("MYLATCH"));
         assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "seq"), "{} {}", o.reason, o.how);
@@ -1055,7 +1120,7 @@ BY Y 0 V = V(S) > 2.5 ? V(B) : V(A)
         let e = o.equiv.as_ref().unwrap();
         assert_eq!(e["type"], "multi", "{e}");
         assert_eq!((e["units"][0]["variant"].as_str(), &e["units"][0]["pins"], &e["units"][1]["pins"]), (Some("ff_d_nq"), &json!([2, 1, 4]), &json!([3, 1, 5])), "{e}");
-        assert!(o.how.contains("2-unit") && o.how.contains("CLRBAR"), "{}", o.how);
+        assert!(o.how.contains("2-unit") && o.detail.contains("CLRBAR") && how_problems(&o.how).is_empty(), "{} | {}", o.how, o.detail);
         // JK with ANDed inputs, the third of J and K inverted (7470 style): ff_jk3 with masks
         let o = w.run(&job("MYJK3"));
         assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "seq"), "{} {}", o.reason, o.how);
@@ -1067,7 +1132,7 @@ BY Y 0 V = V(S) > 2.5 ? V(B) : V(A)
         let o = w.run(&job("MYDFF"));
         assert!(o.family == "dff" || (o.family == "seq" && o.equiv.as_ref().unwrap()["variant"].as_str().is_some_and(|v| v.starts_with("ff_d"))), "{} {}", o.family, o.how);
         let o = w.run(&job("MYMUX"));
-        // a multiplexer is not a register: the vendor network runs it when its elements translate, else the N-port
+        // a multiplexer is not a register: the vendor network runs it when its elements translate (V3), else the N-port
         assert!(matches!(o.family.as_str(), "network" | "nport"), "{} {}", o.family, o.how);
     }
 }

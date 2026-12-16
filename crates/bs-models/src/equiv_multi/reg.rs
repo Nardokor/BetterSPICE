@@ -247,8 +247,17 @@ pub fn reg_pins(names: &[String]) -> Vec<RegPins> {
     }
     // a latched register has one or two serial outputs (QS / QS', QS1 / QS2): the first one the pins name is tried first
     for pick in 0..serial_outs(names).len().max(1) {
-        if let Some(s) = sr_reading(names, pick) {
+        if let Some(s) = sr_reading(names, pick, None) {
             v.push(s);
+        } else {
+            // a shift register with only its last stage brought out and no parallel data (74LS91: A B CLK QH
+            // QHBAR): the pin names do not say how many stages it has, so the bench decides between the common
+            // sizes (the same stimulus, replayed on the engine, only matches the real length)
+            for n in [8usize, 16, 4, 2] {
+                if let Some(s) = sr_reading(names, pick, Some(n)) {
+                    v.push(s);
+                }
+            }
         }
     }
     v
@@ -332,8 +341,9 @@ fn serial_outs(names: &[String]) -> Vec<usize> {
     names.iter().enumerate().filter(|(_, n)| !skip_pin(n) && matches!(word(n).0.as_str(), "QS" | "QHS" | "SQH" | "Q7S" | "QS1" | "QSPRIME" | "QS2" | "QSS")).map(|(k, _)| k).collect()
 }
 
-/// `pick`: which of the serial outputs is the unit's `qs` (the others stay open).
-fn sr_reading(names: &[String], pick: usize) -> Option<RegPins> {
+/// `pick`: which of the serial outputs is the unit's `qs` (the others stay open). `force_n`: the number of stages
+/// when the pins do not give it (a last-stage-only register with no data pins).
+fn sr_reading(names: &[String], pick: usize, force_n: Option<usize>) -> Option<RegPins> {
     let u: Vec<String> = names.iter().map(|n| norm(n)).collect();
     let words: Vec<(String, bool)> = names.iter().map(|n| word(n)).collect();
     let serial = serial_outs(names);
@@ -393,7 +403,16 @@ fn sr_reading(names: &[String], pick: usize) -> Option<RegPins> {
             return None;
         }
     }
-    let n_stage = if last { data.len() } else { outs.len() };
+    let n_stage = if last {
+        match force_n {
+            Some(n) => n,
+            // a last-stage-only register with serial inputs and no parallel data: its length is not in the names
+            None if data.is_empty() && !has_ld && !has_mode && !has_lclk => 0,
+            None => data.len(),
+        }
+    } else {
+        outs.len()
+    };
     if n_stage < 2 {
         return None;
     }
@@ -1169,6 +1188,25 @@ pub fn reg_record(job: &EquivJob, rp: &RegPins, c: &RegCheck, names: &[String], 
             format!("{n}-bit {kind} shift register{last}{ex}", n = r.n, last = if r.last { " with the last stage as output" } else { "" }, ex = if extra.is_empty() { String::new() } else { format!(" ({})", extra.join(", ")) })
         }
     };
+    // the same without the brackets: the user text joins the parts with words (`how`); the long text keeps the old form
+    let what_plain = match rp.spec {
+        RegSpec::Cnt(s) => {
+            let dir = if s.dn { "up / down on two clocks" } else if s.ud { "up / down" } else if s.dec > 0 { "up with one of its decoded outputs high" } else { "up" };
+            let m = if s.n == 4 && c.cfg.modulus == 10 { "decade".to_string() } else if c.cfg.modulus == 1 << s.n { "binary".to_string() } else { format!("modulo {}", c.cfg.modulus) };
+            format!("{n}-bit {m} counter counting {dir}", n = s.n)
+        }
+        RegSpec::Sr(r) => {
+            let kind = if r.m2 { "universal" } else if r.ld { "parallel-load" } else if r.il { "parallel-in" } else { "serial-in" };
+            let extra = [(r.kb, "JK first stage"), (r.lat, "storage register on the outputs"), (r.il, "input storage register"), (r.oe, "output enable"), (r.lclr, "separate storage clear"), (r.qs, "serial output")];
+            let extra: Vec<&str> = extra.iter().filter(|e| e.0).map(|e| e.1).collect();
+            let with = match extra.len() {
+                0 => String::new(),
+                1 => format!(" with {}", extra[0]),
+                n => format!(" with {} and {}", extra[..n - 1].join(", "), extra[n - 1]),
+            };
+            format!("{n}-bit {kind} shift register{last}{with}", n = r.n, last = if r.last { " with the last stage as output" } else { "" })
+        }
+    };
     let edge = if c.cfg.neg { "falling" } else { "rising" };
     let mut notes = vec![];
     if c.cfg.sclr {
@@ -1191,7 +1229,7 @@ pub fn reg_record(job: &EquivJob, rp: &RegPins, c: &RegCheck, names: &[String], 
         notes.push(if c.cfg.sld { "load on the clock edge".to_string() } else { "asynchronous load".to_string() });
     }
     let open: Vec<&str> = rp.open.iter().map(|&k| names[k].as_str()).collect();
-    let how = format!(
+    let detail = format!(
         "{what}: the vendor model reproduces the engine unit on every clock slot of a 70-slot pseudo-random run (random controls and data, outputs sampled before and after each clock pulse) in ngspice at {vdd} V, {edge} clock edge{}. Live block `gate` {variant}, family {family}, delay {}.{}",
         if notes.is_empty() { String::new() } else { format!(", {}", notes.join(", ")) },
         match c.tpd {
@@ -1200,5 +1238,62 @@ pub fn reg_record(job: &EquivJob, rp: &RegPins, c: &RegCheck, names: &[String], 
         },
         if open.is_empty() { String::new() } else { format!(" The live block has no {}: they stay open.", open.join(" / ")) },
     );
-    EquivOut { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), status: "fit".into(), family: "seq".into(), equiv: Some(equiv), err: 0.0, max: 0.0, band: (0.0, 0.0), how, ..Default::default() }
+    // the edge, clear and load lines go in the user text; the storage timing and the other notes stay in `detail`
+    let key_notes: Vec<&str> = notes
+        .iter()
+        .filter(|n| n.starts_with("clear") || n.starts_with("asynchronous") || n.starts_with("load") || n.starts_with("the clock inhibit"))
+        .map(String::as_str)
+        .collect();
+    let mut ht = HowText::new(format!("Measured on the vendor model at {vdd} V"));
+    ht.figure(what_plain);
+    match c.tpd {
+        Some(d) => {
+            ht.figure(format!("delay {} measured", ns_of(d)));
+        },
+        None => {
+            ht.assumed("delay the family value");
+        }
+    }
+    ht.figure(format!("{edge} clock edge{}", if key_notes.is_empty() { String::new() } else { format!(", {}", key_notes.join(", ")) }));
+    if !open.is_empty() {
+        ht.not_modelled("the output pins left open");
+    }
+    EquivOut { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), status: "fit".into(), family: "seq".into(), equiv: Some(equiv), err: 0.0, max: 0.0, band: (0.0, 0.0), how: ht.how(), detail, ..Default::default() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(s: &str) -> Vec<String> {
+        s.split_whitespace().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn a_last_stage_only_shift_register_tries_the_common_lengths() {
+        // 74LS91: A B CLK QH QHBAR: no parallel data pins, so the names do not give the length; 8 stages first
+        let v = reg_pins(&names("A B CLK QH QHBAR"));
+        let ns: Vec<u32> = v
+            .iter()
+            .filter_map(|r| match &r.spec {
+                RegSpec::Sr(s) if s.last => Some(s.n),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ns, vec![8, 16, 4, 2], "{ns:?}");
+        let s = &v[0];
+        assert!(matches!(s.spec, RegSpec::Sr(ref x) if x.ser2 && x.last && !x.nq), "{:?}", s.spec);
+        // the serial inputs A and B (ANDed) are the first two inputs, then the clock
+        assert_eq!(s.ins.iter().map(|x| x.role).collect::<Vec<_>>(), vec![RR::Clk, RR::Ser, RR::Ser2]);
+        // a last-stage register with parallel data pins (166 style: a load pin and A..H) keeps its length from the names
+        let v = reg_pins(&names("LD CLK SER A B C D E F G H QH QHBAR"));
+        let ns: Vec<u32> = v
+            .iter()
+            .filter_map(|r| match &r.spec {
+                RegSpec::Sr(s) if s.last => Some(s.n),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ns, vec![8], "{ns:?}");
+    }
 }
