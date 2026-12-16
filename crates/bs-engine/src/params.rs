@@ -559,6 +559,7 @@ fn specs_raw(kind: &str) -> Vec<Spec> {
             ge0("iq"),
             gt0("ilim"),
             ge0("psrr_db"),
+            gt0("psrr_fc"),
             ge0("noise_vrms"),
             any("lnr"),
             gt0("fu"),

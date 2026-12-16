@@ -305,15 +305,18 @@ millisecond): the verification circuits use fast input edges or edges of microse
 delay up at the overdrive of the accepted step, which a netlist has no equivalent of), the export uses no delay.
 
 **Power block (`reg`, kinds ldo, buck, boost, buckboost, iso, ref)**: `lnr` (mV/V, 0) with `vin_nom` (V, vset + vdo + 1): line
-regulation, the set voltage moves by lnr × (V_in − vin_nom); `tc`, `tc2`, `temp`, `tnom` as for the reference; `en`, `en_fc` output
+regulation, the set voltage moves by lnr × (V_in − vin_nom); `psrr_fc` (Hz, 159.154943 = the 1 ms average): the corner of the
+input-ripple average of `psrr_db`, so the rejection is `psrr_db` at and above the corner and improves 20 dB per decade below it
+(a flat PSRR curve is a corner below 100 Hz, a 20 dB per decade one a corner far above 10 kHz); on kind `ref` the PSRR path is off
+unless the part sets `psrr_db`; `tc`, `tc2`, `temp`, `tnom` as for the reference; `en`, `en_fc` output
 noise; `vdo` on kind `ref` (unset: none) gives a reference a dropout; `tss` (s, 0: none) is a soft start (the target ramps up
 over that time after the input comes up, starting again at every power-up, and is 0 while the input is down, 0.9.0); `ifold` (A, none) is a foldback current (the limit falls from `ilim` to it as the
 output falls to 0 V); `fu`, `rol`, `fp2` on kinds `ldo` and `ref` turn on the same output-capacitor loop as the reference
 (the stable ESR window then follows from the output capacitor and its ESR). `noise_vrms` (set by a .bspart import) is accepted
 and unused by the engine. The isolated kind (`iso`, 4 pins) exports its barrier as a resistor and a capacitor between gnd and gnd2, with
 the output side's B sources referenced to gnd2. The power block is exported to ngspice (0.7.0) as the same expressions as `Reg::currents` in B sources: the lag node
-(`tau`) and the 1 ms input low-pass of the PSRR are RCs (the AC, noise and loop gain analyses of the engine take the
-low-pass too since 0.9.0, psrr × jωτ / (1 + jωτ): they were flat at psrr; the pole-zero analysis still holds it fixed), the soft start is a timer node, the loop poles are RCs. Not exported: the ripple of the
+(`tau`) and the input low-pass of the PSRR are RCs, the low-pass's time constant 1 / (2π `psrr_fc`) (the AC, noise and loop gain analyses of the engine take the
+low-pass too since 0.9.0, psrr × jωτ / (1 + jωτ); with the default `psrr_fc` that is the documented 1 ms average, τ = 1 ms: they were flat at psrr; the pole-zero analysis still holds it fixed), the soft start is a timer node, the loop poles are RCs. Not exported: the ripple of the
 switching kinds (the engine adds it only when the run's maximum step is below a tenth of the switching period, so it is not a property of
 the circuit) and the 1/f part of the noise. The extension type `ldo` is exported the same way for its fixed variants (fixed3, en5, en_pg,
 neg3, ams1117), not for adj3 and adj5.
@@ -343,7 +346,7 @@ winding resistance and leakage, core loss, saturation); see DEVICES_EXT.md.
 
 | type | pins | params (default) | physics |
 |---|---|---|---|
-| `reg` | in, out, gnd (kind `iso`: in, out, gnd, gnd2) | `kind` (the `kind` key, else the variant, else "ldo": a block placed or imported as variant `buck` with no kind is a buck, the same in Rust `ics.rs reg_kind`, the export, the JS engine and the Inspector, 0.8.0), `vset` (5), `vdo` (0.3), `rout` (0.05), `iq` (1e-3), `ilim` (1), `psrr_db` (60), `eff` (0.9), `fsw` (5e5), `ripple` (0.02), `tau` (2e-5), `uvlo` (1, input voltage where the block turns on), `mult` (−1; charge pump out / in: −1 inverter, 2 doubler), `r_iso` (1e9) and `c_iso` (1e-11, kind `iso`: the barrier between gnd and gnd2) | `ldo`: out = min(vset, vin − vdo) + PSRR-scaled input ripple; `buck`/`boost`/`buckboost`: averaged out with first-order response `tau`, triangle ripple at fsw, input current = Pout / (eff · vin); `chargepump`: out = −vin or 2·vin with rout; `iso`: isolated DC/DC with two grounds, gnd (GND1) is the input return and gnd2 (GND2) the output return, the output, its lag and its current are referenced to gnd2, the input current returns through gnd, and the two grounds are joined only by `r_iso` ∥ `c_iso` (1 GΩ ∥ 10 pF, an isolated module's isolation resistance and capacitance), so the output side can sit on an isolated ground (SYMBOLS.md rule 3a) at any common-mode voltage; a 3-pin `iso` (files from before 0.7.1) keeps one ground for both sides and simulates as before; `ref`: precision source |
+| `reg` | in, out, gnd (kind `iso`: in, out, gnd, gnd2) | `kind` (the `kind` key, else the variant, else "ldo": a block placed or imported as variant `buck` with no kind is a buck, the same in Rust `ics.rs reg_kind`, the export, the JS engine and the Inspector, 0.8.0), `vset` (5), `vdo` (0.3), `rout` (0.05), `iq` (1e-3), `ilim` (1), `psrr_db` (60; on kind `ref`: off unless the part sets it), `psrr_fc` (159.154943, the PSRR corner in Hz), `eff` (0.9), `fsw` (5e5), `ripple` (0.02), `tau` (2e-5), `uvlo` (1, input voltage where the block turns on), `mult` (−1; charge pump out / in: −1 inverter, 2 doubler), `r_iso` (1e9) and `c_iso` (1e-11, kind `iso`: the barrier between gnd and gnd2) | `ldo`: out = min(vset, vin − vdo) + PSRR-scaled input ripple; `buck`/`boost`/`buckboost`: averaged out with first-order response `tau`, triangle ripple at fsw, input current = Pout / (eff · vin); `chargepump`: out = −vin or 2·vin with rout; `iso`: isolated DC/DC with two grounds, gnd (GND1) is the input return and gnd2 (GND2) the output return, the output, its lag and its current are referenced to gnd2, the input current returns through gnd, and the two grounds are joined only by `r_iso` ∥ `c_iso` (1 GΩ ∥ 10 pF, an isolated module's isolation resistance and capacitance), so the output side can sit on an isolated ground (SYMBOLS.md rule 3a) at any common-mode voltage; a 3-pin `iso` (files from before 0.7.1) keeps one ground for both sides and simulates as before; `ref`: precision source |
 
 All power-block kinds limit output current at `ilim` and report thermal power `(vin − vout)·i` (LDO) or `Pout·(1/eff − 1)` (switchers).
 

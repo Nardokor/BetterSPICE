@@ -86,9 +86,9 @@ pub fn pin_counts(kind: &str, variant: Option<&str>) -> Option<&'static [usize]>
 pub fn specs(kind: &str) -> Option<Vec<Spec>> {
     Some(match kind {
         "ldo" => vec![
-            any("vset"), ge0("vdo"), gt0("ilim"), ge0("iq"), gt0("vref"), ge0("iadj"), ge0("ven_on"), ge0("psrr_db"), gt0("rout"), gt0("gm"),
+            any("vset"), ge0("vdo"), ge0("vdo0"), gt0("ilim"), ge0("iq"), gt0("vref"), ge0("iadj"), ge0("ven_on"), ge0("psrr_db"), gt0("psrr_fc"), gt0("rout"), gt0("gm"),
             any("lnr"), any("vin_nom"), any("tc"), any("tc2"), range("temp", -273.0, 1000.0), range("tnom", -273.0, 1000.0), ge0("en"), ge0("en_fc"),
-            ge0("tss"), ge0("ifold"), gt0("fu"), gt0("rol"), gt0("fp2"),
+            ge0("tss"), ge0("ifold"), gt0("fu"), gt0("rol"), gt0("fp2"), ge0("neg"),
         ],
         "buckic" => vec![gt0("vref"), gt0("fsw"), gt0("ilim"), gt0("ron_hs"), gt0("ron_ls"), ge0("ss_time"), range("dmax", 0.05, 1.0), ge0("ven_on"), ge0("iq"), range("ripple", 0.0, 1.0), gt0("kp"), ge0("deadtime"), ge0("ilim_neg")],
         "loadsw" => vec![gt0("ron"), gt0("t_rise"), gt0("ilim"), gt0("k_ilim"), ge0("von"), ge0("iq"), range("qod", 0.0, 1.0), gt0("t_flt")],
@@ -141,7 +141,10 @@ struct LdoP {
     has_pg: bool,
     ven_on: f64,
     rout: f64,
+    /// dropout slope: (vdo - vdo0) / ilim, ohms; the pass element supplies I at (vin - vout) >= vdo0 + I rdo
     rdo: f64,
+    /// dropout at zero current (V), 0 unless the part sets `vdo0`: without it the dropout is I rdo (vdo at ilim)
+    vdo0: f64,
     ilim: f64,
     iq: f64,
     iadj: f64,
@@ -179,7 +182,8 @@ fn ldo_i(p: &LdoP, v: &[f64], i: &mut [f64], lp_in: f64, ss: f64) {
     let s = if p.neg { -1.0 } else { 1.0 };
     // work in "positive" coordinates for the negative regulator
     let (vin, vout, vr) = (s * vin, s * vout, s * vref_n);
-    let mut target = if p.adj { p.vref } else { p.vset };
+    // the target is the reference voltage for both adjustable variants (adj3: ADJ pin; adj5: the feedback pin)
+    let mut target = if p.adj || p.gadj { p.vref } else { p.vset };
     if p.tf != 1.0 {
         target *= p.tf;
     }
@@ -207,13 +211,16 @@ fn ldo_i(p: &LdoP, v: &[f64], i: &mut [f64], lp_in: f64, ss: f64) {
     let w = 1e-4 * ilim;
     // adj5: the pass current follows the ADJ error (the external divider closes the loop, as in the datasheet)
     let ireg = if p.gadj {
-        p.gm * (p.vref - (vpg - vref_n))
+        // adj5: ADJ referenced to GND (a negative part's ADJ sits at -vref: the sign turns it positive). The target holds
+        // the part's own line regulation and PSRR terms (the divider turns them into the output's), as in adj3.
+        p.gm * (target - s * (vpg - vref_n))
     } else if let Some(l) = lpl {
         (s * (v[6] - vref_n) - (vout - vr)) / l.rol
     } else {
         (target - (vout - vr)) / p.rout
     };
-    let ido = (vin - vout) / p.rdo;
+    // the pass element: headroom above the zero-current dropout, over its slope; 0 slope means a plain resistor (vdo at ilim)
+    let ido = (vin - vout - p.vdo0) / p.rdo;
     let ip = smin(smin(ireg, ido, w), ilim, w);
     // the pass element only sources, but the error amplifier can pull OUT down by a small
     // isink (output stage / feedback divider): with no DC load (ceramic caps only, a common
@@ -315,6 +322,8 @@ pub struct Ldo {
     lp_in: f64,
     lp_solve: f64,
     t_acc: f64,
+    /// time constant of the PSRR's input average (s): 1 ms, or 1 / (2 pi `psrr_fc`)
+    tau_psrr: f64,
     p1: usize,
     p2: usize,
     cap1: Cap2,
@@ -370,18 +379,23 @@ impl Ldo {
         let nets = [net(pins[0]), net(pins[1]), net(pins[2]), net(pins[3]), net(pins[4])];
         let ilim = p.num("ilim", if var == "ams1117" { 1.0 } else { 0.6 });
         let vdo = p.num("vdo", if var == "ams1117" || adj { 1.2 } else { 0.3 });
+        // dropout at zero current (`vdo0`): the pass element supplies I at headroom vdo0 + I (vdo - vdo0) / ilim; without
+        // it the dropout is I vdo / ilim (the old model)
+        let vdo0 = p.num("vdo0", 0.0).max(0.0);
+        let neg = var == "neg3" || p.num("neg", 0.0) > 0.5;
         let lp = LdoP {
             vset: p.num("vset", if var == "neg3" { 5.0 } else { 3.3 }).abs(),
             vref: p.num("vref", if gadj { 1.24 } else { 1.25 }),
             adj,
             gadj,
             gm: p.num("gm", 1e4),
-            neg: var == "neg3",
+            neg,
             has_en: pins[3].is_some(),
             has_pg: pins[4].is_some() && !gadj,
             ven_on: p.num("ven_on", 1.0),
             rout: p.num("rout", 0.02),
-            rdo: (vdo / ilim).max(1e-3),
+            rdo: ((vdo - vdo0) / ilim).max(1e-3),
+            vdo0,
             ilim,
             iq: p.num("iq", 50e-6),
             iadj: p.num("iadj", 50e-6),
@@ -403,6 +417,7 @@ impl Ldo {
         let nc = idx(names, "NC").filter(|&k| k < p.nets.len()).map(|k| (k, p.nets[k], G2::default()));
         let (en, en_fc) = (p.num("en", 0.0).abs() * 1e-9, p.num("en_fc", 0.0).max(0.0));
         let tss = p.num("tss", 0.0).max(0.0);
+        let tau_psrr = 1.0 / (2.0 * std::f64::consts::PI * p.num("psrr_fc", crate::devices::ext::common::PSRR_FC).max(1e-9));
         Ok(Box::new(Ldo {
             p: lp,
             pins,
@@ -423,6 +438,7 @@ impl Ldo {
             lp_in: f64::NAN,
             lp_solve: f64::NAN,
             t_acc: 0.0,
+            tau_psrr,
             p1: 0,
             p2: 0,
             cap1: Cap2::default(),
@@ -453,7 +469,7 @@ impl Device for Ldo {
         let nodes = self.fd_nodes();
         self.fd = FdLim::new(s, &nodes, &[(1, 2), (0, 2)], 1.0).fine();
         if self.p.psrr.is_some() {
-            self.lag = PsrrLag::new(s, &nodes, self.nets[0], self.nets[2]);
+            self.lag = PsrrLag::new(s, &nodes, self.nets[0], self.nets[2], self.tau_psrr);
         }
         // EN input: 1 Mohm to the reference so an open EN is defined (low)
         self.en_g = G2::new(s, self.nets[3], self.nets[2]);
@@ -520,7 +536,7 @@ impl Device for Ldo {
             if a.dc || !self.lp_in.is_finite() {
                 self.lp_in = vin;
             } else {
-                let k = ((a.t - a.t_prev) / 1e-3).min(1.0);
+                let k = ((a.t - a.t_prev) / self.tau_psrr).min(1.0);
                 self.lp_in += (vin - self.lp_in) * k;
             }
             if a.dc {
@@ -528,7 +544,10 @@ impl Device for Ldo {
                 let nodes = self.fd_nodes();
                 let v: Vec<f64> = nodes.iter().map(|&n| a.x[n]).collect();
                 let (mut i0, mut i1) = (vec![0.0; nodes.len()], vec![0.0; nodes.len()]);
-                let d = 1e-6 * self.lp_in.abs().max(1.0);
+                // the step keeps a high-gm error amplifier (adj5, gm 1e4, psrr_db 0) inside the pass element's linear region: at
+                // 1e-6 V the perturbed pass current hit the -isink clamp, so the lag's derivative was underestimated and the
+                // ripple cancellation failed (a 0 dB PSRR parameter read as +1 dB instead of the modelled rejection).
+                let d = 1e-9 * self.lp_in.abs().max(1.0);
                 ldo_i(&self.p, &v, &mut i0, self.lp_in, 1.0);
                 ldo_i(&self.p, &v, &mut i1, self.lp_in + d, 1.0);
                 self.lag.set(Some(i0.iter().zip(&i1).map(|(a, b)| s * (b - a) / d).collect()));

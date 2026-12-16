@@ -1,0 +1,7 @@
+{
+ "note": "reference block (kind ref): dropout at 1.5 V and the PSRR corner (psrr_fc 10 kHz), engine against the ngspice export",
+ "analyses": [
+  {"type": "op"},
+  {"type": "ac", "source": "V1", "fstart": 100, "fstop": 100000, "ppd": 10}
+ ]
+}

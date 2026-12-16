@@ -297,6 +297,8 @@ pub(crate) fn export_reg(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String
     let rout = p.num("rout", 0.05).max(1e-6);
     let iq = p.num("iq", 1e-3);
     let ilim = p.num("ilim", 1.0).max(1e-9);
+    // PSRR: on kind ldo always (default 60 dB), on kind ref only when the part sets psrr_db (as Reg::new)
+    let psrr_on = kind == "ldo" || p.has("psrr_db");
     let psrr = 10f64.cr_powf(-p.num("psrr_db", 60.0) / 20.0);
     let eff = p.num("eff", 0.9).clamp(0.01, 1.0);
     let tau = p.num("tau", 2e-5).max(1e-12);
@@ -369,10 +371,11 @@ pub(crate) fn export_reg(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String
     out.push_str(&format!("{} {po} {nt} I = V({tg})\n", bx("nt")));
     // the input low-pass of the PSRR (a 1 ms RC)
     let mut tg_e = format!("V({nt}) - {vr}");
-    if kind == "ldo" {
+    if psrr_on {
         let lp = nd("lp");
+        let tau_psrr = 1.0 / (2.0 * std::f64::consts::PI * p.num("psrr_fc", crate::devices::ext::common::PSRR_FC).max(1e-9));
         out.push_str(&format!("{} {lp} 0 1\n", elem(&format!("{id}_lp"), 'R')));
-        out.push_str(&format!("{} {lp} 0 1e-3\n", elem(&format!("{id}_lp"), 'C')));
+        out.push_str(&format!("{} {lp} 0 {}\n", elem(&format!("{id}_lp"), 'C'), num(tau_psrr)));
         out.push_str(&format!("{} 0 {lp} I = V({vi})\n", bx("lp")));
         tg_e.push_str(&format!(" + {}*(V({vi}) - V({lp}))*{onv}", num(psrr)));
     }
@@ -458,7 +461,7 @@ pub(crate) fn export_ldo(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String
     let node = |s: &str| find(s).map(|k| n(k));
     let (pin, pout, pref) = (node("IN").unwrap(), node("OUT").unwrap(), node("GND").unwrap());
     let (pen, ppg, pnc) = (node("EN"), node("PG"), node("NC"));
-    let neg = var == "neg3";
+    let neg = var == "neg3" || p.num("neg", 0.0) > 0.5;
     let s = if neg { -1.0 } else { 1.0 };
     let pre = elem(&id, 'X').to_ascii_lowercase();
     let nd = |t: &str| format!("{pre}_{t}");
@@ -468,7 +471,8 @@ pub(crate) fn export_ldo(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String
     let vdo = p.num("vdo", if var == "ams1117" { 1.2 } else { 0.3 });
     let vset = p.num("vset", if neg { 5.0 } else { 3.3 }).abs();
     let rout = p.num("rout", 0.02);
-    let rdo = (vdo / ilim).max(1e-3);
+    let vdo0 = p.num("vdo0", 0.0).max(0.0);
+    let rdo = ((vdo - vdo0) / ilim).max(1e-3);
     let iq = p.num("iq", 50e-6);
     let lnr = p.num("lnr", 0.0) * 1e-3;
     let vin_nom = p.num("vin_nom", vset + vdo + 1.0);
@@ -506,8 +510,9 @@ pub(crate) fn export_ldo(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String
     }
     if let Some(ps) = psrr {
         let lp = nd("lp");
+        let tau_psrr = 1.0 / (2.0 * std::f64::consts::PI * p.num("psrr_fc", crate::devices::ext::common::PSRR_FC).max(1e-9));
         out.push_str(&format!("{} {lp} 0 1\n", elem(&format!("{id}_lp"), 'R')));
-        out.push_str(&format!("{} {lp} 0 1e-3\n", elem(&format!("{id}_lp"), 'C')));
+        out.push_str(&format!("{} {lp} 0 {}\n", elem(&format!("{id}_lp"), 'C'), num(tau_psrr)));
         out.push_str(&format!("{} 0 {lp} I = V({vi})\n", bx("lp")));
         tg.push_str(&format!(" + {}*(V({vi}) - V({lp}))", num(ps)));
     }
@@ -552,7 +557,7 @@ pub(crate) fn export_ldo(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String
     let ireg = nd("ireg");
     out.push_str(&format!("{} {ireg} 0 V = {x}\n", bx("ireg")));
     let w = format!("1e-4*V({iln})");
-    let ido = format!("((V({vi}) - V({vo}))/{})", num(rdo));
+    let ido = if vdo0 > 0.0 { format!("((V({vi}) - V({vo}) - {})/{})", num(vdo0), num(rdo)) } else { format!("((V({vi}) - V({vo}))/{})", num(rdo)) };
     let ip = smin_w(&smin_w(&format!("V({ireg})"), &ido, &w), &format!("V({iln})"), &w);
     let isink = (1e-3f64).min(0.05 * ilim);
     let ovp = format!("1e-2*{}", ramp2(&format!("V({vo}) - {target} - 0.05"), 0.01));

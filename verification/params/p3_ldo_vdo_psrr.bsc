@@ -1,0 +1,32 @@
+{
+ "bsc": 1,
+ "name": "p3_ldo_vdo_psrr",
+ "category": "Verification",
+ "description": "fixed LDO: zero-current dropout, PSRR corner and line regulation",
+ "parts": [
+  {
+   "id": "U1",
+   "type": "ldo",
+   "pins": [[0, 0], [0, 4], [0, 8]],
+   "p": {"vset": 5, "vdo0": 0.2, "vdo": 0.3, "ilim": 1, "psrr_db": 60, "psrr_fc": 100, "lnr": 1, "vin_nom": 9, "rout": 0.02}
+  },
+  {"id": "G1", "type": "gnd", "pins": [[0, 4]]},
+  {"id": "V1", "type": "vdc", "pins": [[8, 0], [8, 4]], "p": {"v": 9}},
+  {"id": "G3", "type": "gnd", "pins": [[8, 4]]},
+  {"id": "RL", "type": "res", "pins": [[16, 0], [16, 4]], "p": {"r": 100}},
+  {"id": "G5", "type": "gnd", "pins": [[16, 4]]},
+  {"id": "CO", "type": "cap", "pins": [[24, 0], [24, 4]], "p": {"c": 2.2e-6}},
+  {"id": "G7", "type": "gnd", "pins": [[24, 4]]}
+ ],
+ "wires": [],
+ "labels": [
+  {"name": "VIN", "at": [0, 0]},
+  {"name": "VIN", "at": [8, 0]},
+  {"name": "OUT", "at": [0, 8]},
+  {"name": "OUT", "at": [16, 0]},
+  {"name": "OUT", "at": [24, 0]}
+ ],
+ "probes": [
+  {"label": "OUT", "kind": "v", "at": [0, 8]}
+ ]
+}

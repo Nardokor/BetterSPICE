@@ -1021,27 +1021,32 @@ impl FdLim {
 }
 
 /// The small-signal form of a regulator's PSRR (`reg` kind ldo, `ldo` with `psrr_db`): the output follows the input's
-/// difference from its 1 ms average, a state the device moves in `accept`, so the linearization (G + sC at the operating
-/// point) holds the average fixed and the AC gain from the input was psrr at every frequency (HH6) where the transient,
-/// the DC operating point and the ngspice export (an RC) give psrr x j w tau / (1 + j w tau). `ac_load` adds the average's
-/// share: d(currents)/d(average) x 1 / (1 + j w tau) on the input's columns. The derivative is taken at the DC operating
-/// point (`set`, from `accept`).
+/// difference from its average (time constant `tau`, 1 ms unless the part sets `psrr_fc`), a state the device moves in
+/// `accept`, so the linearization (G + sC at the operating point) holds the average fixed and the AC gain from the input
+/// was psrr at every frequency (HH6) where the transient, the DC operating point and the ngspice export (an RC) give
+/// psrr x j w tau / (1 + j w tau). `ac_load` adds the average's share: d(currents)/d(average) x 1 / (1 + j w tau) on the
+/// input's columns. The derivative is taken at the DC operating point (`set`, from `accept`).
 #[derive(Clone, Debug, Default)]
 pub struct PsrrLag {
     /// per block row: the handles of (row, input +) and (row, input -)
     h: Vec<(usize, usize)>,
     /// d(current into the block at the row)/d(average), sign of the input included
     d: Vec<f64>,
+    /// time constant of the input average (s): 1 / (2 pi psrr_fc)
+    tau: f64,
 }
 
-/// The time constant of the PSRR's input average (s).
+/// The time constant of the PSRR's input average (s) when the part sets no `psrr_fc` (the 1 ms average).
 pub const PSRR_TAU: f64 = 1e-3;
+
+/// The corner frequency (Hz) of the default input average: 1 / (2 pi 1 ms) = 159.15 Hz.
+pub const PSRR_FC: f64 = 1.0 / (2.0 * std::f64::consts::PI * PSRR_TAU);
 
 impl PsrrLag {
     /// `rows`: the block's nodes (the rows its currents go to); `a`, `b`: the input's + and - nodes (themselves among
-    /// the rows, so no new matrix entries).
-    pub fn new(s: &mut Setup, rows: &[usize], a: usize, b: usize) -> PsrrLag {
-        PsrrLag { h: rows.iter().map(|&r| (s.entry(r, a), s.entry(r, b))).collect(), d: Vec::new() }
+    /// the rows, so no new matrix entries); `tau`: the time constant of the input average (s).
+    pub fn new(s: &mut Setup, rows: &[usize], a: usize, b: usize, tau: f64) -> PsrrLag {
+        PsrrLag { h: rows.iter().map(|&r| (s.entry(r, a), s.entry(r, b))).collect(), d: Vec::new(), tau }
     }
     /// The derivative of the block's currents with respect to the average (`d[k]` per row, times the sign that turns the
     /// node voltages into the average's input), or none (the term is off).
@@ -1056,7 +1061,7 @@ impl PsrrLag {
             return;
         }
         let one = crate::num::C64::new(1.0, 0.0);
-        let hl = one / crate::num::C64::new(1.0, w * PSRR_TAU);
+        let hl = one / crate::num::C64::new(1.0, w * self.tau);
         for (k, &(ha, hb)) in self.h.iter().enumerate() {
             let y = hl * crate::num::C64::new(self.d[k], 0.0);
             if ha != 0 {

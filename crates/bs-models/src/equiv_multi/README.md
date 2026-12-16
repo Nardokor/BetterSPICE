@@ -27,4 +27,5 @@ Add one line to `families()` in `../equiv_multi.rs` to plug it in.
 | `igbt.rs` | IGBTs: finds collector, gate and emitter by measurement and fits `vth`, `kp` and `vce_sat` of the engine's `igbt` part. |
 | `network.rs` | Parts that are a network of engine primitives (dual diodes, bridges, ESD arrays): flattens the vendor text element for element. |
 | `reg.rs` | Counters and shift registers, mapped onto the `cnt<N>` and `sr<N>` gate variants and checked on a random transient. |
+| `regulators.rs` | Linear regulators (fixed, negative, enable, adjustable) and voltage references: measures the vendor model on line, load, dropout, PSRR and enable benches and fits the engine's `ldo` / `reg` (`ref`) / `vref` blocks. |
 | `seq.rs` | Flip-flops, latches and multi-unit packages, mapped onto the sequential gate units. |

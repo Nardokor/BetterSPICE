@@ -2119,6 +2119,7 @@ mod encrypted;
 mod family;
 mod igbt;
 pub mod network;
+mod regulators;
 mod reg;
 mod seq;
 
@@ -2228,6 +2229,7 @@ pub fn families() -> &'static [&'static dyn Family] {
         &builtin::CounterFamily,
         &builtin::RegFamily,
         &builtin::TriFamily,
+        &regulators::RegulatorFamily,
         &builtin::NetworkFamily,
         &builtin::IgbtFamily,
         &builtin::CombFamily,

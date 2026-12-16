@@ -1223,7 +1223,13 @@ impl EquivWorker {
                 r
             } else {
                 let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model: model.clone(), nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![] };
-                let r = crate::equiv_multi::measure(job, &mut rig, &pins);
+                // `mode: "nport"` is the N-port-only retry after a family killed the worker: the generic loading model
+                // is measured on the fresh worker instead of running the same families again (they would fail again).
+                let r = if job.mode == "nport" {
+                    crate::equiv_multi::nport_fallback(job, &mut rig, &pins, Some("the family benches failed on this model; the generic N-port is measured instead".into()))
+                } else {
+                    crate::equiv_multi::measure(job, &mut rig, &pins)
+                };
                 self.dead |= rig.dead;
                 r
             };
@@ -1808,7 +1814,9 @@ fn previous(out: &Path, strict: bool) -> Result<BTreeMap<String, EquivOut>, Stri
 /// generic N-port, which is measured at an operating point and rarely brings ngspice down. None for any other result, or for a job
 /// that already is the N-port.
 fn retry_as_nport(job: &EquivJob, o: &EquivOut) -> Option<EquivJob> {
-    let died = o.status != "fit" && (o.dead || o.reason.starts_with("crash") || o.reason.starts_with("hang"));
+    // a bench timeout is fatal for the worker (its ngspice cannot run again safely) and reaches us as a `no-run`
+    // whose reason names the timeout: it is the same kind of death as a crash or a hang
+    let died = o.status != "fit" && (o.dead || o.reason.starts_with("crash") || o.reason.starts_with("hang") || o.reason.contains("timeout"));
     if !died || job.mode != "multi" {
         return None;
     }

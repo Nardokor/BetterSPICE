@@ -889,6 +889,8 @@ pub struct Reg {
     iq: f64,
     ilim: f64,
     psrr: f64,
+    /// PSRR is modelled on kind `ldo` always (default 60 dB) and on kind `ref` only when the part sets `psrr_db`
+    psrr_on: bool,
     eff: f64,
     fsw: f64,
     ripple: f64,
@@ -915,6 +917,8 @@ pub struct Reg {
     acc_dc: bool,
     /// the PSRR's input average in the AC analysis (kind ldo)
     lag: crate::devices::ext::common::PsrrLag,
+    /// time constant of the PSRR's input average (s): 1 ms, or 1 / (2 pi `psrr_fc`)
+    tau_psrr: f64,
     ifold: Option<f64>,
     /// Input voltage above which the block is fully on (below uvlo - 0.5 V: off, no current).
     uvlo: f64,
@@ -968,6 +972,7 @@ impl Reg {
             iq: p.num("iq", 1e-3),
             ilim: p.num("ilim", 1.0).max(1e-9),
             psrr: 10f64.cr_powf(-p.num("psrr_db", 60.0) / 20.0),
+            psrr_on: kind == RegKind::Ldo || p.has("psrr_db"),
             eff: p.num("eff", 0.9).clamp(0.01, 1.0),
             fsw: p.num("fsw", 5e5).max(1.0),
             ripple: p.num("ripple", 0.02),
@@ -996,6 +1001,7 @@ impl Reg {
             was_on: false,
             acc_dc: false,
             lag: Default::default(),
+            tau_psrr: 1.0 / (2.0 * std::f64::consts::PI * p.num("psrr_fc", crate::devices::ext::common::PSRR_FC).max(1e-9)),
             ifold: if p.has("ifold") { Some(p.num("ifold", 0.0).max(0.0)) } else { None },
             uvlo: p.num("uvlo", 1.0).max(0.5),
             vin_lp: f64::NAN,
@@ -1063,7 +1069,7 @@ impl Reg {
             let tri = 2.0 * (2.0 * ph - 1.0).abs() - 1.0;
             tgt += self.ripple * tri * on;
         }
-        if self.kind == RegKind::Ldo && lp.is_finite() {
+        if self.psrr_on && lp.is_finite() {
             tgt += self.psrr * (vin - lp) * on;
         }
         let lpp = if v.len() > 4 + self.g2.is_some() as usize { self.lp } else { None };
@@ -1137,8 +1143,8 @@ impl Device for Reg {
         }
         let nodes = self.fd_nodes();
         self.fd = crate::devices::ext::common::FdLim::new(s, &nodes, &[(1, self.og())], 1.0);
-        if self.kind == RegKind::Ldo {
-            self.lag = crate::devices::ext::common::PsrrLag::new(s, &nodes, self.n[0], self.n[2]);
+        if self.psrr_on {
+            self.lag = crate::devices::ext::common::PsrrLag::new(s, &nodes, self.n[0], self.n[2], self.tau_psrr);
         }
         self.cap = Cap2::new(s, self.nt, r);
         if let Some(g2) = self.g2 {
@@ -1207,10 +1213,10 @@ impl Device for Reg {
         if a.dc || !self.vin_lp.is_finite() {
             self.vin_lp = vin;
         } else {
-            let k = ((a.t - a.t_prev) / 1e-3).min(1.0);
+            let k = ((a.t - a.t_prev) / self.tau_psrr).min(1.0);
             self.vin_lp += (vin - self.vin_lp) * k;
         }
-        if a.dc && self.kind == RegKind::Ldo {
+        if a.dc && self.psrr_on {
             // the AC analysis's share of the PSRR's input average: d(currents)/d(average) at this operating point
             let nodes = self.fd_nodes();
             let v: Vec<f64> = nodes.iter().map(|&n| a.x[n]).collect();

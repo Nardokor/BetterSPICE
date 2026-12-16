@@ -2918,6 +2918,8 @@ class Reg extends Dev {
     kind: { def: 'ldo', str: true }, vset: { def: 5 }, vdo: { def: 0.3, min: 0 }, rout: { def: 0.05, gt: 0 }, iq: { def: 1e-3, min: 0 },
     ilim: { def: 1, gt: 0 }, psrr_db: { def: 60 }, noise_vrms: { def: 0, min: 0 }, eff: { def: 0.9, gt: 0, max: 1 }, fsw: { def: 5e5, gt: 0 },
     ripple: { def: 0.02, min: 0 }, tau: { def: 2e-5, gt: 0 }, uvlo: { def: 1 }, mult: { def: undefined },
+    // PSRR corner: the input-ripple average (1 ms, 159.15 Hz, unless the part sets it); below it the rejection improves 20 dB/dec
+    psrr_fc: { def: undefined, gt: 0 },
     // datasheet extras (ics.rs Reg): line regulation, tempco, soft start, foldback. The output-capacitor loop (fu) and the
     // noise are not in this engine.
     lnr: { def: 0 }, vin_nom: { def: undefined }, tc: { def: 0 }, tc2: { def: 0 }, temp: { def: 25 }, tnom: { def: 25 },
@@ -2947,9 +2949,10 @@ class Reg extends Dev {
   bc = new JCapState();
   T = 0; Tl = 0;     // lag node voltage the last linearisation saw (this iteration / last iteration)
   vinLp = NaN;       // low-passed input for PSRR (ics.rs vin_lp)
+  tauPsrr = 1e-3;    // time constant of that average (ics.rs tau_psrr)
   tOn = -Infinity; wasOn = false;
   iout = 0; iin = 0; iinN = 0;
-  setup() { this.kind = regKind(this.part); }
+  setup() { this.kind = regKind(this.part); this.tauPsrr = 1 / (2 * Math.PI * (this.p.psrr_fc ?? 1 / (2 * Math.PI * 1e-3))); }
   vin(c: Ctx) { return nv(c, this.n[0]) - nv(c, this.n[2]); }
   /** supply factor 0..1 (exactly 0 below uvlo - 0.5 V): num.rs powered(vin, uvlo, 0.5) */
   pw(vin: number) { const u = Math.max(0, Math.min(1, (vin - (Math.max(0.5, this.p.uvlo) - 0.5)) / 0.5)); return u * u * (3 - 2 * u); }
@@ -2970,6 +2973,8 @@ class Reg extends Dev {
   }
   switcher() { return this.kind === 'buck' || this.kind === 'boost' || this.kind === 'buckboost' || this.kind === 'iso'; }
   ldo() { return !this.switcher() && this.kind !== 'ref' && this.kind !== 'chargepump' && this.kind !== 'inverter' && this.kind !== 'doubler'; }
+  /** PSRR: always on kind ldo; on kind ref only when the part sets psrr_db (ics.rs Reg::psrr_on) */
+  psrrOn() { const v = this.part.p?.psrr_db; return this.kind === 'ldo' || (this.kind === 'ref' && v !== undefined && v !== null && v !== ''); }
   /** ics.rs Reg::currents: currents into [in, out, gnd, lag (, gnd2)] at node voltages v; returns the lag target used */
   currents(c: Ctx, v: number[], out: number[]): number {
     const p = this.p, iso = v.length > 4, og = iso ? 4 : 2;
@@ -2982,7 +2987,7 @@ class Reg extends Dev {
       const q = c.t * p.fsw, ph = q - Math.floor(q);
       tgt += p.ripple * (2 * Math.abs(2 * ph - 1) - 1) * on;
     }
-    if (this.ldo() && !c.dc && Number.isFinite(this.vinLp)) tgt += Math.pow(10, -p.psrr_db / 20) * (vin - this.vinLp) * on;
+    if (this.psrrOn() && !c.dc && Number.isFinite(this.vinLp)) tgt += Math.pow(10, -p.psrr_db / 20) * (vin - this.vinLp) * on;
     const x = (tgt - vout) / p.rout;
     const ilim = p.ifold != null ? p.ifold + (p.ilim - p.ifold) * Math.max(0, Math.min(1, vout / p.vset)) : p.ilim;
     const r = x / ilim;
@@ -3078,7 +3083,7 @@ class Reg extends Dev {
       this.wasOn = up;
     }
     if (c.dc || !Number.isFinite(this.vinLp)) this.vinLp = vin;
-    else this.vinLp += (vin - this.vinLp) * Math.min(1, c.dt / 1e-3);
+    else this.vinLp += (vin - this.vinLp) * Math.min(1, c.dt / this.tauPsrr);
     if (this.n.length > 3) {
       // isolated: the input current returns through gnd, the output current through gnd2, the barrier current flows gnd to gnd2
       const vb = nv(c, this.n[2]) - nv(c, this.n[3]), ci = this.p.c_iso;
@@ -4297,6 +4302,8 @@ class Ldo extends Dev {
     this.pins = [ix('IN'), ix('OUT'), adj ? ix('ADJ') : ix('GND'), ix('EN'), gadj ? ix('ADJ') : ix('PG')];
     this.nc = ix('NC') < this.n.length ? ix('NC') : -1;
     const ilim = num('ilim', varr === 'ams1117' ? 1 : 0.6), vdo = num('vdo', varr === 'ams1117' || adj ? 1.2 : 0.3);
+    // dropout at zero current (`vdo0`): pass element supplies I at headroom vdo0 + I (vdo - vdo0) / ilim (power.rs LdoP)
+    const vdo0 = Math.max(0, num('vdo0', 0));
     const vset = Math.abs(num('vset', varr === 'neg3' ? 5 : 3.3)), rout = num('rout', 0.02);
     const tc = num('tc', 0), tc2 = num('tc2', 0), dT = num('temp', 25) - num('tnom', 25);
     let lp: any = null;
@@ -4305,10 +4312,11 @@ class Ldo extends Dev {
       lp = { a0, fp1: fu / a0, fp2: Math.max(num('fp2', 10 * fu), 1), rol };
     }
     this.P = {
-      vset, vref: num('vref', gadj ? 1.24 : 1.25), adj, gadj, gm: num('gm', 1e4), neg: varr === 'neg3', hasEn: this.pins[3] >= 0, hasPg: this.pins[4] >= 0 && !gadj,
-      venOn: num('ven_on', 1), rout, rdo: Math.max(vdo / ilim, 1e-3), ilim, iq: num('iq', 50e-6), iadj: num('iadj', 50e-6), lnr: num('lnr', 0) * 1e-3,
+      vset, vref: num('vref', gadj ? 1.24 : 1.25), adj, gadj, gm: num('gm', 1e4), neg: varr === 'neg3' || num('neg', 0) > 0.5, hasEn: this.pins[3] >= 0, hasPg: this.pins[4] >= 0 && !gadj,
+      venOn: num('ven_on', 1), rout, rdo: Math.max((vdo - vdo0) / ilim, 1e-3), vdo0, ilim, iq: num('iq', 50e-6), iadj: num('iadj', 50e-6), lnr: num('lnr', 0) * 1e-3,
       vinNom: num('vin_nom', vset + vdo + 1), tf: tc === 0 && tc2 === 0 ? 1 : 1 + 1e-6 * (tc * dT + tc2 * dT * dT),
       psrr: has('psrr_db') ? Math.pow(10, -num('psrr_db', 60) / 20) : null, ifold: has('ifold') ? Math.max(0, num('ifold', 0)) : null, lp,
+      tauPsrr: 1 / (2 * Math.PI * Math.max(num('psrr_fc', 1 / (2 * Math.PI * 1e-3)), 1e-9)),
     };
     this.tss = Math.max(0, num('tss', 0));
     this.nInternal = lp ? 2 : 0;
@@ -4327,7 +4335,7 @@ class Ldo extends Dev {
   cur(v: number[], i: FdOut, lpIn: number, ss: number) {
     const p = this.P, [vin0, vout0, vrefN, ven, vpg] = v, s = p.neg ? -1 : 1;
     const vin = s * vin0, vout = s * vout0, vr = s * vrefN;
-    let target = p.adj ? p.vref : p.vset;
+    let target = p.adj || p.gadj ? p.vref : p.vset;
     if (p.tf !== 1) target *= p.tf;
     if (p.lnr !== 0) target += p.lnr * (vin - vr - p.vinNom);
     if (p.psrr !== null && Number.isFinite(lpIn)) target += p.psrr * ((vin - vr) - lpIn);
@@ -4339,8 +4347,9 @@ class Ldo extends Dev {
     // the enable is a comparator: 1 mV wide (power.rs LDO_EN_W)
     const en = p.hasEn ? sigmoid((ven - vrefN - p.venOn) / 1e-3) : 1;
     const w = 1e-4 * ilim;
-    const ireg = p.gadj ? p.gm * (p.vref - (vpg - vrefN)) : lpl ? (s * (v[6] - vrefN) - (vout - vr)) / lpl.rol : (target - (vout - vr)) / p.rout;
-    const ido = (vin - vout) / p.rdo;
+    // adj5: ADJ referenced to GND; a negative part's ADJ sits at -vref (power.rs ldo_i)
+    const ireg = p.gadj ? p.gm * (target - s * (vpg - vrefN)) : lpl ? (s * (v[6] - vrefN) - (vout - vr)) / lpl.rol : (target - (vout - vr)) / p.rout;
+    const ido = (vin - vout - p.vdo0) / p.rdo;
     const ipr = smin2(smin2(ireg, ido, w), ilim, w);
     const isink = Math.min(1e-3, 0.05 * p.ilim);
     const ovp = p.gadj ? 0 : 1e-2 * posW(vout - vr - target - 0.05, 0.01);
@@ -4409,7 +4418,7 @@ class Ldo extends Dev {
     this.cur(v, i, c.dc ? NaN : this.lpIn, this.ss(c.t, !!c.dc));
     // the soft start starts again at every power-up; while the input is down the target is 0 (power.rs Ldo::accept)
     if (this.tss > 0) { const up = vin >= 1; if (c.dc) this.tOn = up ? -Infinity : Infinity; else if (up && !this.wasOn) this.tOn = c.t; else if (!up) this.tOn = Infinity; this.wasOn = up; }
-    if (this.P.psrr !== null) { if (c.dc || !Number.isFinite(this.lpIn)) this.lpIn = vin; else this.lpIn += (vin - this.lpIn) * Math.min(1, (c.t - (c.tp ?? c.t)) / 1e-3); }
+    if (this.P.psrr !== null) { if (c.dc || !Number.isFinite(this.lpIn)) this.lpIn = vin; else this.lpIn += (vin - this.lpIn) * Math.min(1, (c.t - (c.tp ?? c.t)) / this.P.tauPsrr); }
     if (this.P.lp) {
       const tp = 2 * Math.PI, c1 = 1 / (tp * this.P.lp.fp1), c2 = 1 / (tp * this.P.lp.fp2), u1 = v[5] - v[2], u2 = v[6] - v[2];
       this.cap1.accept(c, c1 * u1, c1 * this.cap1.v, u1); this.cap2.accept(c, c2 * u2, c2 * this.cap2.v, u2);
