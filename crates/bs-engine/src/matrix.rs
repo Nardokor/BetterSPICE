@@ -5,7 +5,9 @@
 //! The solver keeps the pattern: the sparse LU orders pivots once
 //! (Markowitz with a threshold, on the first numeric values) and computes the
 //! fill pattern; every later factorization reuses ordering and pattern and
-//! only re-orders when a pivot becomes too small.
+//! only re-orders when the factorization's growth (multipliers, or stored
+//! upper entries against the assembled scale) has become far larger than the
+//! growth of the factorization the order was chosen on.
 
 use std::collections::HashMap;
 
@@ -61,8 +63,11 @@ pub enum Lu<T: Scalar> {
 /// circuit (sparse 0.9 us) and 0.63 us on 8 unknowns (sparse 0.2 us).
 pub const SPARSE_MIN: usize = 3;
 
-/// Pivot growth (largest multiplier |l|) above which a factorization re-orders, when it is also 100x
-/// the growth right after the last ordering.
+/// Growth above which a factorization re-orders, when it is also 100x the growth of the factorization the order
+/// was chosen on. Growth is `max(max |l|, max |U| / amax)`: the largest multiplier |l| (dimensionless) and the
+/// largest stored |U| entry over the largest assembled entry `amax`. The multipliers alone miss cancellation in the
+/// upper entries; the upper entries alone would divide the multipliers by the assembled scale and hide a large
+/// multiplier when a large conductance (a closed switch, a 1e9 source) is in the matrix.
 pub const MAX_GROWTH: f64 = 1e5;
 
 /// A pivot below this fraction of the magnitudes that formed it is the round-off of a cancelled row (an exact
@@ -245,7 +250,7 @@ pub struct SparseLu<T: Scalar> {
     upd: Vec<u32>,
     work: Vec<T>,
     pub reorders: u32,
-    /// largest |l| of the first factorization after the last ordering (pivot growth reference)
+    /// growth of the first factorization after the last ordering (the reference the later ones are compared with)
     growth0: f64,
 }
 
@@ -610,7 +615,7 @@ impl<T: Scalar> SparseLu<T> {
                 Ok(())
             }
             // the pivots chosen on earlier values have become poor (a BJT turning on in a DC sweep):
-            // the multipliers grew far past those of the ordering, and so does the round-off
+            // the multipliers or the stored entries grew far past those of the ordering, and so does the round-off
             // (dense partial pivoting never had this; at reltol 1e-6 Newton then could not converge).
             // Re-order on the present values, like Sparse 1.3's threshold re-pivoting.
             Ok(g) if g > MAX_GROWTH && g > 100.0 * self.growth0 => self.refactor(vals),
@@ -831,7 +836,8 @@ impl<T: Scalar> SparseLu<T> {
         Ok(())
     }
 
-    /// Numeric factorization with the stored order: Ok(largest |l|), Err(step) on a bad pivot.
+    /// Numeric factorization with the stored order. Ok(growth): `max(max |l|, max |U| / amax)`, the largest
+    /// multiplier or the largest stored |U| entry over the largest assembled entry; Err(step) on a bad pivot.
     fn numeric(&mut self, vals: &[T]) -> Result<f64, usize> {
         let n = self.n;
         let lu = &mut self.lu;
@@ -847,7 +853,15 @@ impl<T: Scalar> SparseLu<T> {
                 lu[k] += v;
             }
         }
-        let mut growth = 0.0f64;
+        // largest assembled entry: the scale the stored upper entries are measured against
+        let mut amax = 0.0f64;
+        for x in lu.iter() {
+            amax = amax.max(x.mag());
+        }
+        // two maxima, kept apart: the largest multiplier |l| (dimensionless, not divided by `amax`) and the largest
+        // stored |U| entry. `max(lmax, umax / amax)` is the growth the round-off is amplified by.
+        let mut lmax = 0.0f64;
+        let mut umax = 0.0f64;
         // cursor into `upd`: the updates of every L entry, in the order the loops below take them
         let mut t = 0;
         for i in 0..n {
@@ -865,7 +879,7 @@ impl<T: Scalar> SparseLu<T> {
                 let l = row[p - a] / done[diag[k]];
                 row[p - a] = l;
                 if l != T::zero() {
-                    growth = growth.max(l.mag());
+                    lmax = lmax.max(l.mag());
                     for (&o, &u) in upd[t..t + (ke - ks)].iter().zip(&done[ks..ke]) {
                         row[o as usize] -= l * u;
                     }
@@ -880,8 +894,13 @@ impl<T: Scalar> SparseLu<T> {
             if pv == 0.0 || !pv.is_finite() || pv < CANCEL_TOL * pm {
                 return Err(i);
             }
+            // the multipliers are counted above; scan only the diagonal and upper entries
+            for p in (d - a)..(b - a) {
+                umax = umax.max(row[p].mag());
+            }
         }
-        Ok(growth)
+        let elem = if amax > 0.0 { umax / amax } else { 1.0 };
+        Ok(lmax.max(elem))
     }
 
     fn solve(&mut self, b: &mut [T]) {
@@ -1435,7 +1454,8 @@ mod tests {
         }
     }
 
-    /// The factor as it was before the index lists: the same order on a dense work row. Ok(growth) or Err(step).
+    /// The factor as it was before the index lists: the same order on a dense work row. Ok(growth)
+    /// (`max(max |l|, max |U| / amax)`) or Err(step).
     fn numeric_work_row<T: Scalar>(s: &SparseLu<T>, vals: &[T]) -> (Vec<T>, Result<f64, usize>) {
         let (n, cols, rowptr, diag) = (s.n, &s.cols, &s.rowptr, &s.diag);
         let mut lu = vec![T::zero(); cols.len()];
@@ -1445,7 +1465,12 @@ mod tests {
                 lu[k] += v;
             }
         }
-        let mut growth = 0.0f64;
+        let mut amax = 0.0f64;
+        for x in lu.iter() {
+            amax = amax.max(x.mag());
+        }
+        let mut lmax = 0.0f64;
+        let mut umax = 0.0f64;
         for i in 0..n {
             let (a, b, d) = (rowptr[i], rowptr[i + 1], diag[i]);
             for (&c, &v) in cols[a..b].iter().zip(&lu[a..b]) {
@@ -1457,7 +1482,7 @@ mod tests {
                 let l = w[k] / lu[diag[k]];
                 w[k] = l;
                 if l != T::zero() {
-                    growth = growth.max(l.mag());
+                    lmax = lmax.max(l.mag());
                     let (ks, ke) = (diag[k] + 1, rowptr[k + 1]);
                     for (&j, &u) in cols[ks..ke].iter().zip(&lu[ks..ke]) {
                         w[j] -= l * u;
@@ -1476,8 +1501,13 @@ mod tests {
             if pv == 0.0 || !pv.is_finite() || pv < CANCEL_TOL * pm {
                 return (lu, Err(i));
             }
+            // only the diagonal and upper entries; the multipliers are in `a..d`
+            for p in d..b {
+                umax = umax.max(lu[p].mag());
+            }
         }
-        (lu, Ok(growth))
+        let elem = if amax > 0.0 { umax / amax } else { 1.0 };
+        (lu, Ok(lmax.max(elem)))
     }
 
     /// The factor on index lists gives the bits of the work-row factor, with fill, cancellation, signed zeros, a
