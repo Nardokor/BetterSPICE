@@ -2112,6 +2112,7 @@ pub fn how_problems(how: &str) -> Vec<String> {
     out
 }
 
+mod accurate;
 mod builtin;
 mod comb;
 mod encrypted;
@@ -2230,6 +2231,7 @@ pub fn families() -> &'static [&'static dyn Family] {
         &builtin::NetworkFamily,
         &builtin::IgbtFamily,
         &builtin::CombFamily,
+        &accurate::AccurateFamily,
     ];
     FAMILIES
 }

@@ -807,6 +807,11 @@ pub struct EquivOut {
     pub family: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub equiv: Option<Value>,
+    /// The live-view record of a `.model` card fit: a `model-params` record (`class: "approx"`) the live view applies
+    /// to a placed part (a `.model` part gets its values from `model-params`, not from a `model-equiv` record). `None`
+    /// for the two-terminal and multi-pin families, whose record is `equiv`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub params: Option<Value>,
     #[serde(default)]
     pub err: f64,
     #[serde(default)]

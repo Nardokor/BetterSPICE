@@ -35,7 +35,8 @@ pub const GENERIC_VERSION: u32 = 1;
 pub const MIN_FREE_RAM_GB: f64 = 6.0;
 /// Default per-bench ngspice timeout (seconds); `--timeout` overrides it.
 pub const DEFAULT_TIMEOUT: u64 = 20;
-/// Attempts per model: the first run and two retries with longer limits.
+/// Attempts per model: the first run and two retries with longer limits. A `.model` card gets two more for the model
+/// families alone (`model_only_repair`).
 pub const MAX_ATTEMPTS: u32 = 3;
 
 // -------------------------------------------------------------------------------------------------- records
@@ -263,7 +264,7 @@ fn stage_fit(o: EquivOut) -> StageFit {
         how: o.how.clone(),
         detail: o.detail.clone(),
         equiv,
-        params: None,
+        params: o.params.clone(),
     }
 }
 
@@ -436,13 +437,14 @@ impl GenericWorker {
                 return if m.starts_with("encrypted") { StageRes::Encrypted(m) } else { StageRes::None(format!("model: {m}")) };
             }
         };
-        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: job.repair == "converted", mode: "accurate".into() };
+        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: matches!(job.repair.as_str(), "converted" | "model-converted"), mode: "accurate".into() };
         let mut why: Option<String> = None;
         let mut over: Vec<StageFit> = vec![];
         // a retry on the converted text runs the Native deck by itself, as the accurate family's own sample driver does
         // for a raw-fatal card (`--mode native`): the card's conversion may be flagged partial, yet the Native deck is
         // the one that measures it (e.g. a Micro-Cap card whose `T_ABS` expression needs the converted `.param`s)
-        let modes: Vec<Mode> = if job.repair == "converted" { vec![Mode::Native] } else { loaded.modes.clone() };
+        let converted = matches!(job.repair.as_str(), "converted" | "model-converted");
+        let modes: Vec<Mode> = if converted { vec![Mode::Native] } else { loaded.modes.clone() };
         for mode in modes {
             let (d, model) = match mode {
                 Mode::Ltpsa => (&loaded.raw, loaded.name.clone()),
@@ -512,7 +514,7 @@ impl GenericWorker {
         //    subckt is the multi-pin families' part, the generic/digital bench cannot yield a params fit for it, and
         //    on a slow model it costs a whole bench timeout before the families run.
         let params_applies = is_model || !matches!(job.kind.as_str(), "other" | "logic" | "timer");
-        if params_applies && job.repair != "nport" {
+        if params_applies && job.repair != "nport" && !job.repair.starts_with("model") {
             match self.params_stage(job) {
                 StageRes::Fit(f) => {
                     note(o, "params", &f.family, f.err, f.limit, f.over_limit, &f.how);
@@ -1196,6 +1198,19 @@ fn driver_repair(job: &GenericJob, attempt: u32, prev: &str) -> String {
     }
 }
 
+/// The attempts after the ladder is used up on a `.model` card: the params benches stopped ngspice every time, so the
+/// model families never had their turn. They run alone, on the raw text and then on the converted text.
+fn model_only_repair(job: &GenericJob, prev: &str) -> Option<String> {
+    if !job.ty.starts_with("model:") {
+        return None;
+    }
+    match prev {
+        "model" => Some("model-converted".into()),
+        "model-converted" => None,
+        _ => Some("model".into()),
+    }
+}
+
 /// Run one model with its retry ladder on this thread's worker process. The RAM gate is checked before every
 /// attempt. Returns the final record, with the attempts of every try merged.
 fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str)) -> GenericOut {
@@ -1215,7 +1230,7 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
             o.retries = attempt;
             return o;
         }
-        let timeout = cfg.timeout.max(1).saturating_mul(1u64 << attempt.min(6)).min(900);
+        let timeout = cfg.timeout.max(1).saturating_mul(1u64 << attempt.min(MAX_ATTEMPTS - 1)).min(900);
         let j = GenericJob { attempt, repair: repair.clone(), timeout, ..job.clone() };
         let watchdog = if cfg.job_timeout > 0 { cfg.job_timeout } else { timeout.saturating_mul(6).saturating_add(30) };
         let res = dispatch(proc, exe, args, &j, Duration::from_secs(watchdog));
@@ -1226,6 +1241,12 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
                 o.retries = attempt;
                 if let Some(next) = o.retry.take() {
                     if attempt + 1 < MAX_ATTEMPTS {
+                        retire(proc);
+                        repair = next;
+                        attempt += 1;
+                        continue;
+                    }
+                    if let Some(next) = model_only_repair(job, &repair) {
                         retire(proc);
                         repair = next;
                         attempt += 1;
@@ -1254,6 +1275,13 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
                     repair = if matches!(no, AttemptRes::NoRun) { String::new() } else { driver_repair(job, attempt, &repair) };
                     attempt += 1;
                     continue;
+                }
+                if !matches!(no, AttemptRes::NoRun) {
+                    if let Some(next) = model_only_repair(job, &repair) {
+                        repair = next;
+                        attempt += 1;
+                        continue;
+                    }
                 }
                 let mut o = GenericOut::base(job);
                 o.class = "none".into();
@@ -1747,6 +1775,17 @@ mod tests {
         assert_eq!(class_of_equiv(&json!({"type": "multi", "units": [{"type": "gate"}, {"type": "gate"}]})), "functional");
         assert_eq!(class_of_equiv(&json!({"type": "nport"})), "placeholder");
         assert_eq!(class_of_equiv(&json!(null)), "none");
+    }
+
+    #[test]
+    fn a_model_card_whose_params_benches_always_die_still_reaches_the_model_families() {
+        let card = GenericJob { ty: "model:npn".into(), ..Default::default() };
+        assert_eq!(model_only_repair(&card, "relax").as_deref(), Some("model"));
+        assert_eq!(model_only_repair(&card, "converted").as_deref(), Some("model"));
+        assert_eq!(model_only_repair(&card, "model").as_deref(), Some("model-converted"));
+        assert_eq!(model_only_repair(&card, "model-converted"), None);
+        let sub = GenericJob { ty: "subckt".into(), ..Default::default() };
+        assert_eq!(model_only_repair(&sub, "nport"), None);
     }
 
     #[test]

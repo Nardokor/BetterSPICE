@@ -21,6 +21,7 @@ Add one line to `families()` in `../equiv_multi.rs` to plug it in.
 |---|---|
 | `family.rs` | The `Family` trait: applies, measures, fits, returns the record with its error and limit; `within()`. |
 | `builtin.rs` | The families that grew up in `../equiv_multi.rs`: vendor network, power MOSFET, logic gate, wide gate, D flip-flop, sequential, counter, register, tri-state buffer, IGBT and the measured truth table. |
+| `accurate.rs` | Accurate-only `.model` cards (MOS level 3, VDMOS, Gummel-Poon BJT) fitted from measured curves (`serves_models()`, the automatic run's accurate-only stage). |
 | `comb.rs` | Combinational parts that are a pure function of up to 12 input pins, mapped onto the engine's truth-table unit. |
 | `encrypted.rs` | Datasheet-built live stand-ins for Cadence-encrypted models: gate drivers, TVS/ESD and diodes, references, power MOSFETs, tri-state buffer, load switches/eFuses, supervisors, LDOs, and nominal inductors from the Murata part-number code (`datasheet_families()`, never runs the vendor file; facts in `encrypted_facts.json`). |
 | `igbt.rs` | IGBTs: finds collector, gate and emitter by measurement and fits `vth`, `kp` and `vce_sat` of the engine's `igbt` part. |
