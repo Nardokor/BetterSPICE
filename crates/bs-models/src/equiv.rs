@@ -1305,10 +1305,152 @@ impl EquivWorker {
     }
 }
 
+// ------------------------------------------------------------------------------------------------------ clamp bench
+
+/// Currents of the clamp bench, both signs: 0.1 mA to 50 mA, the band `fit_mov` judges (and the currents an engine
+/// varistor is fitted on). A varistor / bidirectional TVS is a voltage clamp: below its knee the vendor model's
+/// behavioral clamp has no DC solution under a +-1 V voltage source (the clamped sense voltage still drives the clamp
+/// far above 1 V), so the voltage-driven probe hangs or the converted expression walks into a log overflow. The clamp is
+/// measured from a current drive instead: force a current, read the clamp voltage.
+const CLAMP_CURRENTS: [f64; 7] = [1e-4, 3e-4, 1e-3, 3e-3, 1e-2, 3e-2, 5e-2];
+/// Shunt across the part in the current bench: a capacitor or a reverse diode then still has a finite DC operating
+/// point. At 1 mA and 1 kV it takes 1 uA; its current is subtracted, so the part really sees the bench current.
+const CLAMP_SHUNT: f64 = 1e9;
+/// Clamp voltage band the current look accepts at 1 mA: below it the part is a diode or a resistor, above it a
+/// capacitor or a high-value resistor.
+const CLAMP_MIN_V: f64 = 1.5;
+const CLAMP_MAX_V: f64 = 1500.0;
+
+/// The current that reaches the part when `i` amps are forced into pin 0 through [`CLAMP_SHUNT`].
+fn clamp_part_current(i: f64, v: f64) -> f64 {
+    i - v / CLAMP_SHUNT
+}
+
+/// The source and the analysis of one current-driven operating point (a 1 GOhm shunt across the part).
+fn clamp_netlist(i: f64) -> (String, String) {
+    (format!("I1 0 a DC {}\nRSHUNT a 0 {}", fmt_num(i), fmt_num(CLAMP_SHUNT)), ".op".into())
+}
+
+/// Is `v` the voltage of a clamp at 1 mA? A diode or a resistor is below the band, a capacitor or a high-value resistor
+/// above it.
+fn clamp_look_ok(v: f64) -> bool {
+    (CLAMP_MIN_V..=CLAMP_MAX_V).contains(&v.abs())
+}
+
+/// A clamp fit from current-driven points `(v, i)` (voltage across the part, current into pin 0; both signs).
+/// Both branches must reach 1 mA between [`CLAMP_MIN_V`] and [`CLAMP_MAX_V`]; the two must be alike (a symmetric clamp,
+/// not a diode); and the `mov` fit must stay within [`MAX_V_ERR`]. Anything else returns None: the caller then runs
+/// the voltage-driven bench unchanged.
+fn clamp_fit(points: &[(f64, f64)]) -> Option<Fit> {
+    let mut pos: Vec<(f64, f64)> = vec![];
+    let mut neg: Vec<(f64, f64)> = vec![];
+    for &(v, i) in points {
+        if v > 0.0 && i > 0.0 {
+            pos.push((v, i));
+        } else if v < 0.0 && i < 0.0 {
+            neg.push((-v, -i));
+        }
+    }
+    pos.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    neg.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    let reach = |b: &[(f64, f64)]| v_at_current(b, 1e-3);
+    let (a, b) = match (reach(&pos), reach(&neg)) {
+        (Some(a), Some(b)) => (a, b),
+        _ => return None,
+    };
+    // a symmetric clamp (the shorter reach is not much shorter): both sides above a diode drop and within the band
+    if !(a.min(b) > CLAMP_MIN_V && a.max(b) <= CLAMP_MAX_V && a.max(b) < 2.0 * a.min(b)) {
+        return None;
+    }
+    let f = fit_mov(&pos, &neg)?;
+    if f.err <= MAX_V_ERR {
+        Some(f)
+    } else {
+        None
+    }
+}
+
+impl Rig<'_> {
+    /// Current-drive operating point: `i` amps into pin 0, through the 1 GOhm shunt. Returns (voltage across the part,
+    /// current into pin 0 after the shunt current is removed).
+    fn clamp_point(&mut self, i: f64) -> Result<(f64, f64), NgFail> {
+        let (src, ana) = clamp_netlist(i);
+        let p = self.run("equiv clamp", &src, &ana)?;
+        let v = p.get("v(a)").and_then(|v| v.first().copied()).ok_or_else(|| NgFail { kind: "run", message: "no v(a) in the clamp operating point".into(), deck_line: None, lines: vec![], fatal: false })?;
+        Ok((v, clamp_part_current(i, v)))
+    }
+
+    /// Small-signal capacitance at zero bias from a current-driven AC sweep (1 A into pin 0, shunted): the voltage drive
+    /// at 0 V has no DC solution for a clamp, so [`zero_bias_c`] cannot measure it. Median of Im(Y) / w over 200 kHz to
+    /// 2 MHz (None outside 0.1 pF to 1 uF).
+    fn clamp_c(&mut self) -> Option<f64> {
+        let src = format!("I1 0 a DC 0 AC 1\nRSHUNT a 0 {}", fmt_num(CLAMP_SHUNT));
+        let p = self.run("equiv clamp ac", &src, &format!(".ac dec {AC_PPD} {} {}", fmt_num(AC_F1), fmt_num(AC_F2))).ok()?;
+        let z = p.cget("v(a)")?;
+        let mut cs: Vec<f64> = p.x.iter().zip(z).filter(|(f, _)| (2e5..=2e6).contains(*f)).map(|(f, &(re, im))| Cx::new(re, im).inv().im / (2.0 * std::f64::consts::PI * f)).collect();
+        median(&mut cs).filter(|c| *c >= 1e-13 && *c <= 1e-6)
+    }
+}
+
+/// Measure a varistor / bidirectional clamp from a current drive. None when the part is not a symmetric clamp or its
+/// fit misses [`MAX_V_ERR`]: the voltage-driven bench then runs as before. A dead worker propagates as Err.
+fn clamp_bench(rig: &mut Rig) -> Result<Option<Fit>, NgFail> {
+    let t = rig.timeout;
+    // one operating point per current: a few seconds is plenty, and a timeout costs the worker its ngspice
+    rig.timeout = Duration::from_secs(4);
+    let out = (|| -> Result<Option<Fit>, NgFail> {
+        // quick look at +1 mA: the only clamp candidate; a diode, resistor, capacitor or inductor is below the band or
+        // above it
+        let (v, ip) = match rig.clamp_point(1e-3) {
+            Ok(x) => x,
+            Err(f) if f.kind == "run" && !f.fatal => return Ok(None),
+            Err(f) => return Err(f),
+        };
+        if !clamp_look_ok(v) {
+            return Ok(None);
+        }
+        let mut pts: Vec<(f64, f64)> = vec![(v, ip)];
+        for &c in CLAMP_CURRENTS.iter() {
+            for s in [1.0_f64, -1.0] {
+                if s > 0.0 && c == 1e-3 {
+                    continue; // the quick look measured it
+                }
+                let i = s * c;
+                let (v, ip) = match rig.clamp_point(i) {
+                    Ok(x) => x,
+                    Err(f) if f.kind == "run" && !f.fatal => return Ok(None),
+                    Err(f) => return Err(f),
+                };
+                if !v.is_finite() || !ip.is_finite() || v * ip <= 0.0 {
+                    return Ok(None);
+                }
+                pts.push((v, ip));
+            }
+        }
+        Ok(clamp_fit(&pts))
+    })();
+    rig.timeout = t;
+    out
+}
+
 /// Measure the part in `rig` and fit it. Err only when ngspice cannot run the first bench.
 fn measure(job: &EquivJob, rig: &mut Rig) -> Result<EquivOut, NgFail> {
-    // the first look is a 41-point DC sweep: a model that needs more than a few seconds for it (Siemens SIOV varistors hang
-    // here) is not worth the wait, and a timeout costs the worker its ngspice
+    // a varistor / bidirectional clamp is measured from a current drive: below its knee the vendor model's behavioral
+    // clamp has no DC solution under a +-1 V voltage source, so the voltage-driven probe below hangs or walks into a
+    // log overflow. A part that is not a symmetric clamp goes on to the voltage-driven bench unchanged.
+    if let Some(f) = clamp_bench(rig)? {
+        let mut o = EquivOut::fitted(job, f);
+        if let Some(c) = rig.clamp_c() {
+            if let Some(Value::Object(eq)) = o.equiv.as_mut() {
+                if let Some(Value::Object(pm)) = eq.get_mut("p") {
+                    pm.insert("c".into(), json!(sig(c)));
+                }
+            }
+        }
+        return Ok(o);
+    }
+    // the first look is a 41-point DC sweep: a model that needs more than a few seconds for it is not worth the wait,
+    // and a timeout costs the worker its ngspice
     let t = rig.timeout;
     rig.timeout = Duration::from_secs(4);
     let mut probe = rig.dc(-1.0, 1.0, 0.05);
@@ -2385,6 +2527,131 @@ mod tests {
         assert!(fit_mov(&steeper, &steeper).map_or(true, |f| f.err < 0.5));
         // a part that does not reach 1 mA on a side is no varistor
         assert!(fit_mov(&curve, &[(1.0, 1e-9), (100.0, 1e-9)]).is_none());
+    }
+
+    /// A clamp current drive read the way `clamp_fit` receives it: source currents 0.1 mA to 50 mA both signs, the
+    /// clamp voltage V = v1 (I/1mA)^(1/alpha), the 1 GOhm shunt removed from the current.
+    fn clamp_points(v1: f64, alpha: f64) -> Vec<(f64, f64)> {
+        let mut pts = vec![];
+        for &c in CLAMP_CURRENTS.iter() {
+            for s in [1.0_f64, -1.0] {
+                let v = s * v1 * (c / 1e-3).powf(1.0 / alpha);
+                let i_src = s * c + v / CLAMP_SHUNT;
+                pts.push((v, clamp_part_current(i_src, v)));
+            }
+        }
+        pts
+    }
+
+    /// The planted test for the current-driven clamp bench: a varistor curve (430 V, alpha 38) comes back as a mov fit
+    /// within MAX_V_ERR; before the fix the +-1 V voltage probe never reached fit_mov for the SIOV / VDRH / MLV models
+    /// (they hang or overflow in the log), and `clamp_fit` did not exist.
+    #[test]
+    fn a_current_driven_varistor_curve_gives_back_v1ma_and_alpha() {
+        let pts = clamp_points(430.0, 38.0);
+        let f = clamp_fit(&pts).expect("clamp fit");
+        assert_eq!(f.ty, "mov");
+        near(f.p["v1ma"], 430.0, 0.01, "V1mA");
+        near(f.p["alpha"], 38.0, 0.05, "alpha");
+        assert!(f.err <= MAX_V_ERR, "{}", f.err);
+        assert!(f.pins == [0, 1]);
+        // the shunt correction matters at 1 mA: the shunt takes 0.43 uA of a 430 V clamp
+        assert!(clamp_part_current(1e-3, 430.0) < 1e-3);
+        // a sharp TVS knee still fits within the limit (alpha clamps at 100)
+        let steep = clamp_points(20.1, 300.0);
+        let f = clamp_fit(&steep).expect("steep clamp fit");
+        assert_eq!(f.p["alpha"], 100.0);
+        assert!(f.err <= MAX_V_ERR, "{}", f.err);
+    }
+
+    /// The planted test that the current look is selective: a resistor, a forward diode and a capacitor are not clamps
+    /// and go on to the voltage-driven bench unchanged.
+    #[test]
+    fn a_resistor_a_diode_and_a_capacitor_are_not_clamps() {
+        // 10 kOhm: V = 10k * I; a power law through 1 mA cannot also pass 0.1 mA and 50 mA (its alpha would be 1, under 2)
+        let resistor: Vec<(f64, f64)> = CLAMP_CURRENTS.iter().flat_map(|&c| [1.0_f64, -1.0].map(|s| { let i = s * c; let v = i * 10e3; (v, clamp_part_current(i, v)) })).collect();
+        assert!(clamp_fit(&resistor).is_none());
+        // a forward diode: 0.7 V at 1 mA; the other side is the shunt (1 MV at 1 mA); neither branch clamps above 1.5 V
+        let diode: Vec<(f64, f64)> = CLAMP_CURRENTS.iter().flat_map(|&c| {
+            let vf = 0.65 + 0.03 * (c / 1e-3).ln().max(0.0);
+            let vr = -CLAMP_SHUNT * c;
+            [(vf, clamp_part_current(c, vf)), (vr, clamp_part_current(-c, vr))]
+        }).collect();
+        assert!(clamp_fit(&diode).is_none());
+        // a capacitor: 1 mA into 1 GOhm is 1 MV at 1 mA, far above the clamp band
+        let cap: Vec<(f64, f64)> = CLAMP_CURRENTS.iter().flat_map(|&c| [1.0_f64, -1.0].map(|s| { let i = s * c; let v = i * CLAMP_SHUNT; (v, clamp_part_current(i, v)) })).collect();
+        assert!(clamp_fit(&cap).is_none());
+        // the quick look: below 1.5 V (a diode, a resistor) or above 1500 V (a capacitor, a high-value resistor) is not a clamp
+        for v in [0.7, 1.0, 1501.0, 1e6] {
+            assert!(!clamp_look_ok(v), "{v}");
+        }
+        for v in [1.6, 430.0, 1500.0, -430.0] {
+            assert!(clamp_look_ok(v), "{v}");
+        }
+    }
+
+    /// The planted test for the bench shape: the clamp is a shunted current drive (.op per current), not the 4 s +-1 V
+    /// voltage sweep, and its currents cover the fit band both ways.
+    #[test]
+    fn the_clamp_bench_is_a_shunted_current_drive() {
+        let (src, ana) = clamp_netlist(1e-3);
+        assert!(src.contains("I1 0 a DC 1e-3"), "{src}");
+        assert!(src.contains("RSHUNT a 0 1e9"), "{src}");
+        assert_eq!(ana, ".op");
+        assert_eq!(CLAMP_CURRENTS[0], 1e-4);
+        assert_eq!(CLAMP_CURRENTS[6], 5e-2);
+        assert_eq!(CLAMP_CURRENTS.len(), 7);
+        assert_eq!(clamp_netlist(-1e-3).0.lines().count(), 2);
+        // 1 GOhm shunt: at 1 mA and 1 kV it takes 1 uA, which `clamp_part_current` removes
+        assert!((clamp_part_current(1e-3, 1e3) - (1e-3 - 1e-6)).abs() < 1e-15);
+    }
+
+    /// End to end through ngspice for the clamp bench's two promises: a varistor-like two-pin deck (the Siemens SIOV
+    /// behavioural clamp: LOG10 of the current sense voltage, which the +-1 V voltage probe cannot bias) comes back as
+    /// a `mov` fit within MAX_V_ERR; a plain resistor two-pin deck is not a clamp and is still fitted by the
+    /// voltage-driven bench as `res`. Before the clamp bench the SIOV-style deck never reached fit_mov: its Ltpsa probe
+    /// timed out (and the network fallback took the part, if anything).
+    #[test]
+    fn a_varistor_deck_fits_as_mov_and_a_resistor_still_goes_the_voltage_route() {
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-equiv-mov-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("mov.lib");
+        // S07K230's SIOV parameters (C 115 pF, L 10 nH, B1..B4): V1mA 360.7 V, alpha 22.4
+        std::fs::write(
+            &file,
+            "* varistor-like and resistor two-pin decks\n\
+.SUBCKT MOVTEST 1 2\n\
+R_SERIES 1 3 100u\n\
+L_SERIES 3 4 10n\n\
+V_I_SENSE 4 5 0V\n\
+H_I_SENSE 6 0 V_I_SENSE 10k\n\
+R_I_SENSE 6 0 1G\n\
+E_VAR 5 2 VALUE={1*(PWR(10,2.6719118+0.0350621*(LOG10(LIMIT(V(6),1m,100G))-4)-0.0004946*EXP(-LOG10(LIMIT(V(6),1m,100G))+4)+0.0076797*EXP(LOG10(LIMIT(V(6),1m,100G))-4))-PWR(10,2.6719118+0.0350621*(LOG10(-LIMIT(V(6),-100G,-1m))-4)-0.0004946*EXP(-LOG10(-LIMIT(V(6),-100G,-1m))+4)+0.0076797*EXP(LOG10(-LIMIT(V(6),-100G,-1m))-4))+LIMIT((V(6)*1k*V(7)),-V(7),V(7)))}\n\
+C_PAR 4 2 115p\n\
+E_SW 7 0 VALUE={PWR(10,(2.6719118+0.0350621*(-7)-0.0004946*EXP(+7)+0.0076797*EXP(-7)))}\n\
+R_SW 7 0 1G\n\
+.ENDS MOVTEST\n\
+.SUBCKT RESTEST 1 2\n\
+R1 1 2 10k\n\
+.ENDS RESTEST\n",
+        )
+        .unwrap();
+        let mut w = EquivWorker::new(vec![]);
+        let job = |name: &str, line: usize| EquivJob { id: name.into(), mpn: name.into(), kind: "other".into(), path: file.clone(), line, native_only: false, mode: String::new() };
+        let o = w.run(&job("MOVTEST", 2));
+        assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "mov"), "{}", o.reason);
+        let p = &o.equiv.as_ref().unwrap()["p"];
+        near(p["v1ma"].as_f64().unwrap(), 360.7, 0.05, "V1mA");
+        near(p["alpha"].as_f64().unwrap(), 22.4, 0.1, "alpha");
+        near(p["c"].as_f64().unwrap(), 115e-12, 0.2, "C");
+        assert!(o.err <= MAX_V_ERR, "{}", o.err);
+        assert!(o.how.contains("0.1 mA to 50 mA"), "{}", o.how);
+        // a 10 kOhm two-pin deck is not a clamp: the look sees 10 V at 1 mA, the voltage bench fits res
+        let o = w.run(&job("RESTEST", 13));
+        assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "res"), "{}", o.reason);
+        near(o.equiv.as_ref().unwrap()["p"]["r"].as_f64().unwrap(), 10e3, 0.05, "R");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
