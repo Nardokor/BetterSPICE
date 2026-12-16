@@ -46,6 +46,12 @@ pub trait Family: Send + Sync {
     fn serves_models(&self) -> bool {
         false
     }
+
+    /// True for a family that fits a block to measured figures: the vendor's own network, which is exact, is taken
+    /// instead when it fits as well.
+    fn yields_to_network(&self) -> bool {
+        false
+    }
 }
 
 /// A family that builds a live-view record for a Cadence-encrypted model from datasheet values already on this

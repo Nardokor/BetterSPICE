@@ -2617,6 +2617,10 @@ impl Family for RegulatorFamily {
         "regulator"
     }
 
+    fn yields_to_network(&self) -> bool {
+        true
+    }
+
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
         if !(3..=64).contains(&pins.len()) {
             return false;
@@ -2879,5 +2883,27 @@ mod tests {
         // no zero point in the sweep: the caller falls back to the line bench
         let m = RegMeas { load: vec![(0.05, 5.0, 0.1086)], ..Default::default() };
         assert!(no_load_ground(&m, false).is_none());
+    }
+
+    /// A part that both the regulator block and the vendor's own network fit runs as the network, which is exact.
+    #[test]
+    fn the_exact_network_is_taken_before_a_fitted_block() {
+        bs_ngspice::require_ngspice!();
+        // the node is not called GND: ngspice ties that name to ground in the raw text
+        let text = ".subckt REGX IN COM OUT\nR1 IN B 220\nD1 COM B DZ\nQ1 IN B OUT QN\nR2 OUT COM 1k\n.model DZ D(IS=1e-14 BV=5.6)\n.model QN NPN(IS=1e-13 BF=200)\n.ends\n";
+        let pins: Vec<String> = ["IN", "GND", "OUT"].iter().map(|s| s.to_string()).collect();
+        let job = job_at("exact", text, 1, &pins);
+        let mut lib = crate::parse::Library::with_search(vec![]);
+        lib.load_file(&job.path);
+        let def = lib.at_line(lib.file_index(&job.path).unwrap(), 1).unwrap();
+        let deck = crate::deck::closure_full(&mut lib, def);
+        let mut rig = PinRig { deck: &deck, mode: crate::ng::Mode::Native, model: "REGX".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(25), dead: false, params: vec![] };
+        let mut why = None;
+        let block = RegulatorFamily.fit(&job, &mut rig, &pins, &mut why).unwrap_or_else(|f| panic!("{}", f.message)).unwrap_or_else(|| panic!("{why:?}"));
+        assert!(super::super::within(&block) && block.family == "regulator", "{} {}", block.family, block.how);
+        let t = super::super::try_families(&job, &mut rig, &pins).unwrap_or_else(|f| panic!("{}", f.message));
+        let o = t.chosen.expect("a fit");
+        assert_eq!(o.family, "network", "{}", o.how);
+        assert!(o.err < block.err, "{} {}", o.err, block.err);
     }
 }

@@ -2249,6 +2249,8 @@ pub struct FamilyTrial {
 
 /// Try each family in [`families`] that applies to the part, in order; stop at the first fit within its limit.
 /// A fit over its limit is kept in `over` and the next family is tried. `Err` is an ngspice failure that ends the part.
+/// A block fit of a family that yields to the exact network ([`Family::yields_to_network`]) is replaced by the vendor's
+/// own network when that fits too. The network comes second, so a bench of it that stops ngspice costs nothing.
 pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
     let mut why: Option<String> = None;
     let mut over: Vec<EquivOut> = vec![];
@@ -2257,7 +2259,10 @@ pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Resul
             continue;
         }
         match f.fit(job, rig, names, &mut why)? {
-            Some(o) if within(&o) => return Ok(FamilyTrial { chosen: Some(o), over, why }),
+            Some(o) if within(&o) => {
+                let exact = if f.yields_to_network() { builtin::NetworkFamily.fit(job, rig, names, &mut None).ok().flatten().filter(within) } else { None };
+                return Ok(FamilyTrial { chosen: Some(exact.unwrap_or(o)), over, why });
+            }
             Some(o) => over.push(o),
             None => {}
         }
