@@ -107,18 +107,42 @@ fn bench_helpers() {
     assert!(rev && opts.contains("method=gear") && opts.contains("rshunt=1e9"), "{opts}");
     assert!(matches!(b2.ana, Ana::Dc { start, stop, step, .. } if start == 5.5 && stop == -5.5 && step < 0.0));
     assert!(relaxed(&b, 0).is_none());
-    // split sweep from the source's DC value (0) out to both ends, joined in the original order
+    // split sweep at the source's DC value (0): warm half from the sweep's start (-5.5) to 0, far half 0 -> 5.5;
+    // the cold halves run 0 -> -5.5 (reverse) and 0 -> 5.5
     let mut bs = b.clone();
     bs.els.push(bs_models::bench::El::V { name: "V1".into(), p: "a".into(), n: "0".into(), src: bs_models::bench::Src::Dc(0.0) });
-    let (lo, hi, _) = bs_models::bench::split_sweep(&bs).unwrap();
-    assert!(matches!(lo.ana, Ana::Dc { start, stop, step, .. } if start == 0.0 && stop == -5.5 && step < 0.0));
-    assert!(matches!(hi.ana, Ana::Dc { start, stop, step, .. } if start == 0.0 && stop == 5.5 && step > 0.0));
+    let (warm, far, _) = bs_models::bench::split_sweep(&bs).unwrap();
+    assert!(matches!(warm.ana, Ana::Dc { start, stop, step, .. } if start == -5.5 && stop == 0.0 && step > 0.0));
+    assert!(matches!(far.ana, Ana::Dc { start, stop, step, .. } if start == 0.0 && stop == 5.5 && step > 0.0));
+    let (cold, far2, _) = bs_models::bench::split_sweep_cold(&bs).unwrap();
+    assert!(matches!(cold.ana, Ana::Dc { start, stop, step, .. } if start == 0.0 && stop == -5.5 && step < 0.0));
+    assert!(matches!(far2.ana, Ana::Dc { start, stop, step, .. } if start == 0.0 && stop == 5.5 && step > 0.0));
+    // the split point is snapped to the sweep grid: -0.5..5.5 by 0.06, DC 0 -> -0.02 (the grid point nearest 0)
+    let mut off = bs.clone();
+    off.ana = Ana::Dc { src: "V1".into(), start: -0.5, stop: 5.5, step: 0.06 };
+    let (warm, far, _) = bs_models::bench::split_sweep(&off).unwrap();
+    assert!(matches!(warm.ana, Ana::Dc { start, stop, step, .. } if (start + 0.5).abs() < 1e-12 && (stop + 0.02).abs() < 1e-12 && (step - 0.06).abs() < 1e-12));
+    assert!(matches!(far.ana, Ana::Dc { start, stop, step, .. } if (start + 0.02).abs() < 1e-12 && (stop - 5.5).abs() < 1e-12 && (step - 0.06).abs() < 1e-12));
+    // a bench that sweeps from its own DC value (the diode reverse bench, VBS DC 0, 0 -> -135 V) is not split
+    let rev = Bench { name: "rev".into(), els: vec![bs_models::bench::El::V { name: "VBS".into(), p: "bsa".into(), n: "0".into(), src: bs_models::bench::Src::Dc(0.0) }], ana: Ana::Dc { src: "VBS".into(), start: 0.0, stop: -135.0, step: -0.675 }, reltol: 1e-6 };
+    assert!(bs_models::bench::split_sweep(&rev).is_none(), "the diode reverse bench is never split");
+    assert!(bs_models::bench::split_sweep_cold(&rev).is_none());
     let mk = |x: Vec<f64>| {
         let mut p = bs_models::ng::Plot::default();
         p.v.insert("v(a)".into(), x.clone());
         p.x = x;
         p
     };
+    // the warm first half's last point and the cold second half's first point must be the same operating point
+    assert!(bs_models::bench::split_agrees(&mk(vec![-2.0, 0.0]), &mk(vec![0.0, 2.0])));
+    assert!(!bs_models::bench::split_agrees(&mk(vec![-2.0, 0.0]), &mk(vec![0.001, 2.0])));
+    let mut ma = mk(vec![-2.0, 0.0]);
+    let mut mc = mk(vec![0.0, 2.0]);
+    ma.v.insert("i(v1)".into(), vec![1e-9, 1.5e-9]);
+    mc.v.insert("i(v1)".into(), vec![0.0, 1e-3]);
+    assert!(!bs_models::bench::split_agrees(&ma, &mc), "a current that differs at the split point is a different branch");
+    mc.v.insert("i(v1)".into(), vec![1.5e-9, 1e-3]);
+    assert!(bs_models::bench::split_agrees(&ma, &mc));
     let j = bs_models::bench::join_split(mk(vec![0.0, -1.0, -2.0]), mk(vec![0.0, 1.0, 2.0]));
     assert_eq!(j.x, vec![-2.0, -1.0, 0.0, 1.0, 2.0]);
     assert_eq!(j.v["v(a)"], vec![-2.0, -1.0, 0.0, 1.0, 2.0]);

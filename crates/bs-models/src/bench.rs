@@ -130,11 +130,11 @@ pub fn relaxed(b: &Bench, level: u8) -> Option<(Bench, String, bool, &'static st
     }
 }
 
-/// Last convergence retry of a DC sweep that starts at a hard point (an op-amp input driven 0.5 V
-/// past the rails): two sweeps from the swept source's own DC value (mid-supply, where the operating
-/// point is easy) out to each end, run with the level-1 options and joined. None when the DC value
-/// is not strictly inside the sweep.
-pub fn split_sweep(b: &Bench) -> Option<(Bench, Bench, String)> {
+/// Where the last-resort split of a DC sweep runs from: the swept source's own DC value (mid-supply,
+/// where the operating point is easy), snapped to the bench's sweep grid so both halves stay on the
+/// grid of the plain bench. None when the DC value is not strictly inside the sweep (a bench that
+/// sweeps from its own DC value, such as the diode's reverse 0 to -135 V, is never split).
+fn split_plan(b: &Bench) -> Option<(String, f64, f64, f64, f64)> {
     let Ana::Dc { src, start, stop, step } = &b.ana else { return None };
     let v0 = b.els.iter().find_map(|e| match e {
         El::V { name, src: Src::Dc(x), .. } if name == src => Some(*x),
@@ -144,16 +144,70 @@ pub fn split_sweep(b: &Bench) -> Option<(Bench, Bench, String)> {
     if !(v0 > lo + step.abs() && v0 < hi - step.abs()) {
         return None;
     }
+    let last_k = (((stop - start) / step) + 1e-9).floor() as i64;
+    if last_k < 2 {
+        return None;
+    }
+    let k = ((v0 - start) / step).round() as i64;
+    let v = start + k.clamp(1, last_k - 1) as f64 * step;
+    Some((src.clone(), v, *start, *stop, *step))
+}
+
+/// Last convergence retry of a DC sweep that starts at a hard point (an op-amp input driven 0.5 V
+/// past the rails): two sweeps from the split point `v` (see [`split_plan`]) out to each end, run with
+/// the level-1 options and joined. None when the sweep has no such point.
+///
+/// The first half is stepped from the sweep's own start (the easy end) to `v`, so the split point is
+/// reached warm, not solved cold; `split_agrees` then checks the cold start of the second half at `v`
+/// against that last point. When the start itself is the hard point, [`split_sweep_cold`] runs both
+/// halves cold from `v` instead.
+///
+/// Returns (first half start -> v, second half v -> stop, level-1 options).
+pub fn split_sweep(b: &Bench) -> Option<(Bench, Bench, String)> {
+    let (src, v, start, stop, step) = split_plan(b)?;
     let mut a = b.clone();
-    a.ana = Ana::Dc { src: src.clone(), start: v0, stop: *start, step: if *start < v0 { -step.abs() } else { step.abs() } };
+    a.ana = Ana::Dc { src: src.clone(), start, stop: v, step };
     let mut c = b.clone();
-    c.ana = Ana::Dc { src: src.clone(), start: v0, stop: *stop, step: if *stop < v0 { -step.abs() } else { step.abs() } };
+    c.ana = Ana::Dc { src, start: v, stop, step };
     let (_, opts, _, _) = relaxed(b, 1)?;
     Some((a, c, opts))
 }
 
-/// Join the two halves of `split_sweep` into one plot in the original sweep order (both halves
-/// start at the DC value; its second copy is dropped).
+/// The earlier last resort, both halves cold from the split point: the first runs from `v` back to
+/// the sweep's start (reverse, to be turned round by [`join_split`]) and the second from `v` to the
+/// far end. Used only when the warm first half of [`split_sweep`] cannot run because the sweep's
+/// start is the hard point.
+pub fn split_sweep_cold(b: &Bench) -> Option<(Bench, Bench, String)> {
+    let (src, v, start, stop, step) = split_plan(b)?;
+    let mut a = b.clone();
+    a.ana = Ana::Dc { src: src.clone(), start: v, stop: start, step: -step };
+    let mut c = b.clone();
+    c.ana = Ana::Dc { src, start: v, stop, step };
+    let (_, opts, _, _) = relaxed(b, 1)?;
+    Some((a, c, opts))
+}
+
+/// True when the first half's last point (the split point reached warm from the sweep's start) and
+/// the second half's first point (the split point started cold) are the same operating point, to the
+/// verification tolerances (V: 1e-6 V or 1e-6 rel; I: 1e-9 A or 1e-6 rel). A cold start that lands
+/// on another branch fails this, and the warm join is not returned.
+pub fn split_agrees(a: &crate::ng::Plot, c: &crate::ng::Plot) -> bool {
+    let mut n = 0usize;
+    for (k, va) in &a.v {
+        let (Some(&x), Some(vc)) = (va.last(), c.v.get(k)) else { continue };
+        let Some(&y) = vc.first() else { continue };
+        let (abs_tol, rel): (f64, f64) = if k.starts_with("i(") { (1e-9, 1e-6) } else { (1e-6, 1e-6) };
+        if (x - y).abs() > abs_tol.max(rel * y.abs()) {
+            return false;
+        }
+        n += 1;
+    }
+    n > 0
+}
+
+/// Join the two halves of a split sweep into one plot in the original sweep order. `a` is the first
+/// half handed in reverse order (from the split point back to the sweep's start, as the cold halves
+/// run it); it is turned round here. `c` starts at the split point, whose second copy is dropped.
 pub fn join_split(mut a: crate::ng::Plot, c: crate::ng::Plot) -> crate::ng::Plot {
     a.reverse();
     for (k, v) in a.v.iter_mut() {

@@ -14,7 +14,7 @@
 //! (`generic_worker_entry`) as `bspice models generic-worker`. The kill test starts the same binary with
 //! `generic_driver_entry` as the driver and kills that process.
 
-use bs_models::generic::{self, GenericOut, RunCfg};
+use bs_models::generic::{self, GenericJob, GenericOut, GenericWorker, RunCfg};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -791,4 +791,166 @@ fn encrypted_stand_ins_count_as_live_and_part_number_inductors_are_functional() 
     assert_eq!(stats["live"], 3);
     assert_eq!(stats["classes"]["encrypted"], 1);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A timeout makes the driver retry a model with `repair = "relax"`: the worker starts at relax level 3, a
+/// 4x coarser DC sweep at reltol 3e-3. That coarse run used to be compared with the level-0 bench by index:
+/// the plain diodes D02 and D10 were recorded `over_limit`, err 1e6 ("rev: I(VBS) at VBS=-33.75 (ours
+/// 1.33e-9, ngspice 0.340)": our 50th point against ngspice's -135 V breakdown), and the BJT dropped from
+/// exact to an approx fit. Forcing the relaxed start (the retry's own repair rule; no waiting for a busy
+/// PC) must give the same verdict as a plain start: the part keeps its clean level-0 verdict. The relaxed
+/// try stays in `attempts`.
+#[test]
+fn a_forced_relaxed_start_gives_the_same_verdict_as_a_plain_start() {
+    bs_ngspice::require_ngspice!();
+    let dir = fresh_dir("relaxed-start");
+    let f = dir.join("d.lib");
+    std::fs::write(
+        &f,
+        "* d
+.MODEL D02 D(IS=1.30e-9 N=1.65 RS=0.4 BV=100 IBV=5u)
+.MODEL D10 D(IS=3.70e-9 N=2.05 RS=1.2 BV=100 IBV=5u)
+.MODEL Q01 NPN(IS=1e-14 BF=120 VAF=100 IKF=0.3 ISE=1e-13 NE=1.5 RB=10 RC=1 RE=0.5 CJE=2p CJC=1p TF=0.3n)
+.MODEL M01 NMOS(LEVEL=1 VTO=2.0 KP=15m LAMBDA=0.01 RD=0.1 RS=0.05)
+",
+    )
+    .unwrap();
+    let job = |mpn: &str, kind: &str, ty: &str, line: usize, repair: &str| GenericJob {
+        id: mpn.to_ascii_lowercase(),
+        mpn: mpn.into(),
+        kind: kind.into(),
+        ty: ty.into(),
+        path: f.clone(),
+        line,
+        pins: vec![],
+        hash: String::new(),
+        encrypted: false,
+        attempt: if repair.is_empty() { 0 } else { 1 },
+        repair: repair.into(),
+        timeout: 20,
+    };
+    for (mpn, kind, ty, line) in [("D02", "diode", "model:D", 2), ("D10", "diode", "model:D", 3), ("Q01", "npn", "model:NPN", 4), ("M01", "nmos", "model:NMOS", 5)] {
+        let mut w = GenericWorker::new(vec![]);
+        let plain = w.run(&job(mpn, kind, ty, line, ""));
+        let mut w = GenericWorker::new(vec![]);
+        let forced = w.run(&job(mpn, kind, ty, line, "relax"));
+        assert_eq!(plain.class, "exact", "{mpn} plain: {} ({}): {}", plain.class, plain.reason, plain.attempts.iter().map(|a| a.why.clone()).collect::<Vec<_>>().join(" | "));
+        assert!(!plain.over_limit, "{mpn} plain: over its limit: err {:?}", plain.err);
+        assert_eq!(
+            (forced.class.as_str(), forced.family.as_str(), forced.over_limit),
+            (plain.class.as_str(), plain.family.as_str(), plain.over_limit),
+            "{mpn}: the forced relaxed start changed the verdict: {} err {:?} over {} ({}); plain {} err {:?}",
+            forced.class,
+            forced.err,
+            forced.over_limit,
+            forced.reason,
+            plain.class,
+            plain.err
+        );
+        assert_eq!(forced.err, plain.err, "{mpn}: the forced relaxed start changed the error");
+        let params: Vec<&bs_models::generic::Attempt> = forced.attempts.iter().filter(|a| a.stage == "params").collect();
+        assert!(params.first().is_some_and(|a| a.over_limit), "{mpn}: the relaxed try is not in attempts: {:?}", forced.attempts.iter().map(|a| (&a.stage, a.over_limit, &a.why)).collect::<Vec<_>>());
+        assert!(params.last().is_some_and(|a| !a.over_limit), "{mpn}: the clean level-0 verdict is not last: {:?}", forced.attempts.iter().map(|a| (&a.stage, a.over_limit, &a.why)).collect::<Vec<_>>());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A deterministic sample of live catalog entries of one kind: the model-params record says exact or approx.
+fn live_sample(cat: &bs_models::catalog::Catalog, kind: &str, want: usize, seed: u64) -> Vec<bs_models::catalog::Entry> {
+    let live = bs_models::pool::load_shards(&cat.dir.join("model-params"), kind);
+    let mut pool: Vec<bs_models::catalog::Entry> = cat
+        .entries(kind)
+        .unwrap_or_else(|e| panic!("{kind}: {e}"))
+        .into_iter()
+        .filter(|e| !e.encrypted && matches!(live.get(&e.id).and_then(|v| v.get("class")).and_then(|c| c.as_str()), Some("exact") | Some("approx")))
+        .collect();
+    assert!(pool.len() >= want, "{kind}: only {} live entries, need {want}", pool.len());
+    pool.sort_by(|a, b| a.id.cmp(&b.id));
+    let mut s = seed;
+    for i in (1..pool.len()).rev() {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        let j = (s % (i as u64 + 1)) as usize;
+        pool.swap(i, j);
+    }
+    pool.truncate(want);
+    pool
+}
+
+/// 50 random live diodes and 50 random live transistors (25 npn + 25 pnp), each measured twice by the same
+/// worker: a plain start and a forced relaxed start (`repair = "relax"`, the retry after a timeout). Both
+/// starts must give the same class and the same over-limit verdict. Needs the full catalog and its model
+/// files; run it directly (normal priority, not a build):
+///   BSPICE_CATALOG=<repo>/ui/public/catalog BSPICE_MODELS=<models>
+///   target/.../generic_run-<hash>.exe live_diodes_and_transistors --ignored --exact --nocapture
+/// `ENG_RETRY_IDS=id1,id2` runs those catalog entries instead of the random sample (the parts whose stored
+/// record was over its limit after a relaxed run, for the before-and-after list).
+#[test]
+#[ignore = "needs the full catalog and its model files (BSPICE_CATALOG, BSPICE_MODELS); run with --ignored"]
+fn live_diodes_and_transistors_get_the_same_verdict_from_a_forced_relaxed_start() {
+    bs_ngspice::require_ngspice!();
+    let dir = PathBuf::from(std::env::var("BSPICE_CATALOG").expect("BSPICE_CATALOG=<the catalog folder>"));
+    let cat = bs_models::catalog::Catalog::open(&dir).expect("catalog");
+    let ids_var = std::env::var("ENG_RETRY_IDS").ok();
+    let groups: Vec<(String, Vec<bs_models::catalog::Entry>)> = match &ids_var {
+        Some(ids) => {
+            let want: Vec<String> = ids.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+            let mut groups: Vec<(String, Vec<bs_models::catalog::Entry>)> = vec![];
+            for kind in cat.kinds() {
+                let hit: Vec<bs_models::catalog::Entry> = cat.entries(&kind).unwrap_or_default().into_iter().filter(|e| want.contains(&e.id)).collect();
+                if !hit.is_empty() {
+                    groups.push((kind, hit));
+                }
+            }
+            let found: Vec<String> = groups.iter().flat_map(|(_, v)| v.iter().map(|e| e.id.clone())).collect();
+            let missing: Vec<String> = want.iter().filter(|i| !found.contains(i)).cloned().collect();
+            assert!(missing.is_empty(), "ids not in the catalog: {missing:?}");
+            groups
+        }
+        None => vec![("diode".into(), live_sample(&cat, "diode", 50, 0x9e37_79b9_7f4a_7c15)), ("npn".into(), live_sample(&cat, "npn", 25, 0xbf58_476d_1ce4_e5b9)), ("pnp".into(), live_sample(&cat, "pnp", 25, 0x94d0_49bb_1331_11eb))],
+    };
+    let mut bad: Vec<String> = vec![];
+    let mut n = 0usize;
+    let mut csv = String::from("kind,id,mpn,stored,plain_class,plain_over,plain_err,forced_class,forced_over,forced_err,same\n");
+    for (kind, sample) in &groups {
+        let stored = bs_models::pool::load_shards(&cat.dir.join("model-params"), kind);
+        for e in sample {
+            let path = cat.path_of(e).unwrap_or_else(|| panic!("{}: no source root `{}`", e.mpn, e.source));
+            let job = |repair: &str| GenericJob {
+                id: e.id.clone(),
+                mpn: e.mpn.clone(),
+                kind: e.kind.clone(),
+                ty: e.ty.clone(),
+                path: path.clone(),
+                line: e.line,
+                pins: e.pins.clone(),
+                hash: String::new(),
+                encrypted: e.encrypted,
+                attempt: if repair.is_empty() { 0 } else { 1 },
+                repair: repair.into(),
+                timeout: 60,
+            };
+            let mut w = GenericWorker::new(bs_models::catalog::default_search_dirs());
+            let plain = w.run(&job(""));
+            let mut w = GenericWorker::new(bs_models::catalog::default_search_dirs());
+            let forced = w.run(&job("relax"));
+            let same = plain.class == forced.class && plain.over_limit == forced.over_limit;
+            let st = stored.get(&e.id).and_then(|v| v.get("class")).and_then(|c| c.as_str()).unwrap_or("");
+            println!("{kind}\t{}\t{}\t{st}\tplain={} over={} err={:?}\tforced={} over={} err={:?}\t{}", e.id, e.mpn, plain.class, plain.over_limit, plain.err, forced.class, forced.over_limit, forced.err, if same { "same" } else { "DIFFERENT" });
+            csv.push_str(&format!("{kind},{},{},{st},{},{},{:?},{},{},{:?},{}\n", e.id, e.mpn, plain.class, plain.over_limit, plain.err, forced.class, forced.over_limit, forced.err, same));
+            if !same {
+                bad.push(format!("{kind} {} ({}): plain {} over {} err {:?}; forced {} over {} err {:?}", e.mpn, e.id, plain.class, plain.over_limit, plain.err, forced.class, forced.over_limit, forced.err));
+            }
+            n += 1;
+        }
+    }
+    if let Some(p) = std::env::var_os("ENG_RETRY_CSV") {
+        std::fs::write(p, &csv).expect("write CSV");
+    }
+    println!("{n} parts: {}/{} same class and over-limit verdict", n - bad.len(), n);
+    if ids_var.is_none() {
+        assert!(n == 100, "the sample is 50 diodes + 50 transistors: {n}");
+    }
+    assert!(bad.is_empty(), "{} of {n} differ between the plain and the forced relaxed start:\n{}", bad.len(), bad.join("\n"));
 }

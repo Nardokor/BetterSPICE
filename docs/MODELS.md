@@ -218,10 +218,10 @@ Every bench runs on a ladder (`bench::relaxed`, `Worker::run_bench`); a converge
 | L0 | the bench as written (reltol 1e-4 for subcircuits, 1e-6 for discretes, itl1 500, itl2 200) |
 | L1 | `method=gear`, gmin 1e-10, rshunt 1e12, reltol ≥ 1e-3, abstol 1e-10, vntol 1e-5, itl1 1000, itl2 500, itl4 50 |
 | L2 | as L1 with gmin 1e-9 and rshunt 1e9; DC sweeps run from the other end (the plot is turned back), transients with a 10x smaller step |
-| L4 | DC sweeps split at the swept source's own DC value (mid-supply) and run outward to both ends with the L1 options |
+| L4 | DC sweeps split at the swept source's own DC value (mid-supply, snapped to the sweep grid): the first half steps from the sweep's start to the split point, the second from the split point to the far end, with the L1 options. The second half's cold start must agree with the warm split point; both halves run cold from the split point only when the sweep's start itself cannot run |
 | L3 | after a hang: as L1 with reltol 3e-3, 4x coarser DC sweep / 5x coarser time step, 1.5x the timeout |
 
-Op-amp / comparator / regulator pin searches give the first guess the whole ladder and every other order and supply L0 + L1. A hung ngspice (the worker's per-bench timeout, 12 s for discretes, 20 s for subcircuits, 30 s for discrete subcircuits; or the pool's 150 s per job) kills the worker; the pool then reruns the job once in a fresh worker starting at L3 (`Job::relax`), and only that run's result is final.
+Op-amp / comparator / regulator pin searches give the first guess the whole ladder and every other order and supply L0 + L1. A hung ngspice (the worker's per-bench timeout, 12 s for discretes, 20 s for subcircuits, 30 s for discrete subcircuits; or the pool's 150 s per job) kills the worker; the pool then reruns the job once in a fresh worker starting at L3 (`Job::relax`). A relaxed or split run cannot decide the exact-class tolerance: L3 sweeps 4x coarser and the L1 to L3 options run at reltol 1e-3 or 3e-3. The engine comparison therefore runs on the grid the ngspice plot was actually solved on (never by index against the level-0 bench), and the automatic run below gives a part whose relaxed or split params verdict misses its limit one clean run at L0 whose verdict counts.
 
 ### ngspice-intolerant vendor values (`repair.rs`)
 
@@ -353,7 +353,9 @@ catalog model through the live-view templates in order and writes one record per
    subcircuits through the op-amp / comparator / regulator / reference / generic benches and the behavioural fit).
    A mapped card's error is the engine-vs-ngspice deviation in tolerance units against limit 1.0 (`dev.worst`,
    `dev.pass`); a fit is accepted by its own gates and stores `fit_err` (and, when the fitter has a per-measure
-   limit table, `norm`, `limit: 1.0`, `over_limit`). A `logic`, `timer` or `other` subcircuit skips this stage: no
+   limit table, `norm`, `limit: 1.0`, `over_limit`). A verdict that came from a relaxed or split run and misses
+   its limit (or leaves no params record) is not final: the worker runs the benches once more at L0 and that
+   verdict counts, with the relaxed try kept in `attempts`. A `logic`, `timer` or `other` subcircuit skips this stage: no
    params bench can fit it (a gate, flip-flop, counter, timer or other multi-pin part is the multi-pin families'
    job, and a two-terminal `other` part is an equivalent's), so a slow model does not spend a bench timeout here
    before the families run.

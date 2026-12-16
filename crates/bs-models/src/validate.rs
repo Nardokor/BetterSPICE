@@ -357,27 +357,60 @@ impl Worker {
             }
         }
         let f = first.unwrap();
-        // last resort for DC sweeps: from the easy midpoint out to both ends
+        // last resort for DC sweeps: from the easy split point out to both ends. The first half steps from the
+        // sweep's own start (the easy end) to the split point, so that point is reached warm, not solved cold;
+        // the cold start of the second half must agree with it there. Only when the start itself cannot be
+        // stepped do both halves run cold from the split point (the bench's own bias value).
         if f.0.kind == "run" && !self.dead && self.max_level >= 2 {
+            let bench_title = format!("bspice model bench {} {}", model, b.name);
+            let mut warm_ok = false;
             if let Some((a, c, opts)) = crate::bench::split_sweep(b) {
-                let la = assemble(deck, &format!("bspice model bench {} {}", model, b.name), &a.spice_lines_opts(prefix, model, &opts));
+                let la = assemble(deck, &bench_title, &a.spice_lines_opts(prefix, model, &opts));
                 self.crumb(b, mode);
                 match ng::run(&la.lines, mode, self.timeout) {
                     Ok(pa) => {
-                        let lc = assemble(deck, &format!("bspice model bench {} {}", model, b.name), &c.spice_lines_opts(prefix, model, &opts));
+                        warm_ok = true;
+                        let lc = assemble(deck, &bench_title, &c.spice_lines_opts(prefix, model, &opts));
                         self.crumb(b, mode);
                         match ng::run(&lc.lines, mode, self.timeout) {
                             Ok(pc) => {
-                                if self.used_level < 4 {
-                                    self.used_level = 4;
-                                    self.used_note = "gear, gmin 1e-10, rshunt 1e12, sweep split at the midpoint".into();
+                                if crate::bench::split_agrees(&pa, &pc) {
+                                    if self.used_level < 4 {
+                                        self.used_level = 4;
+                                        self.used_note = "gear, gmin 1e-10, rshunt 1e12, sweep split at the midpoint, stepped from the sweep start".into();
+                                    }
+                                    let mut first_half = pa;
+                                    first_half.reverse();
+                                    return Ok(crate::bench::join_split(first_half, pc));
                                 }
-                                return Ok(crate::bench::join_split(pa, pc));
                             }
                             Err(e) => self.dead |= e.fatal,
                         }
                     }
                     Err(e) => self.dead |= e.fatal,
+                }
+            }
+            if !warm_ok && !self.dead {
+                if let Some((a, c, opts)) = crate::bench::split_sweep_cold(b) {
+                    let la = assemble(deck, &bench_title, &a.spice_lines_opts(prefix, model, &opts));
+                    self.crumb(b, mode);
+                    match ng::run(&la.lines, mode, self.timeout) {
+                        Ok(pa) => {
+                            let lc = assemble(deck, &bench_title, &c.spice_lines_opts(prefix, model, &opts));
+                            self.crumb(b, mode);
+                            match ng::run(&lc.lines, mode, self.timeout) {
+                                Ok(pc) => {
+                                    if self.used_level < 4 {
+                                        self.used_level = 4;
+                                        self.used_note = "gear, gmin 1e-10, rshunt 1e12, sweep split at the midpoint".into();
+                                    }
+                                    return Ok(crate::bench::join_split(pa, pc));
+                                }
+                                Err(e) => self.dead |= e.fatal,
+                            }
+                        }
+                        Err(e) => self.dead |= e.fatal,
+                    }
                 }
             }
         }
@@ -877,6 +910,24 @@ pub fn discrete_measures(class: Class, plots: &[Plot]) -> BTreeMap<String, f64> 
     m
 }
 
+/// The sweep the engine is compared on for one bench whose ngspice plot is `p`: the bench's own
+/// sweep, or the grid the ngspice plot actually has when the benches ran relaxed (relax level 3 runs
+/// a 4x coarser sweep; a split sweep is joined at its split point). Comparing by index across two
+/// different grids compares different voltages: the 201-point reverse bench against the 51-point
+/// coarse plot read 1.33e-9 A at -33.75 V (our 50th point) against 0.340 A at -135 V (ngspice's
+/// breakdown), a 1e6 deviation on a plain diode.
+fn compared_sweep(p: &Plot, start: f64, stop: f64, step: f64) -> (f64, f64, f64) {
+    let n = p.x.len();
+    if n >= 2 {
+        let st = (p.x[n - 1] - p.x[0]) / (n - 1) as f64;
+        let uniform = st != 0.0 && p.x.iter().enumerate().all(|(k, &x)| (x - (p.x[0] + st * k as f64)).abs() <= 1e-6 * st.abs().max(1.0));
+        if uniform {
+            return (p.x[0], p.x[n - 1], st);
+        }
+    }
+    (start, stop, step)
+}
+
 /// Run our engine on the benches with the mapped part and compare against the ngspice plots
 /// point by point with the verification tolerances (V: 1e-6 V or 1e-6 rel, I: 1e-9 A or 1e-6 rel).
 pub fn engine_compare(class: Class, benches: &[Bench], plots: &[Plot], mp: &Mapped) -> EngineCmp {
@@ -894,8 +945,10 @@ pub fn engine_compare(class: Class, benches: &[Bench], plots: &[Plot], mp: &Mapp
             }
         };
         let bench::Ana::Dc { src, start, stop, step } = &b.ana else { continue };
+        // compare at the points the ngspice plot was actually solved on
+        let (start, stop, step) = compared_sweep(p, *start, *stop, *step);
         let o = bs_engine::analysis::SimOptions { reltol: b.reltol, ..Default::default() };
-        let w = match bs_engine::analysis::dc_sweep_with(&circ, src, *start, *stop, *step, &o) {
+        let w = match bs_engine::analysis::dc_sweep_with(&circ, src, start, stop, step, &o) {
             Ok(w) => w,
             Err(d) => {
                 c.worst = f64::MAX;

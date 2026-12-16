@@ -291,6 +291,44 @@ fn ratio(f: &StageFit) -> f64 {
     }
 }
 
+/// The params verdict of one validation: a fit (exact / approx) with its error and limit,
+/// `accurate-only` when the live view has no direct map, or a reason why there is no params record.
+fn params_verdict(out: &crate::validate::Outcome) -> StageRes {
+    let Some(rec) = pool::params_record(out) else {
+        return StageRes::None(format!("params: {}", if out.reason.is_empty() { out.status.clone() } else { short(&out.reason) }));
+    };
+    let class = rec.get("class").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    match class.as_str() {
+        "exact" | "approx" => {
+            let (err, limit, over) = if let Some(f) = &out.fit {
+                // a fit with a per-measure limit table stores `norm` (error / limit, 1.0 = at the limit),
+                // `limit: 1.0` and `over_limit`; a fit without one is accepted by its own gates
+                let norm_worst = rec.get("norm").and_then(|n| n.as_object()).and_then(|m| m.values().filter_map(|v| v.as_f64()).fold(None, |a: Option<f64>, x| Some(a.map_or(x, |y| y.max(x)))));
+                let over = rec.get("over_limit").and_then(|v| v.as_bool()).unwrap_or(false);
+                match norm_worst {
+                    Some(w) => (Some(sig(w)), Some(1.0), over),
+                    None => (Some(sig(f.max_err)), None, over),
+                }
+            } else {
+                let worst = out.engine.as_ref().map(|e| e.worst).filter(|x| x.is_finite()).map(sig);
+                let over = out.engine.as_ref().is_some_and(|e| !e.pass);
+                (worst, Some(1.0), over)
+            };
+            let how = rec
+                .get("note")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("live-view `{}` parameters measured from the vendor model's benches", rec.get("type").and_then(|v| v.as_str()).unwrap_or("device")));
+            StageRes::Fit(StageFit { class, family: "params".into(), err, limit, over_limit: over, built_from_datasheet: false, max: None, how, detail: String::new(), equiv: None, params: Some(rec) })
+        }
+        "accurate-only" => {
+            let why = rec.get("note").and_then(|v| v.as_str()).unwrap_or("the live view has no direct map for this model").to_string();
+            StageRes::AccurateOnly(why)
+        }
+        _ => StageRes::None(format!("params: {}", if out.reason.is_empty() { out.status.clone() } else { short(&out.reason) })),
+    }
+}
+
 pub struct GenericWorker {
     validate: Worker,
     equiv: EquivWorker,
@@ -317,7 +355,7 @@ impl GenericWorker {
         o
     }
 
-    fn params_stage(&mut self, job: &GenericJob) -> StageRes {
+    fn params_stage(&mut self, job: &GenericJob, o: &mut GenericOut) -> StageRes {
         let vjob = Job {
             id: job.id.clone(),
             mpn: job.mpn.clone(),
@@ -333,6 +371,7 @@ impl GenericWorker {
         self.validate.timeout = Duration::from_secs(job.timeout.max(1));
         let out = self.validate.validate(&vjob);
         self.dead |= self.validate.dead;
+        let relaxed = job.repair == "relax" || self.validate.used_level > 0;
         if out.retry {
             // the raw vendor text made ngspice unusable: the retry runs the converted text only
             return StageRes::Retry("converted".into(), format!("params: the raw text stopped ngspice; retry on the converted text ({})", short(&out.reason)));
@@ -343,41 +382,35 @@ impl GenericWorker {
         if out.status == "encrypted" {
             return StageRes::Encrypted(format!("encrypted: {}", short(&out.reason)));
         }
-        let rec = pool::params_record(&out);
-        if let Some(rec) = rec {
-            let class = rec.get("class").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            match class.as_str() {
-                "exact" | "approx" => {
-                    let (err, limit, over) = if let Some(f) = &out.fit {
-                        // a fit with a per-measure limit table stores `norm` (error / limit, 1.0 = at the limit),
-                        // `limit: 1.0` and `over_limit`; a fit without one is accepted by its own gates
-                        let norm_worst = rec.get("norm").and_then(|n| n.as_object()).and_then(|m| m.values().filter_map(|v| v.as_f64()).fold(None, |a: Option<f64>, x| Some(a.map_or(x, |y| y.max(x)))));
-                        let over = rec.get("over_limit").and_then(|v| v.as_bool()).unwrap_or(false);
-                        match norm_worst {
-                            Some(w) => (Some(sig(w)), Some(1.0), over),
-                            None => (Some(sig(f.max_err)), None, over),
-                        }
-                    } else {
-                        let worst = out.engine.as_ref().map(|e| e.worst).filter(|x| x.is_finite()).map(sig);
-                        let over = out.engine.as_ref().is_some_and(|e| !e.pass);
-                        (worst, Some(1.0), over)
-                    };
-                    let how = rec
-                        .get("note")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string())
-                        .unwrap_or_else(|| format!("live-view `{}` parameters measured from the vendor model's benches", rec.get("type").and_then(|v| v.as_str()).unwrap_or("device")));
-                    let _ = &how;
-                    return StageRes::Fit(StageFit { class, family: "params".into(), err, limit, over_limit: over, built_from_datasheet: false, max: None, how, detail: String::new(), equiv: None, params: Some(rec) });
-                }
-                "accurate-only" => {
-                    let why = rec.get("note").and_then(|v| v.as_str()).unwrap_or("the live view has no direct map for this model").to_string();
-                    return StageRes::AccurateOnly(why);
-                }
+        let mut verdict = params_verdict(&out);
+        // A relaxed or split run (relax level 3 after a timeout: a 4x coarser sweep at reltol 3e-3; a split
+        // DC sweep) cannot decide the exact tolerance. When it misses the limit or gives no params record at
+        // all, one clean run at level 0 decides instead, and that verdict counts (a forced start must give
+        // the same class as a plain start). The relaxed try stays in `attempts`.
+        let missed = match &verdict {
+            StageRes::Fit(f) => f.over_limit,
+            StageRes::AccurateOnly(_) => false,
+            _ => true,
+        };
+        if relaxed && missed {
+            match &verdict {
+                StageRes::Fit(f) => note(o, "params", &f.family, f.err, f.limit, f.over_limit, &f.how),
+                StageRes::None(why) => note(o, "params", "params", None, None, false, why),
                 _ => {}
             }
+            let clean_job = Job { relax: 0, ..vjob.clone() };
+            let clean = self.validate.validate(&clean_job);
+            self.dead |= self.validate.dead;
+            if clean.retry {
+                return StageRes::Retry("converted".into(), format!("params: the raw text stopped ngspice; retry on the converted text ({})", short(&clean.reason)));
+            }
+            if clean.dead {
+                // the part only timed out in the clean run: the retry ladder (longer limit, fresh worker) decides
+                return StageRes::Retry(next_repair(job, "params"), format!("params: clean level-0 run after a relaxed verdict: {}", short(&clean.reason)));
+            }
+            verdict = params_verdict(&clean);
         }
-        StageRes::None(format!("params: {}", if out.reason.is_empty() { out.status.clone() } else { short(&out.reason) }))
+        verdict
     }
 
     fn equiv_stage(&mut self, job: &GenericJob) -> StageRes {
@@ -515,7 +548,7 @@ impl GenericWorker {
         //    on a slow model it costs a whole bench timeout before the families run.
         let params_applies = is_model || !matches!(job.kind.as_str(), "other" | "logic" | "timer");
         if params_applies && job.repair != "nport" && !job.repair.starts_with("model") {
-            match self.params_stage(job) {
+            match self.params_stage(job, o) {
                 StageRes::Fit(f) => {
                     note(o, "params", &f.family, f.err, f.limit, f.over_limit, &f.how);
                     if !f.over_limit {
