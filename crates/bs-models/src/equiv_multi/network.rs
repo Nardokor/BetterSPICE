@@ -44,8 +44,20 @@ const ACTIVE_R: f64 = 1000.0;
 /// clamp breakdown the model declares (1.2 x BV + 3), at most this, and to +-5 V for a model that declares no clamp
 /// diode. The rule depends on the model only, never on the result.
 const MAX_IC_V: f64 = 30.0;
-/// Live-engine budget (ms) for the smoke bench before a network is called too slow to be useful. 0 = report only.
-pub const MAX_LIVE_MS: f64 = 0.0;
+/// Limit of the powered comparison: every pin voltage, the supply current and the AC point are each within 2 % of the
+/// vendor model (the same limit as the pair sweep's AC deviation). The record's `limit` is 1.0 on the normalised bench.
+const MAX_POWERED_ERR: f64 = 0.02;
+/// Input source resistance on the powered bench (ohms): the same 1 kOhm as the active-network pair bench.
+const POWERED_SRC_R: f64 = 1000.0;
+/// Load on an output pin of the powered bench (ohms, to ground).
+const POWERED_LOAD_R: f64 = 10e3;
+/// Mid-supply bias resistance on an unclassified pin of the powered bench (ohms, to mid-supply).
+const POWERED_BIAS_R: f64 = 10e3;
+/// Live-engine budget in ms per transient step: a network above it is returned as over its limit with the reason
+/// "too slow live". One 60 fps frame is 16.7 ms, so a step that costs more cannot animate. The release engine is judged;
+/// a debug build reports its timing in `how` without judging it (the debug engine is several times slower). 0 = report
+/// only.
+pub const MAX_LIVE_MS: f64 = 16.7;
 
 /// A network the diode bench fits: diodes with passives and controlled sources only (no transistor, behavioural or
 /// time-varying part). Its diodes are the part, so the sweep range comes from their breakdown voltages.
@@ -181,16 +193,62 @@ fn read_deck(deck: &Deck) -> Lib {
     lib
 }
 
+/// The `name=value` pairs of a `.param` card, and PSpice's `.param NAME value` without `=`
+/// (`.param a=1 b={a*2}`, `.param N2K {N2*k}`, `.PARAM pWidthP 1.8277818`).
+fn param_pairs(l: &str) -> Vec<(String, String)> {
+    let toks = crate::parse::split_tokens(l);
+    let mut out = Vec::new();
+    let mut it = toks.iter().skip(1);
+    while let Some(t) = it.next() {
+        if let Some((k, v)) = t.split_once('=') {
+            out.push((k.trim().to_string(), v.trim().to_string()));
+        } else if let Some(v) = it.next() {
+            out.push((t.trim().to_string(), v.trim().to_string()));
+        }
+    }
+    out
+}
+
+/// A `{k=v ...}` instance parameter group of an X card (PSpice / SIMetrix); `None` when the token is not one, so it
+/// stays a node or the subcircuit name.
+fn x_param_group(t: &str) -> Option<Vec<(String, String)>> {
+    let inner = t.strip_prefix('{')?.strip_suffix('}')?;
+    let mut out = Vec::new();
+    for x in crate::parse::split_tokens(inner) {
+        let (k, v) = x.split_once('=')?;
+        let (k, v) = (k.trim(), v.trim());
+        if k.is_empty() || k.contains(['{', '(', ' ']) {
+            return None;
+        }
+        out.push((k.to_ascii_lowercase(), v.to_string()));
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// [`eval`] with the `.func`s in scope written out first: a `.param` may call a user function
+/// (`h1a={min(xp(-Vth),h1)}` with `.func xp(Uds) {k1*SQRT(max(U0-Uds,0))}`).
+fn eval_f(v: &str, env: &HashMap<String, f64>, funcs: &HashMap<String, Func>) -> Result<f64, String> {
+    if funcs.is_empty() {
+        return eval(v, env);
+    }
+    eval(&inline_funcs(v, funcs, 0)?, env)
+}
+
 /// `.param` cards of `lines` into `env`, in passes until nothing more evaluates: ngspice's numparam resolves a
 /// parameter defined after its use in another parameter (TLC555: `CGSON = {CN*0.6*XJN*COX}` before `COX`), and a
-/// forward reference must not leave the name unknown to the elements that read it.
-fn param_lines<'a>(lines: impl IntoIterator<Item = &'a String>, env: &mut HashMap<String, f64>) {
+/// forward reference must not leave the name unknown to the elements that read it. A parameter may call a `.func`
+/// of the same subcircuit, whose body reads other parameters (OptiMOS `h1a={min(xp(-Vth),h1)}`).
+fn param_lines<'a>(lines: impl IntoIterator<Item = &'a String>, env: &mut HashMap<String, f64>, funcs: &HashMap<String, Func>) {
     let cards: Vec<&String> = lines.into_iter().collect();
     for _ in 0..8 {
         let mut changed = false;
         for l in &cards {
-            for (k, v) in crate::convert::param_assignments(l) {
-                if let Ok(x) = eval(&v, env) {
+            for (k, v) in param_pairs(l) {
+                if let Ok(x) = eval_f(&v, env, funcs) {
                     let prev = env.insert(k.to_ascii_lowercase(), x);
                     if prev != Some(x) {
                         changed = true;
@@ -968,16 +1026,17 @@ impl Flat<'_> {
             eprintln!("walk {name}: body lines={} els so far={}", sub.body.len(), self.els.len());
         }
         let mut env = env.clone();
-        param_lines(sub.body.iter().filter(|l| l.to_ascii_lowercase().starts_with(".param")), &mut env);
         let mut scope = scope.to_vec();
         scope.push(name.to_string());
-        // the subcircuit's own `.func`s, beside those of the scopes around it
+        // the subcircuit's own `.func`s, beside those of the scopes around it; they are read first because a `.param`
+        // may call one (`h1a={min(xp(-Vth),h1)}`)
         let mut funcs = funcs.clone();
         for l in sub.body.iter().filter(|l| l.to_ascii_lowercase().starts_with(".func")) {
             let (n, f) = parse_func(l).ok_or_else(|| format!("the `.func` card `{}` does not read", shorten(l)))?;
             funcs.insert(n, f);
         }
         let funcs = &funcs;
+        param_lines(sub.body.iter().filter(|l| l.to_ascii_lowercase().starts_with(".param")), &mut env, funcs);
         for l in &sub.body {
             let toks = crate::deck::inst_tokens(l);
             let Some(first) = toks.first() else { continue };
@@ -1373,6 +1432,12 @@ impl Flat<'_> {
                             in_params = true;
                             continue;
                         }
+                        // a PSpice / SIMetrix instance parameter group `{RES=100}` (it may come before `PARAMS:`): a
+                        // group of assignments, not the subcircuit name
+                        if let Some(g) = x_param_group(t) {
+                            kv.extend(g);
+                            continue;
+                        }
                         match t.split_once('=') {
                             Some((k, v)) if !t.starts_with('{') => kv.push((k.trim().to_ascii_lowercase(), v.trim().to_string())),
                             _ if !in_params => args.push(t.clone()),
@@ -1389,17 +1454,21 @@ impl Flat<'_> {
                     for (p, n) in child.pins.iter().zip(&args) {
                         cmap.insert(p.to_ascii_lowercase(), self.node(n, map, prefix)?);
                     }
-                    // the child's parameters: its defaults, overridden by the instance's, evaluated in the caller's env
+                    // the child's parameters: its defaults, overridden by the instance's. The defaults are evaluated in
+                    // the caller's scope as well as the deck's globals: a nested subcircuit's default may name a
+                    // `.param` of the subcircuit that instantiates it (COMP_HYS `PARAMS: V_R = {V_RAIL}` with
+                    // `.PARAM v_rail=1` in the parent)
                     let mut cenv = self.global_env();
+                    cenv.extend(env.iter().map(|(k, v)| (k.clone(), *v)));
                     for p in &child.params {
                         if let Some(v) = &p.value {
-                            if let Ok(x) = eval(v, &cenv) {
+                            if let Ok(x) = eval_f(v, &cenv, funcs) {
                                 cenv.insert(p.key.clone(), x);
                             }
                         }
                     }
                     for (k, v) in kv {
-                        let x = eval(&v, &env).map_err(|_| format!("instance parameter {k}={v}"))?;
+                        let x = eval_f(&v, &env, funcs).map_err(|_| format!("instance parameter {k}={v}"))?;
                         cenv.insert(k, x);
                     }
                     let cp = format!("{prefix}{iname}.");
@@ -1414,7 +1483,13 @@ impl Flat<'_> {
     fn global_env(&self) -> HashMap<String, f64> {
         let mut env = HashMap::new();
         env.insert("temp".into(), 27.0);
-        param_lines(self.lib.globals.iter().filter(|l| l.to_ascii_lowercase().starts_with(".param")), &mut env);
+        let mut funcs: HashMap<String, Func> = HashMap::new();
+        for l in self.lib.globals.iter().filter(|l| l.to_ascii_lowercase().starts_with(".func")) {
+            if let Some((n, f)) = parse_func(l) {
+                funcs.insert(n, f);
+            }
+        }
+        param_lines(self.lib.globals.iter().filter(|l| l.to_ascii_lowercase().starts_with(".param")), &mut env, &funcs);
         env
     }
 
@@ -1576,6 +1651,41 @@ fn table_parts(s: &str) -> Option<(String, Vec<String>)> {
     Some((x, pts))
 }
 
+/// The arguments of a time function: split on spaces, commas and parentheses, but a `{...}` group stays one token
+/// (`PULSE 0 1 {1u*SLOWMODE + 1p} 10n 10n ...` has an expression with spaces, not three arguments).
+fn wave_args(s: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut cur = String::new();
+    let mut depth = 0i32;
+    for c in s.chars() {
+        match c {
+            '{' => {
+                depth += 1;
+                cur.push(c);
+            }
+            '}' => {
+                depth -= 1;
+                cur.push(c);
+            }
+            '(' | ')' | ',' if depth <= 0 => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c if depth <= 0 && c.is_whitespace() => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
 /// A time-varying V source after its nodes (`DC 0 PULSE(-0.68 0.02 51n ...)`, `SIN(0 1 1k)`, `PWL(0 0 1u 5)`): the engine
 /// part (`vpulse`, `vsin`, `vpwl`) with its parameters, and the text for ngspice.
 fn wave(rest: &[String], env: &HashMap<String, f64>) -> Result<(&'static str, Map<String, Value>, String), String> {
@@ -1583,7 +1693,7 @@ fn wave(rest: &[String], env: &HashMap<String, f64>) -> Result<(&'static str, Ma
     let low = text.to_ascii_lowercase();
     let kw = ["pulse", "sin", "pwl", "exp"].into_iter().find(|k| low.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w == *k)).ok_or("a SFFM or AM source")?;
     let at = low.match_indices(kw).find(|(k, _)| *k == 0 || !low.as_bytes()[k - 1].is_ascii_alphanumeric()).map(|(k, _)| k).ok_or("no time function")?;
-    let args: Vec<String> = text[at + kw.len()..].split(|c: char| c == '(' || c == ')' || c == ',' || c.is_whitespace()).filter(|t| !t.is_empty()).map(|t| t.to_string()).collect();
+    let args = wave_args(&text[at + kw.len()..]);
     // keyword options after the values (PWL r= / td=)
     let mut nums: Vec<f64> = vec![];
     let mut opts: Vec<(String, f64)> = vec![];
@@ -1713,23 +1823,28 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
     let pins: Vec<String> = sub.pins.iter().map(|p| p.to_ascii_lowercase()).collect();
     let globals: Vec<String> = lib.globals.iter().filter(|l| l.to_ascii_lowercase().starts_with(".global")).flat_map(|l| l.split_whitespace().skip(1).map(|s| s.to_ascii_lowercase()).collect::<Vec<_>>()).collect();
     let mut f = Flat { lib: &lib, els: vec![], globals, gexpr: HashMap::new(), lt };
-    let mut env = f.global_env();
-    for _ in 0..2 {
-        for p in &sub.params {
-            if let Some(v) = &p.value {
-                if let Ok(x) = eval(v, &env) {
-                    env.insert(p.key.clone(), x);
-                }
-            }
-        }
-    }
-    let map: HashMap<String, String> = pins.iter().map(|p| (p.clone(), format!("pin:{p}"))).collect();
     let mut funcs: HashMap<String, Func> = HashMap::new();
     for l in lib.globals.iter().filter(|l| l.to_ascii_lowercase().starts_with(".func")) {
         if let Some((n, fu)) = parse_func(l) {
             funcs.insert(n, fu);
         }
     }
+    for l in sub.body.iter().filter(|l| l.to_ascii_lowercase().starts_with(".func")) {
+        if let Some((n, fu)) = parse_func(l) {
+            funcs.insert(n, fu);
+        }
+    }
+    let mut env = f.global_env();
+    for _ in 0..2 {
+        for p in &sub.params {
+            if let Some(v) = &p.value {
+                if let Ok(x) = eval_f(v, &env, &funcs) {
+                    env.insert(p.key.clone(), x);
+                }
+            }
+        }
+    }
+    let map: HashMap<String, String> = pins.iter().map(|p| (p.clone(), format!("pin:{p}"))).collect();
     f.walk(&name, &map, &env, "", &[], 0, &funcs)?;
     if f.els.is_empty() {
         return Err("the subcircuit has no element".into());
@@ -2516,6 +2631,272 @@ fn time_span(net: &Network) -> Option<f64> {
     span.map(|s| s.clamp(1e-6, 10e-3))
 }
 
+// ------------------------------------------------------------------------------------------------------ powered bench
+
+/// What a named pin is on the powered bench.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PinRole {
+    /// An input: +1 non-inverting / first, -1 inverting / second, 0 unsigned (the bench alternates it).
+    Input(i8),
+    /// An output: 10 kOhm to ground.
+    Output,
+    /// Any other pin: mid-supply through 10 kOhm.
+    Bias,
+}
+
+/// The input sign a pin name gives: Some(+1) non-inverting / first, Some(-1) inverting / second, Some(0) an unsigned
+/// input, None when the name is not an input. A differential pair is named IN+ / IN- (INP / INN, IP / IM, VIP / VIM,
+/// VINP / VINN ...); unsigned inputs (A, B, EN, FB, TRIG ...) are inputs too and alternate on the bench so the AC point
+/// set excites them differentially.
+fn input_sign(name: &str) -> Option<i8> {
+    let u: String = name.trim().to_ascii_uppercase().chars().filter(|c| !c.is_whitespace()).collect();
+    let u = u.as_str();
+    let inv = ["IN-", "INN", "-IN", "INV", "IM", "VIM", "VIN-", "VINN", "-VIN", "INVERTING", "INA-", "INB-", "IN-1", "IN-2"];
+    if inv.contains(&u) || u.ends_with("-IN") || u.ends_with("IN-") || (u.starts_with('-') && u.ends_with("IN")) {
+        return Some(-1);
+    }
+    let non = ["IN+", "INP", "+IN", "IP", "VIP", "VIN+", "VINP", "+VIN", "NONINV", "NONINVERTING", "INA+", "INB+", "IN+1", "IN+2"];
+    if non.contains(&u) || u.ends_with("+IN") || u.ends_with("IN+") || (u.starts_with('+') && u.ends_with("IN")) {
+        return Some(1);
+    }
+    const INPUTS: &[&str] = &[
+        "IN", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "S", "T", "R", "INA", "INB", "INC", "IND", "IN1", "IN2", "IN3", "IN4", "IN5", "IN6", "IN7", "IN8", "I1", "I2", "I3", "I4", "I5", "I6", "I7", "I8",
+        "1A", "1B", "1C", "2A", "2B", "2C", "3A", "3B", "3C", "4A", "4B", "4C", "A1", "B1", "C1", "D1", "A2", "B2", "C2", "D2", "EN", "ENABLE", "EN_UVLO", "SHDN", "STBY", "CLK", "CLKIN", "OE", "OEB", "OEZ", "OEN", "MODE", "FB", "ADJ",
+        "VCM", "VEN", "BIAS", "TRIG", "THRES", "RESET", "RST", "CONT", "RT", "CT", "SS", "SS/TRK", "RON", "RON_SD", "SYNC", "PS_SYNC", "HIN", "LIN", "INH", "INL", "PWM", "PWMH", "PWML", "TRIGGER", "THRESHOLD", "ON/BYP", "ON", "START", "STOP",
+    ];
+    INPUTS.contains(&u).then_some(0)
+}
+
+/// True when a pin name is a signal output (10 kOhm to ground on the powered bench).
+fn is_output(name: &str) -> bool {
+    let u: String = name.trim().to_ascii_uppercase().chars().filter(|c| !c.is_whitespace()).collect();
+    let u = u.as_str();
+    if ["OUT", "OUTPUT", "VOUT", "VO", "VOP", "VOM", "OUTP", "OUTN", "OUTA", "OUTB", "Y", "Q", "QB", "QN", "Z", "O", "DO", "DISCH", "PG", "PGOOD", "PGD", "STAT", "FAULT", "FLT", "ALERT", "RDY", "READY", "DONE", "VOS", "L1", "L2"]
+        .contains(&u)
+    {
+        return true;
+    }
+    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    (u.starts_with("OUT") && digits(&u[3..])) || (u.starts_with("VOUT") && digits(&u[4..])) || (u.starts_with('Y') && digits(&u[1..])) || (u.starts_with('Q') && digits(&u[1..]))
+}
+
+/// The pin role on the powered bench, from its name.
+fn pin_role(name: &str) -> PinRole {
+    if let Some(sign) = input_sign(name) {
+        PinRole::Input(sign)
+    } else if is_output(name) {
+        PinRole::Output
+    } else {
+        PinRole::Bias
+    }
+}
+
+/// The single supply and single ground pin of a part whose pin names say so: one positive rail name and one ground /
+/// negative rail name (the same rule as the other families' `supply_pins`). None when the names do not say, or say
+/// several of either.
+fn power_pins(names: &[String]) -> Option<(usize, usize)> {
+    let mut sup: Vec<usize> = vec![];
+    let mut gnd: Vec<usize> = vec![];
+    for (k, n) in names.iter().enumerate() {
+        match role(n) {
+            Role::Supply => sup.push(k),
+            Role::Ground => gnd.push(k),
+            _ => {}
+        }
+    }
+    if sup.len() == 1 && gnd.len() == 1 {
+        Some((sup[0], gnd[0]))
+    } else {
+        None
+    }
+}
+
+/// The family's normal supply voltage: the logic family's supply for a logic part (5 V, 3.3 V for the LV / LVC /
+/// ALVC / LCX names, 1.8 V for AUC), 5 V for every other kind.
+fn supply_voltage(mpn: &str) -> f64 {
+    super::logic_family(mpn).1
+}
+
+/// What the powered comparison measured: the supply voltage and the worst relative deviations on the powered bench,
+/// each against the 2 % limit of [`MAX_POWERED_ERR`].
+#[derive(Clone, Debug, Default)]
+pub struct Powered {
+    pub vs: f64,
+    pub supply: String,
+    pub ground: String,
+    pub pins: usize,
+    /// worst pin-voltage deviation (fraction; 2 % limit)
+    pub v: f64,
+    /// worst supply-current deviation (fraction; 2 % limit)
+    pub i: f64,
+    /// worst AC-point deviation (fraction; 2 % limit)
+    pub ac: f64,
+    /// the worst of the three, in words
+    pub worst: String,
+}
+
+impl Powered {
+    /// Worst raw deviation (fraction; [`MAX_POWERED_ERR`] applies).
+    pub fn worst_raw(&self) -> f64 {
+        self.v.max(self.i).max(self.ac)
+    }
+}
+
+/// One powered comparison of the vendor model and the network: the supply pin at the family's normal voltage, the
+/// ground pin at 0 V, every input at mid-supply (+10 mV on a non-inverting / first input, -10 mV on an inverting /
+/// second one, alternating on unsigned inputs) through 1 kOhm, every output on 10 kOhm to ground, every other pin at
+/// mid-supply through 10 kOhm. One operating point compares every pin voltage and the supply current; one AC point
+/// (1 kHz, the inputs excited) compares every pin voltage and the supply current too. Err when ngspice produced no
+/// result.
+pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], s: usize, g: usize, vs: f64) -> Result<Powered, NgFail> {
+    let sub = spice_subckt(net, "md1_equiv_net");
+    let mid = vs / 2.0;
+    let mut src: Vec<String> = vec![format!("vsup p{s} 0 DC {}", spnum(vs)), format!("vsuq q{s} 0 DC {}", spnum(vs)), format!("vmid m 0 DC {}", spnum(mid))];
+    let mut n_in = 0usize;
+    for k in 0..net.npins {
+        if k == s || k == g {
+            continue;
+        }
+        match pin_role(names.get(k).map(|x| x.as_str()).unwrap_or("")) {
+            PinRole::Input(sign) => {
+                // an unsigned input alternates its sign, so a pair of them is excited differentially
+                let sign = if sign == 0 { if n_in % 2 == 0 { 1 } else { -1 } } else { sign };
+                n_in += 1;
+                let v = mid + 0.01 * sign as f64;
+                let ac = if sign < 0 { " AC 1 180" } else { " AC 1" };
+                src.push(format!("vi{k} xi{k} 0 DC {}{ac}", spnum(v)));
+                src.push(format!("ri{k} xi{k} p{k} {}", spnum(POWERED_SRC_R)));
+                src.push(format!("vj{k} xj{k} 0 DC {}{ac}", spnum(v)));
+                src.push(format!("rj{k} xj{k} q{k} {}", spnum(POWERED_SRC_R)));
+            }
+            PinRole::Output => {
+                src.push(format!("rlo{k} p{k} 0 {}", spnum(POWERED_LOAD_R)));
+                src.push(format!("rlq{k} q{k} 0 {}", spnum(POWERED_LOAD_R)));
+            }
+            PinRole::Bias => {
+                src.push(format!("rbo{k} p{k} m {}", spnum(POWERED_BIAS_R)));
+                src.push(format!("rbq{k} q{k} m {}", spnum(POWERED_BIAS_R)));
+            }
+        }
+    }
+    src.extend(sub);
+    src.push(format!("xeq {} md1_equiv_net", (0..net.npins).map(|k| if k == g { "0".to_string() } else { format!("q{k}") }).collect::<Vec<_>>().join(" ")));
+    rig.nodes = (0..net.npins).map(|k| if k == g { "0".to_string() } else { format!("p{k}") }).collect();
+    let pname = |k: usize| names.get(k).cloned().unwrap_or_else(|| format!("pin {}", k + 1));
+    let mut out = Powered { vs, supply: pname(s), ground: pname(g), pins: net.npins, ..Default::default() };
+    let miss = |n: &str, what: &str| nofail(&format!("no {n} in the powered {what}"));
+    // operating point: every pin voltage and the supply current
+    let p = rig.run("network powered", &src, ".op")?;
+    let mut wv = String::new();
+    for k in 0..net.npins {
+        if k == g {
+            continue;
+        }
+        let (Some(x), Some(y)) = (p.get(&format!("v(p{k})")).and_then(|v| v.first().copied()), p.get(&format!("v(q{k})")).and_then(|v| v.first().copied())) else {
+            return Err(miss("a pin voltage", "operating point"));
+        };
+        let e = (y - x).abs() / (x.abs() + 0.01 * vs + 1e-6);
+        if e > out.v {
+            out.v = e;
+            wv = format!("pin {} at {:.3} V vendor / {:.3} V network", pname(k), x, y);
+        }
+    }
+    let (Some(iv), Some(iq)) = (p.get("i(vsup)").and_then(|v| v.first().copied()), p.get("i(vsuq)").and_then(|v| v.first().copied())) else {
+        return Err(miss("the supply current", "operating point"));
+    };
+    out.i = (iq - iv).abs() / (iv.abs() + 1e-6 + 1e-4 * iv.abs().max(iq.abs()));
+    let wi = format!("supply current {:.6e} A vendor / {:.6e} A network", iv, iq);
+    // one AC point: every pin voltage and the supply current at 1 kHz
+    let q = rig.run("network powered ac", &src, ".ac lin 1 1k 1k")?;
+    let mut pairs: Vec<(usize, (f64, f64), (f64, f64))> = vec![];
+    for k in 0..net.npins {
+        if k == g {
+            continue;
+        }
+        let (Some(x), Some(y)) = (q.cget(&format!("v(p{k})")).and_then(|v| v.first().copied()), q.cget(&format!("v(q{k})")).and_then(|v| v.first().copied())) else {
+            return Err(miss("a pin AC voltage", "AC point"));
+        };
+        pairs.push((k, x, y));
+    }
+    let (Some(iv), Some(iq)) = (q.cget("i(vsup)").and_then(|v| v.first().copied()), q.cget("i(vsuq)").and_then(|v| v.first().copied())) else {
+        return Err(miss("the supply AC current", "AC point"));
+    };
+    let mag = |c: &(f64, f64)| (c.0 * c.0 + c.1 * c.1).sqrt();
+    let vmax = pairs.iter().map(|(_, x, _)| mag(x)).fold(1e-12_f64, f64::max);
+    let mut wa = String::new();
+    for (k, x, y) in &pairs {
+        let d = mag(&(y.0 - x.0, y.1 - x.1));
+        let e = d / (mag(x) + 1e-3 * vmax + 1e-9);
+        if e > out.ac {
+            out.ac = e;
+            wa = format!("pin {} {:.4e} V vendor / {:.4e} V network (AC, 1 kHz)", pname(*k), mag(x), mag(y));
+        }
+    }
+    let d = mag(&(iq.0 - iv.0, iq.1 - iv.1));
+    let e = d / (mag(&iv) + 1e-3 * mag(&iv).max(mag(&iq)) + 1e-12);
+    if e > out.ac {
+        out.ac = e;
+        wa = format!("supply current {:.4e} A vendor / {:.4e} A network (AC, 1 kHz)", mag(&iv), mag(&iq));
+    }
+    out.worst = if out.v >= out.i && out.v >= out.ac {
+        format!("pin voltage ({wv})")
+    } else if out.i >= out.ac {
+        format!("supply current ({wi})")
+    } else {
+        format!("AC point ({wa})")
+    };
+    Ok(out)
+}
+
+/// The normalised bench verdict of a translated network: `err` is the worst ratio of a bench figure to its limit (pair
+/// sweep DC 1 %; pair sweep AC, powered pin voltages, supply current and AC point 2 %), `max` the worst raw figure of
+/// the 2 % checks, and the flag true when the live budget (ms per transient step) is exceeded. The record's `limit` is
+/// 1.0, so a network is within its limit when `err <= 1.0` and it is not over the live budget.
+fn bench_verdict(c: &Checked, powered: Option<&Powered>, live: &LiveCost) -> (f64, f64, bool) {
+    let p_raw = powered.map_or(0.0, |p| p.worst_raw());
+    let max = c.ac.max(p_raw);
+    let err = (c.dc / MAX_DC_ERR).max(max / MAX_AC_ERR);
+    (err, max, live_over_budget(live))
+}
+
+/// The reason sentence(s) a network is over its limit, empty when it is within: the bench figures that missed their
+/// limit and the live budget ("too slow live"). The sentence stays in the record's `how`, so an over-limit network is
+/// kept and flagged, never silently accepted.
+fn over_reason(c: &Checked, powered: Option<&Powered>, live: &LiveCost, over_slow: bool) -> String {
+    let mut parts: Vec<String> = vec![];
+    if c.dc > MAX_DC_ERR {
+        parts.push(format!("pair sweep DC deviation {:.2} % (1 % limit, worst {})", c.dc * 100.0, c.worst));
+    }
+    if c.ac > MAX_AC_ERR {
+        parts.push(format!("pair sweep AC deviation {:.2} % (2 % limit)", c.ac * 100.0));
+    }
+    if let Some(p) = powered {
+        if p.worst_raw() > MAX_POWERED_ERR {
+            parts.push(format!("powered check deviation {:.2} % (2 % limit): {}", p.worst_raw() * 100.0, p.worst));
+        }
+    }
+    if over_slow {
+        parts.push(format!("too slow live: {:.3} ms per transient step against the {} ms live budget", live.ms_per_step(), fmt_ms(MAX_LIVE_MS)));
+    }
+    parts.join("; ")
+}
+
+/// Test hook: a mutation of the translated network before it is checked, so the planted wrong networks run through the
+/// whole family path (translation, bench, live cost, record) with the vendor model unchanged.
+#[cfg(test)]
+thread_local! {
+    static MUTATE: std::cell::RefCell<Option<fn(&mut Network)>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn mutate_translated(net: &mut Network) {
+    MUTATE.with(|m| {
+        if let Some(f) = *m.borrow() {
+            f(net);
+        }
+    });
+}
+
 /// The network family: translate, check against the vendor model, and the record. Ok(None) with `why` when the subcircuit
 /// is not a network of live primitives or the check does not agree.
 pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
@@ -2527,7 +2908,8 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
     if job.mode == "nport" {
         return Ok(None);
     }
-    let net = match translate_in(rig.deck, &rig.model, &job.kind, rig.mode == crate::ng::Mode::Ltpsa) {
+    #[allow(unused_mut)]
+    let mut net = match translate_in(rig.deck, &rig.model, &job.kind, rig.mode == crate::ng::Mode::Ltpsa) {
         Ok(n) => n,
         Err(m) => {
             // every kind: the N-port sentence keeps the element or reason that stopped the network
@@ -2538,6 +2920,8 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
             return Ok(None);
         }
     };
+    #[cfg(test)]
+    mutate_translated(&mut net);
     if dbg {
         eprintln!("network[{}]: translated {} units, {} nodes", job.id, net.units.len(), net.nodes);
     }
@@ -2611,10 +2995,28 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
         *why = Some("network: no pin pair could be driven on the bench".into());
         return Ok(None);
     }
-    if c.dc > MAX_DC_ERR || c.ac > MAX_AC_ERR {
-        *why = Some(format!("network-mismatch: the translated network is off the vendor model by {:.2} % (DC, {}) / {:.2} % (AC)", c.dc * 100.0, c.worst, c.ac * 100.0));
-        return Ok(None);
-    }
+    // the powered comparison: one operating point and one AC point with the supplies on, the inputs at mid-supply
+    // +-10 mV and the outputs on 10 kOhm. An active network whose pin names give one supply and one ground pin is
+    // compared powered; a part without recognised supplies is checked unpowered (pair sweep only) and says so in `how`.
+    let powered = if diode_like {
+        None
+    } else if let Some((s, g)) = power_pins(names) {
+        match powered_check(rig, &net, names, s, g, supply_voltage(&job.mpn)) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                if dbg {
+                    eprintln!("network[{}]: powered error fatal={} dead={}: {}", job.id, e.fatal, rig.dead, e.message.chars().take(120).collect::<String>());
+                }
+                if e.fatal || rig.dead {
+                    return Err(e);
+                }
+                *why = Some(format!("network-powered: the powered bench did not run: {}", e.message.chars().take(110).collect::<String>()));
+                return Ok(None);
+            }
+        }
+    } else {
+        None
+    };
     let live = match live_cost(&net, names) {
         Ok(l) => l,
         Err(m) => {
@@ -2625,10 +3027,20 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
             return Ok(None);
         }
     };
-    // a network too slow for the live view is not a live equivalent: report it as over its live budget
-    if MAX_LIVE_MS > 0.0 && live.ms > MAX_LIVE_MS {
-        *why = Some(format!("network-slow: {} elements, {} live-engine operating points in {} ms (budget {} ms)", net.units.len(), live.ops, live.ms.round() as u64, MAX_LIVE_MS.round() as u64));
-        return Ok(None);
+    // the normalised bench: pair sweep DC 1 %; pair sweep AC, powered pin voltages, supply current and AC point 2 %.
+    // `err` is the worst ratio to its limit (the record's `limit` is 1.0), `max` the worst raw figure of the 2 % checks.
+    let (err, max, over_slow) = bench_verdict(&c, powered.as_ref(), &live);
+    let over = err > 1.0 || over_slow;
+    if dbg {
+        eprintln!(
+            "network[{}]: powered {}err={:.4} max={:.5} live_step={:.4}ms over={}",
+            job.id,
+            powered.as_ref().map_or(String::new(), |p| format!("vs={} v={:.5} i={:.5} ac={:.5} ", fmt_v(p.vs), p.v, p.i, p.ac)),
+            err,
+            max,
+            live.ms_per_step(),
+            over
+        );
     }
     let shape = structure(&net, names);
     // what runs on its vendor .model card: diodes, transistors (a network with neither is all engine primitives)
@@ -2641,7 +3053,7 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
         (false, false) => "",
     };
     let tran = time_span(&net).is_some();
-    let mut how = format!(
+    let mut detail = format!(
         "{shape}: the vendor's own network ({} element{}{}){cards}; in ngspice it matches the vendor model within {} DC (every pin pair, +-{} V{}) and {} AC (zero bias, 1 kHz to 100 MHz)",
         net.units.len(),
         if net.units.len() == 1 { "" } else { "s" },
@@ -2652,26 +3064,66 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
         pct(c.ac)
     );
     if c.pairs < c.all_pairs {
-        how += &format!(" ({} of {} pin pairs checked)", c.pairs, c.all_pairs);
+        detail += &format!(" ({} of {} pin pairs checked)", c.pairs, c.all_pairs);
     }
     if net.units.len() > 200 {
-        how += "; a large network is checked on 6 pin pairs with one 101-step sweep";
+        detail += "; a large network is checked on 6 pin pairs with one 101-step sweep";
     } else if net.units.len() > 100 {
-        how += "; a large network is checked on 8 pin pairs with one 101-step sweep";
+        detail += "; a large network is checked on 8 pin pairs with one 101-step sweep";
     }
     if c.shunt == 1e6 {
-        how += " (compared with the open pins on 1 MOhm: on 1 GOhm a node held only by its junctions floats)";
+        detail += " (compared with the open pins on 1 MOhm: on 1 GOhm a node held only by its junctions floats)";
     }
     if convergence_r {
-        how += &format!("; the {} Ohm bench did not converge, so the same check ran through {} Ohm", spnum(r_first), spnum(c.bench_r));
+        detail += &format!("; the {} Ohm bench did not converge, so the same check ran through {} Ohm", spnum(r_first), spnum(c.bench_r));
     }
-    // the live cost of a large network is in the record: the engine's operating points on the smoke bench, timed
-    if net.units.len() > 200 {
-        how += &format!("; the live engine ran {} operating points in {} ms", live.ops, live.ms.round() as u64);
+    // the powered comparison, with its numbers; a part without recognised supplies says "unpowered check"
+    match &powered {
+        Some(p) => {
+            detail += &format!(
+                "; powered check at {} V on {} (inputs at mid-supply +-10 mV, outputs on 10 kOhm, other pins at mid-supply): worst pin voltage {}, supply current {}, AC point {}",
+                fmt_v(p.vs),
+                p.supply,
+                pct(p.v),
+                pct(p.i),
+                pct(p.ac)
+            )
+        }
+        None if diode_like => detail += "; unpowered check (a diode part or a diode-only network: the pin sweep only)",
+        None => detail += "; unpowered check (the pin names give no single supply and ground pin: the pair sweep only)",
+    }
+    // the live run: counts only. The times are this machine's, a record must be the same on every run; they go to the
+    // debug log. A live transient that stops is a note, not a rejection (the operating-point smoke is the live gate)
+    if std::env::var_os("BSPICE_EQUIV_DEBUG").is_some() {
+        eprintln!("network[{}]: live {} ms/op, {} ms/step, {:.2e} s/s simulated", job.id, fmt_ms(live.ms_per_op()), fmt_ms(live.ms_per_step()), live.rate());
+    }
+    detail += &match live.steps {
+        0 => format!("; live engine: {} operating points, no transient ({})", live.ops, live.tran_note.as_deref().unwrap_or("no step ran")),
+        n => format!("; live engine: {} operating points, {n} transient steps", live.ops),
+    };
+    // over its limit (bench or live budget): a real candidate that misses its limit; the reason and the numbers stay in
+    // the record so it is never silently accepted as a live equivalent
+    let why_over = over_reason(&c, powered.as_ref(), &live, over_slow);
+    if !why_over.is_empty() {
+        detail += &format!("; over the limit: {why_over}");
     }
     if !net.notes.is_empty() {
-        how += &format!(". {}", net.notes.join(". "));
+        detail += &format!(". {}", net.notes.join(". "));
     }
+    // the user text: short (HowText: source and key figures, at most HOW_MAX characters); the full bench text is `detail`
+    let mut ht = HowText::new("Measured on the vendor model");
+    ht.figure(format!("the vendor's own network, {} element{}", net.units.len(), if net.units.len() == 1 { "" } else { "s" }));
+    ht.figure(format!("DC {}, AC {}", pct(c.dc), pct(c.ac)));
+    match &powered {
+        Some(p) => ht.figure(format!("powered check at {} V on {}", fmt_v(p.vs), p.supply)),
+        None => ht.figure("unpowered check"),
+    };
+    if over {
+        ht.figure("over the limit");
+    } else if tran {
+        ht.figure("5 V transient check");
+    }
+    let how = ht.how();
     Ok(Some(EquivOut {
         id: job.id.clone(),
         mpn: job.mpn.clone(),
@@ -2679,10 +3131,13 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
         status: "fit".into(),
         family: "network".into(),
         equiv: Some(equiv_value(&net)),
-        err: sig(c.dc),
-        max: sig(c.ac),
+        err: sig(err),
+        max: sig(max),
         band: (0.0, 0.0),
+        limit: 1.0,
+        over_limit: over,
         how,
+        detail,
         ..Default::default()
     }))
 }
@@ -2746,52 +3201,112 @@ fn two_pin_record(mut o: EquivOut, pins: &[String]) -> Option<EquivOut> {
     Some(o)
 }
 
-/// What the live engine cost for a network: the operating points of the smoke bench (bs-engine, the code the WASM live
-/// view runs) and their wall time.
-#[derive(Clone, Copy, Debug, Default)]
+/// What the live engine cost for a network: the operating points of the smoke bench and the transient step cost (both
+/// in bs-engine, the code the WASM live view runs), as wall time.
+#[derive(Clone, Debug, Default)]
 pub struct LiveCost {
     pub ops: usize,
+    /// wall time of the operating-point smoke (ms)
     pub ms: f64,
+    /// transient steps timed on the live bench (0 = no transient step ran)
+    pub steps: usize,
+    /// wall time of those steps (ms)
+    pub step_ms: f64,
+    /// simulated seconds those steps advanced
+    pub sim: f64,
+    /// why the transient was not timed (None when it ran): a bench that over-drives a part can stop the stepper; the
+    /// operating-point smoke is the live gate, so the transient is a measurement, not a rejection
+    pub tran_note: Option<String>,
+}
+
+impl LiveCost {
+    /// Wall time of one engine operating point on the smoke bench (ms).
+    pub fn ms_per_op(&self) -> f64 {
+        if self.ops > 0 {
+            self.ms / self.ops as f64
+        } else {
+            0.0
+        }
+    }
+    /// Wall time of one live transient step on the smoke bench (ms).
+    pub fn ms_per_step(&self) -> f64 {
+        if self.steps > 0 {
+            self.step_ms / self.steps as f64
+        } else {
+            0.0
+        }
+    }
+    /// Simulated seconds per wall second of the timed steps (flat-out rate).
+    pub fn rate(&self) -> f64 {
+        if self.step_ms > 0.0 {
+            self.sim / (self.step_ms / 1000.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// True when a transient step time is over the live budget (`limit`, ms per step; 0 = report only).
+pub fn over_live_budget(ms_per_step: f64, limit: f64) -> bool {
+    limit > 0.0 && ms_per_step.is_finite() && ms_per_step > limit
+}
+
+/// True when the live budget ([`MAX_LIVE_MS`], ms per transient step) is exceeded. The release engine is judged; a
+/// debug build only reports its timing, because the debug engine is several times slower than the WASM live view. A
+/// budget of 0 is report only.
+pub fn live_over_budget(live: &LiveCost) -> bool {
+    !cfg!(debug_assertions) && live.steps > 0 && over_live_budget(live.ms_per_step(), MAX_LIVE_MS)
+}
+
+/// The live smoke circuit: the network `U` with pin `a` driven from `IN` through 1 kOhm and pin `b` on ground, every
+/// other pin on 1 MOhm to ground. `sine` drives it with a 1 kHz, 5 V sine (the transient bench, `sim.dt` 1 us and the
+/// default 1 ms/s timebase); otherwise with a DC source at `dc` volts (the operating-point smoke).
+fn smoke_doc(net: &Network, equiv: &Value, a: usize, b: usize, sine: bool, dc: f64) -> Value {
+    let pinout: Vec<String> = (0..net.npins).map(|k| format!("P{k}:l")).collect();
+    let mut parts: Vec<Value> = vec![];
+    let mut labels: Vec<Value> = vec![];
+    let mut x = 0;
+    let mut place = |id: &str, ty: &str, nets: Vec<String>, p: Value, parts: &mut Vec<Value>, labels: &mut Vec<Value>| {
+        let mut pins = vec![];
+        for n in &nets {
+            x += 2;
+            let pt = json!([x, 0]);
+            if n == "0" {
+                parts.push(json!({"id": format!("G{x}"), "type": "gnd", "pins": [pt.clone()]}));
+            } else {
+                labels.push(json!({"name": n, "at": pt.clone()}));
+            }
+            pins.push(pt);
+        }
+        parts.push(json!({"id": id, "type": ty, "pins": pins, "p": p}));
+    };
+    if sine {
+        place("V1", "vsin", vec!["IN".into(), "0".into()], json!({"amp": 5.0, "freq": 1000.0, "offset": 0.0}), &mut parts, &mut labels);
+    } else {
+        place("V1", "vdc", vec!["IN".into(), "0".into()], json!({"v": dc}), &mut parts, &mut labels);
+    }
+    place("R1", "res", vec!["IN".into(), "PA".into()], json!({"r": 1000.0}), &mut parts, &mut labels);
+    let pin_net = |k: usize| if k == a { "PA".to_string() } else if k == b { "0".to_string() } else { format!("Q{k}") };
+    place("U", "subckt", (0..net.npins).map(pin_net).collect(), json!({"pinout": pinout.join(" "), "model": "EQUIV", "equiv": equiv.clone()}), &mut parts, &mut labels);
+    for k in (0..net.npins).filter(|&k| k != a && k != b) {
+        place(&format!("RL{k}"), "res", vec![format!("Q{k}"), "0".into()], json!({"r": 1e6}), &mut parts, &mut labels);
+    }
+    json!({"bsc": 1, "name": "network smoke", "parts": parts, "wires": [], "labels": labels, "sim": {"dt": 1e-6, "speed": 1e-3}})
 }
 
 /// The record in the live engine: the operating point of each of up to six connected pin pairs at +-2 V through 1 kOhm,
-/// the other pins on 1 MOhm, timed. Err names the first that fails.
+/// the other pins on 1 MOhm, timed; and the live view's own stepper (`bs_engine::live`) on the first pair with a 1 kHz,
+/// 5 V sine through 1 kOhm, timed per accepted transient step. Err names the first that fails.
 pub fn live_cost(net: &Network, names: &[String]) -> Result<LiveCost, String> {
     let t0 = std::time::Instant::now();
     let mut ops = 0usize;
     let equiv = equiv_value(net);
-    let pinout: Vec<String> = (0..net.npins).map(|k| format!("P{k}:l")).collect();
+    let pin = |k: usize| names.get(k).cloned().unwrap_or_else(|| (k + 1).to_string());
     let (prs, _) = pairs(net, 6);
     let prs = bench_pairs(net, prs);
     for &(a, b) in prs.iter().take(6) {
         for v in [2.0, -2.0] {
-            // parts on grid points of their own, nets by label; pin b on ground
-            let mut parts: Vec<Value> = vec![];
-            let mut labels: Vec<Value> = vec![];
-            let pin_net = |k: usize| if k == a { "PA".to_string() } else if k == b { "0".to_string() } else { format!("Q{k}") };
-            let mut x = 0;
-            let mut place = |id: &str, ty: &str, nets: Vec<String>, p: Value, parts: &mut Vec<Value>, labels: &mut Vec<Value>| {
-                let mut pins = vec![];
-                for n in &nets {
-                    x += 2;
-                    let pt = json!([x, 0]);
-                    if n == "0" {
-                        parts.push(json!({"id": format!("G{x}"), "type": "gnd", "pins": [pt.clone()]}));
-                    } else {
-                        labels.push(json!({"name": n, "at": pt.clone()}));
-                    }
-                    pins.push(pt);
-                }
-                parts.push(json!({"id": id, "type": ty, "pins": pins, "p": p}));
-            };
-            place("V1", "vdc", vec!["IN".into(), "0".into()], json!({"v": v}), &mut parts, &mut labels);
-            place("R1", "res", vec!["IN".into(), "PA".into()], json!({"r": 1000.0}), &mut parts, &mut labels);
-            place("U", "subckt", (0..net.npins).map(pin_net).collect(), json!({"pinout": pinout.join(" "), "model": "EQUIV", "equiv": equiv}), &mut parts, &mut labels);
-            for k in (0..net.npins).filter(|&k| k != a && k != b) {
-                place(&format!("RL{k}"), "res", vec![format!("Q{k}"), "0".into()], json!({"r": 1e6}), &mut parts, &mut labels);
-            }
-            let doc = json!({"bsc": 1, "name": "network smoke", "parts": parts, "wires": [], "labels": labels});
-            let pin = |k: usize| names.get(k).cloned().unwrap_or_else(|| (k + 1).to_string());
+            let doc = smoke_doc(net, &equiv, a, b, false, v);
             let c = bs_engine::load(&doc.to_string()).map_err(|d| format!("the live engine refuses the record: {}", d.first().map(|d| d.message.clone()).unwrap_or_default()))?;
             let op = bs_engine::analysis::op(&c).map_err(|d| format!("the live engine finds no operating point with {v} V on pins {}-{}: {}", pin(a), pin(b), d.first().map(|d| d.message.chars().take(120).collect::<String>()).unwrap_or_default()))?;
             ops += 1;
@@ -2800,7 +3315,84 @@ pub fn live_cost(net: &Network, names: &[String]) -> Result<LiveCost, String> {
             }
         }
     }
-    Ok(LiveCost { ops, ms: t0.elapsed().as_secs_f64() * 1000.0 })
+    let mut out = LiveCost { ops, ms: t0.elapsed().as_secs_f64() * 1000.0, ..Default::default() };
+    // the transient: the live view's own stepper on the first connected pair, one engine step per budget unit. A
+    // transient that does not run is a note in the record, not a rejection: the operating-point smoke above is the live
+    // gate, and a model whose live transient stops is still a faithful translation of its vendor model.
+    if let Some(&(a, b)) = prs.first() {
+        let doc = smoke_doc(net, &equiv, a, b, true, 0.0);
+        let reason = |d: &Vec<bs_engine::Diag>| d.first().map(|d| d.message.chars().take(120).collect::<String>()).unwrap_or_default();
+        let fail = |out: &mut LiveCost, m: String| {
+            out.steps = 0;
+            out.step_ms = 0.0;
+            out.sim = 0.0;
+            out.tran_note = Some(m);
+        };
+        let c = match bs_engine::load(&doc.to_string()) {
+            Ok(c) => c,
+            Err(d) => {
+                fail(&mut out, format!("the live engine refuses the transient circuit: {}", d.first().map(|d| d.message.clone()).unwrap_or_default()));
+                return Ok(out);
+            }
+        };
+        let mut live = match bs_engine::Live::new(&c) {
+            Ok(l) => l,
+            Err(d) => {
+                fail(&mut out, format!("the live engine cannot start a transient on pins {}-{}: {}", pin(a), pin(b), reason(&d)));
+                return Ok(out);
+            }
+        };
+        // one step per budget unit: the wall time per accepted step is the live view's own step cost
+        live.set_steps_per_ms(1.0);
+        // The release engine (the WASM live view's code) warms up before the timed steps: a switching model starts at
+        // its initial adaptive step and its step cost and simulated rate settle after some 100 ms of wall time. A debug
+        // build of a large network can take seconds per step, so it takes two untimed steps and at most 300 ms of timed
+        // steps only (the live budget is judged on the release engine; a debug build only reports its timing).
+        let debug = cfg!(debug_assertions);
+        let (warm, timed, warm_ms, timed_ms) = if debug { (2usize, 8usize, 0.0f64, 300.0f64) } else { (400usize, 16usize, 100.0f64, 100.0f64) };
+        // untimed warm-up steps, at most `warm_ms` of wall time in the release engine
+        let tw = std::time::Instant::now();
+        let mut warmed = 0usize;
+        while warmed < warm {
+            let r = live.advance(1e9, 2.0);
+            if r.stopped {
+                fail(&mut out, format!("the live engine stops in a transient on pins {}-{}: {}", pin(a), pin(b), reason(&r.diags)));
+                return Ok(out);
+            }
+            if r.steps == 0 {
+                break;
+            }
+            warmed += r.steps as usize;
+            if warm_ms > 0.0 && tw.elapsed().as_secs_f64() * 1000.0 > warm_ms {
+                break;
+            }
+        }
+        // the timed steps, at most `timed_ms` of wall time
+        let t1 = std::time::Instant::now();
+        let (mut steps, mut sim) = (0usize, 0.0f64);
+        while steps < timed {
+            let r = live.advance(1e9, 2.0);
+            steps += r.steps as usize;
+            sim += r.advanced;
+            if r.stopped {
+                if steps == 0 {
+                    fail(&mut out, format!("the live engine stops in a transient on pins {}-{}: {}", pin(a), pin(b), reason(&r.diags)));
+                    return Ok(out);
+                }
+                break;
+            }
+            if r.steps == 0 || (timed_ms > 0.0 && t1.elapsed().as_secs_f64() * 1000.0 > timed_ms) {
+                break;
+            }
+        }
+        out.steps = steps;
+        out.step_ms = t1.elapsed().as_secs_f64() * 1000.0;
+        out.sim = sim;
+        if steps == 0 {
+            fail(&mut out, format!("the live engine takes no transient step on pins {}-{}", pin(a), pin(b)));
+        }
+    }
+    Ok(out)
 }
 
 /// [`live_cost`] without the timing: the smoke test that the live engine runs the record.
@@ -2854,6 +3446,15 @@ fn pct(x: f64) -> String {
         "0.01 %".to_string()
     } else {
         format!("{:.2} %", x * 100.0)
+    }
+}
+
+/// A wall time in ms: three decimals below 1 ms, one above (a debug build of a large network takes seconds).
+fn fmt_ms(x: f64) -> String {
+    if x.abs() >= 1.0 {
+        format!("{x:.1}")
+    } else {
+        format!("{x:.3}")
     }
 }
 
@@ -2917,6 +3518,39 @@ mod tests {
         let d0 = n.units.iter().find(|u| u.ty == "diode").unwrap();
         assert_eq!((d0.p["area"].as_f64(), d0.p["mult"].as_f64(), d0.pins[1]), (Some(2.0), Some(3.0), 2));
         assert_eq!(structure(&n, &["AC1".into(), "AC2".into(), "P".into(), "N".into()]), "bridge rectifier (AC AC1 and AC2, + P, - N), with 4 R, 4 C");
+    }
+
+    #[test]
+    fn vendor_parameter_forms_x_groups_param_name_value_nested_defaults_funcs_and_pulse_groups_translate() {
+        // an X instance's `{RES=100}` group is an assignment, not the subcircuit name (MB2053 and other PSpice parts)
+        let d = deck(".subckt PB 1 2 3\nR1 1 2 {RES}\nR2 2 3 1k\n.ends\n.subckt TOP 1 2 3\nX1 1 2 3 PB {RES=100}\nR3 3 1 1k\n.ends\n");
+        let n = translate(&d, "TOP", "other").unwrap();
+        let r: Vec<f64> = n.units.iter().filter(|u| u.ty == "res").map(|u| u.p["r"].as_f64().unwrap()).collect();
+        assert_eq!(r, vec![100.0, 1000.0, 1000.0], "{:?}", n.units);
+        // `.param NAME value` without `=` (tx_4F1_30: `.param N2K {N2*k}`; csd87352q5d: `.PARAM pWidthP 1.8277818`)
+        let d = deck(".subckt P2 1 2 3\n.param N2 4\n.param N2K {N2*3}\n.param pWidthP 1.8277818\nR1 1 2 {N2K}\nR2 2 3 {pWidthP}\n.ends\n");
+        let n = translate(&d, "P2", "other").unwrap();
+        let r: Vec<f64> = n.units.iter().filter(|u| u.ty == "res").map(|u| u.p["r"].as_f64().unwrap()).collect();
+        assert_eq!(r, vec![12.0, 1.8277818], "{:?}", n.units);
+        // a nested subcircuit's default may name a `.param` of the subcircuit that instantiates it
+        // (TPS62260_TRANS: COMP_HYS `PARAMS: V_R = {V_RAIL}` with `.PARAM v_rail=1` in the parent); an instance value wins
+        let d = deck(".subckt CHILD INP INM OUT PARAMS: V_R = {V_RAIL}\nR1 OUT 0 {V_R}\n.ends\n.subckt TOP3 1 2 3\n.param v_rail=2.5\nX1 1 2 3 CHILD\n.ends\n.subckt TOP3b 1 2 3\n.param v_rail=2.5\nX1 1 2 3 CHILD PARAMS: V_R=4\n.ends\n");
+        let n = translate(&d, "TOP3", "other").unwrap();
+        assert_eq!(n.units[0].p["r"].as_f64(), Some(2.5), "{:?}", n.units);
+        let n = translate(&d, "TOP3b", "other").unwrap();
+        assert_eq!(n.units[0].p["r"].as_f64(), Some(4.0), "{:?}", n.units);
+        // a PULSE argument group with spaces is one argument (TPS62067_TRANS: `PULSE 0 1 {1u*SLOWMODE + 1p} 10n 10n 1000 2000`)
+        let d = deck(".subckt W4 1 2 3\n.param SLOWMODE=1\nV1 2 0 PULSE 0 1 {1u*SLOWMODE + 1p} 10n 10n 1000 2000\nR1 1 2 1k\nC1 1 3 1n\n.ends\n");
+        let n = translate(&d, "W4", "other").unwrap();
+        let w = n.units.iter().find(|u| u.ty == "vpulse").unwrap();
+        assert!((w.p["delay"].as_f64().unwrap() - 1.000001e-6).abs() < 1e-15, "{:?}", w.p);
+        assert_eq!((w.p["rise"].as_f64(), w.p["fall"].as_f64(), w.p["width"].as_f64(), w.p["period"].as_f64()), (Some(1e-8), Some(1e-8), Some(1000.0), Some(2000.0)));
+        // a `.param` may call a `.func` of the same subcircuit whose body reads other parameters
+        // (OptiMOS_p: `.PARAM h1a={min(xp(-Vth),h1)}`, `.FUNC xp(Uds) {k1*SQRT(max(U0-Uds,0))}`)
+        let d = deck(".subckt D6 1 2 3\n.PARAM k1=2 U0=1 Vth=0.5 h1=3\n.PARAM h1a={min(xp(-Vth),h1)}\n.FUNC xp(Uds) {k1*SQRT(max(U0-Uds,0))}\nR1 1 2 {h1a}\nR2 2 3 1k\n.ends\n");
+        let n = translate(&d, "D6", "other").unwrap();
+        let r = n.units[0].p["r"].as_f64().unwrap();
+        assert!((r - 2.0 * 1.5_f64.sqrt()).abs() < 1e-9, "{r} {:?}", n.units);
     }
 
     #[test]
@@ -3148,7 +3782,19 @@ BY Y 0 V = V(S) > 2.5 ? V(B) : V(A)
             let o = w.run(&job(name));
             assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "network"), "{name}: {} {}", o.reason, o.how);
             assert_eq!(o.equiv.as_ref().unwrap()["units"].as_array().map(|u| u.len()), Some(units), "{name}: {:?}", o.equiv);
-            assert!(o.err < 0.01 && o.max < 0.02, "{name}: err {} max {} ({})", o.err, o.max, o.how);
+            // MYAMP names VCC / GND, so it is compared powered; MYMUX (`A B S Y`) has no recognised supplies
+            if name == "MYAMP" {
+                assert!(o.how.contains("powered check at 5.0 V on VCC"), "{name}: {}", o.how);
+                assert!(o.detail.contains("powered check at 5.0 V on VCC"), "{name}: {}", o.detail);
+            } else {
+                assert!(o.how.contains("unpowered check"), "{name}: {}", o.how);
+                assert!(o.detail.contains("unpowered check"), "{name}: {}", o.detail);
+            }
+            assert!(o.how.chars().count() <= HOW_MAX && !o.how.contains(';'), "{name}: short user text: {}", o.how);
+            assert!(!o.detail.is_empty() && o.detail.chars().count() > o.how.chars().count(), "{name}: detail: {}", o.detail);
+            // the normalised bench: `err` is a ratio to the limit 1.0, `max` the worst raw 2 % figure
+            assert_eq!((o.limit, o.over_limit), (1.0, false), "{name}: limit {} over_limit {} ({})", o.limit, o.over_limit, o.how);
+            assert!(o.err <= 1.0 && o.max <= 0.02, "{name}: err {} max {} ({})", o.err, o.max, o.how);
         }
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -3165,7 +3811,12 @@ BY Y 0 V = V(S) > 2.5 ? V(B) : V(A)
         let o = w.run(&job);
         assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "network"), "{} {}", o.reason, o.how);
         assert!(o.how.contains("5 V transient"), "{}", o.how);
-        assert!(o.err < 0.01 && o.max < 0.02, "err {} max {} ({})", o.err, o.max, o.how);
+        assert!(o.detail.contains("5 V transient over its time function"), "{}", o.detail);
+        // pins `1 2 3`: no supply pins are named, so the record says it was checked unpowered
+        assert!(o.how.contains("unpowered check"), "{}", o.how);
+        assert!(o.detail.contains("unpowered check"), "{}", o.detail);
+        assert_eq!((o.limit, o.over_limit), (1.0, false), "{}", o.how);
+        assert!(o.err <= 1.0 && o.max <= 0.02, "err {} max {} ({})", o.err, o.max, o.how);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -3215,5 +3866,231 @@ BY Y 0 V = V(S) > 2.5 ? V(B) : V(A)
         let d2 = deck(".subckt D A NC K\nR1 A NC 10\nR2 NC K 10\n.ends\n");
         let n2 = translate(&d2, "D", "other").unwrap();
         assert!(two_pin_record(EquivOut { equiv: Some(equiv_value(&n2)), ..Default::default() }, &pins).is_none());
+    }
+
+    // --------------------------------------------------------------------------------------- planted wrong networks
+
+    /// The vendor network of the planted tests: an active amplifier with named supply pins, an internal bias reference
+    /// (`Vb`, 1 V), a bias-controlled input stage (`B1`), a polynomial output stage (`G2`), a clamp diode on the stage's
+    /// output node (`Dclamp`) and an E-source output buffer. The pair sweep drives one pin at a time with every other
+    /// pin open, so the five planted errors leave the pair sweep green; the powered comparison sees each of them.
+    /// A line beside an E source and a PSpice switch: the magnetics family does not take the E source and asks for the
+    /// converted text, but the network family reads the vendor's original text first, where the switch is the engine's
+    /// own switch part. The gate driver UCC21521 lost its live network this way.
+    #[test]
+    fn a_line_beside_other_electronics_keeps_the_original_text() {
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-network-line-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.lib");
+        std::fs::write(
+            &file,
+            "* a line beside other electronics\n.subckt LSW A B C\nRa A 0 1k\nE1 n1 0 A 0 1\nR1 n1 n2 50\nT1 n2 0 n3 0 Z0=50 TD=1n\nR2 n3 0 50\n\
+             S1 n3 B C 0 SWM\nRb B 0 10k\nRc C 0 100k\n.model SWM VSWITCH(RON=10 ROFF=1e6 VON=4 VOFF=1)\n.ends\n",
+        )
+        .unwrap();
+        let mut w = crate::equiv::EquivWorker::new(vec![]);
+        let job = EquivJob { id: "LSW".into(), mpn: "LSW".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: "multi".into() };
+        let o = w.run(&job);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!((o.status.as_str(), o.family.as_str(), o.over_limit), ("fit", "network", false), "{} {}", o.reason, o.how);
+        let parts = o.equiv.as_ref().map(|e| e.to_string()).unwrap_or_default();
+        assert!(parts.contains("vswitch"), "the switch was read from the converted text: {parts}");
+    }
+
+    const PLANTED: &str = ".subckt AMP INP INN OUT VCC GND\n\
+Rin1 INP 0 10Meg\nRin2 INN 0 10Meg\n\
+Vb nb 0 DC 1.0\nRnb nb 0 10k\n\
+B1 0 n1 I = V(nb)*0.05*(V(INP,INN))\nR1 n1 0 2k\n\
+G2 0 n2 POLY(1) (n1,0) 0 0.001\nR2 n2 0 2.5k\n\
+Dclamp n1 0 DCL\n\
+Ebuf n3 0 VALUE = {2.0*V(n2)}\nRout n3 OUT 50\nRload OUT GND 1Meg\n\
+Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
+.model DCL D(IS=1e-15 N=1)\n.ends\n";
+
+    fn planted_names() -> Vec<String> {
+        ["INP", "INN", "OUT", "VCC", "GND"].iter().map(|x| x.to_string()).collect()
+    }
+
+    /// The planted wrong networks: each is one planted translation error on the same vendor model.
+    fn planted_wrong() -> Vec<(&'static str, fn(&mut Network))> {
+        vec![
+            ("gain x1.2", |n| {
+                let e = n.units.iter_mut().find(|u| u.ty == "vcvs").expect("the E buffer");
+                scale_gain(e, 1.2);
+            }),
+            ("missing bias source", |n| {
+                let k = n.units.iter().position(|u| u.ty == "vdc" && u.p.get("v").and_then(|v| v.as_f64()) == Some(1.0)).expect("the bias source");
+                n.units.remove(k);
+            }),
+            ("swapped pins", |n| {
+                for u in n.units.iter_mut() {
+                    for p in u.pins.iter_mut() {
+                        *p = match *p {
+                            0 => 1,
+                            1 => 0,
+                            x => x,
+                        };
+                    }
+                }
+            }),
+            ("wrong POLY coefficient", |n| {
+                // the vendor's `G2 0 n2 POLY(1) (n1,0) 0 0.001` is a vccs whose linear POLY coefficient is its gm
+                let g = n.units.iter_mut().find(|u| u.ty == "vccs" && u.p.get("gm").and_then(|v| v.as_f64()).is_some_and(|gm| (gm - 0.001).abs() < 1e-12)).expect("the POLY stage");
+                let gm = g.p["gm"].as_f64().unwrap();
+                g.p.insert("gm".into(), json!(gm * 1.5));
+            }),
+            ("dropped clamp", |n| {
+                let k = n.units.iter().position(|u| u.ty == "diode").expect("the clamp diode");
+                n.units.remove(k);
+            }),
+        ]
+    }
+
+    /// Scale the gain of a linear controlled source (`gain`, or the linear term of a one-variable POLY).
+    fn scale_gain(u: &mut NetUnit, k: f64) {
+        if let Some(g) = u.p.get("gain").and_then(|v| v.as_f64()) {
+            u.p.insert("gain".into(), json!(g * k));
+        } else if let Some(p) = u.p.get("poly").and_then(|v| v.as_array()) {
+            let mut c: Vec<f64> = p.iter().filter_map(|x| x.as_f64()).collect();
+            c[1] *= k;
+            u.p.insert("poly".into(), json!(c));
+        } else {
+            panic!("no gain or POLY on {:?}", u);
+        }
+    }
+
+    fn planted_rig(d: &Deck) -> PinRig<'_> {
+        PinRig { deck: d, mode: crate::ng::Mode::Ltpsa, model: "AMP".into(), nodes: vec!["0".into(); 5], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![] }
+    }
+
+    /// The five planted wrong networks are red with the powered comparison, and the pair sweep alone misses every one of
+    /// them (its DC and AC figures stay within the 1 % / 2 % limits); the correct translation is within both.
+    #[test]
+    fn planted_wrong_networks_are_red_with_the_powered_check_and_the_pair_sweep_alone_misses_them() {
+        bs_ngspice::require_ngspice!();
+        let d = deck(PLANTED);
+        let names = planted_names();
+        let base = translate(&d, "AMP", "opamp").unwrap();
+        let mut rig = planted_rig(&d);
+        let zero = LiveCost::default();
+        // the correct translation: both benches within their limits
+        let c0 = check(&mut rig, &base, 1e9, false, MAX_IC_V, None).unwrap();
+        let p0 = powered_check(&mut rig, &base, &names, 3, 4, 5.0).unwrap();
+        let (e0, m0, slow0) = bench_verdict(&c0, Some(&p0), &zero);
+        eprintln!("correct: pair dc {:.4} % ac {:.4} %; powered vs {:.1} V v {:.3} % i {:.3} % ac {:.3} %; err {e0:.3} max {m0:.5}", c0.dc * 100.0, c0.ac * 100.0, p0.vs, p0.v * 100.0, p0.i * 100.0, p0.ac * 100.0);
+        assert!(c0.dc <= MAX_DC_ERR && c0.ac <= MAX_AC_ERR, "the correct network must pass the pair sweep: {c0:?}");
+        assert!(p0.worst_raw() <= MAX_POWERED_ERR, "the correct network must pass the powered check: {p0:?}");
+        assert!(e0 <= 1.0 && m0 <= MAX_AC_ERR && !slow0, "the correct network must be within its limit: err {e0} max {m0}");
+        assert_eq!((p0.supply.as_str(), p0.ground.as_str()), ("VCC", "GND"));
+        // the five planted errors: pair sweep alone green, powered comparison red
+        for (what, plant) in planted_wrong() {
+            let mut n = base.clone();
+            plant(&mut n);
+            let c = check(&mut rig, &n, 1e9, false, MAX_IC_V, None).unwrap();
+            let p = powered_check(&mut rig, &n, &names, 3, 4, 5.0).unwrap();
+            let (e_pair, _, _) = bench_verdict(&c, None, &zero);
+            let (e, _, _) = bench_verdict(&c, Some(&p), &zero);
+            let why = over_reason(&c, Some(&p), &zero, false);
+            eprintln!(
+                "planted {what}: pair dc {:.4} % ac {:.4} % (pair-only err {e_pair:.3}); powered v {:.2} % i {:.2} % ac {:.2} % ({}) -> err {e:.2}; {why}",
+                c.dc * 100.0,
+                c.ac * 100.0,
+                p.v * 100.0,
+                p.i * 100.0,
+                p.ac * 100.0,
+                p.worst
+            );
+            assert!(c.dc <= MAX_DC_ERR && c.ac <= MAX_AC_ERR, "{what}: the pair sweep alone should miss it, but DC {:.3} % / AC {:.3} %", c.dc * 100.0, c.ac * 100.0);
+            assert!(e_pair <= 1.0, "{what}: the pair sweep alone must be within its limit, got err {e_pair}");
+            assert!(p.worst_raw() > MAX_POWERED_ERR, "{what}: the powered check must catch it: {p:?}");
+            assert!(e > 1.0, "{what}: the normalised bench err must be over its limit 1.0, got {e}");
+            assert!(why.contains("powered check deviation") && why.contains("2 % limit"), "{what}: the reason must name the powered check: {why}");
+        }
+    }
+
+    /// The planted wrong networks through the whole family path: the record is kept (never an N-port placeholder and
+    /// never silently accepted), flagged `over_limit` with its `limit` 1.0, the normalised `err` over 1.0 and the reason
+    /// and numbers in `how`; the correct network stays within its limit and its `how` carries the powered numbers.
+    #[test]
+    fn a_planted_wrong_network_keeps_its_record_over_limit_with_the_reason_in_how() {
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-network-planted-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.lib");
+        std::fs::write(&file, format!("* planted wrong networks\n{PLANTED}")).unwrap();
+        let mut w = crate::equiv::EquivWorker::new(vec![]);
+        let job = EquivJob { id: "AMP".into(), mpn: "AMP".into(), kind: "opamp".into(), path: file.clone(), line: 2, native_only: false, mode: "multi".into() };
+        let run = |w: &mut crate::equiv::EquivWorker, plant: Option<fn(&mut Network)>| {
+            MUTATE.with(|m| *m.borrow_mut() = plant);
+            let o = w.run(&job);
+            MUTATE.with(|m| *m.borrow_mut() = None);
+            o
+        };
+        let o = run(&mut w, None);
+        eprintln!("correct record: err {} max {} limit {} over_limit {} how: {}", o.err, o.max, o.limit, o.over_limit, o.how);
+        assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "network"), "{} {}", o.reason, o.how);
+        assert_eq!((o.limit, o.over_limit), (1.0, false), "{}", o.how);
+        assert!(o.err <= 1.0, "err {} ({})", o.err, o.how);
+        assert!(o.how.contains("powered check at 5.0 V on VCC"), "{}", o.how);
+        assert!(o.how.chars().count() <= HOW_MAX && !o.how.contains(';') && !o.how.contains('('), "{}", o.how);
+        assert!(o.detail.contains("powered check at 5.0 V on VCC"), "{}", o.detail);
+        assert!(o.detail.contains("inputs at mid-supply +-10 mV"), "{}", o.detail);
+        assert!(o.detail.contains("; live engine: "), "{}", o.detail);
+        // no machine timing in a stored record
+        assert!(!o.detail.contains("ms/") && !o.how.contains("ms/"), "{} {}", o.how, o.detail);
+        assert!(!o.how.contains("over the limit") && !o.detail.contains("over the limit"), "{}", o.detail);
+        for (what, plant) in planted_wrong() {
+            let o = run(&mut w, Some(plant));
+            eprintln!("planted {what}: err {} max {} limit {} over_limit {} how: {}", o.err, o.max, o.limit, o.over_limit, o.how);
+            assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "network"), "{what}: {} {}", o.reason, o.how);
+            assert_eq!((o.limit, o.over_limit), (1.0, true), "{what}: limit {} over_limit {} ({})", o.limit, o.over_limit, o.how);
+            assert!(o.err > 1.0, "{what}: err {} must be over its limit 1.0 ({})", o.err, o.how);
+            assert!(o.how.contains("over the limit"), "{what}: {}", o.how);
+            assert!(o.how.chars().count() <= HOW_MAX && !o.how.contains(';'), "{what}: {}", o.how);
+            assert!(o.detail.contains("over the limit: powered check deviation"), "{what}: {}", o.detail);
+            assert!(o.detail.contains("2 % limit"), "{what}: {}", o.detail);
+        }
+        // the hook leaves nothing behind: the next part is the correct translation again
+        let o = run(&mut w, None);
+        assert!(!o.over_limit && o.err <= 1.0, "{}", o.how);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The live budget: "too slow live" is the reason a network over the ms/step budget is flagged over_limit; the
+    /// budget is the one constant [`MAX_LIVE_MS`] (0 = report only) and the debug engine is not judged.
+    #[test]
+    fn the_live_budget_names_too_slow_live_and_the_reasons_cover_each_bench() {
+        let live = LiveCost { ops: 4, ms: 40.0, steps: 10, step_ms: 500.0, sim: 1e-5, tran_note: None };
+        assert_eq!((live.ms_per_op(), live.ms_per_step()), (10.0, 50.0));
+        assert!((live.rate() - 2e-5).abs() < 1e-12, "rate {}", live.rate());
+        assert!(over_live_budget(50.0, 16.7), "50 ms/step is over a 16.7 ms budget");
+        assert!(!over_live_budget(1.0, 16.7), "1 ms/step is inside a 16.7 ms budget");
+        assert!(!over_live_budget(50.0, 0.0), "a budget of 0 is report only");
+        assert!(!over_live_budget(f64::NAN, 16.7) && !over_live_budget(f64::INFINITY, 16.7));
+        // the too-slow reason carries the numbers and the words "too slow live"
+        let c = Checked::default();
+        let why = over_reason(&c, None, &live, true);
+        assert!(why.starts_with("too slow live: 50.000 ms per transient step"), "{why}");
+        assert!(why.contains("16.7 ms live budget"), "{why}");
+        // the pair sweep's own reasons
+        let c = Checked { dc: 0.05, ac: 0.03, worst: "pins 1-2 at 0.000 V".into(), ..Default::default() };
+        let why = over_reason(&c, None, &live, false);
+        assert!(why.contains("pair sweep DC deviation 5.00 % (1 % limit, worst pins 1-2 at 0.000 V)"), "{why}");
+        assert!(why.contains("pair sweep AC deviation 3.00 % (2 % limit)"), "{why}");
+        assert!(!why.contains("too slow live") && !why.contains("powered check"), "{why}");
+        // a network inside the bench but over the live budget is still over its limit (the debug engine is not judged)
+        let c = Checked::default();
+        let (e, m, slow) = bench_verdict(&c, None, &live);
+        assert_eq!((e, m), (0.0, 0.0));
+        assert_eq!(slow, !cfg!(debug_assertions), "the live budget is judged in the release engine only");
+        // a powered over-limit record: the worst figure and the 2 % limit are in the reason
+        let p = Powered { vs: 5.0, supply: "VCC".into(), ground: "GND".into(), pins: 5, v: 0.091, i: 0.01, ac: 0.02, worst: "pin OUT at 3.910 V vendor / 4.280 V network".into() };
+        let why = over_reason(&c, Some(&p), &live, false);
+        assert!(why.contains("powered check deviation 9.10 % (2 % limit): pin OUT at 3.910 V vendor / 4.280 V network"), "{why}");
+        // the verdict normalises each bench against its own limit: 1 % DC, 2 % everything else
+        let c = Checked { dc: 0.008, ac: 0.01, ..Default::default() };
+        let (e, m, _) = bench_verdict(&c, Some(&p), &LiveCost::default());
+        assert!((e - 0.091 / 0.02).abs() < 1e-9 && (m - 0.091).abs() < 1e-9, "err {e} max {m}");
     }
 }

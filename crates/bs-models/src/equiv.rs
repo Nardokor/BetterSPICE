@@ -901,6 +901,11 @@ impl EquivOut {
         if self.limit > 0.0 {
             v["limit"] = json!(self.limit);
         }
+        // a family verdict that can include a figure the record does not keep (e.g. the live step budget): the
+        // stored record must carry it, so a reader of the catalog judges the record as the family did
+        if self.over_limit {
+            v["over_limit"] = json!(true);
+        }
         if self.built_from_datasheet {
             v["built_from_datasheet"] = json!(true);
         }

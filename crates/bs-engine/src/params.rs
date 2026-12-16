@@ -57,7 +57,7 @@ pub fn pin_names(kind: &str, variant: Option<&str>) -> Option<&'static [&'static
         "dlatch" => &["d", "en", "q", "qn"],
         "srlatch" => &["s", "r", "q", "qn"],
         "pwmgen" => &["ctrl", "out", "gnd"],
-        "ctrl" | "fsm" | "adc" | "dac" | "subckt" | "probe" | "label" | "xfmr_wdg" => &[],
+        "ctrl" | "fsm" | "adc" | "dac" | "subckt" | "probe" | "label" | "xfmr_wdg" | "ind_matrix" => &[],
         "sh" => &["in", "ctrl", "out", "gnd"],
         "vco" => &["ctrl", "out", "gnd"],
         "pfd" => &["ref", "fb", "up", "dn", "gnd"],
@@ -118,7 +118,7 @@ pub fn pin_counts(kind: &str, variant: Option<&str>) -> &'static [usize] {
 
 /// Types whose pin list depends on parameters (inputs/outputs, bits, pinout).
 pub fn dynamic_pins(kind: &str) -> bool {
-    matches!(kind, "ctrl" | "fsm" | "adc" | "dac" | "subckt" | "probe" | "label" | "xfmr_wdg" | "bsrc")
+    matches!(kind, "ctrl" | "fsm" | "adc" | "dac" | "subckt" | "probe" | "label" | "xfmr_wdg" | "ind_matrix" | "bsrc")
 }
 
 fn int_p(p: &Part, key: &str, d: f64) -> usize {
@@ -160,6 +160,8 @@ pub fn pin_names_of(p: &Part) -> Option<Vec<String>> {
         },
         // windings and taps define the pins (devices/xfmr_wdg.rs)
         "xfmr_wdg" => crate::devices::xfmr_wdg::pin_names(p),
+        // the inductance matrix has one pair of pins per winding (devices/ind_matrix.rs)
+        "ind_matrix" => crate::devices::ind_matrix::pin_names(p),
         // behavioural source: + -, its control pins, its sense pairs (devices/bsrc.rs)
         "bsrc" => crate::devices::bsrc::pin_names(p),
         // measurement markers placed as parts: no physics, any pin count
@@ -439,6 +441,8 @@ fn specs_raw(kind: &str) -> Vec<Spec> {
         "pot" => vec![gt0("r"), range("pos", 0.0, 1.0)],
         "xfmr" => vec![gt0("lp"), gt0("ratio"), range("k", 0.0, 1.0)],
         "xfmr_wdg" => crate::devices::xfmr_wdg::specs(),
+        "ind_matrix" => vec![range("n", 1.0, crate::devices::ind_matrix::MAX_WINDINGS as f64)],
+
         "switch" => vec![gt0("ron"), gt0("roff")],
         "vswitch" => vec![gt0("ron"), gt0("roff"), any("von"), any("voff")],
         "fuse" => vec![gt0("r"), gt0("itrip")],

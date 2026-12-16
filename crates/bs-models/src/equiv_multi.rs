@@ -2119,6 +2119,7 @@ mod detector;
 mod encrypted;
 mod family;
 mod igbt;
+mod magnetics;
 pub mod network;
 mod regulators;
 mod reg;
@@ -2231,6 +2232,7 @@ pub fn families() -> &'static [&'static dyn Family] {
         &builtin::CounterFamily,
         &builtin::RegFamily,
         &builtin::TriFamily,
+        &magnetics::MagneticsFamily,
         &regulators::RegulatorFamily,
         &switch::SwitchFamily,
         &detector::DetectorFamily,
@@ -2255,21 +2257,35 @@ pub struct FamilyTrial {
 /// A fit over its limit is kept in `over` and the next family is tried. `Err` is an ngspice failure that ends the part.
 /// A block fit of a family that yields to the exact network ([`Family::yields_to_network`]) is replaced by the vendor's
 /// own network when that fits too. The network comes second, so a bench of it that stops ngspice costs nothing.
+/// A family that asks for the converted text ([`Family::retries_converted`]) does not end this reading: the families
+/// after it are tried on this text first, and its error is returned only when none of them fits.
 pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
     let mut why: Option<String> = None;
     let mut over: Vec<EquivOut> = vec![];
+    let mut retry: Option<NgFail> = None;
     for f in families() {
         if !f.applies(job, names) {
             continue;
         }
-        match f.fit(job, rig, names, &mut why)? {
+        let fit = match f.fit(job, rig, names, &mut why) {
+            Err(e) if f.retries_converted() && !e.fatal && !rig.dead => {
+                retry = Some(e);
+                continue;
+            }
+            r => r?,
+        };
+        match fit {
             Some(o) if within(&o) => {
-                let exact = if f.yields_to_network() { builtin::NetworkFamily.fit(job, rig, names, &mut None).ok().flatten().filter(within) } else { None };
+                // the exact network already is this fit when the fitting family is the network itself: no second bench
+                let exact = if f.yields_to_network() && f.name() != "network" { builtin::NetworkFamily.fit(job, rig, names, &mut None).ok().flatten().filter(within) } else { None };
                 return Ok(FamilyTrial { chosen: Some(exact.unwrap_or(o)), over, why });
             }
             Some(o) => over.push(o),
             None => {}
         }
+    }
+    if let Some(e) = retry {
+        return Err(e);
     }
     Ok(FamilyTrial { chosen: None, over, why })
 }
@@ -2363,10 +2379,18 @@ pub fn try_model_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) ->
 }
 
 /// Measure one multi-pin subcircuit in `rig` (the rig's nodes are one per pin; they are set here): the first family
-/// within its limit, else the generic N-port with the reasons the families gave.
+/// within its limit, else an over-limit network record kept flagged (never turned into an N-port placeholder), else the
+/// generic N-port with the reasons the families gave.
 pub fn measure(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<EquivOut, NgFail> {
-    let t = try_families(job, rig, names)?;
+    let mut t = try_families(job, rig, names)?;
     if let Some(o) = t.chosen {
+        return Ok(o);
+    }
+    // the translated network is a real candidate that missed its limit (the powered check, the pair sweep or the live
+    // budget): keep the record, flagged over_limit with its reason in `how`, so it is never silently accepted nor hidden
+    if let Some(i) = t.over.iter().position(|o| o.family == "network") {
+        let mut o = t.over.remove(i);
+        o.over_limit = true;
         return Ok(o);
     }
     nport_fallback(job, rig, names, t.why)

@@ -38,10 +38,14 @@ impl Family for NetworkFamily {
     }
 
     fn fit(&self, job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
-        Ok(network::try_network(job, rig, pins, why)?.map(|mut o| {
-            o.limit = network::MAX_DC_ERR;
-            o
-        }))
+        // the network record carries its own normalised limit (1.0 on the bench) and over_limit; an over-limit record
+        // is a real candidate the automatic run keeps and flags
+        network::try_network(job, rig, pins, why)
+    }
+
+    /// The vendor's own network is exact: a block fit is taken instead when this network fits as well.
+    fn yields_to_network(&self) -> bool {
+        true
     }
 }
 

@@ -152,6 +152,39 @@ fn ac_is_the_exact_two_port() {
 }
 
 #[test]
+fn a_line_inside_a_multi_record_is_the_same_exact_two_port_in_ac() {
+    // A transmission line stored as the `multi` equivalent of a two-pin box: the package's AC must equal the same
+    // line placed flat. The line's own small-signal stamp (`ac_load`) has to reach it through the wrapper; without
+    // that the port equations fall back to the transient ones (v = Z0 i) and the line reads as a matched Z0.
+    let flat = net(&[
+        ("V1", "vdc", &["S", "0"], r#"{"v":0,"ac_mag":1}"#),
+        ("RS", "res", &["S", "A"], r#"{"r":1}"#),
+        ("T1", "tline", &["A", "0", "B", "0"], r#"{"z0":75,"td":10e-9,"len":2,"rref":0}"#),
+        ("RL", "res", &["B", "0"], r#"{"r":1e-3}"#),
+    ]);
+    let xp = r#"{"pinout":"A:l B:l","model":"EQUIV","equiv":{"type":"multi","p":{},"units":[{"type":"tline","p":{"z0":75,"td":10e-9,"len":2,"rref":0},"pins":[0,2,1,2]}]}}"#;
+    let packed = net(&[
+        ("V1", "vdc", &["S", "0"], r#"{"v":0,"ac_mag":1}"#),
+        ("RS", "res", &["S", "A"], r#"{"r":1}"#),
+        ("X1", "subckt", &["A", "B"], xp),
+        ("RL", "res", &["B", "0"], r#"{"r":1e-3}"#),
+    ]);
+    let a = analysis::ac(&flat, "V1", 1e3, 100e6, 20).unwrap();
+    let b = analysis::ac(&packed, "V1", 1e3, 100e6, 20).unwrap();
+    for name in ["V(A)", "V(B)"] {
+        let (x, y) = (a.get(name).unwrap(), b.get(name).unwrap());
+        for k in 0..x.mag_db.len() {
+            assert!((x.mag_db[k] - y.mag_db[k]).abs() < 1e-6, "{name} at {} Hz: flat {} dB, package {} dB", a.f[k], x.mag_db[k], y.mag_db[k]);
+            let d = (x.phase_deg[k] - y.phase_deg[k]).abs() % 360.0;
+            assert!(d.min(360.0 - d) < 1e-4, "{name} at {} Hz: phase flat {} vs package {}", a.f[k], x.phase_deg[k], y.phase_deg[k]);
+        }
+    }
+    // the shorted stub is not a 75 Ohm resistor: |V(A)| at 1 kHz is about 4.7 mV, not 0.987 V
+    let va = 10f64.powf(a.get("V(A)").unwrap().mag_db[0] / 20.0);
+    assert!(va < 0.02, "|V(A)| at 1 kHz = {va}");
+}
+
+#[test]
 fn lossy_ac_matches_rlgc_theory() {
     // RG58-like geometry: AC insertion loss into a matched load follows exp(-alpha l)
     let c = net_var(

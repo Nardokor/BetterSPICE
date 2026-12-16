@@ -69,6 +69,8 @@ pub fn dc_info(part: &crate::circuit::Part) -> DcInfo {
         }
         // every winding is a DC path of its own (each carries at least 1 uOhm); the core joins none of them
         "xfmr_wdg" => d.groups = crate::devices::xfmr_wdg::dc_groups(part),
+        // each winding carries a nano-ohm at DC: its two pins are one group, the matrix joins no two windings
+        "ind_matrix" => d.groups = (0..n / 2).map(|k| vec![2 * k, 2 * k + 1]).collect(),
         "vswitch" => d.groups = g(&[&[0, 1], &[2, 3]]),
         "vdc" | "vsin" | "vpulse" | "vpwl" | "vfunc" | "vsquare" => {
             d.groups = g(&[&[0, 1]]);

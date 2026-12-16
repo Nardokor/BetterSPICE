@@ -580,6 +580,14 @@ impl Device for Equiv {
     fn load(&mut self, cx: &mut LoadCtx) {
         self.units.iter_mut().for_each(|u| u.0.load(cx))
     }
+    /// A unit's small-signal stamp (`tline`, a regulator's PSRR lag, an IC block): forwarded, so a transmission line
+    /// inside a stored `multi` equivalent is the same exact two-port in AC as it is placed on its own.
+    fn ac_load(&self, w: f64, m: &mut [crate::num::C64]) {
+        self.units.iter().for_each(|u| u.0.ac_load(w, m))
+    }
+    fn ac_load_lag(&self) -> bool {
+        self.units.iter().any(|u| u.0.ac_load_lag())
+    }
     fn converged(&self, x: &[f64]) -> bool {
         self.units.iter().all(|u| u.0.converged(x))
     }

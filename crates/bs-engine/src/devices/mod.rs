@@ -13,6 +13,7 @@ pub mod ext;
 pub mod fsm;
 pub mod msig;
 pub mod ics;
+pub mod ind_matrix;
 pub mod liveguard;
 pub mod logic;
 pub mod mixed;
@@ -45,7 +46,7 @@ pub fn part_is_linear(p: &Part) -> bool {
 pub fn is_linear(kind: &str) -> bool {
     matches!(
         kind,
-        "res" | "cap" | "ind" | "wireseg" | "pot" | "xfmr" | "switch" | "vdc" | "vsin" | "vpulse" | "vpwl" | "vfunc" | "vsquare" | "idc" | "isin" | "ifunc" | "vcvs" | "vccs" | "ccvs" | "cccs" | "gnd" | "battery" | "tline" | "tline_diff"
+        "res" | "cap" | "ind" | "ind_matrix" | "wireseg" | "pot" | "xfmr" | "switch" | "vdc" | "vsin" | "vpulse" | "vpwl" | "vfunc" | "vsquare" | "idc" | "isin" | "ifunc" | "vcvs" | "vccs" | "ccvs" | "cccs" | "gnd" | "battery" | "tline" | "tline_diff"
     )
 }
 
@@ -180,6 +181,7 @@ fn build_plain(p: &Part) -> Result<Box<dyn Device>, Diag> {
         "cap" => Box::new(passive::Cap::new(p)),
         "ind" if passive_x::ind_wants(p) => Box::new(passive_x::IndX::new(p)),
         "ind" => Box::new(passive::Ind::new(p)),
+        "ind_matrix" => Box::new(ind_matrix::IndMatrix::new(p)?),
         "wireseg" => Box::new(wireseg::WireSeg::new(p)?),
         "xfmr" => Box::new(passive::Xfmr::new(p)),
         "xfmr_wdg" => Box::new(xfmr_wdg::XfmrWdg::new(p)?),

@@ -1768,6 +1768,45 @@ mod tests {
         assert_eq!(v["over_limit"]["models"], expected_over);
     }
 
+    /// A network record written through `EquivOut::record()` keeps its `over_limit` flag: `live_cover` judges it over
+    /// its limit (not a fit within its limit), while the same record without the flag is within limit. This is what
+    /// keeps a `too slow live` or over-bench network out of the live fits when the record is read back from the catalog.
+    #[test]
+    fn a_stored_over_limit_record_is_not_a_live_fit() {
+        let o = crate::equiv::EquivOut {
+            id: "n1".into(),
+            mpn: "NET1".into(),
+            kind: "other".into(),
+            status: "fit".into(),
+            family: "network".into(),
+            equiv: Some(json!({ "type": "multi", "nodes": 0, "units": [{ "type": "res", "pins": [1, 2], "p": { "r": 10.0 } }] })),
+            err: 0.001,
+            max: 0.001,
+            band: (0.0, 0.0),
+            limit: 1.0,
+            over_limit: true,
+            how: "Measured on the vendor model. The vendor's own network, 1 element, DC 0.01 %, AC 0.01 %, unpowered check, over the limit, live 0.2 ms/step.".into(),
+            ..Default::default()
+        };
+        let record = o.record();
+        assert_eq!(record["over_limit"], json!(true), "record() must store over_limit: {record}");
+        // what record() stored before the fix: the same record without the flag (err 0.001 <= limit 1.0)
+        let mut unflagged = record.clone();
+        unflagged.as_object_mut().unwrap().remove("over_limit");
+        let over_dir = plant(&[entry("n1", "NET1", false, &["IN", "OUT", "GND"])], &[], &[], &[("n1", record)]);
+        let cov_over = cover(&open(&over_dir), &["other".to_string()]).expect("cover");
+        let m = find(&cov_over, "n1");
+        assert_eq!(m.class, LiveClass::Equivalent);
+        assert!(m.judged && m.over_limit, "a stored over_limit is the verdict: {m:?}");
+        assert!(m.note.contains("over limit"), "{}", m.note);
+        assert_eq!(cov_over.over_limit(), 1);
+        let plain_dir = plant(&[entry("n1", "NET1", false, &["IN", "OUT", "GND"])], &[], &[], &[("n1", unflagged)]);
+        let cov_plain = cover(&open(&plain_dir), &["other".to_string()]).expect("cover");
+        let p = find(&cov_plain, "n1");
+        assert!(p.judged && !p.over_limit, "without the flag the same record is within its limit: {p:?}");
+        assert_eq!(cov_plain.over_limit(), 0);
+    }
+
     /// A live `class` stored on any model-equiv record is read, not only on datasheet-built ones: a nominal
     /// inductor built from the maker's part-number code is `functional` in the coverage report, as it is in the
     /// automatic run; `encrypted_live` and `from_datasheet` stay false (the values did not come from a datasheet).

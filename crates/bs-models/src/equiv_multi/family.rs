@@ -52,6 +52,12 @@ pub trait Family: Send + Sync {
     fn yields_to_network(&self) -> bool {
         false
     }
+
+    /// True for a family whose error on the vendor's original text only asks for the converted text: the families
+    /// after it are still tried on the original text first.
+    fn retries_converted(&self) -> bool {
+        false
+    }
 }
 
 /// A family that builds a live-view record for a Cadence-encrypted model from datasheet values already on this
