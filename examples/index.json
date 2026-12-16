@@ -7015,7 +7015,7 @@
     "family": "audio",
     "slug": "harmonic-percolator-germanium-silicon-fuzz",
     "name": "Harmonic Percolator: germanium PNP and silicon NPN stacked fuzz with an asymmetric clipper",
-    "description": "The Interfax Harmonic Percolator as the Overbrew plugin documents it (stock values). A germanium PNP (2N404A) and a silicon NPN (2N3565) share their emitters, stacked between 9 V and ground, and a 47 µF capacitor makes that node an AC ground: each transistor is then a common-emitter stage with a collector-to-base resistor, cascaded through 1 µF. The germanium stage sits close to saturation. The output is clamped on one side by a germanium diode and on the other by a germanium diode behind 4.7 kΩ, which gives strong even harmonics. HARMONICS sets the drive and BALANCE the output level.",
+    "description": "The Interfax Harmonic Percolator as the Overbrew plugin documents it (stock values). A germanium PNP (2N404A) and a silicon NPN (2N3565) share their emitters, stacked between 9 V and ground, and a 47 µF capacitor makes that node an AC ground: each transistor is then a common-emitter stage with a collector-to-base resistor, cascaded through 1 µF. The germanium stage sits close to saturation. Two germanium diodes limit the output: D3 cuts the negative half hard, D2 has 4.7 kΩ in series and only rounds the positive half, which gives strong even harmonics. HARMONICS sets the drive and BALANCE the output level.",
     "tags": [
       "harmonic percolator",
       "fuzz",

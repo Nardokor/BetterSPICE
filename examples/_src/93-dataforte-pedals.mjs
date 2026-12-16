@@ -130,7 +130,7 @@ export default function (def0) {
     res(L, 'R72', [138, 32], 'r', 4, 10e3, ['E4', 'S1']);
     res(L, 'R73', [144, 32], 'r', 4, 10e3, ['S1', 'S2']);
     cap(L, 'C43', [149, 34], 'd', 4, 2.2e-9, ['S2', 'GND']);
-    cap(L, 'C41', [143, 40], 'r', 14, 15e-9, ['S1', 'S3']);
+    cap(L, 'C41', [143, 43], 'r', 14, 15e-9, ['S1', 'S3']);
     op5(L, 'U4', [156, 33], 'S2', 'S3', 'S3', NJM);
     res(L, 'R74', [162, 33], 'r', 4, 3320, ['S3', 'S4']);
     cap(L, 'C36', [167, 35], 'd', 4, 10e-9, ['S4', 'GND']);
@@ -149,7 +149,7 @@ export default function (def0) {
 
   // ---- Interfax Harmonic Percolator (Overbrew, stock values, germanium clipper)
   def({ slug: 'harmonic-percolator-germanium-silicon-fuzz', category: cat, name: 'Harmonic Percolator: germanium PNP and silicon NPN stacked fuzz with an asymmetric clipper',
-    description: 'The Interfax Harmonic Percolator as the Overbrew plugin documents it (stock values). A germanium PNP (2N404A) and a silicon NPN (2N3565) share their emitters, stacked between 9 V and ground, and a 47 µF capacitor makes that node an AC ground: each transistor is then a common-emitter stage with a collector-to-base resistor, cascaded through 1 µF. The germanium stage sits close to saturation. The output is clamped on one side by a germanium diode and on the other by a germanium diode behind 4.7 kΩ, which gives strong even harmonics. HARMONICS sets the drive and BALANCE the output level.',
+    description: 'The Interfax Harmonic Percolator as the Overbrew plugin documents it (stock values). A germanium PNP (2N404A) and a silicon NPN (2N3565) share their emitters, stacked between 9 V and ground, and a 47 µF capacitor makes that node an AC ground: each transistor is then a common-emitter stage with a collector-to-base resistor, cascaded through 1 µF. The germanium stage sits close to saturation. Two germanium diodes limit the output: D3 cuts the negative half hard, D2 has 4.7 kΩ in series and only rounds the positive half, which gives strong even harmonics. HARMONICS sets the drive and BALANCE the output level.',
     tags: ['harmonic percolator', 'fuzz', 'germanium', 'guitar pedal', 'bjt', 'asymmetric clipper', 'pot', 'faust'],
     sim: sim(0.02, 2e-3, 5e-6, 5) }, L => {
     L.vdc('V9', 3, 4, 9, 'V9');

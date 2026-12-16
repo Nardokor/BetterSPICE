@@ -135,6 +135,7 @@ The source of the example circuits. Each numbered `.mjs` file exports a default 
 | `92-ex4b-i.mjs` | Switching converters. |
 | `92-ex4b-j.mjs` | Two discrete regulator variants, a phase-shift network, a parallel resonant tank, an emitter bypass comparison. |
 | `92-ex4b-k.mjs` | A battery under a load pulse. |
+| `93-dataforte-pedals.mjs` | Three guitar pedals with values from the Dataforte Audio plugins: RAT, Bad Monkey and Harmonic Percolator. |
 | `98-dk-claims.mjs` | Numeric checks of the figures in some example descriptions, each against a hand calculation. Defines no circuits. |
 | `99-fb-claims.mjs` | Numeric checks for corrected circuits, each against a hand calculation. Defines no circuits. |
 | `_an.mjs` | Helpers for the 47 to 59 generators: `sch()` with a text note under the circuit, and shared device sets. |
