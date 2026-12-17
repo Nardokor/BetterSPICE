@@ -131,6 +131,7 @@ The modules of the one `it` test binary of the engine. `crates/bs-engine/tests/i
 | `mission.rs` | Mission-time failure probability (tracker item E4, failure analysis stage 3): the tests-first contract for the |
 | `models_a.rs` | The models-a types (darr, timer556, digipot, inamp, mult, ota, audioamp, pot_dual, xfmr_multi, |
 | `mos_body_bias_fixed_nodes.rs` | RV2-6 (0.8.0): a MOSFET with every terminal held by a source and a strong reverse body bias. |
+| `n4_thermal_relay.rs` | A transient from rest starts thermal, relay and SSR parts at their physical rest state. |
 | `p17_hier.rs` | P17 hierarchical SPICE export: deck shapes and refusals on the `tests/circuits/p17/` fixtures. |
 | `p2_acmag.rs` | P2 (0.7.0): `ac_mag` / `ac_phase` on a source drive the AC analysis only. Noise (input-referred), pole-zero and loop gain |
 | `p2_poly.rs` | P2 (0.7.0): POLY controlled sources (devices/poly.rs) against closed forms. The ngspice comparison is in |

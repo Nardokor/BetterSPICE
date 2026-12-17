@@ -547,7 +547,7 @@ An agent's run on an empty circuit gets the same answer instead of a missing-gro
   would, and a frequency or period you change while it runs becomes that source's step limit at once. A parameter that
   rebuilds the part, such as a capacitor's ESR, keeps the step the timebase and Live quality set. A relay keeps its
   contacts as they were through an edit. The live view uses the Simulation setup's integration method, as
-  Simulate does. Its gmin is always 1 pS: when the setup asks for another, a `W_LIVE_SETUP` note says so.
+  Simulate does. Its gmin is always 1 pS: when the setup asks for another, the live view shows a `W_LIVE_SETUP` note.
 - **Vendor chips in the live view.** A vendor subcircuit runs in Simulate (ngspice). In the live view it runs on its
   fitted stand-in where it has one: the four UC3843 examples (boost, SEPIC, mains flyback, boost PFC) run live on the
   `uc384x` controller with fitted TL431 and opto parts, checked against the vendor models in Simulate (Simulate keeps

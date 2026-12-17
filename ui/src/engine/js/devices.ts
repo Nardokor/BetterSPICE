@@ -3733,7 +3733,7 @@ export function indMatrixModel(sp: Record<string, any>): { err?: string; m?: { n
   for (const r of v) { if (!Array.isArray(r)) return { err: 'l must be a list of rows of numbers' }; rows.push(r); }
   const n = rows.length;
   if (n === 0) return { err: 'l is empty' };
-  if (n > IND_MATRIX_MAX_WINDINGS) return { err: `l has ${n} windings; at most ${IND_MATRIX_MAX_WINDINGS} are supported` };
+  if (n > IND_MATRIX_MAX_WINDINGS) return { err: `l has ${n} windings, the limit is ${IND_MATRIX_MAX_WINDINGS}` };
   for (let i = 0; i < n; i++) if (rows[i].length !== n) return { err: `row ${i + 1} of l has ${rows[i].length} values for ${n} windings` };
   const l: number[] = new Array(n * n).fill(0);
   for (let i = 0; i < n; i++) {

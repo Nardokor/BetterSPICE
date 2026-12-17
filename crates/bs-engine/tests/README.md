@@ -33,6 +33,7 @@ Integration tests of the engine, one file per topic. Most build a small circuit 
 | `diags.rs` | Diagnostics: no ground, floating nets, unconnected pins, voltage source loops, bad parameters and singular matrices name the part and give a fix. |
 | `doctor.rs` | The convergence doctor retries a failed run with a ladder of settings, names the one that worked, and never touches a run that converges. |
 | `edge_cancel_same.rs` | A transient cancelled at 100 different moments ends with the cancel message, and the next run gives exactly the numbers of an uncancelled run. |
+| `eng_lu.rs` | Sparse LU: a stale pivot order is dropped when the factor entries grow, checked against dense LU. |
 | `examples_live.rs` | The shipped example circuits run in the live engine, the same path as the WASM live view. |
 | `export_faust.rs` | The Faust export's `sos` method against the AC analysis on the audio examples and an RC low-pass, every program it writes (either method) compiled with the Faust compiler (`BSPICE_FAUST`, or `faust` on the PATH, a loud skip without it), the golden texts in `data/faust/` at 44.1, 48, 96 and 192 kHz compared byte for byte, and a sample rate of 1e12 or 1e10 Hz refused in under a second with the limit in the error. |
 | `export_faust_dk.rs` | The Faust export's `dk` method: `verify-faust` on the audio examples (the model against the transient analysis), the Faust programs against the Rust model with `faustprobe` (`BSPICE_FAUSTPROBE`, or on the PATH, a loud skip without it), the same with the live controls moved, the Baxandall's two live pots against the AC analysis at 25 pairs of positions, a resistor slider (live) and a capacitor slider (frozen), the `controls` option, a live pot that moves a diode bias, diodes merged into one port, too few Newton iterations, an RC low-pass as its bilinear transform. The Faust tab's drive (`export_faust::drive`): its input is the one `choose_iters` runs and its model's difference from the transient is `verify-faust`'s. The `sos` cascades run in Rust against the sos programs rendered by `faustprobe`. |
@@ -47,6 +48,7 @@ Integration tests of the engine, one file per topic. Most build a small circuit 
 | `ext_ic.rs` | `chip` placeholders, `csa`, the 74HC123 monostable and an LDO regression from an imported board. |
 | `ext_iface.rs` | `lvlshift`, `rs485`, `can`, `rs232` and `isolator`. |
 | `ext_kcl.rs` | Every extension device in the live view: pin currents obey KCL at every frame and readouts are published with their names. |
+| `ext_ldo_ref.rs` | Linear regulators and references: PSRR corner, zero-current dropout, negative enable and reference PSRR. |
 | `ext_leds.rs` | LED assemblies and lamps. |
 | `ext_live_update.rs` | Live parameter edits of extension devices end where a circuit built with that value starts, and neither `set_param` nor `edit` may panic. |
 | `ext_logic.rs` | `gate` and `logic` (74xx and 4000) on the shared input and output blocks. |

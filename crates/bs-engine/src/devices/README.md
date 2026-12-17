@@ -12,6 +12,7 @@ One file per family of device models. `mod.rs` is the factory: `build` turns a p
 | `curve.rs` | Curve-shaped part parameters: `[x, y]` pairs interpolated linearly or in log scale, as the Inspector's curve editor shows. |
 | `fsm.rs` | `fsm`, the state machine block like LTspice `.machine`. |
 | `ics.rs` | Analog IC macromodels: opamp, comparator, voltage reference, `reg` power blocks and the 555 timer. |
+| `ind_matrix.rs` | Coupled inductors given as a full inductance matrix. |
 | `liveguard.rs` | The live-edit guard for extension devices whose `update` applies only some parameters in place. |
 | `logic.rs` | Behavioural logic gates, `dff`, `counter4` and the sequential parts `jkff`, `tff`, `dlatch` and `srlatch`. |
 | `mixed.rs` | The `pwmgen` analog PWM modulator and the construction of `ctrl`. |

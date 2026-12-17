@@ -7,6 +7,7 @@ Small programs built on the `bs-models` library for debugging the model pipeline
 | File | What it does |
 |---|---|
 | `ce_damage_models.rs` | Damages the bytes of vendor library files in rounds (cut, flipped bytes, NULs, dropped lines) and feeds them to the parser and converter to find panics. |
+| `live_start.rs` | Checks that stored multi-pin records start in the live engine with the rescue paths off. |
 | `ngprobe.rs` | Runs a netlist file in ngspice in native or `ltpsa` compat mode and prints the vectors you name. |
 | `p4_uc3843.rs` | Runs Simulate in accurate mode on a `.bsc` file and prints the time, the diagnostics and the end of the final netlist. |
 | `psprun.rs` | Runs one hand-written `.cir` file through an invisible PSpice batch run, stopping when the listing stops growing (Windows only). |

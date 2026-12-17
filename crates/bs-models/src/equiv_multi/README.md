@@ -1,7 +1,7 @@
 # Multi-pin equivalent fitters (`crates/bs-models/src/equiv_multi/`)
 
 Each file fits one family of multi-pin vendor subcircuits to a part of the live engine. `../equiv_multi.rs` holds the
-family registry (`families()`, `try_families()`, `try_model_families()`, `measure()`) and the bench rig (`PinRig`); the
+family registry (`families()`, `try_families()`, `try_model_families()`, `measure()`) and the bench rig (`PinRig`). The
 vendor model is measured in ngspice and the mapping is accepted only when the engine part reproduces it. Run through
 `bspice models equiv --family multi`, or as one stage of the automatic run `bspice models generic`. Test with
 `cargo test -p bs-models`.
@@ -10,7 +10,7 @@ The short `how` a record shows in the live view is built with `HowText` in `../e
 source of the values, the key figures a user knows, the figures assumed where the source gives none, and what is not
 modelled (`HowText::datasheet`, `.figure`, `.assumed`, `.not_modelled`, `.how()`; at most 240 characters, no "md",
 "block", "residual", "facts", "usable typical", brackets or semicolons). The full text (rows, limits, residuals, pin
-maps) stays in the record's `detail` and is not shown to users; `how_problems` checks a user text against the rule.
+maps) stays in the record's `detail` and is not shown to users. `how_problems` checks a user text against the rule.
 
 A family is one file that implements `Family` (`family.rs`): `name`, `applies(job, pins)`, `fit(job, rig, pins, why)` returning `EquivOut` with its error (`err`, `max`) and its limit (`limit`, `over_limit`), and `serves_models` for `.model` cards.
 Add one line to `families()` in `../equiv_multi.rs` to plug it in.
@@ -19,17 +19,19 @@ Add one line to `families()` in `../equiv_multi.rs` to plug it in.
 
 | File | What it does |
 |---|---|
-| `family.rs` | The `Family` trait: applies, measures, fits, returns the record with its error and limit; `within()`; `yields_to_network()` for a family that fits a block (the exact vendor network is taken instead when it fits); `keeps_over_limit()` for the truth table, whose over-limit delay keeps the table as the functional block. |
+| `family.rs` | The `Family` trait: applies, measures, fits, returns the record with its error and limit. `within()`. `yields_to_network()` for a family that fits a block (the exact vendor network is taken instead when it fits). `keeps_over_limit()` for the truth table, whose over-limit delay keeps the table as the functional block. |
 | `builtin.rs` | The families that grew up in `../equiv_multi.rs`: vendor network, power MOSFET, logic gate (a gate with supply pins is recorded as the powered `_p` variant, so its threshold and levels follow the supply pins, with the family supply range in `detail`), wide gate, D flip-flop, sequential, counter, register, tri-state buffer, IGBT and the measured truth table. |
 | `accurate.rs` | Accurate-only `.model` cards (MOS level 3, VDMOS, Gummel-Poon BJT) fitted from measured curves (`serves_models()`, the automatic run's accurate-only stage). |
-| `comb.rs` | Combinational parts that are a pure function of up to 12 input pins, mapped onto the engine's truth-table unit: the measured table (`tt`, and `zt` for released outputs), the measured propagation delay `tpd` (every input stepped up and down; one delay within 20 % of every measured edge or under the absolute floor of 2 ns / 5 % of the family default; differing paths are fitted to the slowest; a table whose delay stays over the 20 % limit is kept as the functional block with `over_limit`, its measured and live delay in `how`) and the fitted edge time `tr`; the output-enable table. Also the single truth-table unit's fit. |
+| `comb.rs` | Combinational parts that are a pure function of up to 12 input pins, mapped onto the engine's truth-table unit: the measured table (`tt`, and `zt` for released outputs), the measured propagation delay `tpd` (every input stepped up and down, one delay within 20 % of every measured edge or under the absolute floor of 2 ns / 5 % of the family default, differing paths are fitted to the slowest, a table whose delay stays over the 20 % limit is kept as the functional block with `over_limit`, its measured and live delay in `how`) and the fitted edge time `tr`. The output-enable table. Also the single truth-table unit's fit. |
 | `detector.rs` | Voltage detectors (supervisors): detection and release thresholds, hysteresis, release delay (the detect delay is not modelled), push-pull or open-drain output and its sink resistance, mapped onto `supervisor` variant `reset`. |
-| `encrypted.rs` | Datasheet-built live stand-ins for Cadence-encrypted models: gate drivers, TVS/ESD and diodes, references, power MOSFETs, tri-state buffer, load switches/eFuses, supervisors, LDOs, and nominal inductors from the Murata part-number code (`datasheet_families()`, never runs the vendor file; facts in `encrypted_facts.json`). |
+| `encrypted.rs` | Datasheet-built live stand-ins for Cadence-encrypted models: gate drivers, TVS/ESD and diodes, references, power MOSFETs, tri-state buffer, load switches/eFuses, supervisors, LDOs, and nominal inductors from the Murata part-number code (`datasheet_families()`, never runs the vendor file, facts in `encrypted_facts.json`). |
 | `igbt.rs` | IGBTs: finds collector, gate and emitter by measurement and fits `vth`, `kp` and `vce_sat` of the engine's `igbt` part. |
 | `magnetics.rs` | Coupled inductors and transmission lines: the vendor's own `R`/`C`/`L`/`K`/`T`/`O` network as the engine's `xfmr_wdg`, `ind_matrix`, `tline`, `ind`, `cap` and `res` parts, checked against the vendor model. |
+| `magnetics/` | `flat.rs`: flattens a magnetics subcircuit element for element. |
 | `network.rs` | Parts of any kind that are a network of engine primitives (dual diodes, bridges, ESD arrays, op-amp / regulator / reference / logic macromodels): flattens the vendor text element for element, runs the vendor model and the network side by side in ngspice (DC on every pin pair within 1 %, zero-bias AC within 2 %, a powered comparison of every pin voltage, the supply current and one AC point at the family's supply when the pin names give a supply and a ground pin, a transient where the model has a time function), times the live engine's operating points and transient steps, and keeps a network that misses its bench or its live step budget (`over_limit`) with the reason in `how`. |
 | `reg.rs` | Counters and shift registers, mapped onto the `cnt<N>` and `sr<N>` gate variants and checked on a random transient. A last-stage-only shift register with no parallel data pins has its length (8, 16, 4 or 2 stages) chosen by the bench. |
 | `regulators.rs` | Linear regulators (fixed, negative, enable, adjustable) and voltage references: measures the vendor model on line, load, dropout, PSRR and enable benches and fits the engine's `ldo` / `reg` (`ref`) / `vref` blocks. |
-| `seq.rs` | Flip-flops, latches and multi-unit packages, mapped onto the sequential gate units. A J or K input that acts inverted without its pin name saying so is found by trying both polarities; unit numbers between a letter and a bar suffix (`Q1B`) and leading `_` active-low names (`_CLR`, `_Q1`) are read. |
+| `retext.rs` | Rebuilds the user text of a stored live record from the record itself. |
+| `seq.rs` | Flip-flops, latches and multi-unit packages, mapped onto the sequential gate units. A J or K input that acts inverted under a plain pin name is found by trying both polarities. Unit numbers between a letter and a bar suffix (`Q1B`) and leading `_` active-low names (`_CLR`, `_Q1`) are read. |
 | `switch.rs` | Load switches, protected switches (e-fuses) and power muxes: on-resistance, enable threshold and hysteresis (or the high-side gate threshold above VIN for a half-bridge power stage), rise time and current limit (`ilim`, or `k_ilim / R_ILIM` on an e-fuse with an ILIM pin), mapped onto `loadsw` / `efuse`; gate-input power stages also report the low-side on-resistance. |
 | `timer.rs` | 555 timers: fits the astable frequency and duty from the vendor model's own RC bench and records the engine's `timer555` unit (a dual 556 as two units in a `multi` record). |

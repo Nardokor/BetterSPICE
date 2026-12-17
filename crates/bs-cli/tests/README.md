@@ -11,6 +11,7 @@ Tests of the `bspice` program and the `bs_cli` library. Tests that compare with 
 | `app_cli.rs` | Every `bspice app` command runs headless and forwards to a fake app, auth failure, a relay without a window, and that each MCP tool has a command and a test. |
 | `cli.rs` | The binary end to end: validate, tran, render, MCP handshake and the control API hub. |
 | `control_trust.rs` | `bspice app` sends the token only to a server that proved it holds it, and the relay takes no window without the token by default. |
+| `report_problem_cli.rs` | `bspice report-problem` against a local report service: nothing is sent without `--send` or a typed yes. |
 | `sallen_key_agent.rs` | The agent tools on the Sallen-Key example: the summary's -3 dB point is `bw3db`'s, `allPass` is never true on missing values, `at` reads an AC sweep, the op-amp's noise names its part, V+ drawn on top. |
 | `sim_summary.rs` | The headless `simulate` summary: AC phase, -3 dB and peak, a signal with no AC, a transient's settled block, the note on a shorter stop, the op's currents, unlabelled nets by their pins. The shape both it and the window's summary keep, in `fixtures/sim-summary-shape.json`. |
 | `design_checks.rs` | `bspice test` (gate V35): a failing design check exits 1 with one JUnit failure naming value and limit, passing checks exit 0, an unsimulatable circuit is an error testcase. |

@@ -217,7 +217,7 @@ test('the matrix parser takes numbers and spiced text and refuses bad matrices w
   assert.equal(indMatrixModel({ l: L2, n: 3 }).err, 'n = 3 but l has 2 rows');
   assert.equal(indMatrixModel({ l: L2, n: 'x' }).err, 'n is not a number');
   const big = Array.from({ length: 257 }, (_, i) => Array.from({ length: 257 }, (_, j) => (i === j ? 1e-3 : 0)));
-  assert.equal(indMatrixModel({ l: big }).err, 'l has 257 windings; at most 256 are supported');
+  assert.equal(indMatrixModel({ l: big }).err, 'l has 257 windings, the limit is 256');
   // an off-diagonal at exactly the geometric mean is parsed; the Cholesky check is what calls it non-physical
   assert.equal(indMatrixModel({ l: [[1e-3, 1e-3], [1e-3, 1e-3]] }).err, undefined);
 });

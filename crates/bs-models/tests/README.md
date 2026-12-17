@@ -20,6 +20,7 @@ Integration tests for `bs-models`. Most of them reduce a construct that broke a 
 | `fuzz.rs` | Mutation fuzz of parse, closure and convert on damaged samples. Nothing may panic or hang. |
 | `fx1_lib_sections.rs` | `.lib "file" SECTION` reads only that section of the file. |
 | `fx4_vendor_crash.rs` | A counter model whose state file path made ngspice crash, and a model whose raw text makes ngspice exit, no longer crash the process. |
+| `generic_run.rs` | `bspice models generic` on a planted catalog of 50 models with three planted faults. |
 | `implicit_lib.rs` | Models in LTspice's standard library folder are found without an `.include`. |
 | `kind_fit.rs` | Parts that only needed a wider bench (electrical pin search, depletion mode) are classified as what they are. |
 | `lib_resolve.rs` | A `.lib` path from the model library is relative to its catalog source root, not to the circuit file. |

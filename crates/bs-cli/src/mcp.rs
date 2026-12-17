@@ -216,7 +216,7 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "report_problem",
-            "Report a problem or suggest a feature to the BetterSPICE developers, as Help > Report a problem and Suggest a feature do. Without `send` it returns `preview`: every field that would be sent, and sends nothing. With `send: true` the user is shown the preview and asked; it is sent only if they accept, and returns the report number. Clients that cannot ask the user cannot send. The circuit, the app log and a contact address go only when given.",
+            "Report a problem or suggest a feature to the BetterSPICE developers, as Help > Report a problem and Suggest a feature do. Without `send` it returns `preview`: every field that would be sent, and sends nothing. With `send: true` the user is shown the preview and asked. It is sent only if they accept, and returns the report number. Clients that cannot ask the user cannot send. The circuit, the app log and a contact address go only when given.",
             json!({
                 "text": {"type": "string", "description": "bug: what happened. suggestion: the wish on the first line, what it would help with after it"},
                 "kind": {"type": "string", "enum": ["bug", "suggestion"], "description": "default bug"},

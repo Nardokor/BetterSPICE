@@ -7,6 +7,7 @@ not in git, so these scripts are how a release reaches it. Order: `sync_chrome.p
 
 | File | What it does |
 |---|---|
+| `mockup_marks.py` | Refuses a website page that still has mockup marks. |
 | `stage_site.py` | On a staging copy: the old version becomes the new one in the top pages, `calculators/` and `llms.txt`. The release date becomes `[[date]]`, every size of a release file becomes `[[size:FILE NAME]]`, and the example count changes where a page states it. Prints what it left. |
 | `fill_site_downloads.py` | Fills `[[size:...]]` and `[[date]]` from the release folder (`D:/BetterSpice Installer/<version>`), checks every linked file against `SHA256SUMS*.txt` (`--verify` hashes them), copies the signed update feed from `site-update/`, writes `site-downloads.json`. Exit 1 while a placeholder or a problem is left. |
 | `test_fill_site_downloads.py` | Unit test: a linked checksum file needs no checksum line, a package missing from the checksums is a problem. |

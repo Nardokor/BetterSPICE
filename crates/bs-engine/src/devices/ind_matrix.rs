@@ -58,7 +58,7 @@ pub fn matrix_of(p: &Part) -> Result<(usize, Vec<f64>), String> {
         return Err("l is empty".into());
     }
     if n > MAX_WINDINGS {
-        return Err(format!("l has {n} windings; at most {MAX_WINDINGS} are supported"));
+        return Err(format!("l has {n} windings, the limit is {MAX_WINDINGS}"));
     }
     let mut m = vec![0.0; n * n];
     for (i, row) in rows.iter().enumerate() {
