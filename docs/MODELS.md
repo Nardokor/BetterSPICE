@@ -476,6 +476,41 @@ kind, and one record per catalog model (`class`, `live`, `family`, `error`, `err
   has no live error and is never judged; a placeholder's stored `err` 0 is a loading-model deviation, not a fit
   error.
 
+## Adopting the generic records (`tools/model-index/adopt_generic.py`)
+
+`bspice models generic` writes its verdict per catalog model to `<out>/records.jsonl` (default
+`<catalog>/model-generic/`): `class`, `family`, `err`, `limit`, `over_limit`, `max`, `equiv` (the bare engine
+equivalent), `params` (a model-params record) and the reason. The live view and `live-cover` read `model-params`
+and `model-equiv`, not that store, so a run makes nothing live until its records are adopted:
+
+    python -I tools/model-index/adopt_generic.py --from OUT                       # dry run: report only
+    python -I tools/model-index/adopt_generic.py --from OUT --apply --report R.json
+
+- `params` (class `exact` / `approx`) goes to `model-params/<kind>.json`; `equiv` (class `equivalent` /
+  `functional`) goes to `model-equiv/<kind>.json` wrapped as
+  `{equiv, err, max, how[, limit, over_limit, built_from_datasheet, class, family]}` (the generic record keeps the
+  engine object bare). A stale N-port `model-equiv` record of an id that now gets a `params` fit is removed.
+  Shards follow `pool::write_shards` (ids sorted, 7.5 MB per file, `<kind>.json` or `<kind>-1..n.json`); headers
+  `count` / `classes` / `generated` and `model-equiv/index.json` are refreshed; `_stats.json` / `_rejected.json`
+  belong to `bspice models equiv` and are not touched.
+- Not adopted: non-part ids; ids that are already live (an `exact` / `approx` model-params record or a non-N-port
+  model-equiv record) - a live record is never replaced, so nothing is lost; records that are not live or are
+  `over_limit`; a record whose class would not be the class `live-cover` reads from its payload; ids in `--exclude FILE`.
+- `--live-cover FILE` (a `bspice models live-cover` report) lets a stored record over its limit be replaced.
+- Limits are carried so `live-cover` repeats the run's verdict: the vendor-network family stores a normalised
+  `err` with `limit: 1.0` (the raw AC figure stays in `max`, judged against live-cover's 0.02 AC limit); a
+  functional gate carries its delay tolerance (0.2, which wins over live-cover's exact-by-default 0.0);
+  supervisor / loadsw / reg carry 1.0 (live-cover has no family rule for them); magnetics stores raw DC / AC
+  figures with no `limit`, so live-cover's 0.01 / 0.02 network limits apply. `band` is not in the generic record
+  (the UI's `partEquiv` does not read it).
+- A full run over the not-live catalog needs `--all --ids <ids>`: without `--all`, `covered_ids` counts every
+  `model-equiv` record, the N-port placeholders included, and skips those parts. Write the run with `--out`
+  outside the shipped catalog (or move `records.json` / `records.jsonl` after adopting): the store is about
+  140 MB for all 25,562 not-live entries (two copies of the records) and the app does not read it. Run
+  `bspice models live-cover` before and after: only the adopted ids may change class. In a 500-part survey, 337 of
+  the 339 generic live records were adoptable (2 non-part ids stay non-part); 337 records added 0.8 MB (about
+  2.5 KB each, the largest 92 KB) and 337 live models, 0 lost.
+
 ## Accurate Simulate
 
 `bs_models::accurate::prepare_accurate(&Circuit, base_dir) -> (netlist, warnings)`. It exports the circuit with `bs_engine::export::to_spice`. Every part with `p.model` + `p.lib` (path, absolute or relative to `base_dir`), or with `p.modelId` (catalog id), or with `p.modelText` (a model the part carries, any device kind: an imported model, an imported netlist's `X`/`B` block, an edited copy) is replaced:
