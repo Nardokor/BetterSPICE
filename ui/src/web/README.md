@@ -21,7 +21,7 @@ Code for the hosted web app, the browser build made with `npm run build:web` in 
 | `userModels.css` | Styles of "My models". |
 | `userModels.ts` | Stores the user's model files in this browser (IndexedDB), nothing uploaded. |
 | `userModelsStart.ts` | Start-up of "My models": reads stored files, checks model folders, adds menu commands. |
-| `vendorModels.ts` | Handles a circuit that names a vendor model the web app does not ship. |
+| `vendorModels.ts` | Handles a circuit that names a model the web catalog does not ship, or an encrypted model with no live generic stand-in (desktop only). |
 | `versionCheck.ts` | Plain functions for the update check: the deployed `version.json`, and `isLoadFailure`, which tells a file that did not load from an error of the code. |
 
 ## Folders

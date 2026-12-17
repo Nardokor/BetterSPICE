@@ -1,6 +1,8 @@
-// The web app ships only models from open sources and no Cadence-encrypted model (library/licenses/sources.json,
-// ui/vite-web.ts). A circuit made on the desktop can name a vendor model that is not here: the part says so, in the
-// same Diagnostics / part badge as every other model notice (panels/library/modelNotices.ts), and offers the Part Wizard.
+// The web app ships the model catalog and our own generic model data (fitted live-view parameters, equivalents and
+// figures) for every source, and never vendor model text (ui/vite-web.ts). A circuit made on the desktop can name a
+// model that is not in the catalog, or a Cadence-encrypted model with no live generic stand-in: the part says so, in the
+// same Diagnostics / part badge as every other model notice (panels/library/modelNotices.ts), and offers the Part
+// Wizard. An id in `ids` runs in the web live view and Simulate on our generic data where we have it.
 import type { BscPart as Part, Diag } from '@/engine/types';
 import { IS_WEB_APP } from './mode';
 
@@ -15,7 +17,8 @@ interface WebModels { ids: Set<string>; encrypted: Set<string>; rules: Map<strin
 const base = () => (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
 let loaded: Promise<WebModels | null> | null = null;
 
-/** catalog/web-models.json (written by the web build): the ids that ship, the ids of encrypted entries, the allowed sources. */
+/** catalog/web-models.json (written by the web build): the ids whose models ship (every catalog row, every source), the
+ *  encrypted ids with no live generic stand-in (desktop only), and the sources whose models ship. */
 export function loadWebModels(): Promise<WebModels | null> {
   return (loaded ??= (async () => {
     try {
@@ -29,14 +32,16 @@ export function loadWebModels(): Promise<WebModels | null> {
 
 const keyOf = (src: string, file: string) => { const top = file.split('/')[0]; return src === 'raw' ? top : src === 'rawfix' ? 'rawfix/' + top : src; };
 
-/** Is the vendor model of this part in the web app? 'none': the part names no vendor model. */
+/** Is this part's model in the web app? 'none': the part names no vendor model. 'ok': its model data ships (the live
+ *  view and Simulate run our generic model where we have one); 'encrypted': an encrypted entry with no live generic
+ *  stand-in, so only the desktop app runs it; 'missing': the web catalog does not know the model. */
 export function vendorState(p: Part, w: WebModels, aliases: Record<string, string>, resolve: (id: string, a: Record<string, string>) => string): 'ok' | 'missing' | 'encrypted' | 'none' {
   const q = (p.p ?? {}) as Record<string, unknown>;
   const id = typeof q.modelId === 'string' ? q.modelId : '';
   if (id) {
     const k = resolve(id, aliases);
-    if (w.ids.has(k)) return 'ok';
-    return w.encrypted.has(id) || w.encrypted.has(k) ? 'encrypted' : 'missing';
+    if (w.encrypted.has(id) || w.encrypted.has(k)) return 'encrypted';
+    return w.ids.has(k) ? 'ok' : 'missing';
   }
   const lib = typeof q.lib === 'string' ? q.lib : '';
   if (!lib) return 'none';
@@ -49,7 +54,8 @@ export function vendorState(p: Part, w: WebModels, aliases: Record<string, strin
   return 'ok';
 }
 
-/** Web app only: one warning per part whose vendor model (named by modelId or lib) the web app does not ship. */
+/** Web app only: one warning per part whose model the web catalog does not ship, or whose vendor model is encrypted with
+ *  no live generic stand-in. */
 export async function webModelNotices(parts: Part[], loadAliases: () => Promise<Record<string, string>>, resolve: (id: string, a: Record<string, string>) => string): Promise<Diag[]> {
   if (!IS_WEB_APP) return [];
   const w = await loadWebModels();

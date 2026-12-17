@@ -1,6 +1,6 @@
 # UI app (`ui/`)
 
-This is the BetterSPICE user interface: a Preact and TypeScript app built with Vite. One source tree gives four builds. The desktop app loads the main build (`dist/`) inside Tauri (`src-tauri/`). The plain browser build runs the same page against the WASM engine. The hosted web app is the main build with a licence-filtered model catalog (`vite-web.ts`, written to `dist-web/`). The viewer (`viewer.html`, `src/viewer/`) is a small read-only page for share links, built to `dist-viewer/` and also as one single HTML file. The engine runs as WebAssembly built from `crates/bs-wasm` (`src/engine/wasm/pkg/`), with a TypeScript fallback engine in `src/engine/js`. The code is described in [src/README.md](src/README.md). The machine and toolchain setup for building is in [GETTING_STARTED.md](../docs/GETTING_STARTED.md), the design in [ARCHITECTURE.md](../docs/ARCHITECTURE.md) and the release builds in [RELEASING.md](../docs/RELEASING.md).
+This is the BetterSPICE user interface: a Preact and TypeScript app built with Vite. One source tree gives four builds. The desktop app loads the main build (`dist/`) inside Tauri (`src-tauri/`). The plain browser build runs the same page against the WASM engine. The hosted web app is the main build with the web catalog (`vite-web.ts`, written to `dist-web/`): our generic model data for every source, never vendor model text. The viewer (`viewer.html`, `src/viewer/`) is a small read-only page for share links, built to `dist-viewer/` and also as one single HTML file. The engine runs as WebAssembly built from `crates/bs-wasm` (`src/engine/wasm/pkg/`), with a TypeScript fallback engine in `src/engine/js`. The code is described in [src/README.md](src/README.md). The machine and toolchain setup for building is in [GETTING_STARTED.md](../docs/GETTING_STARTED.md), the design in [ARCHITECTURE.md](../docs/ARCHITECTURE.md) and the release builds in [RELEASING.md](../docs/RELEASING.md).
 
 Commands, from this folder (`npm install` first):
 
@@ -25,7 +25,7 @@ The `predev`, `prebuild` and `prebuild:*` scripts run `scripts/ensure-wasm.mjs`,
 | `tsconfig.json` | TypeScript settings: ES2022, strict, Preact JSX, the `@/` alias for `src/`, includes `src` only. |
 | `mcp-app.html` | The page of the MCP App view, with the entry script `src/viewer/mcp/main.tsx` (see `src/viewer/mcp/README.md`). |
 | `viewer.html` | The page of the read-only viewer, with the circuit placeholder and the entry script `src/viewer/main.tsx`. |
-| `vite-web.ts` | The Vite plugin of the hosted web build: filters the model catalog to sources the licence ledger allows, drops encrypted models and writes the notices page. |
+| `vite-web.ts` | The Vite plugin of the hosted web build: builds the web catalog (every source's catalog rows and our generic model data, no vendor model text), drops vendor model text from the examples and writes the notices page. |
 | `vite.config.ts` | The Vite configuration with one config per mode (main, viewer, single, web), including plugins that stub desktop-only modules in the viewer and inline the engine and fonts in the single file. |
 
 ## Folders
