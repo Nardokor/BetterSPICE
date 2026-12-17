@@ -13,7 +13,10 @@
 //!   positive definiteness is checked and stated (the engine runs the matrix the vendor wrote even when it is not
 //!   positive definite, as ngspice does when its circuit is solvable);
 //! * `T` -> `tline` (`z0`, `td`), `O`/`LTRA` -> `tline` on the same uniform lossy line (`z0 = sqrt(L/C)`,
-//!   `td = len sqrt(L C)`, `r = R`, `g = G`, `len = LEN`, isolated reference conductors as in SPICE);
+//!   `td = len sqrt(L C)`, `r = R`, `g = G`, `len = LEN`, isolated reference conductors as in SPICE) with
+//!   `ltra_dc = 1`: the DC equations of SPICE's `O` element, a series resistance `R len` from A+ to B+ and the
+//!   return current carried from B- to A- (ngspice's LTRA return conductor is an ideal current source; the line's
+//!   own 2-port DC limit differs on isolated / open reference pins, which is what the pin-pair bench drives);
 //! * a node with no DC path to any pin (only capacitors: a tapped coil's tap capacitor) gets a 1 TOhm reference to
 //!   ground, the resistance ngspice's `rshunt` gives it in the bench below.
 //!
@@ -569,6 +572,13 @@ pub fn build(flat: &FlatNet) -> Result<MagNet, String> {
                 p.insert("g".into(), json!(g));
                 p.insert("len".into(), json!(len));
                 p.insert("rref".into(), json!(0.0));
+                // ngspice's O/LTRA DC: R len between A+ and B+, the return current carried from B- to A- (the
+                // line's own 2-port DC limit is not the same on open / isolated reference pins; the vendor
+                // bench drives every pin pair, open and grounded). `ltra_dc` is the constant-R O DC model; a
+                // line with a shunt G keeps the lossy 2-port DC limit.
+                if *g == 0.0 {
+                    p.insert("ltra_dc".into(), json!(1.0));
+                }
                 net.units.push(Unit { ty: "tline", p, pins: vec![ia, ib, ic, id] });
                 net.n_ltra += 1;
             }
@@ -1377,6 +1387,8 @@ mod tests {
         assert!((u.p["z0"].as_f64().unwrap() - 150.0).abs() < 1e-12);
         assert!((u.p["td"].as_f64().unwrap() - 1e-9).abs() < 1e-20);
         assert_eq!(u.p["rref"].as_f64().unwrap(), 0.0);
+        // a lossless T line keeps the line's own 2-port DC limit (no `ltra_dc`)
+        assert!(u.p.get("ltra_dc").is_none());
         // LTRA: R = 0.1 ohm/m, L = 250 nH/m, C = 100 pF/m, LEN = 500 m -> Z0 = 50, TD = 2.5 us, r = 0.1, g = 0, len = 500
         let d = deck(".subckt Y a b c d\nO1 a b c d LOSSY\n.model LOSSY LTRA(R=0.1 L=250n C=100p G=0 LEN=500)\n.ends\n");
         let n = build(&flatten(&d, "Y").unwrap()).unwrap();
@@ -1386,6 +1398,15 @@ mod tests {
         assert!((u.p["r"].as_f64().unwrap() - 0.1).abs() < 1e-12);
         assert_eq!(u.p["g"].as_f64().unwrap(), 0.0);
         assert!((u.p["len"].as_f64().unwrap() - 500.0).abs() < 1e-12);
+        // the O/LTRA DC model is SPICE's, not the line's 2-port DC limit
+        assert_eq!(u.p["ltra_dc"].as_f64(), Some(1.0), "{:?}", u.p);
+        assert_eq!(n.n_ltra, 1);
+        // a lossy line with a shunt G keeps the lossy 2-port DC limit (`ltra_dc` is the constant-R O DC model only)
+        let d = deck(".subckt Z a b c d\nO1 a b c d LOSSY\n.model LOSSY LTRA(R=0.1 L=250n C=100p G=1m LEN=500)\n.ends\n");
+        let n = build(&flatten(&d, "Z").unwrap()).unwrap();
+        let u = n.units.iter().find(|u| u.ty == "tline").unwrap();
+        assert!(u.p.get("ltra_dc").is_none(), "{:?}", u.p);
+        assert_eq!(u.p["g"].as_f64().unwrap(), 1e-3);
         assert_eq!(n.n_ltra, 1);
     }
 
@@ -1454,6 +1475,58 @@ mod tests {
         let i = ((1.0 - v.0) / BENCH_R, -v.1 / BENCH_R);
         let z = (v.0 * i.0 + v.1 * i.1) / (i.0 * i.0 + i.1 * i.1);
         println!("Zin = {:.6} + j{:.6}", z, (v.1 * i.0 - v.0 * i.1) / (i.0 * i.0 + i.1 * i.1));
+    }
+
+    fn ltra_test_rig(d: &Deck) -> PinRig<'_> {
+        PinRig { deck: d, mode: crate::ng::Mode::Ltpsa, model: "rgtest".into(), nodes: vec![], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![] }
+    }
+
+    fn ltra_test_job() -> EquivJob {
+        EquivJob { id: "rgtest".into(), mpn: "RG-TEST".into(), kind: "other".into(), path: std::path::PathBuf::new(), line: 0, native_only: false, mode: "multi".into() }
+    }
+
+    fn rgtest_deck(r: f64) -> Deck {
+        deck(&format!(".subckt rgtest 1 2 3 4\nO1 1 2 3 4 LOSSY\n.model LOSSY LTRA(R={r} L=377.95n C=164.04p G=0 LEN=0.3048)\n.ends\n"))
+    }
+
+    /// RG-64A's line in the magnetics bench: the DC error that was 4.64e9 % (open / isolated reference pins of the
+    /// line's 2-port DC limit against ngspice's O element) is now inside the limits with `ltra_dc = 1`, and the DC
+    /// bench still catches a series resistance off by 2x or 10x.
+    #[test]
+    fn an_ltra_line_fits_the_dc_bench_with_the_spice_o_dc_model_and_a_wrong_r_is_caught() {
+        bs_ngspice::require_ngspice!();
+        let d = rgtest_deck(0.25382);
+        let names: Vec<String> = ["1", "2", "3", "4"].iter().map(|s| s.to_string()).collect();
+        let mut rig = ltra_test_rig(&d);
+        let mut why = None;
+        let o = try_magnetics(&ltra_test_job(), &mut rig, &names, &mut why).unwrap_or_else(|f| panic!("ngspice: {}", f.message)).unwrap_or_else(|| panic!("no magnetics fit: {why:?}"));
+        assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "magnetics"), "{}", o.detail);
+        assert!(!o.over_limit, "{}", o.detail);
+        assert!(o.err.is_finite() && o.err <= MAX_DC_ERR, "DC error {} over {}: {}", o.err, MAX_DC_ERR, o.detail);
+        assert!(o.max.is_finite() && o.max <= MAX_AC_ERR, "AC error {} over {}: {}", o.max, MAX_AC_ERR, o.detail);
+        let eq = o.equiv.expect("equiv record");
+        let u = eq["units"].as_array().unwrap().iter().find(|u| u["type"] == "tline").expect("tline unit");
+        assert_eq!(u["p"]["ltra_dc"].as_f64(), Some(1.0), "{u}");
+        assert_eq!(u["p"]["rref"].as_f64(), Some(0.0), "{u}");
+        // a wrong series resistance must fail the DC bench (the bench checks the DC path, not only the AC fit): the
+        // 2-wire loops carry 5 V / (1 + R len) and 5 V / (1 + R len + 50), so 2x or R/10 is several percent off
+        for (factor, what) in [(2.0, "2x R"), (0.1, "R / 10")] {
+            let flat = flatten(&d, "rgtest").unwrap();
+            let mut net = build(&flat).unwrap();
+            {
+                let u = net.units.iter_mut().find(|u| u.ty == "tline").unwrap();
+                let r = u.p["r"].as_f64().unwrap();
+                u.p.insert("r".into(), json!(r * factor));
+            }
+            let equiv = equiv_value(&net);
+            let mut rig = ltra_test_rig(&d);
+            let c = match check(&mut rig, &net, &names, &equiv) {
+                Ok(c) => c,
+                Err(CheckFail::Ng(f)) => panic!("ngspice ({what}): {}", f.message),
+                Err(CheckFail::Msg(m)) => panic!("check ({what}): {m}"),
+            };
+            assert!(c.dc > MAX_DC_ERR, "{what} must fail the DC bench: dc = {} (limit {})", c.dc, MAX_DC_ERR);
+        }
     }
 
     #[test]

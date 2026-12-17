@@ -625,6 +625,28 @@ fn div_den(b: f64) -> f64 {
     }
 }
 
+/// The smallest divisor a division's slope is taken at: the value keeps ngspice's PTdivide (1/0 = 1e32), but a slope of
+/// 1e32 on a node row next to the circuit's ohms cancels in double precision and reads as a singular matrix. A divisor
+/// below a nanovolt is zero for the solve; the slopes are taken there (1e9 at most) and the next iterate has the real
+/// divisor. (Vishay's voltage-driven NTC: G_G5 RP RN VALUE {V(RP,RN)/V(AOUT)}, AOUT = 0 at the first iterate.)
+const DIV_SLOPE_FLOOR: f64 = 1e-9;
+
+/// The largest slope at a divisor under the floor, `1 / DIV_SLOPE_FLOOR` (a little under 1e9 in f64): every row a zero
+/// divisor touches stays next to the circuit's ohms (1e32, or -a/1e-18 for a nonzero numerator, do not).
+const DIV_SLOPE_MAX: f64 = 1.0 / DIV_SLOPE_FLOOR;
+
+fn div_slope_den(b: f64) -> f64 {
+    if b.abs() < DIV_SLOPE_FLOOR {
+        if b < 0.0 {
+            -DIV_SLOPE_FLOOR
+        } else {
+            DIV_SLOPE_FLOOR
+        }
+    } else {
+        b
+    }
+}
+
 /// Evaluate `prog` at the variables `x` and time `t`: the value, and its gradient in `grad` (one entry per variable).
 /// `stack` / `gs` are scratch (kept by the caller between calls).
 pub fn eval(prog: &Prog, x: &[f64], t: f64, grad: &mut [f64], stack: &mut Vec<f64>, gs: &mut Vec<f64>) -> f64 {
@@ -834,7 +856,11 @@ fn f2(f: F2, a: f64, b: f64) -> (f64, f64, f64) {
         F2::Div => {
             let d = div_den(b);
             let q = a / d;
-            (q, 1.0 / d, -q / d)
+            let ds = div_slope_den(b);
+            let db = -a / (ds * ds);
+            // a divisor under the floor is zero for the solve: the value is ngspice's PTdivide, the slopes are taken at
+            // the floor and kept within DIV_SLOPE_MAX (a nonzero numerator over a zero divisor gives -a/1e-18 unclamped)
+            (q, 1.0 / ds, if b.abs() < DIV_SLOPE_FLOOR { db.clamp(-DIV_SLOPE_MAX, DIV_SLOPE_MAX) } else { db })
         }
         F2::Pow => power(a, b),
         F2::Min => {
@@ -1147,6 +1173,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A divisor at zero: the value stays ngspice's PTdivide (the `1/0` = 1e32 of the value table), the slopes are taken
+    /// at the 1 nV floor and kept within 1e9, so the Jacobian stays finite. (Vishay's voltage-driven NTC:
+    /// `G_G5 RP RN VALUE {V(RP,RN)/V(AOUT)}` with AOUT = 0 at the first iterate: the value is 0/1e-32 and the slopes 1e9
+    /// and 0 instead of 1e32 on the RP and RN rows.) Away from the floor the slopes are the exact derivatives.
+    #[test]
+    fn a_zero_divisor_keeps_ngspices_value_and_a_bounded_slope() {
+        let p = Prog::compile("v(2)/v(3)", 4, 0).unwrap();
+        let at = |a: f64, b: f64| {
+            let x = [a, b];
+            let mut g = vec![0.0; p.nvars()];
+            let (mut st, mut gs) = (vec![], vec![]);
+            let v = eval(&p, &x, 0.0, &mut g, &mut st, &mut gs);
+            (v, g)
+        };
+        let m = DIV_SLOPE_MAX;
+        assert!(m <= 1e9, "{m}");
+        // the first iterate of the NTC: both 0, so the value is 0/1e-32 and the slopes are 1e9 and 0
+        assert_eq!(at(0.0, 0.0), (0.0, vec![m, 0.0]));
+        // a nonzero numerator over a zero divisor: the value is ngspice's PTdivide and the slopes stay within 1e9
+        assert_eq!(at(1.0, 0.0), (1.0 / 1e-32, vec![m, -m]));
+        assert_eq!(at(-2.0, 0.0), (-2.0 / 1e-32, vec![m, m]));
+        // a divisor just under the floor on the negative side takes the negative floor
+        let (v, g) = at(0.5, -1e-10);
+        assert!((v + 5e9).abs() <= 1e-6 * 5e9, "{v}");
+        assert_eq!(g, vec![-m, -m]);
+        // a divisor under the floor with a nonzero numerator does not get the 1e18 slope: the largest entry stays m
+        let (v, g) = at(1.0, 1e-12);
+        assert!((v - 1e12).abs() <= 1e-6 * 1e12, "{v}");
+        assert_eq!(g, vec![m, -m]);
+        // away from the floor: a/b with the exact derivatives 1/b and -a/b^2
+        assert_eq!(at(1.0, 2.0), (0.5, vec![0.5, -0.25]));
+        assert_eq!(at(3.0, -0.5), (-6.0, vec![-2.0, -12.0]));
     }
 
     #[test]

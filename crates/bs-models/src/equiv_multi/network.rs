@@ -3101,6 +3101,10 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
         0 => format!("; live engine: {} operating points, no transient ({})", live.ops, live.tran_note.as_deref().unwrap_or("no step ran")),
         n => format!("; live engine: {} operating points, {n} transient steps", live.ops),
     };
+    // the operating point needed the engine's rshunt-like gmin-shunt: say so, so a floating node is never hidden
+    if live.shunt {
+        detail += "; the live engine needed 1 nS from every node to ground (like ngspice rshunt) for the operating point: a node of the network has no DC path";
+    }
     // over its limit (bench or live budget): a real candidate that misses its limit; the reason and the numbers stay in
     // the record so it is never silently accepted as a live equivalent
     let why_over = over_reason(&c, powered.as_ref(), &live, over_slow);
@@ -3217,6 +3221,9 @@ pub struct LiveCost {
     /// why the transient was not timed (None when it ran): a bench that over-drives a part can stop the stepper; the
     /// operating-point smoke is the live gate, so the transient is a measurement, not a rejection
     pub tran_note: Option<String>,
+    /// the operating-point smoke needed the engine's gmin-shunt (W_GMIN_SHUNT): a node has no DC path (a floating
+    /// internal node of the translated network, or a floating net)
+    pub shunt: bool,
 }
 
 impl LiveCost {
@@ -3304,18 +3311,22 @@ pub fn live_cost(net: &Network, names: &[String]) -> Result<LiveCost, String> {
     let pin = |k: usize| names.get(k).cloned().unwrap_or_else(|| (k + 1).to_string());
     let (prs, _) = pairs(net, 6);
     let prs = bench_pairs(net, prs);
+    let mut shunt = false;
     for &(a, b) in prs.iter().take(6) {
         for v in [2.0, -2.0] {
             let doc = smoke_doc(net, &equiv, a, b, false, v);
             let c = bs_engine::load(&doc.to_string()).map_err(|d| format!("the live engine refuses the record: {}", d.first().map(|d| d.message.clone()).unwrap_or_default()))?;
             let op = bs_engine::analysis::op(&c).map_err(|d| format!("the live engine finds no operating point with {v} V on pins {}-{}: {}", pin(a), pin(b), d.first().map(|d| d.message.chars().take(120).collect::<String>()).unwrap_or_default()))?;
             ops += 1;
+            if op.diags.iter().any(|d| d.code == "W_GMIN_SHUNT") {
+                shunt = true;
+            }
             if op.node_v.iter().any(|x| !x.is_finite()) {
                 return Err(format!("the live engine's operating point with {v} V on pins {}-{} is not finite", pin(a), pin(b)));
             }
         }
     }
-    let mut out = LiveCost { ops, ms: t0.elapsed().as_secs_f64() * 1000.0, ..Default::default() };
+    let mut out = LiveCost { ops, ms: t0.elapsed().as_secs_f64() * 1000.0, shunt, ..Default::default() };
     // the transient: the live view's own stepper on the first connected pair, one engine step per budget unit. A
     // transient that does not run is a note in the record, not a rejection: the operating-point smoke above is the live
     // gate, and a model whose live transient stops is still a faithful translation of its vendor model.
@@ -4061,7 +4072,7 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
     /// budget is the one constant [`MAX_LIVE_MS`] (0 = report only) and the debug engine is not judged.
     #[test]
     fn the_live_budget_names_too_slow_live_and_the_reasons_cover_each_bench() {
-        let live = LiveCost { ops: 4, ms: 40.0, steps: 10, step_ms: 500.0, sim: 1e-5, tran_note: None };
+        let live = LiveCost { ops: 4, ms: 40.0, steps: 10, step_ms: 500.0, sim: 1e-5, tran_note: None, shunt: false };
         assert_eq!((live.ms_per_op(), live.ms_per_step()), (10.0, 50.0));
         assert!((live.rate() - 2e-5).abs() < 1e-12, "rate {}", live.rate());
         assert!(over_live_budget(50.0, 16.7), "50 ms/step is over a 16.7 ms budget");
@@ -4092,5 +4103,44 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
         let c = Checked { dc: 0.008, ac: 0.01, ..Default::default() };
         let (e, m, _) = bench_verdict(&c, Some(&p), &LiveCost::default());
         assert!((e - 0.091 / 0.02).abs() < 1e-9 && (m - 0.091).abs() < 1e-9, "err {e} max {m}");
+    }
+
+    /// Division by zero in a bsrc: a voltage-driven NTC's `G ... VALUE {V(RP,RN)/V(AOUT)}` (Vishay NTC_BASE, 3 pins)
+    /// is a bsrc whose divisor node is held at 0 V until the 1 A current source drives it through the 1 Ohm resistor, so
+    /// the first Newton iterate is 0/0. The value stays ngspice's PTdivide and the slopes are bounded (1e9), so the live
+    /// engine's operating-point smoke runs every connected pin pair and the transient bench runs; the old 1e32 slope
+    /// read as `singular at net ...` on the first pair with both bsrc nodes free.
+    #[test]
+    fn a_bsrc_division_by_a_carrier_that_starts_at_zero_runs_in_the_live_engine() {
+        // the NTC's structure: the temperature carrier `x` is 1 A into 1 Ohm (so 0 V before the first solve, then 1 V),
+        // and the conductance between RN and RP is V(RP,RN)/V(x)
+        let d = deck(".subckt VTN RN RP Ti\nR1 RN x 1\nI1 RN x 1\nG1 RN RP VALUE = {V(RP,RN)/V(x)}\n.ends\n");
+        let n = translate(&d, "VTN", "other").unwrap();
+        let b = n.units.iter().find(|u| u.ty == "bsrc").expect("the G VALUE is a bsrc");
+        assert_eq!(b.p["expr"], json!("(v(2,3)/v(4))"), "{:?}", b.p);
+        let names: Vec<String> = ["RN", "RP", "Ti"].iter().map(|x| x.to_string()).collect();
+        let live = live_cost(&n, &names).unwrap();
+        assert!(live.ops >= 2, "{live:?}");
+        assert!(!live.shunt, "no node of this deck floats: {live:?}");
+        engine_smoke(&n, &names).unwrap();
+    }
+
+    /// DC reference for a floating node: a translated network node with no DC path (an internal node held only
+    /// by a capacitor, NVT4858HK's FALLSTART node) is solved by the engine's rshunt-like gmin-shunt, as a top-level
+    /// floating net already was; the live cost records that the shunt was needed. The same deck with the capacitor on
+    /// the pins has no floating node and no shunt.
+    #[test]
+    fn a_floating_internal_node_of_a_translated_network_is_solved_with_the_gmin_shunt() {
+        let d = deck(".subckt FL 1 2\nR1 1 2 1k\nC1 x 0 1p\n.ends\n");
+        let n = translate(&d, "FL", "other").unwrap();
+        assert_eq!(n.nodes, 1, "x is an internal node");
+        let names: Vec<String> = ["1", "2"].iter().map(|x| x.to_string()).collect();
+        let live = live_cost(&n, &names).unwrap();
+        assert!(live.shunt, "the floating internal node needs the gmin-shunt: {live:?}");
+        let ok = deck(".subckt OK 1 2\nR1 1 2 1k\nC1 1 0 1p\n.ends\n");
+        let no = translate(&ok, "OK", "other").unwrap();
+        assert_eq!(no.nodes, 0);
+        let nolive = live_cost(&no, &names).unwrap();
+        assert!(!nolive.shunt, "no node floats: {nolive:?}");
     }
 }

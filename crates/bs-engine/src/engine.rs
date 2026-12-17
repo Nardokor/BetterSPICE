@@ -327,7 +327,7 @@ pub struct Engine {
     pub x_prev: Vec<f64>,
     xg: Vec<f64>,
     xold: Vec<f64>,
-    /// Extra conductance from every net to ground once the DC point needed it (gmin-shunt).
+    /// Extra conductance from every node to ground once the DC point needed it (gmin-shunt).
     node_shunt: f64,
     /// scratch: residual for iterative refinement
     rref: Vec<f64>,
@@ -335,6 +335,9 @@ pub struct Engine {
     solve_noise: f64,
     pub st: States,
     gmin_h: Vec<usize>,
+    /// Diagonal handles of every node unknown (the circuit's nets and the internal nodes of an equivalent package):
+    /// where the gmin-shunt fallback of [`Engine::op`] grounds a floating node (ngspice's rshunt reaches those too).
+    shunt_h: Vec<usize>,
     /// pseudo-transient op: the stepping conductance pulls toward this solution instead of 0
     ptran_ref: Option<Vec<f64>>,
     /// Nets without any DC path to ground: always shunted with gmin.
@@ -489,6 +492,9 @@ impl Engine {
         for k in 1..nnodes {
             gmin_h.push(pat.entry(k, k));
         }
+        // the gmin-shunt fallback of `op()`: every node unknown, the circuit's nets and the internal nodes of a
+        // translated network package alike (a floating internal node is not among the circuit's nets)
+        let shunt_h: Vec<usize> = (1..unk.len()).filter(|&k| !unk[k].is_current).map(|k| pat.entry(k, k)).collect();
         let weak_h: Vec<usize> = weak_nets(c).into_iter().map(|k| pat.entry(k, k)).collect();
         // every unknown needs a diagonal entry for the pattern (pivoting may still pick off-diagonals)
         let n = unk.len() - 1;
@@ -534,6 +540,7 @@ impl Engine {
             node_shunt: 0.0,
             st,
             gmin_h,
+            shunt_h,
             ptran_ref: None,
             weak_h,
             opts: Opts::default(),
@@ -751,7 +758,7 @@ impl Engine {
                 self.vals[hh] += self.opts.gmin;
             }
             if self.node_shunt > 0.0 {
-                for &hh in &self.gmin_h {
+                for &hh in &self.shunt_h {
                     self.vals[hh] += self.node_shunt;
                 }
             }
@@ -1128,8 +1135,8 @@ impl Engine {
     pub fn op(&mut self) -> Result<&'static str, Diag> {
         match self.op_from(false) {
             Err(d) if d.code == codes::E_SINGULAR && self.node_shunt == 0.0 => {
-                // a net held only by open / no-model pins and capacitors: retry with gmin from
-                // every net to ground (ngspice rshunt) and say so
+                // a node held only by open / no-model pins and capacitors: retry with gmin from
+                // every node to ground (ngspice rshunt) and say so
                 // 1 nS (1 GOhm, ngspice rshunt range): 1 pS sits below the LU pivot threshold next
                 // to a closed 1 mOhm link and the island stays singular
                 self.node_shunt = self.opts.gmin.max(1e-9);
@@ -1138,7 +1145,7 @@ impl Engine {
                     self.diags.push(
                         Diag::warning(
                             "W_GMIN_SHUNT",
-                            format!("{} Solved with {} from every net to ground (like ngspice rshunt).", d.message, eng(self.node_shunt, "S")),
+                            format!("{} Solved with {} from every node to ground.", d.message, eng(self.node_shunt, "S")),
                             d.fix.clone(),
                         )
                         .with_parts(d.parts.clone())

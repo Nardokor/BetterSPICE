@@ -30,7 +30,14 @@
 //! reference conductors A- and B- are tied by `rref` (default 1 mΩ; 0 =
 //! isolated ports as in SPICE).
 //!
-//! DC: v1 = v2 (+ loop resistance), i1 = -i2 per section.
+//! DC: v1 = v2 (+ loop resistance), i1 = -i2 per section. `ltra_dc = 1` selects the DC equations of SPICE's
+//! `O`/`LTRA` element instead (what the magnetics family maps `O` cards to): a series resistance `r len` from A+
+//! to B+ only, and a current-controlled current source carrying that current into B- and out of A- (ngspice's
+//! LTRA treats the reference conductor as an ideal current source, so its two pins alone have no voltage
+//! relation). A 2-wire loop (A+ driven, A- grounded, B+ loaded to B-) behaves as the 2-port DC model in both; the
+//! two models differ only on isolated / open reference pins. The ladder's internal nodes and branch currents are
+//! held at their DC steady state for the O model's current, so a transient after a DC operating point starts
+//! settled. `ltra_dc = 1` is accepted on the ideal variant with `r` set, `g = 0`, `rref = 0` (a constant-R line).
 //!
 //! AC: the exact frequency-domain two-port of the uniform line,
 //! `(v1 - P v2) / Zc = i1 + P i2` with P = exp(-gamma l),
@@ -113,6 +120,7 @@ pub fn specs(kind: &str) -> Option<Vec<Spec>> {
         gt0("rho"),
         range("nseg", 0.0, 64.0),
         ge0("rref"),
+        range("ltra_dc", 0.0, 1.0),
     ])
 }
 
@@ -129,6 +137,19 @@ fn line_of(p: &Part) -> Result<Line, Diag> {
         } else {
             Err("the geometry gives no finite impedance and delay (a dimension near 1e308 or 1e-308)".to_string())
         }
+    });
+    let r = r.and_then(|l| {
+        // the SPICE O/LTRA DC model is a constant series resistance between A+ and B+ and an ideal return current
+        // source: no shunt, skin or dielectric cells, and no rref tie (the reference pins are the current source's)
+        let ltra_dc = p.num("ltra_dc", 0.0) >= 0.5;
+        if ltra_dc {
+            let electrical = p.kind == "tline" && p.variant.as_deref().is_none_or(|v| v == "ideal");
+            let constant_r = l.m.rdc == 0.0 && l.m.ks == 0.0 && l.m.tan == 0.0 && l.m.g0 == 0.0;
+            if !(electrical && constant_r && p.num("rref", 1e-3) == 0.0) {
+                return Err("ltra_dc = 1 needs the ideal variant, g = 0 and rref = 0".to_string());
+            }
+        }
+        Ok(l)
     });
     r.map_err(|e| {
         param_err(
@@ -147,16 +168,24 @@ pub fn check_part(p: &Part, out: &mut Vec<Diag>) {
 }
 
 pub fn dc_info(p: &Part) -> DcInfo {
-    let tie = p.num("rref", 1e-3) > 0.0;
+    let ltra_dc = p.num("ltra_dc", 0.0) >= 0.5;
+    let tie = p.num("rref", 1e-3) > 0.0 && !ltra_dc;
     let mut groups = if p.kind == "tline" { vec![vec![0, 2]] } else { vec![vec![0, 2], vec![1, 3]] };
     if tie {
         groups.push(if p.kind == "tline" { vec![1, 3] } else { vec![4, 5] });
     }
-    // a lossless line between grounded references is a DC short of A+ to B+
+    // a lossless line between grounded references is a DC short of A+ to B+; with ltra_dc = 1 the line is a series
+    // resistance from A+ to B+ at DC whatever the reference nets are (a short when r = 0), and the reference pins
+    // carry the return current as an ideal current source (no DC path of their own)
     let mut vbranches = vec![];
-    if p.kind == "tline" && p.nets.len() == 4 && p.nets[1] == p.nets[3] {
+    if p.kind == "tline" && p.nets.len() == 4 {
         if let Ok(l) = resolve(false, p.variant.as_deref(), &p.p) {
-            if l.m.rdc == 0.0 && l.m.r0 == 0.0 {
+            let r = l.m.rdc + l.m.r0;
+            if ltra_dc {
+                if r == 0.0 {
+                    vbranches.push((0, 2));
+                }
+            } else if p.nets[1] == p.nets[3] && r == 0.0 {
                 vbranches.push((0, 2));
             }
         }
@@ -339,6 +368,13 @@ pub struct TLine {
     ac_h: [usize; 16],
     ac_diag: Vec<usize>,
     tie_h: [usize; 4],
+    /// `ltra_dc`: the DC equations follow SPICE's O/LTRA element, not the line's own 2-port DC limit.
+    ltra_dc: bool,
+    /// The LTRA DC stamps and the branch unknown that carries its line current.
+    dc_st: Vec<St>,
+    dc_bi: usize,
+    /// The last load was the LTRA DC model (its pin currents come from `dc_bi`, not from the ladder).
+    dc_active: bool,
 }
 
 impl TLine {
@@ -365,6 +401,10 @@ impl TLine {
             ac_h: [0; 16],
             ac_diag: vec![],
             tie_h: [0; 4],
+            ltra_dc: p.num("ltra_dc", 0.0) >= 0.5,
+            dc_st: vec![],
+            dc_bi: usize::MAX,
+            dc_active: false,
         };
         t.topology(nseg);
         t
@@ -484,6 +524,66 @@ impl TLine {
         let i2 = x[self.brs[s.b2]];
         [v1 + self.z0 * i1, v2 + self.z0 * i2]
     }
+
+    /// The SPICE `O`/LTRA DC equations (`ltra_dc = 1`): a branch current `i` through the series resistance
+    /// `r len` from A+ to B+ (a short when it is 0), the same current entering B- and leaving A- (ngspice's LTRA
+    /// carries the return current with an ideal current source), and the ladder's internal nodes and branch
+    /// currents at its DC steady state for that current (the voltage drops of a wire of resistance `r len`), so a
+    /// transient after the operating point starts settled.
+    fn dc_model(&mut self, s: &mut Setup) {
+        let (ap, am, bp, bm) = (self.pins[0], self.pins[1], self.pins[2], self.pins[3]);
+        let n = self.secs.len();
+        let rtot = self.ln.m.r0 * self.ln.len;
+        let bi = self.brs[0];
+        let mut st: Vec<St> = vec![];
+        let mut push = |r: usize, c: usize, v: f64| st.push(St { h: s.entry(r, c), s: v, d: 0.0 });
+        // branch row: v(A+) - v(B+) - R i = 0
+        push(bi, ap, 1.0);
+        push(bi, bp, -1.0);
+        push(bi, bi, -rtot);
+        // KCL: i into A+ and B-, out of B+ and A-
+        push(ap, bi, 1.0);
+        push(bp, bi, -1.0);
+        push(bm, bi, 1.0);
+        push(am, bi, -1.0);
+        // section branch currents: i1 = i, i2 = -i (the first i1 is `bi` itself)
+        for k in 0..n {
+            let (b1, b2) = (self.brs[2 * k], self.brs[2 * k + 1]);
+            if k > 0 {
+                push(b1, b1, 1.0);
+                push(b1, bi, -1.0);
+            }
+            push(b2, b2, 1.0);
+            push(b2, bi, 1.0);
+        }
+        if rtot == 0.0 {
+            // no series element: the ladder has no internal node at n = 1 (with nseg > 1 its nodes are all at v(A+))
+            for k in 4..self.nodes.len() {
+                let p = self.nodes[k];
+                push(p, p, 1.0);
+                push(p, ap, -1.0);
+            }
+        } else {
+            for k in 0..n {
+                let p1 = self.nodes[4 + 2 * k];
+                let p2 = self.nodes[4 + 2 * k + 1];
+                // the ladder's DC steady state: section k sits at ((k + 0.5) / n) R from A+; its last port is
+                // referred to B- (r1 = A-, r2 = B-), the others to A-
+                let c = ((k as f64 + 0.5) / n as f64) * rtot;
+                for p in [p1, p2] {
+                    push(p, p, 1.0);
+                    push(p, ap, -1.0);
+                    push(p, bi, c);
+                }
+                if k + 1 == n {
+                    push(p2, bm, -1.0);
+                    push(p2, am, 1.0);
+                }
+            }
+        }
+        self.dc_st = st;
+        self.dc_bi = bi;
+    }
 }
 
 fn add(list: &mut Vec<St>, s: &mut Setup, r: usize, c: usize, v: f64) {
@@ -594,16 +694,27 @@ impl Device for TLine {
             }
         }
         self.tie_h = [s.entry(am, am), s.entry(bm, bm), s.entry(am, bm), s.entry(bm, am)];
+        if self.ltra_dc {
+            self.dc_model(s);
+        }
     }
 
     fn load(&mut self, cx: &mut LoadCtx) {
         let dc = cx.dc();
+        self.dc_active = dc && self.ltra_dc;
+        // (ltra_dc's DC is stamped by dc_model, which never ties the reference pins)
         // seed the history from the first DC load (Live::edit starts with one)
         if dc && self.secs[0].hist.is_empty() {
             for k in 0..self.secs.len() {
                 let w = self.waves(&self.secs[k], cx.x);
                 self.secs[k].hist.seed(cx.t, w);
             }
+        }
+        if self.dc_active {
+            for e in &self.dc_st {
+                cx.m[e.h] += e.s;
+            }
+            return;
         }
         for e in &self.el_st {
             cx.m[e.h] += e.s + cx.ag0 * e.d;
@@ -627,7 +738,7 @@ impl Device for TLine {
                 El::Res { .. } => {}
             }
         }
-        if self.rref > 0.0 {
+        if self.rref > 0.0 && !self.ltra_dc {
             let g = 1.0 / self.rref;
             cx.m[self.tie_h[0]] += g;
             cx.m[self.tie_h[1]] += g;
@@ -701,6 +812,15 @@ impl Device for TLine {
     fn pin_currents(&self, x: &[f64], st: &States, out: &mut [f64]) {
         for o in out.iter_mut() {
             *o = 0.0;
+        }
+        if self.dc_active {
+            // SPICE O/LTRA DC: i enters A+ and B- and leaves B+ and A- (the reference pins carry the return current)
+            let i = x[self.dc_bi];
+            out[0] = i;
+            out[1] = -i;
+            out[2] = -i;
+            out[3] = i;
+            return;
         }
         let mut add = |local: usize, i: f64| {
             if local < 4 {

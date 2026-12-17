@@ -8,6 +8,14 @@ import { Dev, nv, at, row, stI, type Ctx, type ParamSpec } from '../devices';
 import type { DevCtor } from './index';
 
 const MAX_OPS = 20000, MAX_VARS = 64, BIG = 1e300;
+/** bsrc.rs DIV_SLOPE_FLOOR: the smallest divisor a division's slope is taken at. The value keeps ngspice's PTdivide
+ *  (1 / 0 = 1e32), but a slope of 1e32 on a node row next to the circuit's ohms cancels in double precision and reads
+ *  as a singular matrix (Vishay's voltage-driven NTC: G_G5 RP RN VALUE {V(RP,RN)/V(AOUT)} with AOUT = 0). */
+const DIV_SLOPE_FLOOR = 1e-9;
+/** bsrc.rs DIV_SLOPE_MAX: the largest slope at a divisor under the floor, bounds 1 / DIV_SLOPE_FLOOR (a little under 1e9) */
+const DIV_SLOPE_MAX = 1 / DIV_SLOPE_FLOOR;
+/** bsrc.rs div_slope_den: the divisor the slopes are taken at (b itself away from the floor) */
+const divSlopeDen = (b: number) => (Math.abs(b) < DIV_SLOPE_FLOOR ? (b < 0 ? -DIV_SLOPE_FLOOR : DIV_SLOPE_FLOOR) : b);
 
 type F1 = 'abs' | 'sqrt' | 'exp' | 'expl' | 'ln' | 'log10' | 'sin' | 'cos' | 'tan' | 'asin' | 'acos' | 'atan' | 'sinh' | 'cosh' | 'tanh' | 'asinh' | 'acosh' | 'atanh' | 'floor' | 'ceil' | 'int' | 'nint' | 'sgn' | 'u' | 'uramp' | 'neg' | 'not';
 type F2 = '+' | '-' | '*' | '/' | '^' | 'min' | 'max' | '<' | '>' | '<=' | '>=' | '==' | '!=' | '&&' | '||';
@@ -286,7 +294,12 @@ function f2(f: F2, a: number, b: number): [number, number, number] {
     case '+': return [a + b, 1, 1];
     case '-': return [a - b, 1, -1];
     case '*': return [a * b, b, a];
-    case '/': { const d = b >= 0 ? b + 1e-32 : b - 1e-32, q = a / d; return [q, 1 / d, -q / d]; }
+    case '/': {
+      // bsrc.rs F2::Div: the value is ngspice's PTdivide (b +- 1e-32); the slopes are taken at the 1 nV floor and kept
+      // within DIV_SLOPE_MAX when |b| is under it (a nonzero numerator over a zero divisor gives -a/1e-18 unclamped)
+      const d = b >= 0 ? b + 1e-32 : b - 1e-32, q = a / d, ds = divSlopeDen(b), db = -a / (ds * ds);
+      return [q, 1 / ds, Math.abs(b) < DIV_SLOPE_FLOOR ? Math.min(Math.max(db, -DIV_SLOPE_MAX), DIV_SLOPE_MAX) : db];
+    }
     case '^': return power(a, b);
     case 'min': return a <= b ? [a, 1, 0] : [b, 0, 1];
     case 'max': return a >= b ? [a, 1, 0] : [b, 0, 1];

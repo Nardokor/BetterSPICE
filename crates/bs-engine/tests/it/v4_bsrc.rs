@@ -95,3 +95,25 @@ fn a_network_unit_with_a_voltage_branch_on_the_ground_loads() {
     let op = analysis::op(&c).unwrap();
     assert!((v(&op, "o") - 3.0).abs() < 1e-9, "{}", v(&op, "o"));
 }
+
+/// A division whose divisor is 0 V at the first Newton iterate (`v(a,b)/v(x)` with x held up by a current
+/// source) converges. Numerator and divisor are both 0 at the first iterate (0/0); the value is ngspice's PTdivide and
+/// the slopes are bounded (1e9), so the matrix is not read as singular; x is then 1 A into 1 Ohm = 1 V. (Vishay's
+/// voltage-driven NTC has this shape: a conductance `V(RP,RN)/V(AOUT)` whose carrier AOUT starts at 0 V.)
+#[test]
+fn a_division_by_a_divisor_that_starts_at_zero_converges() {
+    let c = net(&[
+        ("V1", "vdc", &["in", "0"], r#"{"v":2}"#),
+        ("R1", "res", &["in", "a"], r#"{"r":1000}"#),
+        ("I1", "idc", &["x", "0"], r#"{"i":1}"#),
+        ("R2", "res", &["x", "0"], r#"{"r":1}"#),
+        ("B1", "bsrc", &["a", "b", "a", "b", "x"], r#"{"out":"i","expr":"v(2,3)/v(4)"}"#),
+        ("RB", "res", &["b", "0"], r#"{"r":1e6}"#),
+    ]);
+    let op = analysis::op(&c).unwrap_or_else(|d| panic!("{d:#?}"));
+    // x: 1 A into 1 Ohm. At the solution: (Va - Vb)/Vx = Vb/1e6 and (2 - Va)/1000 = Vb/1e6, with Vx = 1 V
+    let vb = 2.0 / 1.001001;
+    assert!((v(&op, "x") - 1.0).abs() < 1e-6, "V(x) = {}", v(&op, "x"));
+    assert!((v(&op, "b") - vb).abs() < 1e-5, "V(b) = {} (want {vb})", v(&op, "b"));
+    assert!((v(&op, "a") - vb * 1.000001).abs() < 1e-5, "V(a) = {} (want {})", v(&op, "a"), vb * 1.000001);
+}

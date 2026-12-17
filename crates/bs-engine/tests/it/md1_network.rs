@@ -118,3 +118,27 @@ fn a_grading_coefficient_above_one_is_ngspices() {
     let s = r.series.iter().find(|s| s.name == "V(a)").unwrap();
     assert!((s.mag_db[0] - -0.00014418063217756468).abs() < 1e-7 && (s.phase_deg[0] - -0.32913228093951835).abs() < 1e-5, "{} dB {} deg", s.mag_db[0], s.phase_deg[0]);
 }
+
+/// An internal node of a network package with no DC path (held only by a capacitor: NVT4858HK's FALLSTART node)
+/// is solved by the operating point's rshunt-like gmin-shunt (W_GMIN_SHUNT), as a top-level floating net already was.
+/// The same package with the capacitor on its pins has no floating node and needs no shunt.
+#[test]
+fn a_floating_internal_node_of_a_package_is_shunted_in_the_operating_point() {
+    let pkg = |floating: bool| {
+        let cap = if floating { r#"{"type":"cap","p":{"c":1e-12},"pins":[0,2]}"# } else { r#"{"type":"cap","p":{"c":1e-12},"pins":[0,1]}"# };
+        format!(
+            r#"{{"pinout":"A:l K:r","model":"T","equiv":{{"type":"multi","p":{{}},"nodes":{},"units":[{{"type":"res","p":{{"r":1000}},"pins":[0,1]}},{cap}]}}}}"#,
+            if floating { 1 } else { 0 }
+        )
+    };
+    let bench = |floating: bool| {
+        let xp = pkg(floating);
+        net(&[("V1", "vdc", &["a", "0"], r#"{"v":5}"#), ("X1", "subckt", &["a", "0"], xp.as_str())])
+    };
+    let op = analysis::op(&bench(true)).unwrap();
+    assert!(op.diags.iter().any(|d| d.code == "W_GMIN_SHUNT" && d.message.contains("from every node to ground")), "{:?}", op.diags);
+    assert!((v(&op, "a") - 5.0).abs() < 1e-9, "the pins still solve: {}", v(&op, "a"));
+    let oc = analysis::op(&bench(false)).unwrap();
+    assert!(!oc.diags.iter().any(|d| d.code == "W_GMIN_SHUNT"), "{:?}", oc.diags);
+    assert!((v(&oc, "a") - 5.0).abs() < 1e-9, "{}", v(&oc, "a"));
+}

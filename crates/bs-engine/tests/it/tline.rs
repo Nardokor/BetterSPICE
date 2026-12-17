@@ -82,6 +82,100 @@ fn dc_operating_point_is_a_wire_plus_loop_resistance() {
     assert!((v(&op, "A") - 0.5).abs() < 1e-9);
 }
 
+/// `ltra_dc = 1` is SPICE's `O`/LTRA DC: `r len` between A+ and B+, the return current carried from B- to A- by a
+/// current source (ngspice's LTRA). The default line keeps its own 2-port DC limit.
+#[test]
+fn ltra_dc_is_spice_o_dc_on_open_reference_pins_and_the_default_line_is_unchanged() {
+    const LTRA_DC: &str = r#"{"z0":48.00011684127858,"td":2.4000058420639289e-9,"r":0.25382,"g":0,"len":0.30480370641307,"rref":0,"ltra_dc":1}"#;
+    const DEFAULT: &str = r#"{"z0":48.00011684127858,"td":2.4000058420639289e-9,"r":0.25382,"g":0,"len":0.30480370641307,"rref":0}"#;
+    let r = 0.25382 * 0.30480370641307;
+    // 1 V through 1 Ohm into A+; A- grounded; B+ grounded; B- through 1 GOhm to ground (the bench's pair 1-3, open):
+    // with the O DC model i = 1 / (1 + r) and V(B-) = -i * 1 GOhm (the return current is a current source, so the
+    // open reference pin lifts); the 2-port DC limit instead sends that current through the 1 GOhm path (~1 nA).
+    let open_c = |p: &'static str| {
+        net(&[
+            ("V1", "vdc", &["S", "0"], r#"{"v":1}"#),
+            ("RS", "res", &["S", "A"], r#"{"r":1}"#),
+            ("T1", "tline", &["A", "0", "0", "Q"], p),
+            ("RL", "res", &["Q", "0"], r#"{"r":1e9}"#),
+        ])
+    };
+    let i = 1.0 / (1.0 + r);
+    let op = analysis::op(&open_c(LTRA_DC)).unwrap();
+    assert!((v(&op, "A") - (1.0 - i)).abs() < 1e-6, "V(A) {}", v(&op, "A"));
+    assert!((v(&op, "Q") + i * 1e9).abs() < 1e-3 * i * 1e9, "V(Q) {} want {}", v(&op, "Q"), -i * 1e9);
+    let op = analysis::op(&open_c(DEFAULT)).unwrap();
+    let i0 = 1.0 - v(&op, "A");
+    assert!(i0 > 0.0 && i0 < 1e-8, "default line current {i0}");
+    assert!(v(&op, "Q").abs() < 2.0, "default V(Q) {}", v(&op, "Q"));
+    // a 2-wire loop (load between B+ and B-) is identical in both models: i = 1 / (1 + r + 50)
+    let want = 1.0 / (1.0 + r + 50.0);
+    for p in [LTRA_DC, DEFAULT] {
+        let c = net(&[
+            ("V1", "vdc", &["S", "0"], r#"{"v":1}"#),
+            ("RS", "res", &["S", "A"], r#"{"r":1}"#),
+            ("T1", "tline", &["A", "0", "B", "0"], p),
+            ("RL", "res", &["B", "0"], r#"{"r":50}"#),
+        ]);
+        let op = analysis::op(&c).unwrap();
+        let i = 1.0 - v(&op, "A");
+        assert!((i - want).abs() < 1e-9, "loop i {i} want {want}");
+        assert!((v(&op, "B") - 50.0 * want).abs() < 1e-7, "V(B) {}", v(&op, "B"));
+    }
+}
+
+/// A transient after the operating point starts from the O DC model's steady state: the ladder's internal nodes
+/// are at the steady voltage drops of a wire of resistance `r len` and its branch currents are +-i, so a two-wire
+/// loop does not step at t = 0. Internal nodes on the wrong side of v(A+) put the first sample about `r len i` off.
+#[test]
+fn ltra_dc_starts_a_transient_at_the_dc_steady_state() {
+    const LTRA_DC: &str = r#"{"z0":48.00011684127858,"td":2.4000058420639289e-9,"r":0.25382,"g":0,"len":0.30480370641307,"rref":0,"ltra_dc":1}"#;
+    let r = 0.25382 * 0.30480370641307;
+    let want_b = 50.0 / (51.0 + r);
+    let c = net(&[
+        ("V1", "vdc", &["S", "0"], r#"{"v":1}"#),
+        ("RS", "res", &["S", "A"], r#"{"r":1}"#),
+        ("T1", "tline", &["A", "0", "B", "0"], LTRA_DC),
+        ("RL", "res", &["B", "0"], r#"{"r":50}"#),
+    ]);
+    let op = analysis::op(&c).unwrap();
+    assert!((v(&op, "B") - want_b).abs() < 1e-9, "op V(B) {} want {want_b}", v(&op, "B"));
+    let w = analysis::tran(&c, 2e-9, 0.05e-9).unwrap();
+    for t in [0.0, 1e-9, 1.9e-9] {
+        let b = wave_at(&w, "V(B)", t);
+        assert!((b - want_b).abs() < 2e-4, "V(B) at {t}: {b} want {want_b}");
+    }
+}
+
+/// `r = 0`: the O DC model is an ideal short from A+ to B+ with the return current from B- to A- (a two-wire loop
+/// gives i = 1 / (1 + 50)); the zero-resistance ladder has no internal node at nseg = 1 and, at nseg = 2, a node
+/// held at v(A+), so the DC matrix stays well posed.
+#[test]
+fn ltra_dc_with_zero_series_resistance_is_a_short_and_leaves_the_ladder_well_posed() {
+    for nseg in ["1", "2"] {
+        let p = format!(r#"{{"z0":50,"td":2e-9,"r":0,"g":0,"len":1,"rref":0,"ltra_dc":1,"nseg":{nseg}}}"#);
+        // two-wire loop: i = 1 / 51, V(B) = 50 / 51
+        let c = net(&[
+            ("V1", "vdc", &["S", "0"], r#"{"v":1}"#),
+            ("RS", "res", &["S", "A"], r#"{"r":1}"#),
+            ("T1", "tline", &["A", "0", "B", "0"], p.as_str()),
+            ("RL", "res", &["B", "0"], r#"{"r":50}"#),
+        ]);
+        let op = analysis::op(&c).unwrap();
+        assert!((v(&op, "B") - 50.0 / 51.0).abs() < 1e-9, "nseg {nseg}: V(B) {}", v(&op, "B"));
+        // B- open through 1 GOhm: the return current of 1 A is a current source, so the open reference pin lifts
+        let c = net(&[
+            ("V1", "vdc", &["S", "0"], r#"{"v":1}"#),
+            ("RS", "res", &["S", "A"], r#"{"r":1}"#),
+            ("T1", "tline", &["A", "0", "0", "Q"], p.as_str()),
+            ("RL", "res", &["Q", "0"], r#"{"r":1e9}"#),
+        ]);
+        let op = analysis::op(&c).unwrap();
+        assert!(v(&op, "A").abs() < 1e-6, "nseg {nseg}: V(A) {}", v(&op, "A"));
+        assert!((v(&op, "Q") + 1e9).abs() < 1e-3 * 1e9, "nseg {nseg}: V(Q) {}", v(&op, "Q"));
+    }
+}
+
 #[test]
 fn lossy_line_settles_to_the_dc_divider() {
     let c = net(&[

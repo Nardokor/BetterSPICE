@@ -1,6 +1,7 @@
 // tline with losses or a geometry: crates/bs-engine/src/devices/ext/tline.rs TLine and tline_geom.rs resolve (the single
 // line) line for line. devices.ts TLine runs the ideal lossless single section; every other tline comes here (routeTline):
-// a variant other than ideal (microstrip, stripline, cpwg, wire, pair, coax, twisted), or r > 0, g > 0, nseg > 1.
+// a variant other than ideal (microstrip, stripline, cpwg, wire, pair, coax, twisted), r > 0, g > 0, nseg > 1, or the SPICE
+// O/LTRA DC model (`ltra_dc = 1`).
 // The line is cut into N lossless Branin sections (N from the attenuation at floss, one section per 0.0125 Np, 1 to 16;
 // nseg overrides, up to 64), the series resistance and the shunt conductance lumped between them (half segments at both
 // ends). A geometry adds two one-pole cells fitted at floss: the conductor Rdc + (Rx || Lx) with Rx = R_skin(floss) / 0.9
@@ -8,6 +9,10 @@
 // td), v2 - z0 i2 = w1(t - td) with w = v + z0 i, the incoming waves from the history of accepted points (a corner of an
 // outgoing wave schedules a breakpoint one delay later, the step is the section delay while waves travel, a step longer
 // than the delay interpolates towards the unknown present wave); at DC v1 = v2 and i1 = -i2. A- and B- tied by rref.
+// `ltra_dc = 1` (tline.rs dc_model, SPICE's O/LTRA DC) replaces the DC equations with a series resistance R len from A+ to
+// B+ and a return current source (B- to A-): v(A+)-v(B+)-R len i = 0, pin currents +i, -i, -i, +i, no rref tie, and the
+// ladder's internal nodes and branch currents held at the DC steady state so a transient after the operating point starts
+// settled. It needs the ideal variant with g = 0 and rref = 0; the transient and AC models are unchanged.
 import type { BscPart } from '../../types';
 import { Dev, nv, at, stG, row, type Ctx, type LteRec, type ParamSpec } from '../devices';
 import { qhist, recState, ag0 } from '../devices';
@@ -300,6 +305,8 @@ class TLineX extends Dev {
   spec: ParamSpec = {};
   perStep = true;
   ok = false; z0 = 50; rref = 1e-3;
+  /** tline.rs ltra_dc: the DC equations follow SPICE's O/LTRA element, not the line's own 2-port DC limit */
+  ltraDc = false;
   ln: Line | null = null;
   nNodes = 4; nBr = 0;
   els: El[] = []; secs: Sec[] = [];
@@ -307,7 +314,7 @@ class TLineX extends Dev {
   lastT = 0;
   setup() {
     const prev = this.secs.length ? this.save() : null;
-    this.ok = false; this.nBranch = 0; this.nInternal = 0; this.open = true; this.loadDiags = [];
+    this.ok = false; this.nBranch = 0; this.nInternal = 0; this.open = true; this.loadDiags = []; this.ltraDc = false;
     const sp = this.part.p ?? {}, v = this.part.variant ?? 'ideal';
     let r = resolve(this.part.variant, sp);
     if (typeof r !== 'string') {
@@ -315,10 +322,19 @@ class TLineX extends Dev {
       const finite = Number.isFinite(m.z0) && m.z0 > 0 && Number.isFinite(m.v) && m.v > 0 && [m.rdc, m.ks, m.r0, m.g0].every(Number.isFinite);
       if (!(finite && Number.isFinite(r.len) && Number.isFinite(td) && td > 0)) r = 'the geometry gives no finite impedance and delay (a dimension near 1e308 or 1e-308)';
     }
+    const ltraDc = (pget(sp, 'ltra_dc') ?? 0) >= 0.5;
+    if (ltraDc && typeof r !== 'string') {
+      // tline.rs line_of: the SPICE O/LTRA DC model is a constant series resistance between A+ and B+ and an ideal
+      // return current source: no shunt, skin or dielectric cells, and no rref tie (the reference pins are the current
+      // source's)
+      const constantR = r.m.rdc === 0 && r.m.ks === 0 && r.m.tan === 0 && r.m.g0 === 0;
+      if (!(v === 'ideal' && constantR && (pget(sp, 'rref') ?? 1e-3) === 0)) r = 'ltra_dc = 1 needs the ideal variant, g = 0 and rref = 0';
+    }
     if (typeof r === 'string') {
       this.loadDiags = [{ code: 'E_PARAM', message: `${this.id} (tline ${v}): ${r}.`, fix: `Fix the ${this.id} parameters.`, severity: 'error' }];
       return;
     }
+    this.ltraDc = ltraDc;
     const ln = this.ln = r, m = ln.m;
     // lumped-loss error ~ (alpha l) / N: one section per 0.0125 Np keeps it near 0.3 % of the step
     const nAuto = lossless(m) ? 1 : Math.min(Math.max(Math.ceil(alpha(m, ln.floss) * ln.len / 0.0125), 1), 16);
@@ -393,11 +409,45 @@ class TLineX extends Dev {
     if (tl && tq > tl[0] && c.t > tl[0]) return Math.min(1, Math.max(0, (tq - tl[0]) / (c.t - tl[0])));
     return null;
   }
+  /** tline.rs dc_model (`ltra_dc = 1`): a branch current `i` through the series resistance `r len` from A+ to B+ (a
+   *  short when it is 0), the same current entering B- and leaving A- (ngspice's LTRA carries the return current with
+   *  an ideal current source), and the ladder's internal nodes and branch currents at its DC steady state for that
+   *  current (the voltage drops of a wire of resistance `r len`), so a transient after the operating point starts
+   *  settled. */
+  stampLtraDc(c: Ctx) {
+    const [ap, am, bp, bm] = [0, 1, 2, 3].map(k => row(this.u(k)));
+    const n = this.secs.length, rtot = this.ln!.m.r0 * this.ln!.len, bi = this.b(0);
+    // branch row: v(A+) - v(B+) - R i = 0
+    at(c, bi, ap, 1); at(c, bi, bp, -1); at(c, bi, bi, -rtot);
+    // KCL: i into A+ and B-, out of B+ and A-
+    at(c, ap, bi, 1); at(c, bp, bi, -1); at(c, bm, bi, 1); at(c, am, bi, -1);
+    // section branch currents: i1 = i, i2 = -i (the first i1 is `bi` itself)
+    for (let k = 0; k < n; k++) {
+      const b1 = this.b(2 * k), b2 = this.b(2 * k + 1);
+      if (k > 0) { at(c, b1, b1, 1); at(c, b1, bi, -1); }
+      at(c, b2, b2, 1); at(c, b2, bi, 1);
+    }
+    if (rtot === 0) {
+      // no series element: the ladder has no internal node at n = 1 (with nseg > 1 its nodes are all at v(A+))
+      for (let k = 4; k < this.nNodes; k++) { const p = row(this.u(k)); at(c, p, p, 1); at(c, p, ap, -1); }
+    } else {
+      for (let k = 0; k < n; k++) {
+        const p1 = row(this.u(4 + 2 * k)), p2 = row(this.u(4 + 2 * k + 1));
+        // the ladder's DC steady state: section k sits at ((k + 0.5) / n) R from A+; its last port is referred to
+        // B- (r1 = A-, r2 = B-), the others to A-
+        const cc = ((k + 0.5) / n) * rtot;
+        for (const p of [p1, p2]) { at(c, p, p, 1); at(c, p, ap, -1); at(c, p, bi, cc); }
+        if (k + 1 === n) { at(c, p2, bm, -1); at(c, p2, am, 1); }
+      }
+    }
+  }
   stampA(c: Ctx) {
     if (!this.ok) return;
     this.xs = c.x;
     // a start without a DC point (at rest): the histories start from the present waves (tline.rs seeds at the first DC load)
     for (const s of this.secs) if (!s.hist.buf.length) { const [w0, w1] = this.waves(c, s); s.hist.seed(c.tp ?? c.t, w0, w1); }
+    // ltra_dc's DC is stamped by stampLtraDc, which never ties the reference pins
+    if (c.dc && this.ltraDc) { this.stampLtraDc(c); return; }
     for (const e of this.els) {
       if (e.k === 'res') stG(c, this.u(e.a), this.u(e.b), e.g);
       else if (e.k === 'ind') e.coil.stampA(c, this.u(e.a), this.u(e.b), this.b(e.br), e.l);
@@ -447,6 +497,12 @@ class TLineX extends Dev {
       if (c.dc || !s.hist.buf.length) s.hist.seed(c.t, w0, w1); else s.hist.push(c.t, w0, w1);
     }
     this.lastT = c.t;
+    if (c.dc && this.ltraDc) {
+      // SPICE O/LTRA DC: i enters A+ and B- and leaves B+ and A- (the reference pins carry the return current)
+      const i = c.x[this.b(0)];
+      this.pinI = [i, -i, -i, i];
+      return;
+    }
     const out = [0, 0, 0, 0], add = (k: number, i: number) => { if (k < 4) out[k] += i; };
     for (const e of this.els) {
       const i = e.k === 'res' ? e.g * (nv(c, this.u(e.a)) - nv(c, this.u(e.b))) : e.k === 'ind' ? c.x[this.b(e.br)] : this.capOf(e).current();
@@ -480,17 +536,20 @@ class TLineX extends Dev {
   }
 }
 
-/** the tline parts this file runs: a geometry variant, losses (r, g) or more than one section */
+/** the tline parts this file runs: a geometry variant, losses (r, g), more than one section, or SPICE's O/LTRA DC model
+ *  (`ltra_dc = 1`: the DC equations of tline.rs's dc_model; no nseg is needed, the route is the same device) */
 export function takes(part: BscPart): boolean {
   const v = part.variant ?? 'ideal', sp = part.p ?? {};
-  return v !== 'ideal' || (pget(sp, 'r') ?? 0) > 0 || (pget(sp, 'g') ?? 0) > 0 || (pget(sp, 'nseg') ?? 0) > 1;
+  return v !== 'ideal' || (pget(sp, 'r') ?? 0) > 0 || (pget(sp, 'g') ?? 0) > 0 || (pget(sp, 'nseg') ?? 0) > 1 || (pget(sp, 'ltra_dc') ?? 0) >= 0.5;
 }
-/** JsEngine's tline: this file's TLineX for what devices.ts TLine leaves open, the ideal lossless line as devices.ts runs it */
+/** JsEngine's tline: this file's TLineX for what devices.ts TLine leaves open (losses, a geometry, nseg > 1 or ltra_dc), the
+ *  ideal lossless line as devices.ts runs it */
 export function routeTline(base: DevCtor): DevCtor {
   return function (part: BscPart, n: number[]) { return takes(part) ? new TLineX(part, n) : new base(part, n); } as unknown as DevCtor;
 }
 
 export const DEVICES: Record<string, DevCtor> = {};
 export const DISCRETE: string[] = [];
-/** the DC groups stay devices.ts's (tline.rs dc_info: A+ to B+, and A- to B- through rref) */
+/** the DC groups stay devices.ts's (tline.rs dc_info: A+ to B+, and A- to B- through rref; an ltra_dc line has rref = 0, so
+ *  only A+ to B+) */
 export function dcGroups(_part: BscPart): number[][] | null { return null; }

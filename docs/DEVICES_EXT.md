@@ -918,7 +918,7 @@ lengths in metres (the inspector accepts `3m` = 3 mm, `35u` = 35 µm, `10mil`).
 
 | type | variants | pins | params (default, tier) | physics |
 |---|---|---|---|---|
-| `tline` (single line) | `ideal` (default), `microstrip`, `stripline`, `cpwg`, `wire`, `pair`, `coax`, `twisted` | A+, A−, B+, B− (A−, B−: the reference conductor) | `len` (1, B; 0.1 for PCB variants), `z0` (50, B, ideal), `vf` (0.66, B, ideal), `td` (0, B, ideal: delay, overrides len / vf), `r` (0, A, ideal: Ω/m), `g` (0, A, ideal: S/m), `w` (3e-3, B), `h` (1.6e-3, B), `t` (35e-6, B), `oz` (none, A: copper weight, overrides t), `s` (0.2e-3, B), `er` (4.5, B), `tand` (0.02, B), `d` (1e-3, B), `awg` (none, A: overrides d), `ins` (0, B), `dout` (2.95e-3, B), `tsh` (0.15e-3, A), `twist` (30, A), `ereff` (none, A), `rho` (1.72e-8, A), `floss` (1e8, A), `nseg` (0, A), `rref` (1e-3, A) | exact Branin delay sections (ngspice `T`); losses as lumped sections with skin and dielectric cells; exact lossy AC two-port |
+| `tline` (single line) | `ideal` (default), `microstrip`, `stripline`, `cpwg`, `wire`, `pair`, `coax`, `twisted` | A+, A−, B+, B− (A−, B−: the reference conductor) | `len` (1, B; 0.1 for PCB variants), `z0` (50, B, ideal), `vf` (0.66, B, ideal), `td` (0, B, ideal: delay, overrides len / vf), `r` (0, A, ideal: Ω/m), `g` (0, A, ideal: S/m), `w` (3e-3, B), `h` (1.6e-3, B), `t` (35e-6, B), `oz` (none, A: copper weight, overrides t), `s` (0.2e-3, B), `er` (4.5, B), `tand` (0.02, B), `d` (1e-3, B), `awg` (none, A: overrides d), `ins` (0, B), `dout` (2.95e-3, B), `tsh` (0.15e-3, A), `twist` (30, A), `ereff` (none, A), `rho` (1.72e-8, A), `floss` (1e8, A), `nseg` (0, A), `rref` (1e-3, A), `ltra_dc` (0, A: 1 = SPICE `O`/LTRA DC on the ideal variant with `r`, `g = 0`, `rref = 0`) | exact Branin delay sections (ngspice `T`); losses as lumped sections with skin and dielectric cells; exact lossy AC two-port |
 | `tline_diff` (coupled pair) | `microstrip` (default, edge coupled), `stripline` (edge coupled), `twisted` (over ground), `wires` (parallel, over ground), `ideal` | A1, A2, B1, B2, refA, refB | `len` (0.1, B), `z0o` (50, B, ideal), `z0e` (70, B, ideal), `vf` (0.5, B, ideal), `vfo` (none, A), `vfe` (none, A), `r` (0, A: Ω/m per conductor), `w` (0.15e-3, B), `s` (0.2e-3, B: edge-to-edge gap; wires: centre spacing), `h` (0.1e-3, B), `t` (35e-6, B), `er` (4.2, B), `tand` (0.02, B), `d` (0.511e-3, B), `ins` (0.2e-3, B), `twist` (30, A), `ereff` (none, A), `rho` (1.72e-8, A), `floss` (1e8, A), `rref` (1e-3, A) | even / odd modes, each an exact delay line with its own Z0 and velocity: Zdiff = 2 Zodd, Zcm = Zeven / 2 |
 
 ### Geometry parameters per variant
@@ -955,6 +955,11 @@ air); set `ereff` when the cable's velocity factor is known (εeff = 1/VF²).
   DC leakage). `tline_diff` lumps the conductors' DC resistance at both ends.
 - **DC**: the line is a wire: v1 = v2 + R_loop i1, i1 = −i2 per section. A− and B− (refA / refB) are tied by
   `rref` (1 mΩ; 0 = isolated ports as in SPICE), so a far-end reference without its own ground still has one.
+  `ltra_dc = 1` selects SPICE's `O`/LTRA DC instead (the magnetics family maps `O` cards so): a series resistance
+  `r len` from A+ to B+ only, and a current-controlled current source carrying that current into B− and out of A−
+  (ngspice's LTRA reference conductor is an ideal current source, so its pins have no voltage relation of their
+  own). A 2-wire loop behaves the same in both; the models differ on isolated / open reference pins. The line's
+  internal nodes start at the O model's DC steady state, so a transient after the operating point starts settled.
 - **AC**: the exact uniform-line two-port (v1 − P v2)/Zc = i1 + P i2 (and swapped), P = exp(−γ len),
   γ = √((R + jωL)(G + jωC)), Zc = √((R + jωL)/(G + jωC)), with R(f) = √(Rdc² + (ks √f)²) plus the skin
   reactance and G(f) = ωC tan δ_eff; per mode for the pair (`Device::ac_load`).

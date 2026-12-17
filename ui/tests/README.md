@@ -126,6 +126,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `iso-two-grounds.test.mjs` | Isolating parts (isolated DC/DC, isolated gate driver) have two grounds, and older files keep their symbol. |
 | `js-bjt-ise-multiplier.test.mjs` | The JS fallback BJT reads ISE and ISC above 1e-4 as multipliers of IS, as the Rust engine and ngspice do. |
 | `js-dc-cycle-kcl.test.mjs` | A JS operating point that keeps switching still satisfies Kirchhoff's current law at the reported state. |
+| `js-vr.test.mjs` | JS fallback against the Rust engine: the O/LTRA line at DC and a division by a value that starts at zero. |
 | `js-fallback-f13.test.mjs` | JS fallback against closed forms: event location, source breakpoints, operating point rounds and the 555 astable. |
 | `js-fallback-f15.test.mjs` | JS fallback step control: truncation-error estimate, accept and reject rule, growth limit and the trapezoidal guard. |
 | `js-fallback-f17.test.mjs` | JS fallback MOSFET level 1 and Newton convergence against the Rust engine's rules. |
