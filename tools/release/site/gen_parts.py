@@ -46,7 +46,16 @@ for i,m in cat.items():
     if m.get('source')=='rawfix' and fx.get('datasheet','').startswith('http') and fx.get('changed'):
         key=base(m['mpn'])
         if key not in cand or cand[key][1]!='check': cand[key]=(150,'fix',m,fx,None)
-sel=sorted(cand.values(),key=lambda c:-c[0])[:CAP]
+# Pages Google already knows stay, while their model still qualifies: the datasheet checks keep moving the order, and
+# 213 pages of the 12 Dec deploy were gone on 13 Dec (Search Console 404s, 21 Dec). The ledger is written by the deploy
+# build (the design mockup), which also redirects every page that still drops out.
+LEDGER=os.environ.get('PARTS_LEDGER') or R+'the design mockup'
+pub=set()
+if os.path.isfile(LEDGER):
+    pub={l.split('\t')[0].strip() for l in open(LEDGER,encoding='utf-8') if l.strip() and not l.startswith('#')}
+def _slug0(s): return re.sub(r'-+','-',re.sub(r'[^a-z0-9]+','-',s.lower())).strip('-')
+sel=sorted(cand.values(),key=lambda c:(-(_slug0(re.sub(r'_L\d+$','',c[2]['mpn'],flags=re.I)) in pub),-c[0]))[:CAP]
+print('kept from earlier deploys',sum(1 for c in sel if _slug0(re.sub(r'_L\d+$','',c[2]['mpn'],flags=re.I)) in pub),'of',len(pub))
 print('candidates',len(cand),'pages',len(sel))
 def slug(s): return re.sub(r'-+','-',re.sub(r'[^a-z0-9]+','-',s.lower())).strip('-')
 used=collections.Counter(); pages=[]
