@@ -149,6 +149,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `js-op-bldc-hall.test.mjs` | The bldc Hall sensors and their supply load the DC point in the JS engine, against the root of the supply equation. |
 | `js-op-source-step.test.mjs` | When gmin stepping fails, the JS operating point steps the sources (then the pseudo-transient continuation), as the WASM engine does: an OTA in its output knee against the root of its equations. |
 | `js-source-freq-range.test.mjs` | The JS engine refuses a source frequency above 1e15 Hz at load, with the WASM engine's wording. |
+| `generic-tag.test.mjs` | The Generic tag: which live model gets one, its error figure and its sentence in the web and the desktop app. |
 | `js-sparse-lu-f18.test.mjs` | The JS fallback's sparse LU gives the same bits as the dense LU over thousands of MNA-like matrices. |
 | `js-uic-start-state.test.mjs` | Stateful parts start at rest at a uic start: the battery protector's overdischarge fault, the charger controller's precharge state and an SCR's dv/dt trigger do not latch from the all-zero point, and the battery's polarisation network starts uncharged. |
 | `key-nets.test.mjs` | Key nets for the empty scope's probe suggestions: output, labelled nets, rails, switching nodes and input. |

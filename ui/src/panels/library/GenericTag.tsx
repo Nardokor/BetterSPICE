@@ -8,7 +8,8 @@ import { genericLabel, genericOfModel, genericOfPart, genericTip, type Generic }
 
 export function GenericTag({ g }: { g: Generic | null }) {
   if (!g) return null;
-  return <span class="dsc dsc-gen" data-generic={g.kind} title={genericTip(g, isDesktop(), !!g.pspice && pspiceAvailable() !== true)}>{genericLabel(g)}</span>;
+  // a space, not a margin: it goes away when the tag wraps to a line of its own
+  return <>{' '}<span class="dsc dsc-gen" data-generic={g.kind} title={genericTip(g, isDesktop(), !!g.pspice && pspiceAvailable() !== true)}>{genericLabel(g)}</span></>;
 }
 export const GenericFor = ({ m }: { m: Model }) => <GenericTag g={genericOfModel(m)} />;
 export const GenericForPart = ({ part }: { part: BscPart }) => <GenericTag g={genericOfPart(part, kindsForType(part.type))} />;
