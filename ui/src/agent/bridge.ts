@@ -683,10 +683,10 @@ const methods: Record<string, (p: Json, author: string) => Json | Promise<Json>>
       t: L.t, mode: L.mode, running, windowMs: average && running ? ms : 0,
       measurable: L.measurable, reason: L.reason,
       // an average that cannot be trusted at this timebase gives no figures, only the residual and the energy held
-      input: L.measurable ? L.input : null, load: L.measurable ? L.load : null, loss: L.measurable ? L.loss : null, stored: L.measurable ? L.stored : null,
+      input: L.measurable ? L.input : null, load: L.measurable ? L.load : null, loss: L.measurable ? L.loss : null, switching: L.measurable ? L.switching : null, stored: L.measurable ? L.stored : null,
       residual: L.residual, residualRel: L.residualRel, balanced: L.balanced,
       efficiency: L.measurable ? L.efficiency : null, gross: L.gross, energy: L.energy, check: L.check, unread: L.unread,
-      parts: L.measurable ? L.rows.slice(0, limit).map(r => ({ id: r.id, type: r.type, role: r.role, p: r.p, heat: r.role === 'loss' ? Math.max(0, r.p) : r.role === 'cap' || r.role === 'ind' ? Math.max(0, r.loss) : 0, loss: r.loss, stored: r.stored, energy: r.energy })) : [],
+      parts: L.measurable ? L.rows.slice(0, limit).map(r => ({ id: r.id, type: r.type, role: r.role, p: r.p, ...(r.sw !== undefined ? { switching: r.sw } : {}), heat: r.role === 'loss' ? Math.max(0, r.p) + (r.sw ?? 0) : r.role === 'cap' || r.role === 'ind' ? Math.max(0, r.loss) : 0, loss: r.loss, stored: r.stored, energy: r.energy })) : [],
       partsTotal: L.rows.length,
       note: L.efficiency === null && !L.rows.some(r => r.role === 'load') ? 'No load is marked, so there is no efficiency. Name the load resistor RL, or set its parameter load to true.' : undefined,
     };

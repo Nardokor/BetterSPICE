@@ -362,3 +362,26 @@ test('meter: pushStill shows one recorded moment, average and instant alike, and
   }
   assert.ok(m.wireRef >= liveRef, 'the band scale is not lost when the playhead moves');
 });
+
+test('ledger: switching loss is a row of its own, outside the balance, and lowers the efficiency', () => {
+  // the ideal circuit: 12 W in, 10 W to the load, 2 W conduction; 3 W of switching loss come on top
+  const rows = [row('V1', 'vdc', 'source', -12), row('RL', 'res', 'load', 10), row('M1', 'nmos', 'loss', 1.5, { sw: 3 }), row('D1', 'diode', 'loss', 0.5)];
+  const L = E.sumLedger(rows, 0, 'average', null);
+  near(L.switching, 3); near(L.loss, 2); near(L.residual, 0, 1e-12); assert.ok(L.balanced);
+  near(L.efficiency, 10 / 15);
+  assert.equal(E.sumLedger([row('V1', 'vdc', 'source', -1)], 0, 'instant', null).switching, null, 'no loss model: no row');
+});
+
+test('meter: p_sw of a frame reaches the ledger, and goes with the loss model', () => {
+  const doc = { bsc: 1, name: 't', wires: [], labels: [], probes: [], parts: [
+    { id: 'V1', type: 'vdc', pins: [[0, 0], [0, 4]], p: { v: 10 } }, { id: 'M1', type: 'nmos', pins: [[0, 0], [2, 2], [0, 4]], p: { loss_model: 1 } }] };
+  const net = new Map([['0,0', 1], ['0,4', 0], ['2,2', 2]]);
+  const frame = (t, extra) => ({ t, nodeV: [0, 10, 5], pinI: [[-0.1, 0.1], [0.1, 0, -0.1]], netOfPoint: net, extra });
+  const m = new E.EnergyMeter();
+  m.push(doc, frame(1e-3, { M1: { p_sw: 0.25, p_cond: 1 } }), 0);
+  near(m.ledger(true).switching, 0.25);
+  near(m.ledger(true).rows.find(r => r.id === 'M1').sw, 0.25);
+  near(m.switching('M1'), 0.25); assert.equal(m.switching('V1'), 0);
+  m.push(doc, frame(2e-3, { M1: {} }), 16);
+  assert.equal(m.ledger(true).switching, null);
+});

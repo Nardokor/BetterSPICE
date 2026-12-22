@@ -7,10 +7,10 @@ import { highTime } from '../scope/trace-stats';
 /** One measurement as saved in the circuit (`measurements` in the .bsc). */
 export interface MeasureDef {
   name: string;
-  /** min max mean rms pp final value at freq duty rise fall overshoot settling ripple delay efficiency, and for an AC
+  /** min max mean rms pp final value at freq duty rise fall overshoot settling ripple delay efficiency loss, and for an AC
    *  result gain phase bw3db ugf phase_margin gain_margin */
   kind: string;
-  /** a series name, or for `efficiency` the output power expression */
+  /** a series name, for `efficiency` the output power expression, for `loss` a part id (empty: every part) */
   signal?: string;
   /** `delay` target, or the input power expression of `efficiency` */
   signal2?: string;
@@ -66,7 +66,9 @@ export function badgeOf(runs: { pass: boolean | null }[][], anyLimit: boolean): 
 }
 export interface AcSig { name: string; magDb: ArrayLike<number>; phaseDeg: ArrayLike<number> }
 export type MData =
-  | { kind: 'time'; x: ArrayLike<number>; series: Sig[]; sweep?: boolean }
+  | { kind: 'time'; x: ArrayLike<number>; series: Sig[]; sweep?: boolean;
+    /** every signal the run kept, where `series` holds the probes only (the loss kind reads the parts' energies) */
+    all?: Sig[]; /** the time axis of `all` when it is a thinned copy */ allX?: ArrayLike<number> }
   | { kind: 'ac'; f: ArrayLike<number>; series: AcSig[] }
   | { kind: 'op'; rows: { name: string; value: number; unit: string }[] };
 
@@ -91,6 +93,7 @@ export const KINDS: KindInfo[] = [
   { kind: 'thd', label: 'THD', data: 'time', fields: ['signal', 'f0', 'harmonics', 'periods', 'settle', 'unit'], help: 'Harmonics 2 to N against the fundamental, over the last whole periods. Empty fundamental: the run frequency.' },
   { kind: 'thdn', label: 'THD+N', data: 'time', fields: ['signal', 'f0', 'periods', 'settle', 'bw', 'high_pass', 'unit'], help: 'Everything above DC but the fundamental, against the fundamental.' },
   { kind: 'efficiency', label: 'Efficiency', data: 'time', fields: ['signal', 'signal2', 'from', 'to'], help: 'Average output power over average input power, in percent. Signal: output power, such as V(OUT)*I(RL). Signal 2: input power.' },
+  { kind: 'loss', label: 'Loss', data: 'time', fields: ['signal', 'from', 'to'], help: 'Average loss of a part with a loss model. Empty: all of them.' },
   { kind: 'gain', label: 'Gain at frequency', data: 'ac', fields: ['signal', 'at'], help: 'Gain in dB at one frequency.' },
   { kind: 'phase', label: 'Phase at frequency', data: 'ac', fields: ['signal', 'at'], help: 'Phase in degrees at one frequency.' },
   { kind: 'bw3db', label: '-3 dB frequency', data: 'ac', fields: ['signal', 'level'], help: 'First frequency where the gain is 3 dB below its first value or the Level reference.' },
@@ -104,6 +107,7 @@ const unitOfKind = (kind: string): string => {
   switch (kind) {
     case 'freq': case 'bw3db': case 'ugf': return 'Hz';
     case 'duty': case 'overshoot': case 'efficiency': return '%';
+    case 'loss': return 'W';
     case 'rise': case 'fall': case 'settling': case 'delay': return 's';
     case 'gain': case 'gain_margin': return 'dB';
     case 'phase': case 'phase_margin': return 'deg';
@@ -164,7 +168,7 @@ export function evalMeasure(m: MeasureDef, d: MData): MeasureResult {
       if (isAcKind) throw new Fail(`${m.kind} needs an AC sweep result.`);
       const sigs: Sig[] = d.kind === 'time' ? d.series : d.rows.map(r => ({ name: r.name, unit: r.unit, values: [r.value] }));
       if (!unit) unit = find(sigs, m.signal)?.unit ?? '';
-      v = d.kind === 'time' ? timeValue(m, d.x, sigs, d.sweep) : opValue(m, sigs);
+      v = d.kind === 'time' && m.kind === 'loss' ? partLoss(m, d.all && d.allX ? d.allX : d.x, d.all ?? sigs, d.sweep) : d.kind === 'time' ? timeValue(m, d.x, sigs, d.sweep) : opValue(m, sigs);
     }
     if (isFinite(v)) value = v; else note = 'The value is not a finite number.';
   } catch (e) {
@@ -314,6 +318,25 @@ export function freqDuty(x: number[], y: number[]): [number, number] {
   let hi = 0;
   for (let k = 1; k < y.length; k++) hi += highTime(x[k - 1], x[k], y[k - 1], y[k], mid, rises[0], rises[rises.length - 1]);
   return [(rises.length - 1) / span, span > 0 ? hi / span : NaN];
+}
+
+/** Average loss of a loss-model part (W), or of all of them for an empty `signal`: what its conduction and switching
+ *  energies gained over the window, by its length (measure.rs part_loss). */
+function partLoss(m: MeasureDef, t: ArrayLike<number>, sigs: Sig[], sweep = false): number {
+  if (sweep) throw new Fail('loss needs a transient result, not a DC sweep.');
+  const id = (m.signal ?? '').trim();
+  let any = false, sum = 0;
+  for (const s of sigs) {
+    const k = /^@(.+)\[(e_cond|e_sw)\]$/.exec(s.name.trim());
+    if (!k || (id && k[1].toLowerCase() !== id.toLowerCase())) continue;
+    const [x, y] = windowEnds(t, s.values, m.from, m.to);
+    if (!x.length) throw new Fail('The window holds no points.');
+    if (!(x[x.length - 1] > x[0])) throw new Fail('The window holds fewer than two points.');
+    any = true;
+    sum += (y[y.length - 1] - y[0]) / (x[x.length - 1] - x[0]);
+  }
+  if (!any) throw new Fail(id ? `${id} has no losses in this result. Turn on its loss model.` : 'No part of this result has losses. Turn on a loss model.');
+  return sum;
 }
 
 function timeValue(m: MeasureDef, t: ArrayLike<number>, sigs: Sig[], sweep = false): number {

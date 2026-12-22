@@ -11,6 +11,7 @@
 //   load      p > 0. Output power. LEDs, lamps, motors, speakers, and a resistor named like a load (RL, RLOAD, ...).
 //   loss      resistors, switches, diodes, transistors, regulators, ICs: whatever they absorb ends as heat.
 //   cap / ind absorbed power splits into the series loss (ESR, DCR, parallel loss) and the rate the stored energy changes.
+//   (a part with its loss model on also adds switching heat, `p_sw`, which its pins do not carry: a row of its own)
 //   magnetic  transformers and chokes: whatever they absorb is counted as stored change (their energy is not modelled).
 //   module    a sheet box: its pins' net power.
 import { bypassOf } from './bypass';
@@ -116,7 +117,9 @@ export function splitPower(info: PartInfo, p: number, vPins: number, iPin: numbe
 }
 
 /* ------------------------------------------------------------------------------------------------- ledger */
-export interface LedgerRow { id: string; type: string; role: Role; p: number; loss: number; stored: number; energy: number | null }
+export interface LedgerRow { id: string; type: string; role: Role; p: number; loss: number; stored: number; energy: number | null;
+  /** switching loss of a loss-model part (W): heat on top of `p`, which the source of the ideal circuit does not deliver */
+  sw?: number }
 export interface Ledger {
   t: number;
   mode: 'instant' | 'average';
@@ -126,6 +129,8 @@ export interface Ledger {
   load: number;
   /** heat in everything else, series ESR / DCR of capacitors and inductors included (W) */
   loss: number;
+  /** switching loss of the loss-model parts (W), not part of `input`; null when no part has one */
+  switching: number | null;
   /** rate the stored energy changes: power into capacitors, inductors and magnetics less their series loss (W) */
   stored: number;
   /** input - load - loss - stored (W): zero when every pin current of the circuit is accounted for */
@@ -133,7 +138,7 @@ export interface Ledger {
   /** |residual| as a fraction of the gross power moving (the sum of |p| over the parts, halved) */
   residualRel: number;
   balanced: boolean;
-  /** load / input, null when there is no load marked or no net input */
+  /** load / (input + switching), null when there is no load marked or no net input */
   efficiency: number | null;
   /** half the sum of |p| over all parts */
   gross: number;
@@ -158,7 +163,7 @@ export const CHECK_TOL = 0.05, HEAT_TOL = 0.02;
 
 /** The ledger sums of per-part figures. Pure, so tests can feed synthetic data. */
 export function sumLedger(rows: LedgerRow[], t: number, mode: 'instant' | 'average', check: Ledger['check'], unread: string[] = []): Ledger {
-  let input = 0, load = 0, loss = 0, stored = 0, gross = 0, energy = 0;
+  let input = 0, load = 0, loss = 0, stored = 0, gross = 0, energy = 0, switching: number | null = null;
   for (const r of rows) {
     if (!Number.isFinite(r.p)) continue;
     gross += Math.abs(r.p);
@@ -170,12 +175,13 @@ export function sumLedger(rows: LedgerRow[], t: number, mode: 'instant' | 'avera
       default: loss += r.p; break;
     }
     if (r.energy !== null && Number.isFinite(r.energy)) energy += r.energy;
+    if (r.sw !== undefined && Number.isFinite(r.sw)) switching = (switching ?? 0) + r.sw;
   }
   gross /= 2;
   if (check) check = { ...check, rel: gross > 0 ? Math.abs(check.diff) / gross : 0 };
   const residual = input - load - loss - stored;
   const residualRel = gross > 0 ? Math.abs(residual) / gross : 0;
-  const sorted = rows.slice().sort((a, b) => Math.abs(b.p) - Math.abs(a.p));
+  const sorted = rows.slice().sort((a, b) => Math.abs(b.p + (b.sw ?? 0)) - Math.abs(a.p + (a.sw ?? 0)));
   // An average over frames is only as good as the engine's steps are fine against the switching edges. Two tests catch the
   // bad cases: the stored energy must change the way the power into the capacitors and inductors says, and nothing that only
   // dissipates may give power on average (a switch or a diode with negative average heat is the edges attributed to the
@@ -196,8 +202,8 @@ export function sumLedger(rows: LedgerRow[], t: number, mode: 'instant' | 'avera
   }
   return {
     measurable, reason,
-    t, mode, input, load, loss, stored, residual, residualRel, balanced: residualRel <= BALANCE_TOL || Math.abs(residual) < 1e-12,
-    efficiency: input > 0 && load > 0 ? load / input : null, gross, check, energy, rows: sorted, unread,
+    t, mode, input, load, loss, switching, stored, residual, residualRel, balanced: residualRel <= BALANCE_TOL || Math.abs(residual) < 1e-12,
+    efficiency: input > 0 && load > 0 ? load / (input + (switching ?? 0)) : null, gross, check, energy, rows: sorted, unread,
   };
 }
 
@@ -233,6 +239,8 @@ export interface EFrame {
   wireI?: ArrayLike<number>;
   /** current into each pin of the sheet boxes of the sheet on screen ("x,y" -> A) */
   pinCur?: Map<string, number>;
+  /** the parts' own readouts; a loss-model part's `p_sw` is its average switching loss (W) */
+  extra?: Record<string, Record<string, number>>;
 }
 
 const netOf = (nop: Map<string, number>, x: number, y: number) => nop.get(pkey(x, y)) ?? -1;
@@ -296,6 +304,8 @@ export class EnergyMeter {
   // per wire
   wI = new Float64Array(0); wA = new Float64Array(0); w1 = new Float64Array(0);
   private wallW = NaN;
+  /** switching loss per loss-model part (W), the engine's own average over the last switching period */
+  private sw = new Map<string, number>();
   // per module
   mI = new Float64Array(0); mA = new Float64Array(0); m1 = new Float64Array(0);
   /** reference powers for the band scale and the heat: sticky maxima of what is on screen */
@@ -313,6 +323,7 @@ export class EnergyMeter {
     this.wireRef = this.partRef = this.lossRef = 0;
     for (const a of [this.pI, this.pA, this.p1, this.lossI, this.lossA, this.loss1, this.stI, this.stA, this.st1, this.eI, this.eA, this.e1, this.ePeak, this.wI, this.wA, this.w1, this.mI, this.mA, this.m1]) a.fill(0);
     this.ciA = this.ci1 = this.deA = this.de1 = 0;
+    this.sw.clear();
   }
 
   /** Make the arrays fit a new plan; keep the figures when the same parts are still there (a value edit), else start over. */
@@ -342,6 +353,8 @@ export class EnergyMeter {
    *  parts come from pushDense). Returns false when the frame was a repeat of the last moment. */
   push(doc: BscDoc, f: EFrame, wallMs: number, over?: LoadOverride, partsToo = true): boolean {
     const plan = this.prepare(doc, f.netOfPoint, over);
+    this.sw.clear();
+    if (f.extra) for (const id of plan.ids) { const x = f.extra[id]?.p_sw; if (typeof x === 'number') this.sw.set(id, x); }
     const dtWall = Number.isFinite(this.wall) ? Math.max(0, (wallMs - this.wall) / 1000) : Infinity;
     let fresh = true;
     // (a frame older than the last one the parts took in is the display frame behind the engine's stored ones: the wires only)
@@ -486,6 +499,8 @@ export class EnergyMeter {
   /** Per-wire power for drawing (W, along a -> b). */
   wirePower(average: boolean): Float64Array { return average ? this.wA : this.wI; }
   partPower(average: boolean): Float64Array { return average ? this.pA : this.pI; }
+  /** Switching loss of a loss-model part (W), 0 for every other part. */
+  switching(id: string): number { return this.sw.get(id) ?? 0; }
   partLoss(average: boolean): Float64Array { return average ? this.lossA : this.lossI; }
 
   ledger(average: boolean): Ledger | null {
@@ -498,7 +513,7 @@ export class EnergyMeter {
       if (info.role === 'skip') continue;
       if (this.unreadMask[k]) { unread.push(plan.ids[k]); continue; }
       const part = plan.doc.parts[k];
-      rows.push({ id: plan.ids[k], type: part.type, role: info.role, p: P[k], loss: L[k], stored: S[k], energy: info.hasEnergy ? E[k] : null });
+      rows.push({ id: plan.ids[k], type: part.type, role: info.role, p: P[k], loss: L[k], stored: S[k], energy: info.hasEnergy ? E[k] : null, ...(this.sw.has(plan.ids[k]) ? { sw: this.sw.get(plan.ids[k]) } : {}) });
     }
     const MP = average ? this.mA : this.mI;
     plan.modules.forEach((m, i) => rows.push({ id: m.id, type: 'module', role: 'module', p: MP[i], loss: MP[i], stored: 0, energy: null }));

@@ -9,6 +9,7 @@ import { wireGeom } from '../wiregeom';
 import { Script, ScriptError } from './rhai';
 import { engineValue } from '../format';
 import { DioModel, type DioT } from './dioModel';
+import { lossWants } from '../lossModel';
 
 // the thermal voltage at 300.15 K, the Rust engine's num::VT (k / q x 300.15): 0.025852 (300 K) put every junction about 0.05 % off
 export const VT = 1.38064852e-23 / 1.6021766208e-19 * 300.15;
@@ -210,6 +211,8 @@ export abstract class Dev {
   nextBreakpoint(_t: number): number { return Infinity; }
   /** The largest step this part allows (Rust Device::max_step). */
   maxStep(): number { return Infinity; }
+  /** Names the model whose state save() gives, for a type with more than one: an edit hands the state on only to the same model. */
+  stateTag = '';
   save(): any { return null; }
   restore(_s: any) {}
   /** The state a step the engine turns down (Newton failure, event, truncation error) goes back to: save() by default.
@@ -5148,11 +5151,14 @@ type DevCtor = new (part: BscPart, n: number[]) => Dev;
 /** semi.rs mosfet: a MOSFET of variant vdmos (or vdmos = 1) is the VDMOS model, which j1/vdmos.ts registers here */
 export const MOS_ALT: { vdmos: DevCtor | null } = { vdmos: null };
 const isVdmos = (part: BscPart) => { const v = part.p?.vdmos; return part.variant === 'vdmos' || (typeof v === 'boolean' ? v : Number(v) !== 0 && v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v))); };
-const Mosfet = function (part: BscPart, n: number[]) { return isVdmos(part) && MOS_ALT.vdmos ? new MOS_ALT.vdmos(part, n) : new Mos(part, n); } as unknown as DevCtor;
+/** a part with `loss_model` = 1 is the ideal switch with losses (loss.ts registers it here) */
+export const LOSS_ALT: { dev: DevCtor | null } = { dev: null };
+export const lossDev = (part: BscPart, n: number[]): Dev | null => (LOSS_ALT.dev && lossWants(part) ? new LOSS_ALT.dev(part, n) : null);
+const Mosfet = function (part: BscPart, n: number[]) { return lossDev(part, n) ?? (isVdmos(part) && MOS_ALT.vdmos ? new MOS_ALT.vdmos(part, n) : new Mos(part, n)); } as unknown as DevCtor;
 /** prot.rs owns a diode of variant tvs_bi (a bidirectional TVS, two breakdown junctions back to back): j6/prot.ts registers
  *  its model here, every other diode stays the Diode below */
 export const DIODE_ALT: { tvs_bi: DevCtor | null } = { tvs_bi: null };
-const DiodeOrTvs = function (part: BscPart, n: number[]) { return part.variant === 'tvs_bi' && DIODE_ALT.tvs_bi ? new DIODE_ALT.tvs_bi(part, n) : new Diode(part, n); } as unknown as DevCtor;
+const DiodeOrTvs = function (part: BscPart, n: number[]) { return lossDev(part, n) ?? (part.variant === 'tvs_bi' && DIODE_ALT.tvs_bi ? new DIODE_ALT.tvs_bi(part, n) : new Diode(part, n)); } as unknown as DevCtor;
 export const DEVICES: Record<string, DevCtor> = {
   res: pickModel(Res, ResX, resWants), pot: Pot, cap: pickModel(Cap, CapX, capWants), ind: pickModel(Ind, IndX, indWants), wireseg: Wireseg, xfmr: Xfmr, switch: Switch, fuse: Fuse, vswitch: VSwitch,
   vdc: Vdc, vsin: Vsin, vpulse: Vpulse, vpwl: Vpwl, vfunc: Vfunc, vsquare: Vsquare, battery: Battery, idc: Idc, isin: Isin, ifunc: Ifunc, vcvs: pickModel(Vcvs, PolySrc, polyWants), vccs: pickModel(Vccs, PolySrc, polyWants), ccvs: pickModel(Ccvs, PolySrc, polyWants), cccs: pickModel(Cccs, PolySrc, polyWants),

@@ -9,6 +9,7 @@ import { CATALOG } from '@/editor/symbols/catalog';
 import type { BscPart } from '@/engine/types';
 import { readoutLabel, readoutUnit } from './ext-readouts';
 import { dutyText } from '@/engine/duty';
+import { lossWants } from '@/engine/lossModel';
 
 export type Row = { label: string; value: number | string; unit?: string; title?: string; pct?: boolean; /** a readout: clicking the row probes it */ key?: string };
 
@@ -25,8 +26,9 @@ export function deviceRows(part: BscPart, V: number[], I: number[]): Row[] {
     if (part.variant === 'dep') vto = t === 'nmos' ? -Math.abs(vto) : Math.abs(vto);
     const sg = t === 'nmos' ? 1 : -1, ov = sg * (vgs - vto);
     const region = ov <= 0 ? 'Off (cut-off)' : sg * vds < ov ? 'Linear (triode)' : 'Saturation';
+    const own: Row = lossWants(part) ? { label: 'Switch', value: ov > 0 ? 'On' : 'Off' } : { label: 'Region', value: region, title: 'From the model\'s Vth and the pin voltages' };
     return [{ label: 'Vgs', value: vgs, unit: 'V' }, { label: 'Vds', value: vds, unit: 'V' }, { label: 'Id', value: I[d], unit: 'A', title: 'Drain current, into the drain' },
-      { label: 'Ig', value: I[g], unit: 'A' }, { label: 'Vgs − Vth', value: vgs - vto, unit: 'V', title: `Overdrive against Vth = ${eng(vto, 'V')} (the model's vto)` }, { label: 'Region', value: region, title: 'From the model\'s Vth and the pin voltages' }];
+      { label: 'Ig', value: I[g], unit: 'A' }, { label: 'Vgs − Vth', value: vgs - vto, unit: 'V', title: `Overdrive against Vth = ${eng(vto, 'V')} (the model's vto)` }, own];
   }
   if (t === 'npn' || t === 'pnp') {
     const [c, b, e] = [0, 1, 2];

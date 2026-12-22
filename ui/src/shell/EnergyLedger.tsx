@@ -20,12 +20,12 @@ function PartRow({ r, sel }: { r: LedgerRow; sel: boolean }) {
   const canLoad = r.type === 'res' || r.type === 'pot' || r.role === 'load';
   const isLoad = r.role === 'load';
   // a part that only dissipates cannot give power: a small negative figure is the sampling, shown as zero
-  const p = (r.role === 'loss' || r.role === 'load') && r.p < 0 ? 0 : r.p;
+  const p = ((r.role === 'loss' || r.role === 'load') && r.p < 0 ? 0 : r.p) + (r.sw ?? 0);
   return (
     <div class={'en-part' + (sel ? ' sel' : '')} onClick={() => { selection.value = [r.id]; }}>
       <span class="en-id">{r.id}</span>
       <span class="en-role">{ROLE[r.role] ?? r.role}</span>
-      <span class="en-p" title={r.p < 0 ? 'gives this power to the circuit' : 'takes this power from the circuit'}>{eng(p, 'W')}</span>
+      <span class="en-p" title={r.sw !== undefined ? 'conduction and switching loss' : r.p < 0 ? 'gives this power to the circuit' : 'takes this power from the circuit'}>{eng(p, 'W')}</span>
       {canLoad
         ? <button class={'en-load' + (isLoad ? ' on' : '')} aria-pressed={isLoad} title={isLoad ? 'Counted as output power. Click to count it as a loss.' : 'Click to count this part as output power (the load).'}
             onClick={e => { e.stopPropagation(); toggleLoad(r.id, !isLoad); }}>Load</button>
@@ -64,10 +64,11 @@ export function EnergyLedger() {
           <Row k="Input" v={eng(L.input, 'W')} hint="Net power the sources deliver" />
           <Row k="Output" v={L.load > 0 || L.rows.some(r => r.role === 'load') ? eng(L.load, 'W') : 'no load marked'} hint="Power taken by the loads (LEDs, motors, speakers, resistors named RL or marked Load)" />
           <Row k="Losses" v={eng(L.loss, 'W')} hint="Heat in resistors, switches, diodes, transistors and ICs, and in the ESR and DCR of capacitors and inductors" />
+          {L.switching !== null && <Row k="Switching loss" v={eng(L.switching, 'W')} hint="From the loss models, not part of the input." />}
           <Row k="Stored change" v={eng(L.stored, 'W')} hint="Rate at which capacitors, inductors and magnetics gain energy (negative: they give it back)" />
           <Row k="Residual" v={eng(L.residual, 'W') + (L.balanced ? '' : ` (${(L.residualRel * 100).toPrecision(2)} %)`)} cls={L.balanced ? 'ok' : 'bad'}
             hint="Input minus output, losses and stored change. Zero when every pin current is accounted for" />
-          <Row k="Efficiency" v={L.efficiency === null ? '–' : (L.efficiency * 100).toFixed(1) + ' %'} hint="Output / input" />
+          <Row k="Efficiency" v={L.efficiency === null ? '–' : (L.efficiency * 100).toFixed(1) + ' %'} hint={L.switching === null ? 'Output / input' : 'Output / input with the switching loss'} />
           <Row k="Energy held" v={eng(L.energy, 'J')} hint="1/2 C V² and 1/2 L I² summed over the capacitors and inductors" />
         </div>
         <div class={'en-state ' + (L.balanced ? 'ok' : 'bad')}>{L.balanced ? 'Balanced' : 'Does not balance'}</div>

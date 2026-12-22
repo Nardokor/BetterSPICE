@@ -4,6 +4,7 @@ import { EXT_PARAMS } from './ext-params';
 import { XFMR_PARAMS } from './xfmr-params';
 import type { CurveSpec } from './curve';
 import { RES_EXTRA, CAP_EXTRA, IND_EXTRA } from './passive-params';
+import { LOSS_PARAMS, lossBasics } from './loss-params';
 import { addP2Params } from './p2-params';
 export interface ParamDef {
   key: string; label: string; unit?: string; def: number | string; main?: boolean; min?: number; max?: number; options?: string[]; note?: string; text?: boolean;
@@ -95,6 +96,8 @@ Object.assign(PARAMS, DEV_PARAMS);
 for (const [t, d] of Object.entries(EXT_PARAMS)) PARAMS[t] ??= d;
 // self-heating, tolerance keys and POLY coefficients (0.7.0)
 addP2Params(PARAMS);
+// the loss model of MOSFET, IGBT and diode (1.3.0)
+for (const [t, d] of Object.entries(LOSS_PARAMS)) PARAMS[t] = [...PARAMS[t], ...d];
 
 /** The fields of a part: those of its type that its model reads (variant, kind, level), each with the default the
  *  engine uses for this part when the key is missing, under the key the part carries (a vendor card's `cjo`). The
@@ -132,7 +135,10 @@ const BASIC: Record<string, string[]> = {
   pfd: ['vhi'], divider: ['n'], deadtime: ['td'], softstart: ['vset', 'tss'], uvlo: ['von', 'voff'], ocp: ['vth', 'tdelay', 'latch'],
 };
 export function basicDefs(type: string, variant: string | undefined, all: ParamDef[]): ParamDef[] {
-  const keys = BASIC[`${type}:${variant}`] ?? BASIC[type];
+  const loss = lossBasics(type, all);
+  if (loss) return loss;
+  let keys = BASIC[`${type}:${variant}`] ?? BASIC[type];
   if (!keys) return all.slice(0, 4);
+  if (all.some(d => d.key === 'loss_model')) keys = [...keys, 'loss_model'];
   return keys.map(k => all.find(d => d.key === k || d.canon === k || d.aliases?.includes(k))).filter((d): d is ParamDef => !!d);
 }

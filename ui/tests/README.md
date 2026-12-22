@@ -175,6 +175,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `mcu-debug.test.mjs` | MCU debugger breakpoints live on the part, are sorted and cleared, and move with their lines. |
 | `mcu-export.test.mjs` | Export of an MCU program as an Arduino sketch or an STM32 HAL file. |
 | `md1-network.test.mjs` | The JS fallback runs a multi-node vendor equivalent exactly as the same parts drawn flat. |
+| `loss-model.test.mjs` | Loss model in the JS engine: energy per cycle times frequency, both current directions, step independence, defaults equal to Rust. |
 | `measure-thd.test.mjs` | THD and THD+N measurements: the engine's Fourier core, units, limits, the noise band and refusals. |
 | `measure-badge.test.mjs` | The Measurements badge: no PASS over a result with no data to judge. |
 | `measure.test.mjs` | Named measurements on synthetic waveforms with the same expected numbers as the Rust tests. |

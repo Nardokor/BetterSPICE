@@ -1762,7 +1762,7 @@ export class Editor {
     for (const g of partsInView(geo, [vx0, vy0, vx1, vy1])) {
       const k = g.idx, info = plan.info[k];
       if (!info || info.role === 'skip' || k >= P.length) continue;
-      const [x0, y0, x1, y1] = g.box, p = P[k];
+      const [x0, y0, x1, y1] = g.box, p = P[k] + m.switching(plan.ids[k]);
       const rr = (x: number, y: number, w: number, h: number) => { ctx.beginPath(); (ctx as any).roundRect ? (ctx as any).roundRect(x, y, w, h, 3) : ctx.rect(x, y, w, h); };
       const fill = m.fill(k, avg);
       if (Number.isFinite(fill)) {

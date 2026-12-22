@@ -6,7 +6,7 @@
 // tail_frac of what the channel current low-passed over tf has left over it, explicit in the accepted history. The diodes and
 // the MOSFET are the JS engine's own (devices.ts), each the port of its Rust model.
 import type { BscPart } from '../../types';
-import { Dev, DEVICES as CORE, VT, stI, nv, type Ctx, type LteRec, type ParamSpec } from '../devices';
+import { Dev, DEVICES as CORE, lossDev, VT, stI, nv, type Ctx, type LteRec, type ParamSpec } from '../devices';
 import type { DevCtor } from './index';
 import { num, has, Cap2 } from '../j1/common';
 import { solCtx } from './common-b';
@@ -187,7 +187,9 @@ class Igbt extends Dev {
   }
 }
 
-export const DEVICES: Record<string, DevCtor> = { igbt: Igbt };
+// (loss_model = 1: the ideal switch with losses, ../loss.ts)
+const IgbtOrLoss = function (part: BscPart, n: number[]) { return lossDev(part, n) ?? new Igbt(part, n); } as unknown as DevCtor;
+export const DEVICES: Record<string, DevCtor> = { igbt: IgbtOrLoss };
 export const DISCRETE: string[] = [];
 /** checks.rs dc_info: collector, gate and emitter in one group (as npn / pnp) */
 export function dcGroups(part: BscPart): number[][] | null {

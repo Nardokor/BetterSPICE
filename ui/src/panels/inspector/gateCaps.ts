@@ -3,6 +3,7 @@
 // values. Not shown for a vendor model.
 
 import { MOS_PRESETS } from './mosPresets';
+import { lossWants } from '@/engine/lossModel';
 
 type Part = { type: string; variant?: string; p?: Record<string, unknown> };
 
@@ -19,6 +20,8 @@ const num = (x: unknown) => (typeof x === 'number' ? x : typeof x === 'string' &
 
 /** The hint's text for this part, or null (another type, or a vendor model that has its own capacitances). */
 export function gateCapsHint(part: Part): string | null {
+  // the loss model has no capacitances
+  if (lossWants(part)) return null;
   const cls = classOf(part);
   if (!cls || (typeof part.p?.model === 'string' && part.p.model)) return null;
   const vdmos = part.variant === 'vdmos' || num(part.p?.vdmos) !== 0;

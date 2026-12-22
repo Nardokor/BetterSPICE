@@ -5,6 +5,7 @@ import type { AdvanceReport, BscDoc, Diag, Frame, LiveEngine, Pt } from '../type
 import { pkey, gndDomain } from '../types';
 import { buildTopology, describeNet, type Topology } from '../topology';
 import { bypassOf } from '../../editor/bypass';
+import './loss';
 import { DEVICES, IsoGnd, nv, CONV, VSRC_TYPES, ISRC_TYPES, dcGroups, guardOn, guardOff, Dev, type Ctx, type LteRec, PASSIVE_STRUCT_KEYS, PASSIVE_TYPES } from './devices';
 /** whether a part has its own method `m` (not Dev's, which does nothing: stamps nothing, records nothing, no event, no
  *  limit, no breakpoint): the engine's loops of one kind visit only those parts, in the same order */
@@ -187,7 +188,7 @@ export class JsEngine implements LiveEngine {
     if (this.ok && rest && this.S > 0) {
       const c: Ctx = { S: this.S, A: this.A, z: this.z, x: this.x, t: 0, dt: OP_DT, trap: false, dc: true, uic: true, ms: this._dt };
       for (const d of this.devs) {
-        if (!DISCRETE.has(d.part.type)) continue;
+        if (!DISCRETE.has(d.part.type) && d.stateTag !== 'loss') continue;
         d.changed = false; d.dcAccept(c); d.changed = false;
         if (d.matrixChanged) { d.matrixChanged = false; this.linDirty = true; this.factorValid = false; }
       }
@@ -564,7 +565,7 @@ export class JsEngine implements LiveEngine {
     const pointV = new Map<string, number>();
     if (this.topo) for (const [k, n] of this.topo.netOf) pointV.set(k, n < this.N ? this.v[n] : 0);
     const state = new Map<string, any>();
-    for (const d of this.devs) state.set(d.id + '|' + d.part.type, d.save());
+    for (const d of this.devs) state.set(d.id + '|' + d.part.type + d.stateTag, d.save());
     // live.rs edit: internal unknowns and branch currents by owner part id and order, nodes and branch currents counted
     // apart (beta hunt HM1: a tline rebuilt as a lossy line seeded its waves from branch currents of 0 A)
     const unk = new Map<string, { nodes: number[]; brs: number[] }>();
@@ -762,7 +763,7 @@ export class JsEngine implements LiveEngine {
           d.matrixChanged = false;
         }
       }
-      for (const d of this.devs) { const s = prev.state.get(d.id + '|' + d.part.type); if (s !== undefined) d.restore(s); }
+      for (const d of this.devs) { const s = prev.state.get(d.id + '|' + d.part.type + d.stateTag); if (s !== undefined) d.restore(s); }
     }
     this.ok = !diags.some(d => d.severity === 'error');
     return diags;
@@ -896,6 +897,8 @@ export class JsEngine implements LiveEngine {
     // a datasheet key of a resistor, capacitor or inductor can switch its model or add nodes and branches: rebuild too
     if ((part.type === 'vcvs' || part.type === 'vccs') && ['vmin', 'vmax', 'imin', 'imax'].includes(key)) return this.edit(this.doc).find(x => x.severity === 'error') ?? null;
     if (PASSIVE_TYPES.has(part.type) && PASSIVE_STRUCT_KEYS.has(key)) return this.edit(this.doc).find(x => x.severity === 'error') ?? null;
+    // loss_model picks the model of a MOSFET, IGBT or diode (devices/mod.rs needs_rebuild)
+    if (key === 'loss_model') return this.edit(this.doc).find(x => x.severity === 'error') ?? null;
     // an op-amp's second pole (pm) or input capacitors (cin) add nodes: rebuild (ics.rs Opamp::update refuses them in place)
     if (part.type === 'opamp' && (key === 'pm' || key === 'cin')) return this.edit(this.doc).find(x => x.severity === 'error') ?? null;
     if (!d) return null;

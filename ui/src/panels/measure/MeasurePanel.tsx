@@ -44,7 +44,7 @@ export function dataOf(r: AnalysisResult): { label: string; data: MData }[] {
     const g = byRun(r.op.rows);
     return g ? g.map(([label, rows]) => ({ label, data: { kind: 'op', rows } as MData })) : [{ label: '', data: { kind: 'op', rows: r.op.rows } }];
   }
-  if (r.kind === 'tran' || r.kind === 'dc') return [{ label: '', data: { kind: 'time', x: r.waves.t, series: r.waves.series, ...(r.kind === 'dc' ? { sweep: true } : {}) } }];
+  if (r.kind === 'tran' || r.kind === 'dc') return [{ label: '', data: { kind: 'time', x: r.waves.t, series: r.waves.series, ...(r.waves.all ? { all: r.waves.all, ...(r.waves.allT ? { allX: r.waves.allT } : {}) } : {}), ...(r.kind === 'dc' ? { sweep: true } : {}) } }];
   if (r.kind === 'step') {
     const groups = new Map<string, { name: string; unit: string; values: ArrayLike<number> }[]>();
     for (const s of r.waves.series) {
@@ -177,7 +177,7 @@ function Editor({ def, adding, acRun, signals, xUnit, onDone, onCancel }: { def:
   const bad = (k: string) => { const s = (txt[k] ?? '').trim(); return !!s && !isFinite(parseEng(s)); };
   const used = new Set<string>(info.fields);
   const problems = [...used, 'min', 'max'].filter(k => k !== 'signal' && k !== 'signal2' && k !== 'edge' && k !== 'unit' && bad(k));
-  const needs = (info.fields.includes('at') && num('at') === undefined) ? 'Give the position.' : !(d.signal ?? '').trim() ? 'Pick a signal.' : (info.fields.includes('signal2') && !(d.signal2 ?? '').trim()) ? 'Fill Signal 2.' : '';
+  const needs = (info.fields.includes('at') && num('at') === undefined) ? 'Give the position.' : !(d.signal ?? '').trim() && d.kind !== 'loss' ? 'Pick a signal.' : (info.fields.includes('signal2') && !(d.signal2 ?? '').trim()) ? 'Fill Signal 2.' : '';
   const build = (): MeasureDef => {
     const out: MeasureDef = { name: d.name, kind: d.kind, signal: (d.signal ?? '').trim() };
     if (info.fields.includes('signal2')) out.signal2 = (d.signal2 ?? '').trim();
@@ -196,7 +196,7 @@ function Editor({ def, adding, acRun, signals, xUnit, onDone, onCancel }: { def:
     <form class="ms-ed" onSubmit={e => { e.preventDefault(); if (!problems.length && !needs) onDone(build()); }} aria-label={adding ? 'Add a measurement' : 'Edit the measurement'}>
       <label>Name<input class="input" value={d.name} placeholder={autoName(d)} onInput={e => { const v = (e.currentTarget as HTMLInputElement).value; setD(x => ({ ...x, name: v })); }} /></label>
       <label>Measure<select class="input" value={d.kind} onChange={e => { const v = (e.currentTarget as HTMLSelectElement).value; setD(x => ({ ...x, kind: v })); }}>{kinds.map(k => <option key={k.kind} value={k.kind}>{k.label}</option>)}</select></label>
-      <label>{d.kind === 'efficiency' ? 'Output power' : 'Signal'}
+      <label>{d.kind === 'efficiency' ? 'Output power' : d.kind === 'loss' ? 'Part' : 'Signal'}
         {d.kind === 'efficiency'
           ? <input class="input" value={d.signal ?? ''} placeholder='"Vout"*"Iout"' spellcheck={false} onInput={e => { const v = (e.currentTarget as HTMLInputElement).value; setD(x => ({ ...x, signal: v })); }} />
           : <><input class="input" value={d.signal ?? ''} list="ms-sig" spellcheck={false} onInput={e => { const v = (e.currentTarget as HTMLInputElement).value; setD(x => ({ ...x, signal: v })); }} /><datalist id="ms-sig">{signals.map(s => <option key={s} value={s} />)}</datalist></>}

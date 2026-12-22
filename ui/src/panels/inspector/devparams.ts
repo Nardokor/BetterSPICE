@@ -3,6 +3,7 @@
 // missing. A field's `when` limits it to the variants / kinds whose model reads it; `aliases` are the other names the
 // engine accepts for it, after the key in the engine's order of precedence (the diode's `cjo` before the documented
 // `cj0`), and `paramDefs(part)` edits the first of them the part has.
+import { lossDefault } from '@/engine/lossModel';
 import type { ParamDef } from './params';
 import { regKind as regKindOf } from '@/engine/types';
 import type { CurveSpec } from './curve';
@@ -319,6 +320,7 @@ export const DEV_PARAMS: Record<string, ParamDef[]> = {
  *  on other parameters: an LED's colour, a fuse's rating, an ADC's output level). */
 export function engineDefault(part: Part, d: ParamDef): number | string {
   const t = part.type, k = d.key;
+  if (k.startsWith('lm_')) return lossDefault(part, k) ?? d.def;
   if (t === 'diode' && part.variant === 'tvs_bi') { if (k === 'bv') return 6.8; if (k === 'cjo') return 100e-12; }
   if (t === 'led' && (k === 'is' || k === 'n' || k === 'rs')) { const [is, n, rs] = ledDefaults(part.p?.color); return k === 'is' ? is : k === 'n' ? n : rs; }
   if (t === 'nmos' || t === 'pmos') {

@@ -32,6 +32,9 @@ const GENERIC: Record<string, R> = {
   cs_th: { label: 'Current-sense threshold', unit: 'V' },
   cycles: { label: 'Switching cycles' }, phase: { label: 'Charge phase' }, in: { label: 'Input bits' }, dir_or_oe: { label: 'DIR / OE' },
   i_sense: { label: 'Sensed current (s+ to s−)', unit: 'A' }, rx_bytes: { label: 'Bytes received on RXD' }, tx_bytes: { label: 'Bytes sent on TXD' }, tx_queued: { label: 'Bytes waiting to be sent' },
+  p_loss: { label: 'Total loss', unit: 'W' }, p_cond: { label: 'Conduction loss', unit: 'W' }, p_sw: { label: 'Switching loss', unit: 'W' },
+  e_on: { label: 'Turn-on energy', unit: 'J' }, e_off: { label: 'Turn-off energy', unit: 'J' }, e_rr: { label: 'Recovery energy', unit: 'J' },
+  e_cond: { label: 'Conduction energy, total', unit: 'J' }, e_sw: { label: 'Switching energy, total', unit: 'J' },
   hours: { label: 'Hours', unit: 'h' }, minutes: { label: 'Minutes', unit: 'min' }, seconds: { label: 'Seconds', unit: 's' },
 };
 

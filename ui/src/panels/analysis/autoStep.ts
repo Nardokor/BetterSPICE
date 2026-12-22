@@ -20,6 +20,7 @@
 // from neighbouring parts, so they never ask for more than 50 000 steps over the stop time; a source's own period is
 // what the circuit is driven at and goes down to stop / 10 000 000 (the pre-run notice then says the run is long).
 import { eng } from '../../shell/format';
+import { lossWants } from '../../engine/lossModel';
 
 /** A part as the rule sees it: its type, parameters and the net of each pin (0 = ground). */
 export interface StepPart { id: string; type: string; p?: Record<string, unknown>; nets: number[] }
@@ -139,6 +140,8 @@ export function windings(q: StepPart): { l: number; nets: number[] }[] {
 export function pinCaps(q: StepPart): number[] {
   const p = q.p ?? {};
   const c = (...keys: string[]) => keys.reduce((s, k) => { const v = num(p[k]); return s + (pos(v) ? v : 0); }, 0);
+  // a loss model is an ideal switch: its part's capacitances take no part in the run (autostep.rs pin_caps)
+  if (lossWants(q)) return [];
   switch (q.type) {
     case 'diode': case 'led': { const j = c('cj0') || c('cjo'); return [j, j]; }
     case 'nmos': case 'pmos': {

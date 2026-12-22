@@ -10,6 +10,7 @@ How the UI talks to the simulation engines. `types.ts` defines the `.bsc` docume
 | `format.ts` | Engineering notation formatting and parsing (`eng`, `engv`, `parseEng`). |
 | `funcgen.ts` | Function generator waveform shared by the JS engine, the inspector preview and the symbol. Mirrors `Wave::func` in the Rust engine. |
 | `index.ts` | Engine entry: `createEngine` picks WASM or the JS fallback and re-exports types, topology and formatting. |
+| `lossModel.ts` | Loss model of MOSFET, IGBT and diode: which parts have one, their datasheet figures and the defaults. |
 | `mcuDebug.ts` | UI-thread store of the MCU debugger state reported by the live core. |
 | `mcuDebugCore.ts` | The MCU debugger inside the live core: passes commands to the engine, tracks armed MCUs, runs Step. |
 | `mcuDebugTypes.ts` | Types of the MCU debugger messages and state. Types only. |

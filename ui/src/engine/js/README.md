@@ -10,6 +10,7 @@ The TypeScript live engine used when the WASM engine is missing or fails (see `.
 | `devices.ts` | Device models for the JS engine (backward-Euler companion models, Newton for junctions) and the `DEVICES` registry. |
 | `dioModel.ts` | The junction diode of the Rust engine (ngspice level 1) for the JS `diode`. |
 | `dutyMeter.ts` | Duty cycle and period of a switching output for the readouts. Does not change the solution. |
+| `loss.ts` | The loss model in the JS engine: an ideal switch with conduction and switching losses, the twin of `loss.rs`. |
 | `rhai.ts` | Small Rhai-subset interpreter for `ctrl` blocks. |
 | `solver.ts` | LU with partial pivoting on a flat matrix, dense and sparse variants with the same results. |
 | `wavemath.ts` | Waveform math for the JS engine, the twin of the Rust module. |

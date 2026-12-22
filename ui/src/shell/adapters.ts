@@ -4,6 +4,7 @@ import { sensFilter } from '@/panels/analysis/sensResult';
 import type { ViewPiece } from '@/state/trace-record';
 import { signal, computed, effect, type Signal } from '@preact/signals';
 import * as C from '@/state/circuit';
+import { lossWants } from '@/engine/lossModel';
 import * as S from '@/state/sim';
 import type { BscDoc, BscPart, Diag as EDiag } from '@/engine/types';
 import { logActivity, docTitle, docSaved, highlight as uiHighlight, activeTool, agentPresence, followAI, lastAuthor as uiLastAuthor, showToast, type Author } from '@/state/ui';
@@ -538,7 +539,8 @@ export function needsAccurate(d: Doc): boolean {
   return d.parts.some(p => {
     const q = (p.p ?? {}) as Record<string, unknown>;
     const s = (k: string) => typeof q[k] === 'string' && q[k] !== '';
-    return (s('model') && ('lib' in q || 'modelId' in q)) || s('modelId') || p.type === 'subckt';
+    // a part with its loss model on is an ideal switch, whatever model it carries
+    return ((s('model') && ('lib' in q || 'modelId' in q)) || s('modelId')) && !lossWants(p) || p.type === 'subckt';
   });
 }
 /** In the desktop app a parameter step / FFT of a vendor-model circuit runs the same ngspice transient as Simulate
