@@ -142,6 +142,29 @@ A diode, LED, BJT, MOSFET (level 1 to 3 and VDMOS), JFET, IGBT (channel and diod
 
 P is the sum of V times I over the pins. The operating point (and a transient without `cth`) finds the fixed point Tj = Ta + P(Tj) Rth inside the Newton iteration, which counts as converged only when Tj moves by less than 2 mK (the temperature moves, at most 10 K at a time, only between Newton solutions that already agree on the voltages, so a stiff model is not thrown around by the power of a wild iterate). A transient with `cth` takes the thermal equation C dT/dt = P - (T - Ta)/Rth with the trapezoid rule, implicit in the power of the iterate. The model sees `temp` = Tj, so the per-model temperature keys (`tnom`, `xti`, `eg`, `tcvth`, ...) apply as for a part with that `temp`. Tj is clamped at 400 °C. The live value `tj` (junction temperature) is in the Inspector live values and in the frame readouts. The ngspice export writes the VDMOS thermal network (`thermal` instance, `RTHJC`, `CTHJ`, an ambient source on the case node) for VDMOS parts only, other models export at their ambient `temp` without self-heating. The browser's JS fallback engine heats `reg`, `vref` and `opamp` (the parts it gives a temperature) with the same keys, once per accepted step and so one step behind the power, and shows `tj`; its diodes, transistors and MOSFETs have no temperature model there, so they do not heat, and it has no `ldo`. Checked in `crates/bs-engine/tests/p2_selfheat.rs` against the hand calculation (steady state `Tj = Ta + P Rth` and the model at that temperature, the 63.2 % rise at one time constant) and in `crates/bs-cli/tests/p2_ngspice.rs` against ngspice's VDMOS thermal model (operating points to 0.2 %, a heating transient to 0.03 %).
 
+## Loss model of MOSFET, IGBT and diode
+
+`loss_model` = 1 on an `nmos`, `pmos`, `igbt` or `diode` (not `zener`, `tvs`, `tvs_bi` or `varactor`) runs the part as an ideal switch and adds up its losses from the headline figures of its datasheet. Without the key nothing changes, bit for bit (`crates/bs-engine/src/devices/loss.rs`, twin `ui/src/engine/js/loss.ts`).
+
+| key | unit | parts | meaning | default |
+|---|---|---|---|---|
+| `loss_model` | | all | 1 = loss model | 0 |
+| `lm_ron` | Ω | MOSFET | Rds(on) at the working temperature, both current directions | `rds_on`, else by class |
+| `lm_vce` | V | IGBT | Vce(sat) at `lm_itest` | `vce_sat`, else 1.5 |
+| `lm_vf` | V | all | forward voltage of the diode, body diode or freewheel diode at `lm_itest` | `vf` (diode), `fwd_vf` (IGBT), else by class |
+| `lm_rd` | Ω | IGBT, diode | slope of the drop: v = drop + `lm_rd` (i − `lm_itest`) | 2 % of the drop at `lm_itest` |
+| `lm_eon`, `lm_eoff` | J | MOSFET, IGBT | turn-on and turn-off energy at `lm_itest`, `lm_vtest` | by class |
+| `lm_err` | J | all | recovery energy of the diode, body diode or freewheel diode (`fwd` = 1) | by class |
+| `lm_itest`, `lm_vtest` | A, V | all | current and voltage at which the datasheet gives the energies | by class |
+
+The gate turns the switch on above `vto` (`vth` for an IGBT) and off 10 % below it, and the instant is found as an event, so the losses do not depend on the step. Everything open leaks 1 nS and `bv` clamps when set. The junction, charge and capacitance keys of the analog model take no part.
+
+**Formulas.** Conduction loss is the integral of v·i. Every switching event adds E = E_test · (I / `lm_itest`) · (V / `lm_vtest`), so a hard-switched converter loses (Eon + Eoff + Err) · f. The ideal switch has no transition of its own, so V and I are read over the overlap time tw = 2 E_test / (V_test I_test): turn-on takes V at the gate edge and I at tw later, turn-off takes I at the edge and V at tw later, recovery takes the largest diode current of the last tw and the reverse voltage tw after the current ends. A switch that turns on into its conducting body diode, a channel that carries reverse current and a diode that ran empty before it is reversed therefore cost nothing. The switch pays `lm_eon` and the diode pays `lm_err`, so one commutation is never counted twice.
+
+**Limits.** The straight line is exact at the test point. Real parts bend: SEMIKRON AN 1403 gives E ~ V^1.2 to V^1.4 for an IGBT and I^0.5 to I^0.6, V^0.6 for a freewheel diode. Take the figures near the working point. Capacitors across the switch add no turn-on loss, forward recovery is not included, and `lm_ron` does not follow the gate voltage or the temperature.
+
+**Readouts** (probe or `@M1[p_loss]`): `p_loss` = `p_cond` + `p_sw` (W, averages of the last switching period), `e_on`, `e_off`, `e_rr` (J, the last event), `e_cond`, `e_sw` (J, since the start) and `tj` with a thermal resistance (`rth_ja` and the other keys above). The `loss` measurement gives the average loss of one part or of all. `pmax` counts the switching loss. The ngspice netlist carries the ideal switch without the losses, and there is no Faust export.
+
 ## Tolerance analysis keys
 
 The Tolerance analysis (Monte Carlo and worst case, `crates/bs-engine/src/tolerance.rs`) varies resistors (`r`), capacitors (`c`), inductors (`l`), DC sources, batteries and references (`v`), `ldo` (`vset`) and DC current sources (`i`) through `tol` as before. It now also varies the parts below when they set the tolerance key (a part without it is exact). `tolDist` is `gauss` (the tolerance is the 3-sigma limit, draws cut at ±3 sigma) or `uniform`, for every kind. Relative keys are percent of the value, absolute keys are in the unit of the varied key.

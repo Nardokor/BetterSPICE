@@ -472,6 +472,9 @@ An agent's run on an empty circuit gets the same answer instead of a missing-gro
     stored energy from frame to frame and compares it with the power into the capacitors and inductors. The panel stands in
     a corner where it covers no part, label or note. When the circuit leaves no room for all of it, it opens folded to
     its header, which shows the input power and the efficiency. The plus button unfolds it.
+  - *Switching loss*: this row appears when a part runs as a loss model (see [Losses from the datasheet](#losses-from-the-datasheet)).
+    The ideal circuit does not deliver this power, so it stands beside the balance. The part's heat and the efficiency
+    include it.
   - *Not measurable*: a switching circuit has edges faster than the engine's steps, and the moving average then cannot
     split the loss between the parts. The ledger tests for this (the stored energy must change at the rate the power
     into it says, nothing that only heats may give power, the output may not exceed the input). When a test fails, the
@@ -1235,6 +1238,22 @@ The result shows the output's value, the number of parts and **Export CSV**.
   output's unit and in %.
 - **What it says**: the parts that matter most, and the next group that matters less.
 
+### Losses from the datasheet
+
+A MOSFET, IGBT or diode can run as an ideal switch that adds up its own losses. Select the part and set **Loss model**
+to Yes. The Inspector then shows the figures it works with. Copy them from the part's datasheet:
+
+- **Rds(on)**, **Vce(sat)** or **Forward voltage**: the drop while it conducts, at the working temperature.
+- **Turn-on energy**, **Turn-off energy** and **Recovery energy**, with the **Test current** and **Test voltage** they
+  were measured at. Take the test point nearest to your circuit.
+
+Each switching event adds the energy scaled with the current and voltage it really switched. The live rows of the part
+show the total, the conduction and the switching loss, and the junction temperature when the part has a thermal
+resistance. A probe can plot each of them, the Energy view has a row for the switching loss, and the measurement
+**Loss** gives the average over a window. ngspice runs the ideal switch without the losses. Examples: *Buck converter
+losses* and *IGBT inverter leg losses*. The formulas and limits are in
+[DEVICES.md](DEVICES.md#loss-model-of-mosfet-igbt-and-diode).
+
 ### Temperature sweep and corners
 
 Analog and power circuits are checked over temperature: offset, gain, dropout and bandwidth at cold, room and hot. The
@@ -1290,6 +1309,7 @@ step, and judged in every run of a tolerance analysis. **Export CSV** saves the 
 | Ripple | peak to peak after a start time: set From past the start-up |
 | Delay between signals | from the first signal crossing its middle level to the second signal crossing it |
 | Efficiency | average output power over average input power, in percent. Both are expressions of probe labels, for example `"Vout"*"Iout"` over `-"Vin"*"Iin"` |
+| Loss | average loss of a part with a loss model, conduction and switching. Leave the part empty for all of them |
 | Total harmonic distortion (THD) | the harmonics 2 up to the number set, at the fundamental (`f0`, or `fund`: a frequency, `auto`, or a signal's measured frequency; with neither, the run's own dominant tone), over the fundamental, in percent or in dB. The last `periods` whole periods of the transient, at the end of the run |
 | THD plus noise (THD+N) | everything above DC except the fundamental, over the fundamental, in percent or dB, on the same window and grid. It counts higher harmonics and noise, so it is never below the THD; `bw` and `high_pass` bound the band it counts |
 | Gain at, phase at | an AC result at one frequency |
