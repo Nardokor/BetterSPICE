@@ -16,6 +16,8 @@ import { bypassOf } from './bypass';
 import { cleanCard } from './docops';
 import { G, valueText, type Geometry } from './geometry';
 import { liveSet, showRow, showVI, type Row } from '../panels/inspector/liveRows';
+import { genericLabel, genericOfPart, genericSeen } from '../panels/library/generic';
+import { kindsForType } from '../panels/library/kinds';
 import type { BscDoc, BscPart, Frame } from '../engine/types';
 
 export interface CardPos { dx: number; dy: number; fold?: true }
@@ -109,6 +111,8 @@ export interface CardModel {
   short: string;
   /** "paused · 1.20 ms" when the simulation is paused, else '' */
   time: string;
+  /** "Generic 1.2 %" for a part on our own model (panels/library/generic.ts), else '' */
+  generic: string;
   /** a note instead of rows (bypassed, no reading yet) */
   note: string;
   rows: [string, string, string?][];
@@ -125,10 +129,12 @@ export function cardModel(part: BscPart, f: Frame | null, paused: boolean): Card
   let val = '';
   try { val = valueText(part); } catch { val = ''; }
   const name = info?.name ?? part.type;
-  const m: CardModel = { id: part.id, sub: val ? `${name} · ${val}` : name, short: val || name, time: '', note: '', rows: [], pins: [], figs: [] };
+  const m: CardModel = { id: part.id, sub: val ? `${name} · ${val}` : name, short: val || name, time: '', generic: '', note: '', rows: [], pins: [], figs: [] };
   const by = bypassOf(part);
   if (by) { m.note = `Not simulated · bypassed (${by})`; return m; }
   const ls = liveSet(part, f);
+  const gen = genericOfPart(part, kindsForType(part.type));
+  if (gen) m.generic = genericLabel(gen);
   if (!ls) { m.note = S.running.peek() ? 'No reading yet' : 'Start the simulation to see live values'; return m; }
   if (paused) m.time = `paused · ${eng(ls.t, 's')}`;
   const two = part.pins.length === 2;
@@ -150,13 +156,16 @@ export function cardModel(part: BscPart, f: Frame | null, paused: boolean): Card
   return m;
 }
 
+/** The title line of a card drawn into an exported image. */
+const headText = (m: CardModel, fold?: boolean) => (fold ? m.short : m.generic ? `${m.sub} · ${m.generic}` : m.sub);
+
 function cardHtml(m: CardModel, fold: boolean): string {
   const close = `<button type="button" class="bs-pc-btn" data-act="close" title="Unpin (O)" aria-label="Unpin ${esc(m.id)}">${ICON.close}</button>`;
   if (fold) {
     const figs = m.note ? `<span class="bs-pc-sub">${esc(m.note)}</span>` : `<span class="bs-pc-figs">${m.figs.map(([l, v]) => `<span><i>${esc(l)}</i>${esc(v)}</span>`).join('')}</span>`;
     return `<div class="bs-pc-h"><b>${esc(m.id)}</b><span class="bs-pc-sub">${esc(m.short)}</span>${figs}<button type="button" class="bs-pc-btn" data-act="fold" title="Show every value" aria-label="Show every value">${ICON.open}</button>${close}</div>`;
   }
-  let h = `<div class="bs-pc-h"><b>${esc(m.id)}</b><span class="bs-pc-sub">${esc(m.sub)}</span>${m.time ? `<span class="bs-pc-t">${esc(m.time)}</span>` : ''}<button type="button" class="bs-pc-btn" data-act="fold" title="Fold to one line" aria-label="Fold to one line">${ICON.fold}</button>${close}</div>`;
+  let h = `<div class="bs-pc-h"><b>${esc(m.id)}</b><span class="bs-pc-sub">${esc(m.sub)}</span>${m.generic ? `<span class="bs-pc-gen" data-generic>${esc(m.generic)}</span>` : ''}${m.time ? `<span class="bs-pc-t">${esc(m.time)}</span>` : ''}<button type="button" class="bs-pc-btn" data-act="fold" title="Fold to one line" aria-label="Fold to one line">${ICON.fold}</button>${close}</div>`;
   if (m.note) return h + `<div class="bs-pc-note">${esc(m.note)}</div>`;
   h += '<div class="bs-pc-g">' + m.rows.map(([l, v, c]) => `<i>${esc(l)}</i><em${c ? ` class="${c}"` : ''}>${esc(v)}</em>`).join('') + '</div>';
   if (m.pins.length) h += '<div class="bs-pc-sec">PINS</div><table><tr><th>PIN</th><th>V</th><th>I IN</th></tr>' + m.pins.map(([n, v, i]) => `<tr><td>${esc(n)}</td><td>${esc(v)}</td><td>${esc(i)}</td></tr>`).join('') + '</table>';
@@ -174,10 +183,11 @@ export const PIN_CARD_STYLE = `
 .bs-editor .bs-pc-h b { font-weight: 700; font-size: 13px; }
 .bs-editor .bs-pc-sub { color: var(--muted); font-size: 11px; }
 .bs-editor .bs-pc-t { margin-left: auto; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; padding-left: 10px; }
+.bs-editor .bs-pc-gen { color: var(--muted); font-size: 10px; font-weight: 500; border: 1px solid var(--rule); border-radius: 2px; padding: 0 5px; line-height: 14px; }
 .bs-editor .bs-pc-btn { align-self: center; width: 18px; height: 18px; display: grid; place-content: center; padding: 0; background: none; border: 0; color: var(--muted); border-radius: 2px; cursor: pointer; }
 .bs-editor .bs-pc-btn:hover { background: var(--raised); color: var(--text); }
 .bs-editor .bs-pc-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.bs-editor .bs-pc-t + .bs-pc-btn, .bs-editor .bs-pc-sub + .bs-pc-btn, .bs-editor .bs-pc-figs + .bs-pc-btn { margin-left: auto; }
+.bs-editor .bs-pc-t + .bs-pc-btn, .bs-editor .bs-pc-sub + .bs-pc-btn, .bs-editor .bs-pc-gen + .bs-pc-btn, .bs-editor .bs-pc-figs + .bs-pc-btn { margin-left: auto; }
 .bs-editor .bs-pc-g { display: grid; grid-template-columns: auto auto; gap: 3px 14px; align-items: baseline; padding: 0 12px 10px; }
 .bs-editor .bs-pc-g i { font-style: normal; color: var(--muted); font-size: 11px; font-weight: 500; letter-spacing: .08em; }
 .bs-editor .bs-pc-g em { font-style: normal; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
@@ -227,7 +237,7 @@ export class PinCards {
     view.host.appendChild(this.layer);
     // text refresh: every readout frame (4 Hz live, the playhead's moment while paused), a pause, a selection change
     this.dispose = effect(() => {
-      S.readoutFrame.value; S.running.value; S.halted.value; C.selection.value;
+      genericSeen.value; S.readoutFrame.value; S.running.value; S.halted.value; C.selection.value;
       if (this.last) this.place(this.last.doc, this.last.geo, true);
     });
     this.layer.addEventListener('pointerdown', e => this.onDown(e));
@@ -404,7 +414,7 @@ export function drawCardsCanvas(ctx: CanvasRenderingContext2D, doc: BscDoc, geo:
     ctx.font = font(700, 13);
     const head = ctx.measureText(p.id).width;
     ctx.font = font(400, 11);
-    const sub = ctx.measureText(c.fold ? m.short : m.sub).width;
+    const sub = ctx.measureText(headText(m, c.fold)).width;
     let wl = 0, wv = 0;
     ctx.font = font(500, 11); for (const r of lines) wl = Math.max(wl, ctx.measureText(r.l).width);
     ctx.font = font(600, 13); for (const r of lines) wv = Math.max(wv, ctx.measureText(r.v).width);
@@ -443,7 +453,7 @@ export function drawCardsCanvas(ctx: CanvasRenderingContext2D, doc: BscDoc, geo:
     ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
     const base = y + (c.fold ? 18 : 19) * k;
     ctx.fillStyle = ink.text; ctx.font = font(700, 13); ctx.fillText(p.id, x + padX, base);
-    ctx.fillStyle = ink.muted; ctx.font = font(400, 11); ctx.fillText(c.fold ? m.short : m.sub, x + padX + head + 8 * k, base);
+    ctx.fillStyle = ink.muted; ctx.font = font(400, 11); ctx.fillText(headText(m, c.fold), x + padX + head + 8 * k, base);
     if (c.fold) {
       let fx = x + padX + head + 8 * k + sub + 12 * k;
       if (m.note) { ctx.fillText(m.note, fx, base); }

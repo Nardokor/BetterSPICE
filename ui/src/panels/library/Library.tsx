@@ -12,6 +12,7 @@ import { PartSym } from './symbols';
 import { ModelHoverCard } from './KeyFiguresView';
 import { mismatchOfModel, mismatchSentence, MARK_TEXT } from './datasheetMismatch';
 import { CheckMark, CorrectedMark, UnverifiedFor } from './DatasheetCheck';
+import { GenericFor } from './GenericTag';
 import { checkOfModel, ensureChecks } from './dsCheckStore';
 import { chips, CHIPS, toggleChip, filterModels, loadCatalog, ensureKinds, ensureAll, totalModels, catalogLoading, catalogErrors, whenIdle, statusText, replacedText, pspiceBadge, models, passesChips, makerName, squash, foldSearch, type Model } from './catalog';
 import { pspiceAvailable } from '@/agent/desktop-shell';
@@ -183,7 +184,7 @@ function ModelRow({ m, hl, more }: { m: Model; hl?: boolean; more?: number }) {
   const busy = pickPending.value === pickKey(m);
   return (
     <button class={'mrow' + (m.issue ? ' issue' : '') + (hl ? ' hl' : '') + (busy ? ' busy' : '')} aria-busy={busy || undefined} title={`Place ${rep ? m.replacedBy!.mpn : m.mpn}${bad ? `. ${st}` : ''}${ds ? `. ${mismatchSentence(ds)}` : ''}`} onClick={() => { hoverOff(); placeModelRow(m); }} onMouseEnter={e => hoverOn(m, e.currentTarget as HTMLElement)} onMouseLeave={hoverOff} {...dragFrom(modelItem(m))}>
-      <b>{m.mpn}{ds && <span class="dsm" data-ds-mark>{MARK_TEXT}</span>}{dsc ? <CheckMark c={dsc} /> : <UnverifiedFor m={m} />}<CorrectedMark m={m} /></b><span class="d">{busy ? <span class="mrow-busy" role="status">Reading the model…</span> : rep ? <>{m.origin ? m.origin + ' · ' : ''}{rep}</> : m.issue ? m.issue : <>{m.desc}{m.mfr ? ' · ' + m.mfr : ''}{m.origin ? ' · ' + m.origin : ''}</>}</span>
+      <b>{m.mpn}{ds && <span class="dsm" data-ds-mark>{MARK_TEXT}</span>}{dsc ? <CheckMark c={dsc} /> : <UnverifiedFor m={m} />}<CorrectedMark m={m} /><GenericFor m={m} /></b><span class="d">{busy ? <span class="mrow-busy" role="status">Reading the model…</span> : rep ? <>{m.origin ? m.origin + ' · ' : ''}{rep}</> : m.issue ? m.issue : <>{m.desc}{m.mfr ? ' · ' + m.mfr : ''}{m.origin ? ' · ' + m.origin : ''}</>}</span>
       {m.pspice && !m.issue ? <em class={'tag psp' + (pspiceAvailable() === true ? '' : ' off')} title={st}>{pspiceBadge()}</em> : <em class="tag">{m.dialect}</em>}<i class={'st ' + (m.issue ? 'bad' : m.status)} title={st} aria-label={st} />
       {more ? <span class="more mrow-more" role="button" tabIndex={0} title={`Show the other ${more} model${more > 1 ? 's' : ''} named ${m.mpn}`}
         onClick={e => { e.stopPropagation(); toggleMore(m.mpn); }} onKeyDown={e => { if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); toggleMore(m.mpn); } }}>{expanded.value.has(m.mpn.toLowerCase()) ? '− fewer' : `+${more} other model${more > 1 ? 's' : ''}`}</span> : null}

@@ -7,6 +7,9 @@ The left library panel. `Library.tsx` has search, vendor chips, the taxonomy tre
 | File | What it does |
 |---|---|
 | `DatasheetCheck.tsx` | The "Checked against datasheet" mark and its details. |
+| `generic.ts` | Which models and parts run on our generic model, with the stored error. |
+| `kinds.ts` | The catalog kinds and the device type each one places. |
+| `GenericTag.tsx` | The Generic tag of a list row and of the part panel. |
 | `DatasheetNote.tsx` | The plain-language note for a model that differs from its own vendor's datasheet. |
 | `KeyFiguresView.tsx` | The Key figures of a vendor model, each with its unit and source. |
 | `Library.tsx` | The library panel: search, chips, taxonomy tree, virtualized results, placing. |

@@ -49,6 +49,7 @@ import { CurveEditor } from './CurveEditor';
 import { mismatchOfPart, mismatchSentence, MARK_TEXT } from '@/panels/library/datasheetMismatch';
 import { DatasheetNote } from '@/panels/library/DatasheetNote';
 import { CheckMark, CheckPanel, UnverifiedMark } from '@/panels/library/DatasheetCheck';
+import { GenericForPart } from '@/panels/library/GenericTag';
 import { checkOfPart, ensureChecks, isUnverifiedPart } from '@/panels/library/dsCheckStore';
 import { GateCapsHint } from './GateCapsHint';
 import { PartKeyFigures } from '@/panels/library/KeyFiguresView';
@@ -279,6 +280,7 @@ export function Inspector() {
           {!group && edited && <span class="dsm edited" data-edited-mark title="This part runs an edited copy of the vendor model, kept in the circuit. Simulate uses the copy. The vendor file is untouched.">edited copy</span>}
           {!group && dsm && <span class="dsm" data-ds-mark title={mismatchSentence(dsm)}>{MARK_TEXT}</span>}
           {!group && (dsc ? <CheckMark c={dsc} /> : model && isUnverifiedPart(part) && <UnverifiedMark />)}
+          {!group && model && <GenericForPart part={part} />}
         </div>
       </div>
       {group ? <div class="insp-note multi">Editing {group.map(p => p.id).join(', ')} together. A value set here goes to all of them.</div>

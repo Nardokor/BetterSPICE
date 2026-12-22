@@ -13,10 +13,17 @@ export interface Fit {
   /** pinmap[k] = subcircuit pin for our pin k (Simulate wires the vendor subcircuit with it) */
   pinmap?: number[];
   note?: string;
+  /** relative error of the fit per measurement */
+  fit_err?: Record<string, number>;
+  /** 'pspice': fitted from PSpice runs (an encrypted model) */
+  sim?: string;
 }
 
 const fits = new Map<string, Record<string, Fit>>();
 const loading = new Map<string, Promise<Record<string, Fit>>>();
+let listeners: (() => void)[] = [];
+/** Called when another kind's fits have arrived. */
+export function onFitsLoaded(f: () => void): () => void { listeners.push(f); return () => { listeners = listeners.filter(x => x !== f); }; }
 const base = () => (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
 
 /** The file as JSON; `json` is null when it does not exist (404, or the dev server's HTML page for it), and `failed` is
@@ -67,6 +74,7 @@ export function ensureFits(kind: string): Promise<Record<string, Fit>> {
       loading.delete(kind);
       if (failed) { failedAt.set(kind, Date.now()); partial.set(kind, out); }
       else { failedAt.delete(kind); partial.delete(kind); fits.set(kind, out); }
+      listeners.forEach(f => f());
       return out;
     })();
     loading.set(kind, p);
@@ -76,6 +84,9 @@ export function ensureFits(kind: string): Promise<Record<string, Fit>> {
 
 /** True once the fits of a catalog kind are loaded (so a missing fit really means "none"). */
 export const fitsReady = (kind: string) => fits.has(kind);
+
+/** The record of a catalog model, accurate-only ones too, if its kind is loaded. */
+export const fitAny = (m: { kind: string; id?: string }): Fit | undefined => (m.id ? fits.get(m.kind)?.[m.id] : undefined);
 
 /** The usable fit of a catalog model, if its kind is loaded (accurate-only records carry no live parameters). */
 export function fitOf(m: Pick<Model, 'kind'> & { id?: string }): Fit | undefined {

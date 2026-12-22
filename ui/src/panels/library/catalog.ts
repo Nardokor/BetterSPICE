@@ -9,6 +9,8 @@ import sample from '@/shell/samples/models.json';
 import { CATEGORIES } from './categories';
 import { ensureFits, fitOf, loadFit, type Fit } from './fits';
 import { resolveModelId } from './aliases';
+import { KIND_TO, kindsForType } from './kinds';
+export { kindsForType };
 
 export interface Model {
   mpn: string; desc: string; mfr: string; dialect: string;
@@ -130,13 +132,6 @@ export const catalogLoading = signal<{ done: number; total: number } | null>(nul
 /** Catalog shard files that could not be loaded (file: reason); the library shows them above the results. */
 export const catalogErrors = signal<string[]>([]);
 
-/** catalog kind -> [library model category, device type, variant] */
-const KIND_TO: Record<string, [string, string, string?]> = {
-  nmos: ['mosfet', 'nmos', 'enh'], pmos: ['mosfet', 'pmos', 'enh'], diode: ['diode', 'diode', 'rectifier'], zener: ['diode', 'diode', 'zener'],
-  schottky: ['diode', 'diode', 'schottky'], led: ['diode', 'led'], npn: ['bjt', 'npn'], pnp: ['bjt', 'pnp'], jfet: ['jfet', 'njf'],
-  opamp: ['opamp', 'opamp', '5pin'], comparator: ['comparator', 'comparator'], regulator: ['regulator', 'reg', 'ldo'], reference: ['reference', 'vref'],
-  timer: ['timer', 'timer555'], logic: ['logic', 'subckt'], other: ['other', 'subckt'],
-};
 const DIALECT: Record<string, string> = { ltspice: 'LTspice', pspice: 'PSpice', hspice: 'HSPICE', generic: 'SPICE' };
 const base = () => (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
 
@@ -351,13 +346,6 @@ export const CATEGORY_KINDS: Record<string, string[]> = {
   diodes: ['diode', 'zener', 'schottky', 'led'], bjt: ['npn', 'pnp'], mosfet: ['nmos', 'pmos'], jfet: ['jfet'], opamp: ['opamp', 'comparator'],
   regs: ['regulator', 'reference'], logic: ['timer', 'logic'], other: ['other'],
 };
-/** Catalog kinds compatible with a device type (model dialog). */
-export function kindsForType(type: string): string[] {
-  // P-channel JFETs are listed under jfet with the N-channel ones (their fits say `pjf`)
-  if (type === 'pjf') return ['jfet'];
-  return Object.entries(KIND_TO).filter(([, v]) => v[1] === type).map(([k]) => k);
-}
-
 let catalogPromise: Promise<void> | null = null;
 export function loadCatalog(): Promise<void> { return (catalogPromise ??= loadCatalogOnce()); }
 async function loadCatalogOnce() {
