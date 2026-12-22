@@ -21,6 +21,7 @@ One file per family of device models. `mod.rs` is the factory: `build` turns a p
 | `passive.rs` | Passive parts: resistor, pot, capacitor, inductor, transformer, switches, fuse and ground, with the isolated-ground barrier. |
 | `passive_x.rs` | Passives with datasheet parameters beyond the value: temperature coefficients, parasitics, bias curves, saturation. Built only when a part sets one of them. |
 | `poly.rs` | POLY controlled sources (SPICE `E`, `G`, `F`, `H` with `POLY(n)` coefficients). |
+| `loss.rs` | Loss model of MOSFET, IGBT and diode (`loss_model` = 1): an ideal switch whose conduction and switching losses come from the datasheet figures. Formulas and their source in the header. |
 | `selfheat.rs` | Junction self-heating: Tj = Ta + P Rth with a thermal time constant, wrapped around a part only when it sets a thermal resistance. |
 | `semi.rs` | Semiconductor part wrappers: diode, LED, BJT, MOSFET, JFET and the behavioural IGBT, built on the equations in `semi/`. |
 | `sources.rs` | Independent and controlled sources and the waveform shapes. |

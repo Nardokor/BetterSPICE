@@ -118,6 +118,7 @@ The modules of the one `it` test binary of the engine. `crates/bs-engine/tests/i
 | `live_rebuild_keep.rs` | A capacitor that gets an ESR or an ESL while the circuit runs (the part rebuilds: new internal nodes) keeps the |
 | `live_sampler.rs` | Scope rows taken inside the step loop: what the live worker reads instead of returning from the engine per row. |
 | `live_sim_identity.rs` | The live view at Simulate's step gives Simulate's numbers to the last bit (the live accuracy figure, section 3.1). |
+| `loss_model.rs` | The loss model against hand calculations: a buck, a leg in both current directions, DCM, self-heating, a rectifier, and the off state unchanged. |
 | `main.rs` | Engine tests of main. |
 | `mcu_arduino.rs` | The Arduino-flavoured surface of the MCU language (crates/bs-engine/src/devices/ext/mcu_syntax.rs): |
 | `mcu_bus_waveforms.rs` | The MCU buses against independent references (1.0.0 hunt, HN2): the CAN frame bit by bit against a CRC-15 and bit-stuffing |

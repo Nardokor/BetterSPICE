@@ -113,6 +113,7 @@ mod live_ramp_pulse;
 mod live_rebuild_keep;
 mod live_sampler;
 mod live_sim_identity;
+mod loss_model;
 mod mcu_arduino;
 mod mcu_bus_waveforms;
 mod mcu_comp_pwm;

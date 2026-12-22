@@ -637,6 +637,14 @@ pub fn specs_of(part: &Part) -> Vec<Spec> {
             }
         }
     }
+    if crate::devices::loss::applies(&part.kind, part.variant.as_deref()) {
+        v.extend([range("loss_model", 0.0, 1.0), gt0("lm_vf"), ge0("lm_err"), gt0("lm_itest"), gt0("lm_vtest")]);
+        match part.kind.as_str() {
+            "diode" => v.push(ge0("lm_rd")),
+            "igbt" => v.extend([gt0("lm_vce"), ge0("lm_rd"), ge0("lm_eon"), ge0("lm_eoff")]),
+            _ => v.extend([gt0("lm_ron"), ge0("lm_eon"), ge0("lm_eoff")]),
+        }
+    }
     v
 }
 
@@ -713,6 +721,12 @@ pub fn unknown_key_notes(part: &Part, out: &mut Vec<Diag>) {
     let part2 = part.clone();
     let read = crate::circuit::track_reads(move || {
         let _ = crate::devices::build(&part2);
+        // a loss model reads only its own keys: the analog model's stay valid beside them
+        if crate::devices::loss::wants(&part2) {
+            let mut q = part2;
+            q.p.remove("loss_model");
+            let _ = crate::devices::build(&q);
+        }
     });
     let mut valid: Vec<&str> = specs.iter().map(|s| s.key).collect();
     valid.extend(read.iter().map(|s| s.as_str()));
@@ -738,6 +752,7 @@ pub fn unknown_key_notes(part: &Part, out: &mut Vec<Diag>) {
 /// Check every parameter of a part against its range.
 pub fn check_part(part: &Part, out: &mut Vec<Diag>) {
     crate::devices::ext::check_part(part, out);
+    out.extend(crate::devices::loss::problem(part));
     if part.kind == crate::devices::xfmr_wdg::KIND {
         crate::devices::xfmr_wdg::check_part(part, out);
     }

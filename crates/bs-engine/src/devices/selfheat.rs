@@ -67,9 +67,9 @@ fn read(p: &Part) -> Option<Thermal> {
     Some(Thermal { rth, cth: p.num("cth", 0.0).max(0.0), ta })
 }
 
-/// Does this part self-heat?
+/// Does this part self-heat? (A loss model works its junction temperature out itself, from losses its pins do not show.)
 pub fn wants(p: &Part) -> bool {
-    read(p).is_some()
+    read(p).is_some() && !super::loss::wants(p)
 }
 
 /// `(rth K/W, cth J/K, ambient deg C)` of a part that self-heats.

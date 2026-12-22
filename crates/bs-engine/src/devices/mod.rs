@@ -16,6 +16,7 @@ pub mod ics;
 pub mod ind_matrix;
 pub mod liveguard;
 pub mod logic;
+pub mod loss;
 pub mod mixed;
 pub mod passive;
 pub mod passive_x;
@@ -153,10 +154,10 @@ pub fn is_passthrough(kind: &str) -> bool {
     matches!(kind, "probe" | "label" | "conn" | "sw" | "switch" | "net_tie" | "jumper" | "testpoint" | "tp" | "mount" | "subckt" | "fuse" | "relay" | "relay_latch")
 }
 
-/// A live edit that turns self-heating or a POLY source on or off changes which device the part is: it needs a rebuild,
+/// A live edit that turns self-heating, a loss model or a POLY source on or off changes which device the part is: it needs a rebuild,
 /// the in-place `update` of the plain device would not notice.
 pub fn needs_rebuild(old: &Part, new: &Part) -> bool {
-    selfheat::wants(old) != selfheat::wants(new) || poly::wants(old) != poly::wants(new)
+    selfheat::wants(old) != selfheat::wants(new) || poly::wants(old) != poly::wants(new) || loss::wants(old) != loss::wants(new)
 }
 
 /// Build the model for a part (a part with a thermal resistance heats itself: `selfheat`).
@@ -168,6 +169,9 @@ pub fn build(p: &Part) -> Result<Box<dyn Device>, Diag> {
 }
 
 fn build_plain(p: &Part) -> Result<Box<dyn Device>, Diag> {
+    if loss::wants(p) {
+        return loss::build(p);
+    }
     if let Some(d) = ext::build(p) {
         return d.map(|b| liveguard::guard(b, p));
     }

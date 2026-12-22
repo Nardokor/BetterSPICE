@@ -48,7 +48,7 @@ pub fn unit(kind: &str, key: &str) -> &'static str {
         "rpm" => "rpm",
         "angle" | "target" | "angle_e" | "step_angle" => "°",
         "torque" | "t_em" | "t_load" => "N·m",
-        "p_mech" | "p" | "p_drive" | "p_el" | "p_heat" => "W",
+        "p_mech" | "p" | "p_drive" | "p_el" | "p_heat" | "p_loss" | "p_cond" | "p_sw" => "W",
         "back_emf" | "v" | "vout" | "vdd" | "emf" | "vab" | "vdiff" | "vref" | "comp" | "cs_th" | "vin" | "vm" => "V",
         "i_coil" | "i_ph" | "ic" | "if" | "i" | "i_chg" | "i_sw" | "idd" | "icc" | "i_cm" | "i_dm" | "i_out" | "i_abc" | "i_load"
         | "i_sense" | "i_a" | "i_b" => "A",
@@ -56,7 +56,7 @@ pub fn unit(kind: &str, key: &str) -> &'static str {
         "dT" => "K",
         "r" | "rs" => "Ω",
         "lux" => "lx",
-        "energy" => "J",
+        "energy" | "e_on" | "e_off" | "e_rr" | "e_cond" | "e_sw" => "J",
         "f_osc" | "f" => "Hz",
         "force" => "N",
         "x" => "mm",
