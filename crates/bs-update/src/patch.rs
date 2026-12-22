@@ -554,8 +554,25 @@ pub fn recover(root: &Path) -> Recovered {
         return Recovered::default();
     }
     // a locked working folder belongs to a patch that is running right now: leave it alone
-    let Some(_lock) = Lock::take(&work) else { return Recovered::default() };
+    let Ok(_lock) = Lock::take(&work) else { return Recovered::default() };
     recover_locked(&root, &work)
+}
+
+/// The version an update that was cut off was going to, and the one it came from: for a copy this account can only read,
+/// where [`recover`] can do nothing. None while an update runs, and when nothing is left to put back.
+pub fn cut_off(root: &Path) -> Option<(String, String)> {
+    let work = work_dir(&long_path(root).ok()?);
+    // an update that runs right now holds the lock: it opens for nobody else
+    if fs::File::open(work.join(LOCK)).is_err_and(|e| e.kind() != io::ErrorKind::NotFound) {
+        return None;
+    }
+    let j: Journal = serde_json::from_slice(&fs::read(work.join(JOURNAL)).ok()?).ok()?;
+    (j.state != "done").then_some((j.version, j.from))
+}
+
+/// The last patch that finished here, as long as its note is there (a copy this account can only read keeps it).
+pub fn last_applied(root: &Path) -> Option<Applied> {
+    serde_json::from_slice(&fs::read(work_dir(&long_path(root).ok()?).join(LAST)).ok()?).ok()
 }
 
 /// The one lock of a working folder: an OS file lock (share mode 0 on Windows, flock on Unix) held for as long as this value
@@ -566,8 +583,8 @@ struct Lock {
 }
 
 impl Lock {
-    /// None: another process holds it (a patch is running).
-    fn take(work: &Path) -> Option<Lock> {
+    /// An error: another process holds it (a patch is running), or this account may not write here (`PermissionDenied`).
+    fn take(work: &Path) -> io::Result<Lock> {
         let path = work.join(LOCK);
         let mut o = fs::OpenOptions::new();
         o.create(true).write(true).truncate(false);
@@ -576,7 +593,7 @@ impl Lock {
             use std::os::windows::fs::OpenOptionsExt;
             o.share_mode(0);
         }
-        let file = o.open(&path).ok()?;
+        let file = o.open(&path)?;
         #[cfg(unix)]
         {
             use std::os::fd::AsRawFd;
@@ -586,10 +603,10 @@ impl Lock {
             // LOCK_EX | LOCK_NB, the same numbers on Linux and macOS
             // SAFETY: a valid open descriptor that lives through the call
             if unsafe { flock(file.as_raw_fd(), 2 | 4) } != 0 {
-                return None;
+                return Err(io::ErrorKind::WouldBlock.into());
             }
         }
-        Some(Lock { file: Some(file), path })
+        Ok(Lock { file: Some(file), path })
     }
 }
 
@@ -724,7 +741,10 @@ fn apply_checked_free(path: &Path, m: &Manifest, root: &Path, installed: &str, f
         }
     };
     fs::create_dir_all(&work).map_err(|e| denied(&e, &work))?;
-    let _lock = Lock::take(&work).ok_or("another update is running on this install: wait for it to finish. Nothing was changed")?;
+    let _lock = Lock::take(&work).map_err(|e| match e.kind() {
+        io::ErrorKind::PermissionDenied => denied(&e, &work),
+        _ => "another update is running on this install: wait for it to finish. Nothing was changed".to_string(),
+    })?;
     recover_locked(&root, &work);
     let stage = work.join("stage");
     fs::create_dir_all(&stage).map_err(|e| denied(&e, &work))?;

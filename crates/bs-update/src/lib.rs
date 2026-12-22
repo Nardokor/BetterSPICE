@@ -2,7 +2,8 @@
 //!
 //! A patch is a zip of only the files that changed, with a signed `patch.json`. `bs-patch` is the same zip appended to a
 //! small program: run it and it finds the installed copy and patches it; the app opens the same file without running it.
-//! `patch` applies one with rollback; `net` (feature) asks the private releases repo for a newer version.
+//! `patch` applies one with rollback; `elevate` is the patch step as administrator for an all-users copy on Windows; `net` (feature) asks the private releases repo for a newer version.
+pub mod elevate;
 pub mod patch;
 pub mod sign;
 pub mod version;
