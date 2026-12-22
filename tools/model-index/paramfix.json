@@ -1,0 +1,1224 @@
+{
+ "about": "Library models repaired by paramfix.py: parameters that never arrived. Figures come from the maker datasheet; before and after are ngspice runs.",
+ "groups": [
+  {
+   "name": "TDK EPCOS E-series varistors",
+   "vendor": "tdk",
+   "from": {
+    "source": "kicad",
+    "file": "uncategorized/Bordodynovs Electronics Lib/sub/EPCOS_MLV_ESerie.lib",
+    "sha256": "73e37430aae37b952a6ba24696dabb7a4822aa11f09c9a857386638527a7da94"
+   },
+   "why": "the parts pass B1L to B4H, the helper SIOV2 in this copy knows B1 to B4 only, so every part was a 10 ohm resistor; TDK's own file has the same coefficients and the matching helper",
+   "fix": {
+    "kind": "helper",
+    "helper": "SIOV2",
+    "use": "SIOV_ES_ESERIES",
+    "from": {
+     "source": "raw",
+     "file": "microcap-12/EPCOS_MLV_ESerie.lib",
+     "sha256": "6fff90db1fdb1b1016e1cf316eec00c7fa5dc7c2532758d8818e044995683afa"
+    }
+   },
+   "parts": {
+    "CT0603S14BAUTOG": {
+     "id": "f3f7b41ef76ab924"
+    },
+    "CT0603K14G": {
+     "id": "4e997ea11353381c",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_09/ML__Standard__CT__CN.pdf",
+      "sha256": "b9eea832368a075e2e91b59ddead4be5231154b60225af36fbd4dfbee59a55a7",
+      "pages": [
+       10
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 19.8,
+        "max": 24.2,
+        "before": 0.01,
+        "after": 22.014
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 40.0,
+        "before": 10.0,
+        "after": 36.742
+       }
+      ]
+     }
+    },
+    "CT0603S14BG": {
+     "id": "be23a1be44140134"
+    },
+    "CT0603K17G": {
+     "id": "84e681bf052bd283",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_09/ML__Standard__CT__CN.pdf",
+      "sha256": "b9eea832368a075e2e91b59ddead4be5231154b60225af36fbd4dfbee59a55a7",
+      "pages": [
+       10
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 24.3,
+        "max": 29.7,
+        "before": 0.01,
+        "after": 27.098
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 46.0,
+        "before": 10.0,
+        "after": 41.866
+       }
+      ]
+     }
+    },
+    "CT0603K20G": {
+     "id": "0bd45efa15fcf3fb",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_09/ML__Standard__CT__CN.pdf",
+      "sha256": "b9eea832368a075e2e91b59ddead4be5231154b60225af36fbd4dfbee59a55a7",
+      "pages": [
+       10
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 29.7,
+        "max": 36.3,
+        "before": 0.01,
+        "after": 32.856
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 56.0,
+        "before": 10.0,
+        "after": 50.747
+       }
+      ]
+     }
+    },
+    "CT0603K17LCG": {
+     "id": "ce653262cdafe3f1",
+     "figures": {
+      "url": "http://www.epcos.com:80/inf/70/ds/ct0603k17lcg.pdf",
+      "sha256": "340c280ba1cc09211f169bd5ba57f6f5afc331bcf722d9100e6b003a69ef0ecd",
+      "pages": [
+       3
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 24.3,
+        "max": 29.7,
+        "before": 0.01,
+        "after": 27.062
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 50.0,
+        "before": 10.0,
+        "after": 45.432
+       }
+      ]
+     }
+    },
+    "CT0603S17ALCG": {
+     "id": "21d781c8d2d3126c"
+    },
+    "CT0603K25G": {
+     "id": "c2f8099f29c01f7c",
+     "figures": {
+      "url": "http://www.epcos.com:80/inf/70/ds/ct0603k25g.pdf",
+      "sha256": "14397309d85258056f13e1085fffed1c6b08bc5e3cbe43291a55e6b665dddf99",
+      "pages": [
+       3
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 35.1,
+        "max": 42.9,
+        "before": 0.01,
+        "after": 39.117
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 67.0,
+        "before": 10.0,
+        "after": 60.949
+       }
+      ]
+     }
+    },
+    "CT0603S17BCCG": {
+     "id": "3c21147558edd340",
+     "figures": {
+      "url": "http://www.epcos.com/inf/70/ds/CT0603S17BCCG.pdf",
+      "sha256": "06b11bcab6baec586d6bed9248eb02d77e7e496b76c73acc35267bf41da49cc7",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 25.0,
+        "max": 40.0,
+        "before": 0.01,
+        "after": 32.912
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 50.0,
+        "before": 10.0,
+        "after": 40.616
+       }
+      ]
+     }
+    },
+    "CT0603S20ACCG": {
+     "id": "9d22c3298f7eb1cf",
+     "figures": {
+      "url": "http://www.epcos.com/inf/70/ds/CT0603S20ACCG.pdf",
+      "sha256": "3a1fe216312ddcd7ef87738df20eb474db6c3e0cc378ef244bf64e5e11c3ba4e",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 30.0,
+        "max": 42.0,
+        "before": 0.01,
+        "after": 36.089
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 67.0,
+        "before": 10.0,
+        "after": 57.424
+       }
+      ]
+     }
+    },
+    "CT0603L25HTCCG": {
+     "id": "689bc893f46c7d20"
+    },
+    "CT0603S14AHSG": {
+     "id": "f2b41e47536cd18e",
+     "figures": {
+      "url": "http://www.epcos.com/inf/70/ds/CT0603S14AHSG.pdf",
+      "sha256": "c129c768ccfe29aa8275820f8bf142eb90694d101fd404cb3d48022a1a1210f6",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 23.0,
+        "max": 33.0,
+        "before": 0.01,
+        "after": 27.075
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 66.0,
+        "typ": 50.0,
+        "before": 10.0,
+        "after": 56.059
+       }
+      ]
+     }
+    },
+    "CT0603L25HSG": {
+     "id": "4a8b3bce5b756486",
+     "figures": {
+      "url": "http://www.epcos.com:80/inf/70/ds/ct0603l25hsg.pdf",
+      "sha256": "d16fc4b1f2b56f3facc75c6dd99a667d43c919547e8b3d12fb69a779e8c7f107",
+      "pages": [
+       3
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 51.9,
+        "max": 70.1,
+        "before": 0.01,
+        "after": 60.579
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 120.0,
+        "before": 10.0,
+        "after": 103.6
+       }
+      ]
+     }
+    },
+    "CT0805K11G": {
+     "id": "1283db4a9acd4e70",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_09/ML__Standard__CT__CN.pdf",
+      "sha256": "b9eea832368a075e2e91b59ddead4be5231154b60225af36fbd4dfbee59a55a7",
+      "pages": [
+       10
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 16.2,
+        "max": 19.8,
+        "before": 0.01,
+        "after": 17.733
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 35.0,
+        "before": 10.0,
+        "after": 31.778
+       }
+      ]
+     }
+    },
+    "CT0805S14BAUTOG": {
+     "id": "6358b98c8a240162"
+    },
+    "CT0805K25AUTOG": {
+     "id": "51489b0cb0eef179"
+    },
+    "CT0805K14G": {
+     "id": "c7c8d2f33c1e79a6",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_09/ML__Standard__CT__CN.pdf",
+      "sha256": "b9eea832368a075e2e91b59ddead4be5231154b60225af36fbd4dfbee59a55a7",
+      "pages": [
+       10
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 19.8,
+        "max": 24.2,
+        "before": 0.01,
+        "after": 21.985
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 40.0,
+        "before": 10.0,
+        "after": 36.537
+       }
+      ]
+     }
+    },
+    "CT0805K17G": {
+     "id": "cc15dfc390e9f506",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/b72510x1170k062_ct0805k17g_x1.pdf",
+      "sha256": "6865ad6eebd0d2dc06df24e042bdea9fe3f491c2bd18d166e27d16e230ad686d",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 24.3,
+        "max": 29.7,
+        "before": 0.01,
+        "after": 27.016
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 46.0,
+        "before": 10.0,
+        "after": 41.976
+       }
+      ]
+     }
+    },
+    "CT0805K20G": {
+     "id": "5ec4c5ac0c064452",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/ct0805k20g_x.pdf",
+      "sha256": "4cddee941a9851d4606b6161fcdb647064b85cd0863cebf85467dfef12613279",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 29.7,
+        "max": 36.3,
+        "before": 0.01,
+        "after": 33.145
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 56.0,
+        "before": 10.0,
+        "after": 50.748
+       }
+      ]
+     }
+    },
+    "CT0805K17AUTOLCG": {
+     "id": "899065c34cb9d9c6"
+    },
+    "CT0805K25G": {
+     "id": "f793b696988d53a5",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/b72510x0250k062_ct0805k25g_x.pdf",
+      "sha256": "f5aac10732e21eebfe720b4c0f6affcc1d676875ab3ae2197fa4959d9317fb8d",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 35.1,
+        "max": 42.9,
+        "before": 0.01,
+        "after": 39.106
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 65.0,
+        "before": 10.0,
+        "after": 60.949
+       }
+      ]
+     }
+    },
+    "CT0805K30G": {
+     "id": "ef84b34a76c14081",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/b72510x0300k062_ct0805k30g_x.pdf",
+      "sha256": "59aa41121a1b3661db52c72bf0ab0f6472fb72d25a0457090d715207f10c7439",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 42.3,
+        "max": 51.7,
+        "before": 0.01,
+        "after": 47.031
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 77.0,
+        "before": 10.0,
+        "after": 70.166
+       }
+      ]
+     }
+    },
+    "CT0805S20ACC2G2": {
+     "id": "d7110b6f38b9812b",
+     "figures": {
+      "url": "http://www.epcos.com:80/inf/75/ds/CT0805S20ACC2G2.pdf",
+      "sha256": "15fa44e01f4a20ffcdf62275db3db479c6946e4856ba87bd003e87e5c01c7cee",
+      "pages": [
+       3
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 29.7,
+        "max": 39.6,
+        "before": 0.01,
+        "after": 34.73
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 64.0,
+        "before": 10.0,
+        "after": 55.973
+       }
+      ]
+     }
+    },
+    "CT1206S14BAUTOG": {
+     "id": "501df9e08ca3be31",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/ct1206s14bautog_x1.pdf",
+      "sha256": "5c16c132e52c3001b16d31884ccbd811724d33b843070ca1b2c13140dc64078f",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 22.0,
+        "max": 27.0,
+        "before": 0.01,
+        "after": 21.995
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 40.0,
+        "before": 10.0,
+        "after": 32.558
+       }
+      ]
+     }
+    },
+    "CT1206K20AUTOG": {
+     "id": "525fb76632e7e85a"
+    },
+    "CT1206K25AUTOG": {
+     "id": "295efe247c25a79c"
+    },
+    "CT1206K14G": {
+     "id": "5117054275b2181d",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_09/ML__Standard__CT__CN.pdf",
+      "sha256": "b9eea832368a075e2e91b59ddead4be5231154b60225af36fbd4dfbee59a55a7",
+      "pages": [
+       10
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 19.8,
+        "max": 24.2,
+        "before": 0.01,
+        "after": 22.003
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 38.0,
+        "before": 10.0,
+        "after": 34.607
+       }
+      ]
+     }
+    },
+    "CT1206K17G": {
+     "id": "5da227f3bade37b0",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_09/ML__Standard__CT__CN.pdf",
+      "sha256": "b9eea832368a075e2e91b59ddead4be5231154b60225af36fbd4dfbee59a55a7",
+      "pages": [
+       10
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 24.3,
+        "max": 29.7,
+        "before": 0.01,
+        "after": 27.298
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 44.0,
+        "before": 10.0,
+        "after": 39.839
+       }
+      ]
+     }
+    },
+    "CT1206K20G": {
+     "id": "c5859afb2de49404",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/ct1206k20g_x.pdf",
+      "sha256": "7f467db4d636f2f86360082a6688eeed6bbeb2c82f0745517252906f4bc7edfc",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 29.7,
+        "max": 36.3,
+        "before": 0.01,
+        "after": 32.901
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 56.0,
+        "before": 10.0,
+        "after": 49.152
+       }
+      ]
+     }
+    },
+    "CT1206K25G": {
+     "id": "a308d34e34833cc6",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/ct1206k25g_x.pdf",
+      "sha256": "886d2c94d27fa4d8910ccc2909ef8611b023d32c9d589b36ea0c5aea6ea2f72f",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 35.1,
+        "max": 42.9,
+        "before": 0.01,
+        "after": 38.989
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 65.0,
+        "before": 10.0,
+        "after": 58.891
+       }
+      ]
+     }
+    },
+    "CT1206K30G": {
+     "id": "5cd2696354bef469",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/b72520x0300k062_ct1206k30g_x.pdf",
+      "sha256": "16a5652e1cfdbb94a8ee2412fa70d5a7131d96984f26e8d89ecf9a351b0d7b38",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 42.3,
+        "max": 51.7,
+        "before": 0.01,
+        "after": 46.837
+       },
+       {
+        "spec": "clamping voltage at 5 A (V)",
+        "amps": 5.0,
+        "max": 77.0,
+        "before": 50.001,
+        "after": 79.48
+       }
+      ]
+     }
+    },
+    "CT1206K35G": {
+     "id": "0a1ac9e71faad872",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/ct1206k35g_x1.pdf",
+      "sha256": "3bfb94c4e4ac06a8dbe13c0ba9bcb42c2888b0e61dbff3984b1a8abe9e98955f",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 50.4,
+        "max": 61.6,
+        "before": 0.01,
+        "after": 55.898
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 90.0,
+        "before": 10.0,
+        "after": 81.999
+       }
+      ]
+     }
+    },
+    "CT1206K40G": {
+     "id": "796b881f6ca05041",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/b72520x0400k062_ct1206k40g_x.pdf",
+      "sha256": "729fd79257654c586898618a6f41196cf6aacb441e9bb45a57032b2e98ebacae",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 61.2,
+        "max": 74.8,
+        "before": 0.01,
+        "after": 67.912
+       },
+       {
+        "spec": "clamping voltage at 5 A (V)",
+        "amps": 5.0,
+        "max": 110.0,
+        "before": 50.001,
+        "after": 113.42
+       }
+      ]
+     }
+    },
+    "CT1210S14BAUTOG": {
+     "id": "9bac3567b4704856"
+    },
+    "CT1210K17AUTOG": {
+     "id": "cbfd6efa3be21f1c"
+    },
+    "CT1210K25AUTOG": {
+     "id": "e2202da33d9e8e25",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/b72530x1250k162_ct1210k25autog_x1.pdf",
+      "sha256": "230c766193778e7d929e22f91e6267664023e085f94159dc96b5bbb44ef9bdf4",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 35.1,
+        "max": 42.9,
+        "before": 0.01,
+        "after": 38.877
+       },
+       {
+        "spec": "clamping voltage at 2.5 A (V)",
+        "amps": 2.5,
+        "max": 65.0,
+        "before": 25.0,
+        "after": 59.274
+       }
+      ]
+     }
+    },
+    "CT1210K14G": {
+     "id": "f2a5ada2345001c8",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_09/ML__Standard__CT__CN.pdf",
+      "sha256": "b9eea832368a075e2e91b59ddead4be5231154b60225af36fbd4dfbee59a55a7",
+      "pages": [
+       10
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 19.8,
+        "max": 24.2,
+        "before": 0.01,
+        "after": 21.68
+       },
+       {
+        "spec": "clamping voltage at 2.5 A (V)",
+        "amps": 2.5,
+        "max": 38.0,
+        "before": 25.0,
+        "after": 34.248
+       }
+      ]
+     }
+    },
+    "CT1210K17G": {
+     "id": "150f79598a8e9347",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/b72530x0170k062_ct1210k17g_x.pdf",
+      "sha256": "72c199b81a095599b4b70872947e4b30c0a4465963a7194276c5eff5d445952e",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 24.3,
+        "max": 29.7,
+        "before": 0.01,
+        "after": 27.004
+       },
+       {
+        "spec": "clamping voltage at 2.5 A (V)",
+        "amps": 2.5,
+        "max": 44.0,
+        "before": 25.0,
+        "after": 40.418
+       }
+      ]
+     }
+    },
+    "CT1210K25G": {
+     "id": "37f42fa6f2793b76",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/ct1210k25g_x1.pdf",
+      "sha256": "deac49307982aef341c1e8af1af0ce123e055efacf4ee4fc3067c137ac1a9a09",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 35.1,
+        "max": 42.9,
+        "before": 0.01,
+        "after": 41.489
+       },
+       {
+        "spec": "clamping voltage at 5 A (V)",
+        "amps": 5.0,
+        "max": 65.0,
+        "before": 50.001,
+        "after": 62.333
+       }
+      ]
+     }
+    },
+    "CT1210K30G": {
+     "id": "cb656f9be56496ed",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/ct1210k30g_x.pdf",
+      "sha256": "56e82f31c64fa55287cad3dd678cb7cc713902bdb9e4dd13a424dc31b5905104",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 42.3,
+        "max": 51.7,
+        "before": 0.01,
+        "after": 51.442
+       },
+       {
+        "spec": "clamping voltage at 2.5 A (V)",
+        "amps": 2.5,
+        "max": 77.0,
+        "before": 25.0,
+        "after": 69.935
+       }
+      ]
+     }
+    },
+    "CT1210K35G": {
+     "id": "a29f06202f64921b",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_09/ML__Standard__CT__CN.pdf",
+      "sha256": "b9eea832368a075e2e91b59ddead4be5231154b60225af36fbd4dfbee59a55a7",
+      "pages": [
+       11
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 50.4,
+        "max": 61.6,
+        "before": 0.01,
+        "after": 56.059
+       },
+       {
+        "spec": "clamping voltage at 2.5 A (V)",
+        "amps": 2.5,
+        "max": 90.0,
+        "before": 25.0,
+        "after": 81.804
+       }
+      ]
+     }
+    },
+    "CT2220S14BAUTOG": {
+     "id": "aec0b6b0b601c254"
+    },
+    "CT2220K30AUTOG": {
+     "id": "13d0498e50312412"
+    },
+    "CT2220K17G": {
+     "id": "6265387cd4386579"
+    },
+    "CT2220K20G": {
+     "id": "a67257d0f7a24f62"
+    },
+    "CT2220K25G": {
+     "id": "0a843b9e363b8738"
+    },
+    "CT2220K30G": {
+     "id": "69710dddc301b904",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/ct2220k30g_x.pdf",
+      "sha256": "7b45fe8dcf3c35b81f62929b92ad8b44b98df829d078f31f43f654f344655acc",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 42.3,
+        "max": 51.7,
+        "before": 0.01,
+        "after": 46.898
+       },
+       {
+        "spec": "clamping voltage at 10 A (V)",
+        "amps": 10.0,
+        "max": 77.0,
+        "before": 100.0,
+        "after": 70.014
+       }
+      ]
+     }
+    },
+    "CT2220S14BAUTOE2G2": {
+     "id": "ce3bdabfef6e3d76"
+    },
+    "CT2220K35G": {
+     "id": "dae282b80e61db1c"
+    },
+    "CT2220K40G": {
+     "id": "e6ddfaac970c5b2a"
+    },
+    "CT1812S14BAUTOG": {
+     "id": "d4d1f0cbd2acd7c0"
+    },
+    "CT1812K30G": {
+     "id": "c0cfa9215c0d4294",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_14/b72580x0300k062_ct1812k30g_x.pdf",
+      "sha256": "903a9a7ac09577d8d8d3f9fe9e33ae5e069c8fe20098943c4d9a4056ef71aaf6",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 42.3,
+        "max": 51.7,
+        "before": 0.01,
+        "after": 47.013
+       },
+       {
+        "spec": "clamping voltage at 5 A (V)",
+        "amps": 5.0,
+        "max": 77.0,
+        "before": 50.001,
+        "after": 69.978
+       }
+      ]
+     }
+    },
+    "CT1812S14BAUTOE2G2": {
+     "id": "6989ec047b1fa8ba"
+    },
+    "CT1812K35G": {
+     "id": "61e093f2b4368742"
+    },
+    "CT0402S17AG2": {
+     "id": "53802a32dab4985e"
+    },
+    "CT0402S14AHSG": {
+     "id": "f3e05f3aab2b15af",
+     "figures": {
+      "url": "http://www.epcos.com:80/inf/70/ds/ct0402s14ahsg.pdf",
+      "sha256": "db3a4ac95b5abbc41e20cd20b92721f7621f739718af2dd6337412278a9d0247",
+      "pages": [
+       3
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 23.0,
+        "max": 33.0,
+        "before": 0.01,
+        "after": 28.029
+       },
+       {
+        "spec": "clamping voltage at 1 A (V)",
+        "amps": 1.0,
+        "max": 66.0,
+        "before": 10.0,
+        "after": 56.1
+       }
+      ]
+     }
+    },
+    "CA05M2S10T100HG": {
+     "id": "393df6211719a228"
+    }
+   }
+  },
+  {
+   "name": "TDK EPCOS E-series varistors with a decimal slip",
+   "vendor": "tdk",
+   "from": {
+    "source": "kicad",
+    "file": "uncategorized/Bordodynovs Electronics Lib/sub/EPCOS_MLV_ESerie.lib",
+    "sha256": "73e37430aae37b952a6ba24696dabb7a4822aa11f09c9a857386638527a7da94"
+   },
+   "why": "the parts pass B1L to B4H, the helper SIOV2 in this copy knows B1 to B4 only, so every part was a 10 ohm resistor; TDK's own file has the same coefficients and the matching helper. B4H is ten times too high in both copies: the two current ranges miss each other by 2.35 % at 1 mA and 100 A gives 2276 V; with 0.02237067 they meet within 0.02 %",
+   "fix": {
+    "kind": "helper",
+    "helper": "SIOV2",
+    "use": "SIOV_ES_ESERIES",
+    "from": {
+     "source": "raw",
+     "file": "microcap-12/EPCOS_MLV_ESerie.lib",
+     "sha256": "6fff90db1fdb1b1016e1cf316eec00c7fa5dc7c2532758d8818e044995683afa"
+    },
+    "set": {
+     "B4H": [
+      "0.2237067",
+      "0.02237067"
+     ]
+    }
+   },
+   "parts": {
+    "CT1210K20AUTOG": {
+     "id": "fd8a1526e5ebad5b"
+    },
+    "CT1210K20G": {
+     "id": "e4b0497a02dc8638",
+     "figures": {
+      "url": "https://www.tdk-electronics.tdk.com/inf/75/db/CTVS_09/ML__Standard__CT__CN.pdf",
+      "sha256": "b9eea832368a075e2e91b59ddead4be5231154b60225af36fbd4dfbee59a55a7",
+      "pages": [
+       10
+      ],
+      "specs": [
+       {
+        "spec": "varistor voltage at 1 mA (V)",
+        "amps": 0.001,
+        "min": 29.7,
+        "max": 36.3,
+        "before": 0.01,
+        "after": 32.951
+       },
+       {
+        "spec": "clamping voltage at 2.5 A (V)",
+        "amps": 2.5,
+        "max": 54.0,
+        "before": 25.0,
+        "after": 49.03
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "Infineon E60 power diodes",
+   "vendor": "infineon",
+   "from": {
+    "source": "raw",
+    "file": "ltspice-yahoo-group/messages/lib_test/IDX_E60_L2.lib",
+    "sha256": "d73ea0301c90bc0820360b40ab417fd9a782e4aa5882f86106016f5a965d8c5a"
+   },
+   "why": "the parts pass their chip area as A, the helper L4XXXM_L2s reads A_dio, so all nine diodes had the area of the 6 A part",
+   "fix": {
+    "kind": "rename",
+    "helper": "L4XXXM_L2s",
+    "names": {
+     "A": "A_dio"
+    }
+   },
+   "parts": {
+    "IDD03E60_L2": {
+     "id": "154d6714ff15115c"
+    },
+    "IDP06E60_L2": {
+     "id": "6f82a3399758c78b"
+    },
+    "IDP09E60_L2": {
+     "id": "9df49e0a448991ad"
+    },
+    "IDP15E60_L2": {
+     "id": "7c1eec5f68e1c4cb",
+     "figures": {
+      "url": "https://www.infineon.com/dgdl/Infineon-IDP15E60-DS-v02_06-en.pdf?fileId=db3a30432313ff5e01237a0a55787bbc",
+      "sha256": "3adc07e869e2821db57397004b16b9d52d55123c344f362d6f597538ad149aac",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "forward voltage at 15 A (V)",
+        "amps": 15,
+        "typ": 1.5,
+        "max": 2.0,
+        "before": 1.7512,
+        "after": 1.3787
+       }
+      ]
+     }
+    },
+    "IDP23E60_L2": {
+     "id": "05601a1f8fa8dfc0"
+    },
+    "IDP30E60_L2": {
+     "id": "f789745f4b948a9f",
+     "figures": {
+      "url": "https://www.infineon.com/dgdl/IDP30E60_rev2_4G.pdf?folderId=db3a304314dca38901151224afae0c96&fileId=db3a30432313ff5e01237a4486497bd5",
+      "sha256": "f80903522b585eed62f869bc0ef324f6e387044d0d516b0061c51dcb143f5992",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "forward voltage at 30 A (V)",
+        "amps": 30,
+        "typ": 1.5,
+        "max": 2.0,
+        "before": 2.2366,
+        "after": 1.3664
+       }
+      ]
+     }
+    },
+    "IDP45E60_L2": {
+     "id": "1655076ef86d8ab2",
+     "figures": {
+      "url": "https://www.infineon.com/dgdl/Infineon-IDP45E60-DataSheet-v02_05-EN.pdf?fileId=db3a30432313ff5e01237a518c6e7be9",
+      "sha256": "283e43dddf880ba7a84ec6cc5717487e71942907bba1f2506ea6bb1033c0bfb0",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "forward voltage at 45 A (V)",
+        "amps": 45,
+        "typ": 1.5,
+        "max": 2.0,
+        "before": 2.6265,
+        "after": 1.3757
+       }
+      ]
+     }
+    },
+    "IDW75E60_L2": {
+     "id": "c6d273dfd38e3bc7",
+     "figures": {
+      "url": "https://www.infineon.com/dgdl/Infineon-IDW75E60-DataSheet-v02_02-EN.pdf?fileId=db3a304412b407950112b438de4f6bbe",
+      "sha256": "7fd8042525e01bd7dfc48986a10c20e5401b44c3249eebb200c8068141bae379",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "forward voltage at 75 A (V)",
+        "amps": 75,
+        "typ": 1.65,
+        "max": 2.0,
+        "before": 3.2786,
+        "after": 1.3691
+       }
+      ]
+     }
+    },
+    "IDW100E60_L2": {
+     "id": "73513cfefb4fb7c1",
+     "figures": {
+      "url": "https://www.infineon.com/dgdl/Infineon-IDW100E60-DataSheet-v02_03-EN.pdf?fileId=db3a304412b407950112b438da286bba",
+      "sha256": "ee63cea877ecb04836ae17868f8864407325dbf00cdfdc7a5e3097dce6647b28",
+      "pages": [
+       2
+      ],
+      "specs": [
+       {
+        "spec": "forward voltage at 100 A (V)",
+        "amps": 100,
+        "typ": 1.65,
+        "max": 2.0,
+        "before": 3.7509,
+        "after": 1.3691
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "Tetrode grid capacitance",
+   "vendor": "tubes",
+   "from": {
+    "source": "raw",
+    "file": "bordodynov/lib/lib/sub/new_tetrodes.txt",
+    "sha256": "7d30fcbe19ab6ecdcce055525f4bb4c1d60f885a3f876f1549e245ed6f47b6e6"
+   },
+   "why": "the parts pass the grid to anode capacitance as CPG1, the helper reads cpg, so 0.85 pF stood in for 0.6 pF",
+   "fix": {
+    "kind": "rename",
+    "helper": "Tetrode",
+    "names": {
+     "CPG1": "cpg"
+    }
+   },
+   "parts": {
+    "EF37A": {
+     "id": "bb272767b42365d2"
+    }
+   }
+  },
+  {
+   "name": "Tetrode4 grid capacitance",
+   "vendor": "tubes",
+   "from": {
+    "source": "raw",
+    "file": "bordodynov/lib/lib/sub/new_tetrodes.txt",
+    "sha256": "7d30fcbe19ab6ecdcce055525f4bb4c1d60f885a3f876f1549e245ed6f47b6e6"
+   },
+   "why": "the parts pass the grid to anode capacitance as CPG1, the helper reads cpg, so 0.85 pF stood in for 0.6 pF",
+   "fix": {
+    "kind": "rename",
+    "helper": "Tetrode4",
+    "names": {
+     "CPG1": "cpg"
+    }
+   },
+   "parts": {
+    "EF36-4": {
+     "id": "4e0706e557488a2e"
+    }
+   }
+  }
+ ]
+}
