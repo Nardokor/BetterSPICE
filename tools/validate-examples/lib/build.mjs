@@ -139,6 +139,7 @@ export class Circuit {
     const doc = { bsc: 1, name: m.name, category: m.category, description: m.description, sim: m.sim, parts: this.parts, wires: out };
     if (this.labels.length) doc.labels = this.labels;
     doc.probes = this.probes;
+    if (m.measurements?.length) doc.measurements = m.measurements;
     if (this.graphics?.length) doc.graphics = this.graphics;
     if (this.ports?.length) doc.ports = this.ports;
     if (this.sheets?.length) doc.sheets = this.sheets;

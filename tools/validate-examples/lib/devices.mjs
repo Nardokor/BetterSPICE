@@ -179,6 +179,11 @@ if (DEVICES.subckt) DEVICES.subckt.p.pinmap ??= [A, null];
 // xfmr_multi winding resistances and the bias-winding ratio (crates/bs-engine/src/devices/ext/analog.rs knows them)
 if (DEVICES.xfmr_multi) for (const k of ['ratio_aux', 'rp', 'rs', 'n']) DEVICES.xfmr_multi.p[k] ??= [N, null];
 
+// The loss model (crates/bs-engine/src/devices/loss.rs), the IGBT's freewheel diode and the thermal resistance it heats by.
+for (const [t, keys] of Object.entries({ nmos: 'lm_ron lm_eon lm_eoff lm_vf lm_err', pmos: 'lm_ron lm_eon lm_eoff lm_vf lm_err', igbt: 'lm_vce lm_eon lm_eoff lm_vf lm_err fwd', diode: 'lm_vf lm_err' })) {
+  for (const k of ['loss_model', ...keys.split(' '), 'lm_rd', 'lm_itest', 'lm_vtest', 'rth_ja', 'tamb']) DEVICES[t].p[k] ??= [N, null];
+}
+
 // Mixed-signal building blocks (DEVICES.md "Mixed-signal building blocks"): parameter names read by the engine
 // (crates/bs-engine/src/devices/blocks.rs, msig.rs, fsm.rs); coeffs / table / states / transitions take JSON values.
 {

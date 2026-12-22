@@ -1,0 +1,42 @@
+{
+  "bsc": 1,
+  "name": "Buck converter losses, 48 V to 12 V, 5 A",
+  "category": "Switching converters",
+  "description": "M1 and D1 run as loss models: ideal switches that add up conduction and switching losses from the datasheet figures. M1 loses the turn-on and turn-off energy once per cycle, so its switching loss is energy times 100 kHz. Open the Energy view or the Measurements table to read the losses, then double the frequency.",
+  "sim": {"dt":1e-7,"speed":0.0002,"vRange":48,"simulate":{"stop":0.005,"maxStep":1e-7}},
+  "parts": [
+    {"id":"V1","type":"vdc","pins":[[2,5],[2,9]],"p":{"v":48}},
+    {"id":"M1","type":"nmos","variant":"power","pins":[[6,2],[8,-1],[10,2]],"p":{"vto":3,"loss_model":1,"lm_ron":0.025,"lm_eon":0.00002,"lm_eoff":0.000015,"lm_vf":1,"lm_err":0.000002,"lm_itest":10,"lm_vtest":50}},
+    {"id":"VG1","type":"vpulse","pins":[[8,-1],[8,-5]],"p":{"v1":0,"v2":10,"delay":0,"width":0.00000262,"period":0.00001,"rise":2e-8,"fall":2e-8}},
+    {"id":"D1","type":"diode","variant":"rectifier","pins":[[14,9],[14,5]],"p":{"loss_model":1,"lm_vf":0.8,"lm_err":0.000005,"lm_itest":10,"lm_vtest":50}},
+    {"id":"L1","type":"ind","pins":[[16,2],[20,2]],"p":{"l":0.0001,"dcr":0.02}},
+    {"id":"C1","type":"cap","pins":[[22,5],[22,9]],"p":{"c":0.0001,"esr":0.01}},
+    {"id":"RL","type":"res","pins":[[26,5],[26,9]],"p":{"r":2.4}},
+    {"id":"GND1","type":"gnd","pins":[[8,12]]}
+  ],
+  "wires": [
+    [2,2,2,5], [2,9,2,12], [2,2,6,2], [8,-5,11,-5], [11,-5,11,2], [10,2,11,2],
+    [11,2,12,2], [12,2,14,2], [14,2,14,5], [14,9,14,12], [14,2,16,2], [20,2,22,2],
+    [22,2,22,5], [22,9,22,12], [22,2,26,2], [26,2,26,5], [26,9,26,12], [2,12,8,12],
+    [8,12,14,12], [14,12,22,12], [22,12,26,12]
+  ],
+  "labels": [
+    {"name":"SW","at":[12,2]},
+    {"name":"VOUT","at":[26,2]}
+  ],
+  "probes": [
+    {"label":"V SW","kind":"v","at":[12,2]},
+    {"label":"V out","kind":"v","at":[26,2]},
+    {"label":"I L1","kind":"i","part":"L1"},
+    {"label":"Loss M1","kind":"q","part":"M1","q":"p_loss"}
+  ],
+  "measurements": [
+    {"name":"M1 loss","kind":"loss","signal":"M1","from":0.004},
+    {"name":"D1 loss","kind":"loss","signal":"D1","from":0.004},
+    {"name":"Total loss","kind":"loss","signal":"","from":0.004}
+  ],
+  "graphics": [
+    {"kind":"text","at":[2,-19],"text":"WHAT IT DOES: turns 48 V into 12 V at 5 A and shows what M1 and D1 lose while\nthey do it.\n\nHOW IT WORKS: both parts have their loss model on. Each is an ideal switch\nthat adds up losses from its datasheet figures. While M1 conducts it loses I²\nx Rds(on). Each time it switches it loses a fixed energy, scaled with the\ncurrent and voltage at that moment: 20 µJ x (4.55 A / 10 A) x (48.8 V / 50 V)\n= 8.9 µJ to turn on and 8.0 µJ to turn off. At 100 kHz that is (8.9 µJ + 8.0\nµJ) x 100 kHz = 1.69 W.\n\nWATCH: M1 loses 1.86 W, of which only 0.17 W is conduction. D1 loses 3.12 W,\nnearly all of it because of its 0.8 V drop. Press Alt+E to see the losses on\nthe parts.\n\nTRY: halve VG1's width and period for 200 kHz. The switching loss of M1\ndoubles to 3.4 W and its conduction loss stays the same.","explain":true},
+    {"kind":"text","at":[14,-6],"text":"Select M1 to see its figures: Rds(on),\nturn-on and turn-off energy, and the test\ncurrent and voltage they were measured at.","explain":true}
+  ]
+}

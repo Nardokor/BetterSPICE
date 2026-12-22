@@ -1128,5 +1128,23 @@
    "wrap": 30,
    "text": "B: 22 µF ceramic, 5 mΩ ESR."
   }
+ ],
+ "buck-converter-losses": [
+  {
+   "at": [
+    2,
+    -19
+   ],
+   "wrap": 78,
+   "text": "WHAT IT DOES: turns 48 V into 12 V at 5 A and shows what M1 and D1 lose while they do it.\n\nHOW IT WORKS: both parts have their loss model on. Each is an ideal switch that adds up losses from its datasheet figures. While M1 conducts it loses I² x Rds(on). Each time it switches it loses a fixed energy, scaled with the current and voltage at that moment: 20 µJ x (4.55 A / 10 A) x (48.8 V / 50 V) = 8.9 µJ to turn on and 8.0 µJ to turn off. At 100 kHz that is (8.9 µJ + 8.0 µJ) x 100 kHz = 1.69 W.\n\nWATCH: M1 loses 1.86 W, of which only 0.17 W is conduction. D1 loses 3.12 W, nearly all of it because of its 0.8 V drop. Press Alt+E to see the losses on the parts.\n\nTRY: halve VG1's width and period for 200 kHz. The switching loss of M1 doubles to 3.4 W and its conduction loss stays the same."
+  },
+  {
+   "at": [
+    14,
+    -6
+   ],
+   "wrap": 44,
+   "text": "Select M1 to see its figures: Rds(on), turn-on and turn-off energy, and the test current and voltage they were measured at."
+  }
  ]
 }

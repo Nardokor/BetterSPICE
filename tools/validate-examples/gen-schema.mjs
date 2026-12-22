@@ -108,9 +108,9 @@ const schema = {
       items: {
         type: 'object', required: ['label', 'kind'],
         properties: {
-          label: { type: 'string' }, kind: { enum: ['v', 'i', 'vd'] },
+          label: { type: 'string' }, kind: { enum: ['v', 'i', 'vd', 'q'] },
           at: { $ref: '#/$defs/point' }, ref: { $ref: '#/$defs/point', description: 'negative point for kind vd' },
-          part: { type: 'string', description: 'part id for kind i' }, pin: { type: 'integer', minimum: 0, description: 'pin index for kind i (default 0)' },
+          part: { type: 'string', description: 'part id for kinds i and q' }, q: { type: 'string', description: 'readout of the part for kind q, such as p_loss' }, pin: { type: 'integer', minimum: 0, description: 'pin index for kind i (default 0)' },
           name: { type: 'string', description: 'the own name of the probe, shown instead of the label in every view (absent: the automatic name)' },
           color: { type: 'string', description: 'the trace colour of the probe, stored when the probe is made' },
           tag: { type: 'array', items: { type: 'number' }, description: 'dragged position of the probe tag on the schematic' },
@@ -119,6 +119,7 @@ const schema = {
         },
         allOf: [
           { if: { properties: { kind: { const: 'i' } } }, then: { required: ['part'] } },
+          { if: { properties: { kind: { const: 'q' } } }, then: { required: ['part', 'q'] } },
           { if: { properties: { kind: { const: 'v' } } }, then: { required: ['at'] } },
           { if: { properties: { kind: { const: 'vd' } } }, then: { required: ['at', 'ref'] } },
         ],

@@ -832,5 +832,15 @@
    "wrap": 34,
    "text": "VM is the 230 V, 50 Hz mains."
   }
+ ],
+ "igbt-inverter-leg-losses": [
+  {
+   "at": [
+    2,
+    -12
+   ],
+   "wrap": 78,
+   "text": "WHAT IT DOES: one leg of an inverter. Q1 and Q2 switch the left end of L1 between +200 V and -200 V at 20 kHz, and about 19 A flows out to RL.\n\nHOW IT WORKS: Q1 and Q2 take turns, with 1 µs in which both are off. In that time the current of L1 has to go on, so it flows through the freewheel diode of Q2. Turning Q1 on takes the current over from that diode at the full 400 V, which costs turn-on energy in Q1 and recovery energy in the diode. Turning Q1 off costs turn-off energy. Q2 turns on and off while its own diode conducts, at almost no voltage, so its transistor has no switching loss.\n\nWATCH: Q1 loses 33.6 W, 14.3 W of it by switching. Q2 loses 9.1 W, 8.1 W of it in its diode. Select Q1 to read its junction temperature, about 90 °C.\n\nTRY: halve the delay, width and period of VG1 and VG2 for 40 kHz. Q1 then loses 48 W and reaches about 112 °C."
+  }
  ]
 }

@@ -1522,6 +1522,14 @@
     "file": "switching-converters/boost-output-ripple-electrolytic-esr-vs-ceramic-capacitor.bsc"
   },
   {
+    "category": "Switching converters",
+    "family": "power",
+    "slug": "buck-converter-losses",
+    "name": "Buck converter losses, 48 V to 12 V, 5 A",
+    "description": "M1 and D1 run as loss models: ideal switches that add up conduction and switching losses from the datasheet figures. M1 loses the turn-on and turn-off energy once per cycle, so its switching loss is energy times 100 kHz. Open the Energy view or the Measurements table to read the losses, then double the frequency.",
+    "file": "switching-converters/buck-converter-losses.bsc"
+  },
+  {
     "category": "Linear regulators",
     "family": "power",
     "slug": "zener-bjt-pass",
@@ -3201,6 +3209,14 @@
       "mcu"
     ],
     "file": "power-and-drives/mcu-burst-fire-heater-control-zero-cross-ssr.bsc"
+  },
+  {
+    "category": "Power and drives",
+    "family": "motors",
+    "slug": "igbt-inverter-leg-losses",
+    "name": "IGBT inverter leg losses, 400 V, 20 A",
+    "description": "Two IGBTs with freewheel diodes drive an inductive load from ±200 V at 20 kHz. Both run as loss models. The current flows out of the leg, so only Q1 switches hard: it pays the turn-on and turn-off energy, and the diode of Q2 pays the recovery energy. The transistor of Q2 switches at almost no voltage and loses no switching energy. Each part reports its junction temperature.",
+    "file": "power-and-drives/igbt-inverter-leg-losses.bsc"
   },
   {
     "category": "Digital and mixed",

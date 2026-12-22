@@ -1,0 +1,41 @@
+{
+  "bsc": 1,
+  "name": "IGBT inverter leg losses, 400 V, 20 A",
+  "category": "Power and drives",
+  "description": "Two IGBTs with freewheel diodes drive an inductive load from ±200 V at 20 kHz. Both run as loss models. The current flows out of the leg, so only Q1 switches hard: it pays the turn-on and turn-off energy, and the diode of Q2 pays the recovery energy. The transistor of Q2 switches at almost no voltage and loses no switching energy. Each part reports its junction temperature.",
+  "sim": {"dt":2e-7,"speed":0.0005,"vRange":200,"simulate":{"stop":0.005,"maxStep":2e-7}},
+  "parts": [
+    {"id":"V1","type":"vdc","pins":[[2,5],[2,9]],"p":{"v":200}},
+    {"id":"V2","type":"vdc","pins":[[2,15],[2,19]],"p":{"v":200}},
+    {"id":"GND1","type":"gnd","pins":[[4,12]]},
+    {"id":"Q1","type":"igbt","pins":[[17,4],[14,6],[17,8]],"p":{"vth":5,"fwd":1,"loss_model":1,"lm_vce":1.5,"lm_rd":0.03,"lm_eon":0.00031,"lm_eoff":0.00046,"lm_vf":1.65,"lm_err":0.00006,"lm_itest":20,"lm_vtest":400,"rth_ja":1.5,"tamb":40}},
+    {"id":"VG1","type":"vpulse","pins":[[7,6],[7,10]],"p":{"v1":-5,"v2":15,"rise":1e-7,"fall":1e-7,"period":0.00005,"delay":0,"width":0.0000365}},
+    {"id":"Q2","type":"igbt","pins":[[17,14],[14,16],[17,18]],"p":{"vth":5,"fwd":1,"loss_model":1,"lm_vce":1.5,"lm_rd":0.03,"lm_eon":0.00031,"lm_eoff":0.00046,"lm_vf":1.65,"lm_err":0.00006,"lm_itest":20,"lm_vtest":400,"rth_ja":1.5,"tamb":40}},
+    {"id":"VG2","type":"vpulse","pins":[[7,16],[7,20]],"p":{"v1":-5,"v2":15,"rise":1e-7,"fall":1e-7,"period":0.00005,"delay":0.0000375,"width":0.0000115}},
+    {"id":"L1","type":"ind","pins":[[21,12],[25,12]],"p":{"l":0.002}},
+    {"id":"RL","type":"res","pins":[[29,12],[29,16]],"p":{"r":5}},
+    {"id":"GND2","type":"gnd","pins":[[29,18]]}
+  ],
+  "wires": [
+    [2,2,2,5], [2,9,2,12], [2,12,2,15], [2,19,2,22], [2,12,4,12], [2,2,17,2],
+    [17,2,17,4], [7,6,14,6], [7,10,17,10], [17,8,17,10], [17,10,17,12], [17,12,17,14],
+    [7,16,14,16], [7,20,7,22], [17,18,17,22], [2,22,7,22], [7,22,17,22], [17,12,19,12],
+    [19,12,21,12], [25,12,29,12], [29,16,29,18]
+  ],
+  "labels": [
+    {"name":"SW","at":[19,12]}
+  ],
+  "probes": [
+    {"label":"V SW","kind":"v","at":[19,12]},
+    {"label":"I load","kind":"i","part":"L1"},
+    {"label":"Loss Q1","kind":"q","part":"Q1","q":"p_loss"},
+    {"label":"Loss Q2","kind":"q","part":"Q2","q":"p_loss"}
+  ],
+  "measurements": [
+    {"name":"Q1 loss","kind":"loss","signal":"Q1","from":0.004},
+    {"name":"Q2 loss","kind":"loss","signal":"Q2","from":0.004}
+  ],
+  "graphics": [
+    {"kind":"text","at":[2,-12],"text":"WHAT IT DOES: one leg of an inverter. Q1 and Q2 switch the left end of L1\nbetween +200 V and -200 V at 20 kHz, and about 19 A flows out to RL.\n\nHOW IT WORKS: Q1 and Q2 take turns, with 1 µs in which both are off. In that\ntime the current of L1 has to go on, so it flows through the freewheel diode\nof Q2. Turning Q1 on takes the current over from that diode at the full 400 V,\nwhich costs turn-on energy in Q1 and recovery energy in the diode. Turning Q1\noff costs turn-off energy. Q2 turns on and off while its own diode conducts,\nat almost no voltage, so its transistor has no switching loss.\n\nWATCH: Q1 loses 33.6 W, 14.3 W of it by switching. Q2 loses 9.1 W, 8.1 W of it\nin its diode. Select Q1 to read its junction temperature, about 90 °C.\n\nTRY: halve the delay, width and period of VG1 and VG2 for 40 kHz. Q1 then\nloses 48 W and reaches about 112 °C.","explain":true}
+  ]
+}

@@ -282,7 +282,7 @@
             "type": "string"
           },
           "kind": {
-            "enum": ["v", "i", "vd"]
+            "enum": ["v", "i", "vd", "q"]
           },
           "at": {
             "$ref": "#/$defs/point"
@@ -293,7 +293,11 @@
           },
           "part": {
             "type": "string",
-            "description": "part id for kind i"
+            "description": "part id for kinds i and q"
+          },
+          "q": {
+            "type": "string",
+            "description": "readout of the part for kind q, such as p_loss"
           },
           "pin": {
             "type": "integer",
@@ -336,6 +340,18 @@
             },
             "then": {
               "required": ["part"]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "q"
+                }
+              }
+            },
+            "then": {
+              "required": ["part", "q"]
             }
           },
           {
@@ -988,6 +1004,34 @@
                   "phase": {
                     "type": "number",
                     "description": "default 0"
+                  },
+                  "wave": {
+                    "type": "string",
+                    "description": "default none"
+                  },
+                  "oc": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "fm": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "mdi": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "fs": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "delay": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "theta": {
+                    "type": "number",
+                    "description": "default none"
                   }
                 },
                 "description": "Parameters in SI units. Unknown keys are kept and ignored (validator warns)."
@@ -1864,6 +1908,50 @@
                   "af": {
                     "type": "number",
                     "description": "default 1"
+                  },
+                  "loss_model": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_vf": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_err": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_rd": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_itest": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_vtest": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "rth_ja": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "tamb": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "vj": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "m": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "cjo": {
+                    "type": "number",
+                    "description": "default none"
                   }
                 },
                 "description": "Parameters in SI units. Unknown keys are kept and ignored (validator warns)."
@@ -1988,6 +2076,14 @@
                   "af": {
                     "type": "number",
                     "description": "default 1"
+                  },
+                  "tf": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "tr": {
+                    "type": "number",
+                    "description": "default none"
                   }
                 },
                 "description": "Parameters in SI units. Unknown keys are kept and ignored (validator warns)."
@@ -2064,6 +2160,14 @@
                   "af": {
                     "type": "number",
                     "description": "default 1"
+                  },
+                  "tf": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "tr": {
+                    "type": "number",
+                    "description": "default none"
                   }
                 },
                 "description": "Parameters in SI units. Unknown keys are kept and ignored (validator warns)."
@@ -2187,6 +2291,50 @@
                   "gdsnoi": {
                     "type": "number",
                     "description": "default 1"
+                  },
+                  "loss_model": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_ron": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_eon": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_eoff": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_vf": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_err": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_rd": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_itest": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_vtest": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "rth_ja": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "tamb": {
+                    "type": "number",
+                    "description": "default none"
                   }
                 },
                 "description": "Parameters in SI units. Unknown keys are kept and ignored (validator warns)."
@@ -2302,6 +2450,50 @@
                   "gdsnoi": {
                     "type": "number",
                     "description": "default 1"
+                  },
+                  "loss_model": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_ron": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_eon": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_eoff": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_vf": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_err": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_rd": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_itest": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_vtest": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "rth_ja": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "tamb": {
+                    "type": "number",
+                    "description": "default none"
                   }
                 },
                 "description": "Parameters in SI units. Unknown keys are kept and ignored (validator warns)."
@@ -2426,6 +2618,54 @@
                   "vce_sat": {
                     "type": "number",
                     "description": "default 1.5"
+                  },
+                  "loss_model": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_vce": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_eon": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_eoff": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_vf": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_err": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "fwd": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_rd": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_itest": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lm_vtest": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "rth_ja": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "tamb": {
+                    "type": "number",
+                    "description": "default none"
                   }
                 },
                 "description": "Parameters in SI units. Unknown keys are kept and ignored (validator warns)."
@@ -9923,6 +10163,18 @@
                     "type": "number",
                     "description": "default none"
                   },
+                  "von_hys": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "en_low": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "von_ref": {
+                    "type": "number",
+                    "description": "default none"
+                  },
                   "iq": {
                     "type": "number",
                     "description": "default none"
@@ -10366,6 +10618,10 @@
                     "type": "number",
                     "description": "default 0.3"
                   },
+                  "vdo0": {
+                    "type": "number",
+                    "description": "default none"
+                  },
                   "ilim": {
                     "type": "number",
                     "description": "default 0.6"
@@ -10390,11 +10646,63 @@
                     "type": "number",
                     "description": "default none"
                   },
+                  "psrr_fc": {
+                    "type": "number",
+                    "description": "default none"
+                  },
                   "rout": {
                     "type": "number",
                     "description": "default none"
                   },
                   "gm": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "neg": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "tss": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "ifold": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "en": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "en_fc": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "fp2": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "fu": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lnr": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "mult": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "rol": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "uvlo": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "vin_nom": {
                     "type": "number",
                     "description": "default none"
                   }
@@ -12637,6 +12945,10 @@
                     "description": "default none"
                   },
                   "rref": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "ltra_dc": {
                     "type": "number",
                     "description": "default none"
                   }
