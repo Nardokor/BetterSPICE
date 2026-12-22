@@ -6,6 +6,7 @@
 //! - `update_install()`: the found update: download (`update://progress`), check, install. `{restart: bool, message}`
 //! - `update_cancel()`
 //! - `patch_pick() -> path | null`, `patch_info({path}) -> {manifest, refusal}`, `patch_apply({path}) -> Applied`
+//! - `update_repair() -> message`: an all-users copy: put back an update that was cut off (Windows asks for rights)
 //! - `update_restart()`: close as usual (unsaved work is asked about), then start the new version
 //! - going back (REL-12): a patch only goes forward, so the way back is the earlier version's full setup. An update that went
 //!   in through this app is noted (`update-history.json` in the settings folder: from, to); `update_status` then names the
@@ -16,6 +17,11 @@
 //! `pkexec betterspice --apply-patch <file> --from <version>`, handled in `apply_patch_cli` before any window exists. The
 //! `--from` is only the app's claim: the step reads the version of the copy from the copy itself and refuses a patch that
 //! does not fit it.
+//!
+//! An all-users copy on Windows (Program Files) goes the same way: the installed exe is started as administrator for the
+//! patch step only (`--apply-patch ... --answer <id>`, or `--recover-patch --answer <id>`). What that step trusts, and why,
+//! is in bs_update::elevate. A copy the user can write is patched right here, without a question.
+use bs_update::elevate::{self, Plan};
 use bs_update::net::{self, Access, CheckResult, Update};
 use bs_update::{patch, sign};
 use serde_json::{json, Value};
@@ -190,9 +196,13 @@ fn wait_for_exit(pid: u32) {
 }
 
 /// `betterspice --apply-patch <file> --from <version>`: the patch step, run as root by pkexec. No window. 0 when it took.
-/// The version of the copy is read from the copy, not from `--from` (see [`apply_elevated`]).
+/// The version of the copy is read from the copy, not from `--from` (see [`apply_elevated`]). With `--answer` it is the
+/// Windows step (bs_update::elevate), which leaves its answer in the install.
 pub fn apply_patch_cli(args: &[String]) -> i32 {
     let _ = EXE.set(std::env::current_exe().unwrap_or_default());
+    if let Some(step) = elevate::parse_step(args) {
+        return elevate::run_step(&step, &root(), &patch::platform_of(&exe()), &installed_version(), &trusted_keys());
+    }
     let file = args.get(2).map(PathBuf::from).unwrap_or_default();
     let from = args.iter().position(|a| a == "--from").and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
     match apply_here(&file, &from) {
@@ -229,9 +239,13 @@ fn installed_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
 
-/// A patch into an install this user can't write goes through pkexec, which asks for the password itself.
+/// A patch into an install this user can't write: Windows asks for administrator rights (bs_update::elevate), on Linux
+/// pkexec asks for the password.
 fn apply_any(file: &Path, from: &str, on_progress: &mut impl FnMut(u64, u64)) -> Result<patch::Applied, String> {
-    if !cfg!(unix) || is_writable(&root()) {
+    if cfg!(windows) {
+        return apply_planned(&elevate::plan(&root(), &exe()), file, from, &root(), &exe(), on_progress, elevate::start_as_admin);
+    }
+    if elevate::is_writable(&root()) {
         let root = root();
         return apply_at(file, &root, &patch::platform_of(&exe()), from, &trusted_keys(), on_progress);
     }
@@ -244,24 +258,77 @@ fn apply_any(file: &Path, from: &str, on_progress: &mut impl FnMut(u64, u64)) ->
     }
 }
 
-fn is_writable(dir: &Path) -> bool {
-    let probe = patch::work_dir(dir).with_extension("probe");
-    let ok = std::fs::write(&probe, b"").is_ok();
-    let _ = std::fs::remove_file(&probe);
-    ok
+/// The Windows side of [`apply_any`] with the way in already decided. `start`: starts the step as administrator.
+fn apply_planned(
+    plan: &Plan,
+    file: &Path,
+    from: &str,
+    root: &Path,
+    exe: &Path,
+    on_progress: &mut impl FnMut(u64, u64),
+    start: impl Fn(&Path, &str, &Path) -> Result<u32, elevate::NotStarted>,
+) -> Result<patch::Applied, String> {
+    match plan {
+        Plan::Direct => apply_at(file, root, &patch::platform_of(exe), from, &trusted_keys(), on_progress),
+        Plan::Refuse(why) => Err(why.clone()),
+        Plan::Elevate => {
+            // the administrator may be another account, which sees neither this one's network drives nor its shares
+            let near = downloads().join("patch-to-install.bspatch");
+            let copied = file.parent() != Some(downloads().as_path());
+            if copied {
+                std::fs::create_dir_all(downloads()).and_then(|_| std::fs::copy(file, &near)).map_err(|e| format!("{}: {e}. Nothing was changed", file.display()))?;
+            }
+            let done = elevate::apply(if copied { &near } else { file }, from, root, exe, start);
+            if copied {
+                let _ = std::fs::remove_file(&near);
+            }
+            done
+        }
+    }
+}
+
+/// Does an update of this copy need administrator rights?
+fn asks_for_rights() -> bool {
+    cfg!(windows) && elevate::plan(&root(), &exe()) == Plan::Elevate
+}
+
+/// What [`patch::recover`] would say, for an all-users copy that this account can only read: nothing is put back here
+/// (`update_repair` does that), and the update that just finished is told once, by the start that followed it.
+fn look_only(root: &Path, restarted: bool, current: &str) -> patch::Recovered {
+    patch::Recovered {
+        finished: patch::last_applied(root).filter(|a| restarted && a.version == current),
+        not_put_back: patch::cut_off(root).map(|(version, from)| patch::NotPutBack { version, from, files: vec![] }),
+        ..Default::default()
+    }
+}
+
+/// Put back an update of an all-users copy that was cut off: the same step as an update, so Windows asks for rights.
+#[tauri::command]
+pub async fn update_repair() -> Result<String, String> {
+    if !asks_for_rights() {
+        return Err("this copy needs no administrator rights: start BetterSPICE again".into());
+    }
+    let r = tauri::async_runtime::spawn_blocking(|| elevate::recover(&root(), &exe(), elevate::start_as_admin)).await.map_err(|e| e.to_string())??;
+    match (r.rolled_back, r.not_put_back) {
+        (_, Some(n)) => Err(format!("these files could not be put back: {}. Install the full setup of {}", n.files.join(", "), n.from)),
+        (Some(_), None) => Ok("The earlier version was put back. Start BetterSPICE again".into()),
+        (None, None) => Ok("Nothing was left to put back".into()),
+    }
 }
 
 /// Once per start, off the main thread: finish what the last patch left (see patch::recover). Unix: root's files, skipped
 /// when this user can't write them (the patch cleaned up after itself there).
 pub fn recover_at_start<R: Runtime>(app: &tauri::AppHandle<R>) {
-    let rec = patch::recover(&root());
+    let rec = if asks_for_rights() { look_only(&root(), RESTARTED.load(Ordering::SeqCst), env!("CARGO_PKG_VERSION")) } else { patch::recover(&root()) };
     if let Some(a) = &rec.finished {
         log!("BetterSPICE: updated from {} to {} ({} files)", a.from, a.version, a.changed);
     }
     if let Some(v) = &rec.rolled_back {
         log!("BetterSPICE: a patch to {v} was cut off and was put back{}", if rec.start_again { " (this run is the new exe: the earlier version runs from the next start)" } else { "" });
     }
-    if let Some(n) = &rec.not_put_back {
+    if let Some(n) = rec.not_put_back.as_ref().filter(|n| n.files.is_empty()) {
+        log!("BetterSPICE: a patch to {} was cut off. Putting it back needs administrator rights", n.version);
+    } else if let Some(n) = &rec.not_put_back {
         log!("BetterSPICE: a patch to {} was cut off and these files could not be put back yet: {}. The next start tries again", n.version, n.files.join(", "));
     }
     let _ = std::fs::remove_dir_all(downloads());
@@ -288,6 +355,7 @@ pub async fn update_status<R: Runtime>(app: tauri::AppHandle<R>) -> Value {
         "version": app.package_info().version.to_string(),
         "platform": plat,
         "how": how(&plat),
+        "asks": asks_for_rights(),
         "root": root(),
         "access": !net::access(&token_dirs()).token.is_empty(),
         "repo": net::REPO,
@@ -389,11 +457,26 @@ fn install_found<R: Runtime>(h: &tauri::AppHandle<R>, update: &Update) -> Result
         }
         // a copy too old for the patch: the whole setup, on screen, as the user knows it
         "setup" => {
+            // held open for reading only until the app ends: nothing can take the place of the checked file while it runs,
+            // also not when the setup starts itself again as administrator
+            std::mem::forget(open_unchanged(&file, &pkg)?);
             std::process::Command::new(&file).spawn().map_err(|e| format!("the setup did not start: {e}"))?;
             Ok(json!({ "restart": false, "message": "The setup is open: go through it, then start BetterSPICE again" }))
         }
         k => Err(format!("this package kind is not known here ({k})")),
     }
+}
+
+/// Open a downloaded file so that nobody can write, replace or delete it while it is open (Windows), then check it once
+/// more: what is started is what was checked.
+fn open_unchanged(file: &Path, pkg: &net::Package) -> Result<std::fs::File, String> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut o, 1); // FILE_SHARE_READ
+    let f = o.open(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let bad = net::verified(file, pkg);
+    if bad.is_empty() { Ok(f) } else { Err(format!("the downloaded file changed since it was checked ({})", bad.join(", "))) }
 }
 
 /// The unattended end-to-end test (BS_UPDATE_AUTOTEST=<file>; unset, always, outside that test): a real
@@ -681,6 +764,71 @@ mod tests {
         let a = apply_at(&file, &install, &platform, "0.2.0", &public, &mut |_, _| {}).unwrap();
         assert_eq!((a.version.as_str(), a.changed), ("0.2.1", 1));
         assert_eq!(std::fs::read_to_string(install.join("betterspice.exe")).unwrap(), "new exe");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The all-users copy: the step runs on the installed exe with a patch from this account's own folder, a file from
+    /// anywhere else is brought there first, and a refusal or a folder that may not be elevated changes nothing.
+    #[test]
+    fn an_all_users_copy_is_patched_by_the_elevated_step_only() {
+        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        setup();
+        let (d, install, file, public) = a_signed_patch("all-users", "9.9.9", "0.0.1");
+        let exe = install.join("betterspice.exe");
+        let platform = patch::platform_of(&exe);
+        let text = || std::fs::read_to_string(&exe).unwrap();
+        let near = downloads().join("patch-to-install.bspatch");
+        let from = installed_version();
+        let mut none = |_: u64, _: u64| {};
+
+        let e = apply_planned(&Plan::Refuse("not here".into()), &file, &from, &install, &exe, &mut none, |_, _, _| panic!("must not start")).unwrap_err();
+        assert_eq!((e.as_str(), text().as_str()), ("not here", "old exe"));
+        let e = apply_planned(&Plan::Elevate, &file, &from, &install, &exe, &mut none, |_, _, _| Err(elevate::NotStarted::Refused)).unwrap_err();
+        assert!(e.contains("not given permission"), "{e}");
+        assert_eq!(text(), "old exe");
+        assert!(!near.exists());
+
+        let a = apply_planned(&Plan::Elevate, &file, &from, &install, &exe, &mut none, |started, line, folder| {
+            assert_eq!((started, folder), (exe.as_path(), install.as_path()), "the installed exe, in its own folder");
+            assert!(line.contains(&near.display().to_string()), "{line}");
+            let args: Vec<String> = line.split('"').enumerate().flat_map(|(i, p)| if i % 2 == 1 { vec![p.to_string()] } else { p.split_whitespace().map(String::from).collect() }).collect();
+            let args: Vec<String> = std::iter::once("betterspice".to_string()).chain(args).collect();
+            Ok(elevate::run_step(&elevate::parse_step(&args).expect("a step"), &install, &platform, &installed_version(), &public) as u32)
+        })
+        .unwrap();
+        assert_eq!((a.version.as_str(), a.changed, text().as_str()), ("9.9.9", 1, "new exe"));
+        assert!(!near.exists(), "the copy for the step is gone");
+
+        // the start after it tells of the update once, later starts do not
+        assert_eq!(look_only(&install, true, "9.9.9").finished.map(|a| a.version).as_deref(), Some("9.9.9"));
+        assert_eq!(look_only(&install, false, "9.9.9"), patch::Recovered::default());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A copy this account can write is never elevated, and says so to the dialog.
+    #[cfg(windows)]
+    #[test]
+    fn a_current_user_copy_never_asks_for_rights() {
+        assert_eq!(elevate::plan(&root(), &exe()), Plan::Direct);
+        assert!(!asks_for_rights());
+        assert!(tauri::async_runtime::block_on(update_repair()).unwrap_err().contains("needs no administrator rights"));
+    }
+
+    /// While a checked setup runs, its file cannot be changed, replaced or deleted.
+    #[cfg(windows)]
+    #[test]
+    fn a_checked_setup_cannot_be_swapped_while_it_is_open() {
+        let d = std::env::temp_dir().join(format!("bs-held-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("setup.exe");
+        std::fs::write(&f, b"checked").unwrap();
+        let mut p = pkg(1, "setup", b"checked", b"checked").package.unwrap();
+        let held = open_unchanged(&f, &p).unwrap();
+        assert!(std::fs::write(&f, b"other").is_err() && std::fs::remove_file(&f).is_err() && std::fs::rename(&f, d.join("x.exe")).is_err());
+        assert_eq!(std::fs::read(&f).unwrap(), b"checked", "it can still be read and run");
+        drop(held);
+        p.sha256 = sha_hex(b"another");
+        assert!(open_unchanged(&f, &p).unwrap_err().contains("changed since it was checked"));
         let _ = std::fs::remove_dir_all(&d);
     }
 

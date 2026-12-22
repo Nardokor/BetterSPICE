@@ -167,7 +167,7 @@ fn linux_webkit_env() {
 }
 
 /// What the command line asks this process to do, decided before any window or Tauri code exists. `--apply-patch`
-/// is the patch step under pkexec (update.rs); `--ngspice-worker` is a worker process of a parameter step. Anything
+/// (and `--recover-patch`) is the patch step under pkexec or as Windows administrator (update.rs); `--ngspice-worker` is a worker process of a parameter step. Anything
 /// else starts the app.
 #[derive(Debug, PartialEq, Eq)]
 enum StartCommand {
@@ -179,7 +179,7 @@ enum StartCommand {
 fn start_command(args: &[String]) -> StartCommand {
     match args.get(1).map(String::as_str) {
         Some("--ngspice-worker") => StartCommand::NgspiceWorker,
-        Some("--apply-patch") => StartCommand::ApplyPatch,
+        Some("--apply-patch" | "--recover-patch") => StartCommand::ApplyPatch,
         _ => StartCommand::App,
     }
 }
@@ -189,7 +189,7 @@ pub fn run() {
     match start_command(&args) {
         // a worker process for parallel ngspice runs (a parameter step's values side by side): no window, no Tauri
         StartCommand::NgspiceWorker => std::process::exit(bs_ngspice::worker_main()),
-        // the patch step under pkexec: no window, no Tauri (update.rs)
+        // the patch step under pkexec or as Windows administrator: no window, no Tauri (update.rs)
         StartCommand::ApplyPatch => std::process::exit(update::apply_patch_cli(&args)),
         StartCommand::App => {}
     }
@@ -320,6 +320,7 @@ pub fn run() {
             update::update_install,
             update::update_cancel,
             update::update_restart,
+            update::update_repair,
             update::patch_pick,
             update::patch_info,
             update::patch_apply,
@@ -382,6 +383,7 @@ mod guard_tests {
         assert_eq!(start_command(&args(&["betterspice", "circuit.bsc"])), StartCommand::App);
         assert_eq!(start_command(&args(&["betterspice", "--apply-patch", "x.bspatch", "--from", "1.1.0"])), StartCommand::ApplyPatch);
         assert_eq!(start_command(&args(&["betterspice", "--apply-patch"])), StartCommand::ApplyPatch);
+        assert_eq!(start_command(&args(&["betterspice", "--recover-patch", "--answer", "0f0f0f0f0f0f0f0f"])), StartCommand::ApplyPatch);
         assert_eq!(start_command(&args(&["betterspice", "--ngspice-worker"])), StartCommand::NgspiceWorker);
         // only as the first argument: a file or a later flag that happens to read --apply-patch starts the app
         assert_eq!(start_command(&args(&["betterspice", "circuit.bsc", "--apply-patch"])), StartCommand::App);
@@ -399,6 +401,8 @@ mod guard_tests {
             args(&["betterspice", "--apply-patch"]),
             args(&["betterspice", "--apply-patch", &missing]),
             args(&["betterspice", "--apply-patch", &junk, "--from", "1.1.0"]),
+            args(&["betterspice", "--recover-patch"]),
+            args(&["betterspice", "--recover-patch", "--answer", "../../x"]),
         ] {
             assert_eq!(update::apply_patch_cli(&a), 1, "{a:?}");
         }

@@ -27,5 +27,5 @@
 | `testdialog.rs` | Test hook that answers native file dialogs from an environment variable. Compiled only with the `test-dialogs` feature. |
 | `tests.rs` | Calls every command with normal, edge and malformed input on the mock runtime, with the settings folder redirected to a temporary one. |
 | `testscale.rs` | Display scaling hook for test builds, on the WebView2 controller. |
-| `update.rs` | The update commands over `bs-update`: status, check, install, cancel, restart, and installing a patch file by hand. |
+| `update.rs` | The update commands over `bs-update`: status, check, install, cancel, restart, installing a patch file by hand, and the step as Windows administrator for an all-users copy. |
 | `watcher.rs` | Watches the open circuit file and emits `file://changed` for outside writes, ignoring the app's own. |

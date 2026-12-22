@@ -10,7 +10,7 @@ import { isDesktop, tauriInvoke as invoke } from '@/agent/desktop';
 import { isBrowserMode } from '@/shell/browserMode';
 
 export interface UpdateInfo { version: string; date: string; commit: string; notes: string; prerelease: boolean; package: { asset: string; kind: string; size: number } | null }
-interface Status { version: string; platform: string; how: string; root: string; access: boolean; repo: string; recovered?: { rolled_back?: string | null; finished?: { version: string; from: string; changed: number } | null; not_put_back?: { version: string; from: string; files: string[] } | null; start_again?: boolean } | null; previous?: string | null }
+interface Status { version: string; platform: string; how: string; asks?: boolean; root: string; access: boolean; repo: string; recovered?: { rolled_back?: string | null; finished?: { version: string; from: string; changed: number } | null; not_put_back?: { version: string; from: string; files: string[] } | null; start_again?: boolean } | null; previous?: string | null }
 interface CheckResult { ok: boolean; update: UpdateInfo | null; latest: string; error: string; warning: string; rate_limited?: boolean }
 interface PatchInfo { version: string; date: string; commit: string; notes: string; files: number; removed: number; size: number; refusal: string | null; same: boolean }
 type Step =
@@ -97,9 +97,16 @@ export async function startUpdates() {
     // start_again: the running app was the new exe itself, put back on disk while it runs (V5)
     if (r?.rolled_back) showToast(r.start_again ? `An update to ${r.rolled_back} was cut off: the earlier version was put back. Close BetterSPICE and start it again to run it.` : `An update to ${r.rolled_back} was cut off: the earlier version was put back`, r.start_again ? 15000 : undefined);
     // some files could not be put back yet (V5): the old ones are kept and the next start tries again
-    if (r?.not_put_back) showToast(`An update to ${r.not_put_back.version} was cut off, and ${r.not_put_back.files.length === 1 ? 'one file' : `${r.not_put_back.files.length} files`} could not be put back yet (${r.not_put_back.files.map(f => f.split(':')[0]).join(', ')}). Close BetterSPICE and start it again to finish. If this note comes back, install the full setup of ${r.not_put_back.from}.`, 15000, { kind: 'warn' });
+    // (an all-users copy: this account can't put them back, so the toast's button asks Windows for the rights)
+    if (r?.not_put_back && st.asks) showToast(`An update to ${r.not_put_back.version} was cut off.`, 15000, { kind: 'warn', action: { label: 'Put back', run: () => { void repair(); } } });
+    else if (r?.not_put_back) showToast(`An update to ${r.not_put_back.version} was cut off, and ${r.not_put_back.files.length === 1 ? 'one file' : `${r.not_put_back.files.length} files`} could not be put back yet (${r.not_put_back.files.map(f => f.split(':')[0]).join(', ')}). Close BetterSPICE and start it again to finish. If this note comes back, install the full setup of ${r.not_put_back.from}.`, 15000, { kind: 'warn' });
     if (autoCheck.peek()) setTimeout(() => { void check(true); }, 2000);
   } catch (e) { console.warn('update status', e); }
+}
+
+async function repair() {
+  try { showToast(await invoke<string>('update_repair'), 8000); }
+  catch (e) { showToast(sentence(String(e)), 10000, { kind: 'error' }); }
 }
 
 /** The pill in the menu bar; nothing while there is no newer version. */
@@ -167,6 +174,8 @@ export function UpdateDialog() {
   const close = () => { closeDialog(); if (st.s !== 'work') step.value = { s: 'idle' }; };
   let body: preact.ComponentChildren = null, foot: preact.ComponentChildren = null;
   const closeBtn = (pri = false) => <button class={'btn2' + (pri ? ' pri' : '')} onClick={close}>Close</button>;
+  // an all-users copy (Program Files): Windows asks for administrator rights for the patch step
+  const asks = cur?.asks ? <p class="muted" data-testid="update-asks">Windows asks for permission.</p> : null;
   const patchBtn = <button class="btn2" onClick={() => { void installPatchFile(); }}>Install patch file…</button>;
   // the way back, offered while nothing is being installed
   const prev = cur?.previous ?? null;
@@ -188,6 +197,7 @@ export function UpdateDialog() {
       {pkg ? <p class="muted">{pkg.kind === 'patch' ? `A patch of ${mb(pkg.size)}: only what changed. Your circuits, settings and the model library stay.` : pkg.kind === 'setup' ? `This copy is too old for a patch: the full setup, ${mb(pkg.size)}, opens on screen.` : `${mb(pkg.size)} to download.`}</p>
         : nix ? <p class="muted">This copy is installed through Nix, whose files can't be changed from here. The release's flake or closure updates it: see the NixOS README in the release.</p>
           : <p class="muted">There is no package for this kind of install ({cur?.platform}).</p>}
+      {pkg?.kind === 'patch' && asks}
     </>;
     foot = <>{closeBtn()}{pkg && <button class="btn2 pri" data-testid="update-go" onClick={() => { void run('update_install'); }}>{pkg.kind === 'setup' ? 'Download and open setup' : 'Update'}</button>}</>;
   } else if (st.s === 'work') {
@@ -208,6 +218,7 @@ export function UpdateDialog() {
       <Notes text={i.notes} />
       {i.refusal ? <p class="update-err" role="alert">{sentence(i.refusal)} Nothing will be changed.</p>
         : <p class="muted">{i.same ? 'This copy already has this version: only files that differ are replaced.' : 'Your circuits, settings and the model library stay. If anything goes wrong, every file is put back.'}</p>}
+      {!i.refusal && asks}
     </>;
     foot = <>{closeBtn()}{!i.refusal && <button class="btn2 pri" data-testid="patch-go" onClick={() => { void run('patch_apply', { path: st.path }); }}>Install patch</button>}</>;
   } else if (st.s === 'back') {
