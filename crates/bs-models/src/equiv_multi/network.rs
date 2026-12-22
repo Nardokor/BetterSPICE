@@ -1474,10 +1474,33 @@ impl Flat<'_> {
                     let cp = format!("{prefix}{iname}.");
                     self.walk(&subname, &cmap, &cenv, &cp, &scope, depth + 1, funcs)?;
                 }
+                // the converter's ideal diode: `A name %gd(a k) model` on an XSPICE sidiode card, the same diode a `D` card
+                // with Ron / Vfwd / Vrev gives in the vendor's own text
+                'a' if self.sidiode_ports(&toks, &scope).is_some() => {
+                    let (a, k, model) = self.sidiode_ports(&toks, &scope).unwrap();
+                    let (a, k) = (self.node(&a, map, prefix)?, self.node(&k, map, prefix)?);
+                    self.els.push(El::D { a, k, model, inst: vec![], scope: scope.clone(), env: env.clone() });
+                }
                 _ => return Err(format!("the element `{}` ({} cards have no live part here)", shorten(l), letter.to_ascii_uppercase())),
             }
         }
         Ok(())
+    }
+
+    /// (anode, cathode, model) of an `A` card with one `%gd(a k)` port on a `.model .. sidiode` card.
+    fn sidiode_ports(&self, toks: &[String], scope: &[String]) -> Option<(String, String, String)> {
+        let model = toks.last()?.to_ascii_lowercase();
+        if self.model_params(&model, scope, 0).ok()?.0 != "SIDIODE" {
+            return None;
+        }
+        let port = toks.get(1..toks.len() - 1)?.join(" ");
+        let inner = port.trim().to_ascii_lowercase();
+        let inner = inner.strip_prefix("%gd")?.trim().strip_prefix('(')?.strip_suffix(')')?.to_string();
+        let n: Vec<&str> = inner.split(|c: char| c.is_whitespace() || c == ',').filter(|s| !s.is_empty()).collect();
+        match n[..] {
+            [a, k] => Some((a.to_string(), k.to_string(), model)),
+            _ => None,
+        }
     }
 
     fn global_env(&self) -> HashMap<String, f64> {
@@ -1525,7 +1548,10 @@ fn shorten(s: &str) -> String {
 /// runs it as the XSPICE sidiode, the converter adds Roff = 1e12 = 1 / gmin when the card leaves it out): forward above Vfwd
 /// through Ron, off through Roff, reverse below -Vrev through Rrev, each section continuing the one before. None for a
 /// junction diode card (ngspice's sidiode, cfunc.mod: forward from v >= Vfwd, as its AC slope at a zero bias with
-/// Vfwd = 0 shows); Err for what is not translated (the quadratic corners of Epsilon / Revepsilon, current limits).
+/// Vfwd = 0 shows). A section with Ilimit / Revilimit bends to its limit as ngspice's sidiode does (measured):
+/// I = I0 + (Ilimit - I0) tanh((V - Vfwd) / (Ron Ilimit)), I0 the off current at the corner. Err for what is not
+/// translated: the quadratic corners of Epsilon / Revepsilon, whose current jumps in ngspice at Vfwd + Epsilon (measured:
+/// 0.251 A to 0.511 A for Ron 1, Epsilon 0.5), so there is no curve to be faithful to.
 fn ideal_diode(params: &[Param], env: &HashMap<String, f64>) -> Option<Result<String, String>> {
     let keys = ["ron", "roff", "vfwd", "vrev", "rrev", "epsilon", "revepsilon", "ilimit", "revilimit"];
     if !params.iter().any(|p| keys.contains(&p.key.as_str())) {
@@ -1541,11 +1567,8 @@ fn ideal_diode(params: &[Param], env: &HashMap<String, f64>) -> Option<Result<St
             return Some(Err(format!("an ideal diode with {} (quadratic corners)", k.to_ascii_uppercase())));
         }
     }
-    for k in ["ilimit", "revilimit"] {
-        if g(k).is_some_and(|x| x.is_finite()) {
-            return Some(Err(format!("an ideal diode with {}", k.to_ascii_uppercase())));
-        }
-    }
+    // a limit of 1e30 A and more is no limit
+    let lim = |k: &str| g(k).filter(|x| x.is_finite() && *x < 1e30);
     let ron = g("ron").unwrap_or(1.0);
     let roff = g("roff").unwrap_or(1e12);
     let vf = g("vfwd").unwrap_or(0.0);
@@ -1553,12 +1576,27 @@ fn ideal_diode(params: &[Param], env: &HashMap<String, f64>) -> Option<Result<St
     if !(ron > 0.0 && roff > 0.0 && rrev > 0.0) {
         return Some(Err("an ideal diode with Ron / Roff / Rrev of 0".into()));
     }
+    let vr = g("vrev").filter(|x| x.is_finite());
+    for (k, i0) in [("ilimit", vf / roff), ("revilimit", vr.unwrap_or(0.0) / roff)] {
+        if lim(k).is_some_and(|x| x <= i0.max(0.0)) {
+            return Some(Err(format!("an ideal diode whose {} is below its off current", k.to_ascii_uppercase())));
+        }
+    }
     let n = |x: f64| if x < 0.0 { format!("({})", spnum(x)) } else { spnum(x) };
     let v = "v(2,3)";
-    let fwd = format!("({v}-{})/{}+{}/{}", n(vf), n(ron), n(vf), n(roff));
+    let fwd = match lim("ilimit") {
+        Some(il) => format!("{}+{}*tanh(({v}-{})/{})", n(vf / roff), n(il - vf / roff), n(vf), n(ron * il)),
+        None => format!("({v}-{})/{}+{}/{}", n(vf), n(ron), n(vf), n(roff)),
+    };
     let off = format!("{v}/{}", n(roff));
-    let e = match g("vrev").filter(|x| x.is_finite()) {
-        Some(vr) => format!("({v}>={})?({fwd}):(({v}<{})?(({v}+{})/{}-{}/{}):({off}))", n(vf), n(-vr), n(vr), n(rrev), n(vr), n(roff)),
+    let e = match vr {
+        Some(vr) => {
+            let rev = match lim("revilimit") {
+                Some(il) => format!("{}+{}*tanh(({v}+{})/{})", n(-vr / roff), n(il - vr / roff), n(vr), n(rrev * il)),
+                None => format!("({v}+{})/{}-{}/{}", n(vr), n(rrev), n(vr), n(roff)),
+            };
+            format!("({v}>={})?({fwd}):(({v}<{})?({rev}):({off}))", n(vf), n(-vr))
+        }
         None => format!("({v}>={})?({fwd}):({off})", n(vf)),
     };
     Some(bs_engine::devices::bsrc::parse(&e).map(|_| e).map_err(|m| format!("the ideal diode's expression does not read ({m})")))
@@ -1931,12 +1969,16 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
         let (ty, p, nodes, dm): (&'static str, Map<String, Value>, Vec<usize>, Option<String>) = match e {
             El::D { a, k, model, inst, scope, env } => {
                 let (mtype, params) = f.model_params(&model, &scope, 0)?;
-                if mtype != "D" {
+                if mtype != "D" && mtype != "SIDIODE" {
                     return Err(format!("diode {model} has a .model of type {mtype}"));
                 }
                 // LTspice's ideal diode (Ron / Vfwd / Vrev ...; XSPICE sidiode in ngspice): its three straight sections as
                 // a behavioural source
-                if let Some(e) = ideal_diode(&params, &env) {
+                let ideal = ideal_diode(&params, &env);
+                if ideal.is_none() && mtype == "SIDIODE" {
+                    return Err(format!("ideal diode {model} without Ron / Roff / Vfwd"));
+                }
+                if let Some(e) = ideal {
                     let e = e.map_err(|m| format!("diode model {model}: {m}"))?;
                     let (ia, ik) = (idx(&mut uf, &a), idx(&mut uf, &k));
                     let p = Map::from_iter([("out".to_string(), json!("i")), ("expr".to_string(), json!(e)), ("ns".to_string(), json!(0))]);
@@ -3513,6 +3555,31 @@ mod tests {
         assert_eq!(structure(&s, &["1".into(), "2".into(), "3".into()]), "2 diodes in series (1 to 3 to 2)");
         let a = translate(&deck(&format!(".subckt A 1 2 3\nD1 3 1 DS\nD2 3 2 DS\n{MODEL}\n.ends\n")), "A", "diode").unwrap();
         assert_eq!(structure(&a, &["1".into(), "2".into(), "3".into()]), "2 diodes, common anode (3 to 1 and 2)");
+    }
+
+    /// The converter writes an LTspice ideal diode as an XSPICE sidiode `A` card (LR8, MOC3052, LTC6655): it is the diode the
+    /// `D` card of the vendor text gives. The current-limit numbers are ngspice's own (dll 47, Ron 1, Roff 1k, Vfwd 1,
+    /// Ilimit 2, Vrev 2, Rrev 3, Revilimit 1).
+    #[test]
+    fn a_converted_ideal_diode_card_runs_as_the_vendors_own_diode_with_its_current_limit() {
+        let card = "(ron=1 roff=1k vfwd=1 ilimit=2 vrev=2 rrev=3 revilimit=1)";
+        let a = translate(&deck(&format!(".subckt X 1 2\nAD1 %gd(1 2) DI\n.model DI sidiode{card}\n.ends\n")), "X", "diode").unwrap();
+        let d = translate(&deck(&format!(".subckt X 1 2\nD1 1 2 DI\n.model DI D{card}\n.ends\n")), "X", "diode").unwrap();
+        assert_eq!(a.units, d.units);
+        assert_eq!((a.units.len(), a.units[0].ty, a.units[0].pins.clone()), (1, "bsrc", vec![0, 1, 0, 1]));
+        let prog = bs_engine::devices::bsrc::Prog::compile(a.units[0].p["expr"].as_str().unwrap(), 4, 0).unwrap();
+        assert_eq!(prog.pins, vec![2, 3]);
+        let (mut g, mut st, mut gs) = ([0.0; 2], vec![], vec![]);
+        for (v, i) in [(5.0, 1.92809), (3.0, 1.52344), (1.5, 0.49061), (1.0, 0.001), (0.0, 0.0), (-1.0, -0.001), (-2.4, -0.13428), (-5.0, -0.76207)] {
+            let x = bs_engine::devices::bsrc::eval(&prog, &[v, 0.0], 0.0, &mut g, &mut st, &mut gs);
+            assert!((x - i).abs() < 1e-4 * (1.0 + 10.0 * f64::abs(i)), "{v} V: {x} A, ngspice {i} A");
+        }
+        // ngspice's quadratic corner jumps at Vfwd + Epsilon: still refused, with its name
+        let e = translate(&deck(".subckt X 1 2\nAD1 %gd(1 2) DI\n.model DI sidiode(ron=1 roff=1k vfwd=1 epsilon=0.5)\n.ends\n"), "X", "diode").unwrap_err();
+        assert!(e.contains("EPSILON"), "{e}");
+        // any other XSPICE part keeps its own reason
+        let o = translate(&deck(".subckt X 1 2\nA1 1 2 G\n.model G gain(gain=2)\n.ends\n"), "X", "other").unwrap_err();
+        assert!(o.contains("A cards have no live part"), "{o}");
     }
 
     #[test]
