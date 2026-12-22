@@ -1,5 +1,6 @@
 ; BetterSPICE NSIS installer hooks (bundle.windows.nsis.installerHooks in tauri.conf.json), shared by every Windows
 ; variant. Included near the top of Tauri's installer.nsi, before the pages.
+;   - who it installs for, just me or everyone (install-mode.nsh, the switches /AllUsers and /CurrentUser);
 ;   - welcome / finish texts in place of the generic ones;
 ;   - one icon per file type and a quoted open command (Tauri registers the app icon and an unquoted path);
 ;   - Full installer: the vendor model library (models.zip, a resource of tauri.full.json) is unpacked into
@@ -12,9 +13,11 @@
 
 !include LogicLib.nsh
 !include WinMessages.nsh
+!include "${__FILEDIR__}\install-mode.nsh"
 
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW BsWelcomeShow
 !define MUI_WELCOMEPAGE_TITLE "Welcome to BetterSPICE"
-!define MUI_WELCOMEPAGE_TEXT "This sets up BetterSPICE, the live circuit simulator, for your Windows account. No administrator rights are needed.$\r$\n$\r$\nInstalled:$\r$\n  - BetterSPICE with its built-in engine and ngspice 47$\r$\n  - bspice, the command-line tool and AI control server$\r$\n  - examples, the parts library and the user manual$\r$\n  - the vendor model library (Full setup; else a separate setup)$\r$\n  - Start menu shortcut and the .bsc, .bspart, .bssym file types$\r$\n$\r$\nAfterwards it offers PSpice for TI, needed only for TI models encrypted by Cadence.$\r$\n$\r$\nClick Next to continue."
+!define MUI_WELCOMEPAGE_TEXT "This sets up BetterSPICE, the live circuit simulator.$\r$\n$\r$\nInstalled:$\r$\n  - BetterSPICE with its built-in engine and ngspice 47$\r$\n  - bspice, the command-line tool and AI control server$\r$\n  - examples, the parts library and the user manual$\r$\n  - the vendor model library (Full setup; else a separate setup)$\r$\n  - Start menu shortcut and the .bsc, .bspart, .bssym file types$\r$\n$\r$\nAfterwards it offers PSpice for TI, needed only for TI models encrypted by Cadence.$\r$\n$\r$\nClick Next to continue."
 !define MUI_FINISHPAGE_TITLE "BetterSPICE is installed"
 !define MUI_FINISHPAGE_TEXT "Start it from the Start menu or double-click a .bsc circuit.$\r$\n$\r$\nCheck it: open the Examples menu, pick an example, press Simulate (F5). Help > User manual (F1) opens the manual."
 
@@ -28,7 +31,7 @@
   ${If} ${FileExists} "$INSTDIR\models.zip"
     DetailPrint "Unpacking the vendor model library into $INSTDIR\models (2.8 GB, a few minutes)..."
     ; rd with the \\?\ prefix: some vendor files are deeper than MAX_PATH (RMDir /r stops at them)
-    nsExec::Exec 'cmd.exe /c rd /s /q "\\?\$INSTDIR\models"'
+    nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\models"'
     Pop $0
     nsExec::ExecToLog '"$INSTDIR\bs-unzip.exe" "$INSTDIR\models.zip" "$INSTDIR"'
     Pop $0
@@ -101,14 +104,15 @@
     FindClose $R5
     ${If} $R4 != ""
     ${AndIf} ${FileExists} "$INSTDIR\bs-unzip.exe"
+      InitPluginsDir
       DetailPrint "Unpacking the PSpice for TI install set ($R4, 1.9 GB)..."
-      nsExec::Exec 'cmd.exe /c rd /s /q "$TEMP\bs-pspice-ti"'
-      nsExec::ExecToLog '"$INSTDIR\bs-unzip.exe" "$EXEDIR\$R4" "$TEMP\bs-pspice-ti"'
+      nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "$PLUGINSDIR\bs-pspice-ti"'
+      nsExec::ExecToLog '"$INSTDIR\bs-unzip.exe" "$EXEDIR\$R4" "$PLUGINSDIR\bs-pspice-ti"'
       Pop $0
-      ${If} ${FileExists} "$TEMP\bs-pspice-ti\PSpice-for-TI\installsetup.exe"
-        StrCpy $R6 "$TEMP\bs-pspice-ti\PSpice-for-TI"
+      ${If} ${FileExists} "$PLUGINSDIR\bs-pspice-ti\PSpice-for-TI\installsetup.exe"
+        StrCpy $R6 "$PLUGINSDIR\bs-pspice-ti\PSpice-for-TI"
       ${Else}
-        DetailPrint "The PSpice for TI install set could not be unpacked (code $0): check the free disk space (about 2 GB in $TEMP)"
+        DetailPrint "The PSpice for TI install set could not be unpacked (code $0): check the free disk space (about 2 GB in $PLUGINSDIR)"
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -126,13 +130,14 @@
     DetailPrint "CDS_HOME set to $R3"
   ${EndIf}
   CreateDirectory "$R3"
+  InitPluginsDir
   ; the answer file TI's web installer writes (silentinstall-TI.ini), for the same unattended Cadence install
-  FileOpen $1 "$TEMP\bs-pspice-silent.ini" w
+  FileOpen $1 "$PLUGINSDIR\bs-pspice-silent.ini" w
   FileWrite $1 "[State]$\r$\nTargetDir=C:\Cadence\PSpiceTI$\r$\nOnMaintenance=REPAIR$\r$\nALLUSERS=NO$\r$\nIKNOWBEST=NO$\r$\nSET_CDS_HOME=Y$\r$\n[Data]$\r$\nWorkingDir=$R3$\r$\n"
   FileClose $1
   DetailPrint "Installing PSpice for TI from $R6 (about 10 minutes, nothing is downloaded)..."
   ; Cadence's setup may ask for administrator rights: ExecShellWait lets Windows show the UAC prompt
-  ExecShellWait "open" "$R6\installsetup.exe" '/hide_splash -Wrapper !Quiet="$TEMP\bs-pspice-silent.ini"'
+  ExecShellWait "open" "$R6\installsetup.exe" '/hide_splash -Wrapper !Quiet="$PLUGINSDIR\bs-pspice-silent.ini"'
   ${If} ${FileExists} "${BS_PSPICE_EXE}"
     DetailPrint "PSpice for TI installed at ${BS_PSPICE_EXE}"
     ; TI's part library, as TI's installer puts it (orLibraryDownLoad -mode full_install downloads the same zip)
@@ -151,7 +156,7 @@
     MessageBox MB_ICONEXCLAMATION "PSpice for TI did not install: ${BS_PSPICE_EXE} is missing. BetterSPICE works without it (fitted models for encrypted TI parts). Cadence's setup logs are in C:\Cadence\PSpiceTI and $R3."
   ${EndIf}
   bs_pspice_off_done:
-  nsExec::Exec 'cmd.exe /c rd /s /q "$TEMP\bs-pspice-ti"'
+  nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "$PLUGINSDIR\bs-pspice-ti"'
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -192,7 +197,11 @@
     DetailPrint "PSpice for TI found: BetterSPICE uses it for Cadence-encrypted models"
     Goto bs_pspice_done
   ${EndIf}
-  !insertmacro BS_PSPICE_FIND_OFFLINE
+  ; for everyone this runs as administrator: never a program from beside the setup, where any program of the user can write
+  StrCpy $R6 ""
+  ${If} $MultiUser.InstallMode != "AllUsers"
+    !insertmacro BS_PSPICE_FIND_OFFLINE
+  ${EndIf}
   ${If} $R6 != ""
     !insertmacro BS_PSPICE_INSTALL_OFFLINE
   ${ElseIf} ${FileExists} "$INSTDIR\prereq\PSpice-For-TI_setup.exe"
@@ -214,7 +223,12 @@
     ${EndIf}
   ${Else}
     MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON1 "Open TI's PSpice for TI download page?$\r$\n$\r$\nPSpice for TI is needed only for TI vendor models encrypted by Cadence. Without it those parts use fitted behavioural models (approximate). Install it at its default folder C:\Cadence\PSpiceTI and BetterSPICE finds it." IDNO bs_pspice_done
-    ExecShell "open" "${BS_TI_URL}"
+    ${If} $MultiUser.InstallMode == "AllUsers"
+      ; the browser runs as the person, not as administrator
+      nsis_tauri_utils::RunAsUser "$WINDIR\explorer.exe" "${BS_TI_URL}"
+    ${Else}
+      ExecShell "open" "${BS_TI_URL}"
+    ${EndIf}
   ${EndIf}
   bs_pspice_done:
   Delete "$INSTDIR\bs-unzip.exe"
@@ -224,18 +238,22 @@
   ; the model library the Full setup unpacked (not one from the separate Model library setup)
   ${If} ${FileExists} "$INSTDIR\models\.installed-with-betterspice"
     DetailPrint "Removing the vendor model library (a few minutes)..."
-    nsExec::Exec 'cmd.exe /c rd /s /q "\\?\$INSTDIR\models"'
+    nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\models"'
   ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  ; "Delete the application data" leaves the context on this account's own keys: back to the ones of this copy
+  ${If} $MultiUser.InstallMode == "AllUsers"
+    SetShellVarContext all
+  ${EndIf}
   ; Tauri's unassociate restores the previous default, which leaves an empty .bsc / .bspart / .bssym key behind, or
   ; one naming our own (now deleted) class after a reinstall: either way the key is ours to remove
   ; what patches added or left since the setup ran: the setup's list doesn't know these files (crates/bs-update)
   ${If} $UpdateMode <> 1
-    nsExec::Exec 'cmd.exe /c rd /s /q "\\?\$INSTDIR\.bs-update"'
-    nsExec::Exec 'cmd.exe /c rd /s /q "\\?\$INSTDIR\examples"'
-    nsExec::Exec 'cmd.exe /c rd /s /q "\\?\$INSTDIR\parts"'
+    nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\.bs-update"'
+    nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\examples"'
+    nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\parts"'
     Delete "$INSTDIR\update.json"
     RMDir "$INSTDIR"
   ${EndIf}

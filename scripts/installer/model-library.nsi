@@ -1,7 +1,8 @@
 ; BetterSPICE Model library setup (Windows). Built by scripts/installer/build-model-setup.ps1:
 ;   makensis /DZIP=<BetterSPICE-Model-Library-x.zip> /DUNZIP=<bs-unzip.exe> /DVERSION=x /DOUTFILE=<setup.exe> /DROOT=<repo> model-library.nsi
 ; Unpacks the vendor model files (catalog/, library/, sources/) into <BetterSPICE install folder>\models, where the app
-; and bspice look for them (crates/bs-models/src/catalog.rs, installed_model_dirs). Per user, no administrator rights.
+; and bspice look for them (crates/bs-models/src/catalog.rs, installed_model_dirs). For the same people as the BetterSPICE it finds: just me without administrator rights, or everyone
+; after Windows asked for them (src-tauri/installer/install-mode.nsh, with the switches /AllUsers and /CurrentUser).
 Unicode true
 ManifestDPIAware true
 !include MUI2.nsh
@@ -9,14 +10,18 @@ ManifestDPIAware true
 !include FileFunc.nsh
 
 !define PRODUCT "BetterSPICE Model Library"
+!define APPUNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BetterSPICE"
+!define MULTIUSER_INSTALLMODE_FUNCTION BesideTheApp
+!include "${ROOT}\src-tauri\installer\install-mode.nsh"
+Var PassiveMode        ; no such mode here: install-mode.nsh asks for it
+Var CmdLineInstallDir  ; the folder given with /D=
 !define UNKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BetterSPICE Model Library"
 Name "${PRODUCT}"
 OutFile "${OUTFILE}"
-RequestExecutionLevel user
 ; the zip inside is compressed already
 SetCompress off
 BrandingText "BetterSPICE ${VERSION}"
-InstallDir "$LOCALAPPDATA\BetterSPICE\models"
+InstallDir "placeholder"
 ShowInstDetails show
 ShowUninstDetails show
 VIProductVersion "${VERSION}.0"
@@ -49,15 +54,28 @@ VIAddVersionKey "LegalCopyright" "BetterSPICE contributors; model files by their
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+; without a switch it goes where BetterSPICE is: an all-users copy alone = everyone (install-mode.nsh reads APPUNKEY)
+!insertmacro BS_INSTALL_MODE_FUNCTIONS "BetterSPICE\models" "${APPUNKEY}"
+!insertmacro BS_UNINSTALL_MODE_FUNCTION "uninstall-model-library.exe" "${UNKEY}"
+
 Function .onInit
-  ; /DBS_QA_KEEP_INSTDIR: a test build keeps /D=<folder> even on a PC where BetterSPICE is installed
-  !ifdef BS_QA_KEEP_INSTDIR
+  SetRegView 64
+  StrCpy $PassiveMode 0
+  ${If} $INSTDIR != "placeholder"
+    StrCpy $CmdLineInstallDir $INSTDIR
+  ${EndIf}
+  !insertmacro MULTIUSER_INIT
+FunctionEnd
+
+Function BesideTheApp
+  ${If} $CmdLineInstallDir != ""
+    StrCpy $INSTDIR $CmdLineInstallDir
     Return
-  !endif
-  ; BetterSPICE's own install folder (Tauri's NSIS writes it to HKCU\Software\<publisher>\<product>)
-  ReadRegStr $0 HKCU "Software\BetterSPICE\BetterSPICE" ""
+  ${EndIf}
+  ; BetterSPICE's own install folder (Tauri's NSIS writes it to Software\<publisher>\<product>)
+  ReadRegStr $0 SHCTX "Software\BetterSPICE\BetterSPICE" ""
   ${If} $0 == ""
-    ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BetterSPICE" "InstallLocation"
+    ReadRegStr $0 SHCTX "${APPUNKEY}" "InstallLocation"
   ${EndIf}
   ; InstallLocation is written in quotes
   StrCpy $1 $0 1
@@ -77,9 +95,9 @@ Section "Model library" SecModels
   SectionIn RO
   SetOutPath "$INSTDIR"
   ; a previous version: replace its files
-  nsExec::Exec 'cmd.exe /c rd /s /q "\\?\$INSTDIR\catalog"'
-  nsExec::Exec 'cmd.exe /c rd /s /q "\\?\$INSTDIR\library"'
-  nsExec::Exec 'cmd.exe /c rd /s /q "\\?\$INSTDIR\sources"'
+  nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\catalog"'
+  nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\library"'
+  nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\sources"'
   DetailPrint "Copying the model archive..."
   InitPluginsDir
   File "/oname=$PLUGINSDIR\models.zip" "${ZIP}"
@@ -102,27 +120,32 @@ Section "Model library" SecModels
   WriteUninstaller "$INSTDIR\uninstall-model-library.exe"
   ; the unpacked size (about 2.9 GB; walking 200,000 files with GetSize took minutes)
   StrCpy $2 3000000
-  WriteRegStr HKCU "${UNKEY}" "DisplayName" "${PRODUCT}"
-  WriteRegStr HKCU "${UNKEY}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${UNKEY}" "Publisher" "BetterSPICE"
-  WriteRegStr HKCU "${UNKEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${UNKEY}" "DisplayIcon" "$INSTDIR\uninstall-model-library.exe,0"
-  WriteRegStr HKCU "${UNKEY}" "UninstallString" '"$INSTDIR\uninstall-model-library.exe"'
-  WriteRegStr HKCU "${UNKEY}" "QuietUninstallString" '"$INSTDIR\uninstall-model-library.exe" /S'
-  WriteRegDWORD HKCU "${UNKEY}" "NoModify" 1
-  WriteRegDWORD HKCU "${UNKEY}" "NoRepair" 1
-  WriteRegDWORD HKCU "${UNKEY}" "EstimatedSize" $2
+  WriteRegStr SHCTX "${UNKEY}" "DisplayName" "${PRODUCT}"
+  WriteRegStr SHCTX "${UNKEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr SHCTX "${UNKEY}" "Publisher" "BetterSPICE"
+  WriteRegStr SHCTX "${UNKEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr SHCTX "${UNKEY}" "DisplayIcon" "$INSTDIR\uninstall-model-library.exe,0"
+  WriteRegStr SHCTX "${UNKEY}" "UninstallString" '"$INSTDIR\uninstall-model-library.exe"'
+  WriteRegStr SHCTX "${UNKEY}" "QuietUninstallString" '"$INSTDIR\uninstall-model-library.exe" /S'
+  WriteRegDWORD SHCTX "${UNKEY}" "NoModify" 1
+  WriteRegDWORD SHCTX "${UNKEY}" "NoRepair" 1
+  WriteRegDWORD SHCTX "${UNKEY}" "EstimatedSize" $2
   DetailPrint "Model library installed in $INSTDIR"
 SectionEnd
+
+Function un.onInit
+  SetRegView 64
+  !insertmacro MULTIUSER_UNINIT
+FunctionEnd
 
 Section "Uninstall"
   ; only what this setup put there (never the whole folder: it may have been pointed somewhere shared)
   DetailPrint "Removing the model files (a few minutes)..."
-  nsExec::Exec 'cmd.exe /c rd /s /q "\\?\$INSTDIR\catalog"'
-  nsExec::Exec 'cmd.exe /c rd /s /q "\\?\$INSTDIR\library"'
-  nsExec::Exec 'cmd.exe /c rd /s /q "\\?\$INSTDIR\sources"'
+  nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\catalog"'
+  nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\library"'
+  nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\sources"'
   Delete "$INSTDIR\README.txt"
   Delete "$INSTDIR\uninstall-model-library.exe"
   RMDir "$INSTDIR"
-  DeleteRegKey HKCU "${UNKEY}"
+  DeleteRegKey SHCTX "${UNKEY}"
 SectionEnd
