@@ -143,12 +143,14 @@ fn update_registry(root: &Path, version: &str) {
     {
         use std::os::windows::process::CommandExt;
         const NO_WINDOW: u32 = 0x0800_0000;
-        let key = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\BetterSPICE";
-        let Ok(o) = Command::new("reg").args(["query", key, "/v", "UninstallString"]).creation_flags(NO_WINDOW).stdin(Stdio::null()).stderr(Stdio::null()).output() else { return };
-        let text = String::from_utf8_lossy(&o.stdout).to_string();
-        let mine = text.lines().filter_map(|l| l.split_once("REG_SZ")).any(|(_, v)| Path::new(v.trim().trim_matches('"')).parent().is_some_and(|d| same_dir(d, root)));
-        if mine {
-            let _ = Command::new("reg").args(["add", key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"]).creation_flags(NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        // just me, or everyone (then this runs as administrator)
+        for key in [r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\BetterSPICE", r"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\BetterSPICE"] {
+            let Ok(o) = Command::new("reg").args(["query", key, "/v", "UninstallString"]).creation_flags(NO_WINDOW).stdin(Stdio::null()).stderr(Stdio::null()).output() else { return };
+            let text = String::from_utf8_lossy(&o.stdout).to_string();
+            let mine = text.lines().filter_map(|l| l.split_once("REG_SZ")).any(|(_, v)| Path::new(v.trim().trim_matches('"')).parent().is_some_and(|d| same_dir(d, root)));
+            if mine {
+                let _ = Command::new("reg").args(["add", key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"]).creation_flags(NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            }
         }
     }
     #[cfg(not(windows))]
