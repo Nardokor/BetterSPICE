@@ -23,13 +23,32 @@ checksum in `SHA256SUMS.txt` on the release: `certutil -hashfile <file> SHA256` 
 
 ## Windows
 
-1. Run `BetterSPICE-<version>-Windows-Full-Setup.exe` (or `...-Windows-Setup.exe` for App only). It installs for your user account: no
-   administrator rights are asked for.
+1. Run `BetterSPICE-<version>-Windows-Full-Setup.exe` (or `...-Windows-Setup.exe` for App only). It asks who it is for:
+   **Just me** (the default, no administrator rights) or **Everyone on this PC** (Program Files, needs administrator rights).
 2. **SmartScreen.** The setups are not code-signed yet, so Windows shows "Windows protected your PC". Click **More info**, then **Run
    anyway**. It asks once per downloaded file. The file's checksum (above) tells you it is the one on the release.
 3. If your browser or antivirus holds the file, mark it as safe from the downloads list; the file is the one on the release page.
 4. Start BetterSPICE from the Start menu. PSpice-encrypted TI models need PSpice for TI (Full setup offers it; its licence needs one TI
    sign-in per PC); without it BetterSPICE uses fitted models and the run's warnings name them.
+
+**Silent install, and one copy for everyone (from 1.3.0).**
+
+| Switch | What it does |
+|---|---|
+| `/S` | No windows. Installs for you alone |
+| `/AllUsers` | For everyone: `C:\Program Files\BetterSPICE`, with Start menu entries for every user |
+| `/CurrentUser` | For you alone, also when a copy for everyone is there |
+| `/D=<folder>` | Another folder. Last on the line, without quotes |
+
+```
+BetterSPICE-<version>-Windows-Setup.exe /S /AllUsers
+```
+
+- Run it as administrator, or Windows asks for permission. The exit code is 0 when it is done and 1223 when permission was refused.
+- With neither switch, a setup updates the copy that is there. With none there, or with your own, it installs for you alone.
+- Your own copy stays when you add one for everyone. Uninstall yours in Settings > Apps.
+- The Model Library setup takes the same switches. With neither, it goes where BetterSPICE is.
+- Settings and circuits stay separate for each user.
 
 ## macOS
 
@@ -92,6 +111,9 @@ changed; on a Mac the whole app is replaced; an AppImage is replaced by the new 
 circuits, settings and library are not touched, so a beta installs over to 1.0 the same way. Updates need the internet; a patch file also
 installs by hand: **Help > Install patch file**.
 
+On Windows, a copy for everyone is in Program Files. Windows asks for permission before the update is installed there. Your own copy
+updates without a question. If an update was cut off, the next start offers **Put back**.
+
 **Going back to the version you had.** An update cannot be undone from inside the app: a patch only goes forward. After an
 update the app installed, the Updates dialog says which version you had and offers **Go back to <version>**: it lists the steps
 and opens that release's page in your browser. On Windows, Debian and Arch the releases from 0.6.0 to 1.0.0 hold patches, not full
@@ -111,7 +133,7 @@ the [releases page](https://github.com/arwidcool/BetterSPICE/releases).
 |---|---|---|---|
 | Settings, recent files, window state, your parts (`parts/`), the log (`betterspice.log`), the downloaded update (`updates/`), the daily update check record (`update-check.json`), the last update's from and to versions (`update-history.json`), the marker of a running window (`running`) | `%APPDATA%\BetterSPICE` | `~/.config/BetterSPICE` | `$XDG_CONFIG_HOME/BetterSPICE`, else `~/.config/BetterSPICE` |
 | AI agent token | `%USERPROFILE%\.bspice\agent-token` | `~/.config/BetterSPICE/agent-token` | `~/.config/BetterSPICE/agent-token` |
-| Program | `%LOCALAPPDATA%\BetterSPICE` (per-user install) | `/Applications/BetterSPICE.app` | `/usr/lib/BetterSPICE` (deb, Arch), the AppImage file, the Nix store |
+| Program | `%LOCALAPPDATA%\BetterSPICE` (just me), `C:\Program Files\BetterSPICE` (everyone) | `/Applications/BetterSPICE.app` | `/usr/lib/BetterSPICE` (deb, Arch), the AppImage file, the Nix store |
 | Vendor model library | inside the install folder | `/Library/Application Support/BetterSPICE/models` | `/usr/lib/BetterSPICE` (deb, Arch), inside the AppImage (Full) |
 | Autosave and crash recovery copies | in the app's web storage, in the WebView data folder (a folder named `app.betterspice.desktop`, under `%LOCALAPPDATA%`) | the same, under `~/Library` | the same, under `~/.local/share` and `~/.cache` |
 

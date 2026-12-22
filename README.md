@@ -447,6 +447,8 @@ Checksums: [SHA256SUMS.txt](https://github.com/arwidcool/BetterSPICE/releases/do
 
 **Every system is on 1.2.0.** On NixOS there is no in-app update: take the flake or closure from the table above.
 
+On Windows the setup installs for you alone or, from 1.3.0, for everyone on the PC. For a silent install for everyone, run it with `/S /AllUsers` ([docs/INSTALL.md](docs/INSTALL.md)).
+
 The setups are not code-signed yet, so Windows SmartScreen asks once, and on a Mac you allow the first start in System Settings > Privacy & Security > Open Anyway.
 
 ### Updates
