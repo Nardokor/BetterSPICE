@@ -5,6 +5,9 @@
 //! | step-down, low-side switch inside | `buckic` `sync` |
 //! | step-down, external diode | `buckic` `async`, or `module` when the part has a power-good pin |
 //! | module, inductor inside | `buckic` `sync` and the inductor from SW to VOUT in a `multi` |
+//! | module that holds the upper resistor of its divider | the same with that resistor from the sense pin to VADJ |
+//! | module whose output is a multiple of a control pin (VCON) | the feedback moved by that pin, and the reference output VREF |
+//! | two step-down converters on one input | the step-down record once per output |
 //! | step-up, low-side switch | `boostic` `async` in a `multi`: the enable scaled to the block's 1.2 V, the rest of the supply current |
 //!
 //! An LED driver regulates the voltage on its current-sense pin in the same way. Where a pin sets that voltage (`IADJ`), the
@@ -41,9 +44,11 @@ fn open_function(name: &str) -> Option<&'static str> {
         "RT" | "RT_CLK" | "RT/SYNC" | "RF" | "FREQ" => "frequency setting",
         "SYNC" | "SYNC_OUT" | "SYNC_FSEL" => "synchronisation",
         "BIAS" => "bias supply",
-        "MODE" | "FPWM" | "VSET_MODE" | "MODE_SCONF" | "MSEL" => "mode pin",
+        "MODE_DATA" | "MODE" | "FPWM" | "VSET_MODE" | "MODE_SCONF" | "MSEL" => "mode pin",
         "TRIP" | "ILIM" | "RCL" | "CURRENT_ADJ" => "current-limit setting",
         "HICCUP" => "hiccup setting",
+        "STSEL" => "soft-start pin",
+        "VG" => "gate drive supply",
         "VREG" | "VCC" | "BP" => "internal supply output",
         "ADDR" | "ALERT" | "SDA" | "SCL" => "PMBus",
         "VO" | "VOS" => "output sense pin",
@@ -78,6 +83,13 @@ struct Roles {
     ctl: Option<usize>,
     /// sets the feedback voltage in regulation
     adj: Option<usize>,
+    /// output sense pin of a module, the upper end of its own divider resistor
+    sense: Option<usize>,
+    /// control voltage of a module whose output is a multiple of it, and its reference output
+    vcon: Option<usize>,
+    vref_out: Option<usize>,
+    /// enable of the other converter of a dual part: off at the bench
+    off: Option<usize>,
 }
 
 /// The analog adjust pin of an LED driver: the feedback regulates at V(pin) / `ratio` with the pin counted up to `clamp`;
@@ -104,7 +116,7 @@ fn roles(up: &[String], module: bool) -> Option<Roles> {
     let mut vin = all(&["PVIN"]);
     let mut ctl = None;
     if vin.is_empty() {
-        vin = all(&["VIN"]);
+        vin = all(&["VIN", "VINP"]);
     } else {
         ctl = one(&["VIN", "AVIN"]);
     }
@@ -112,15 +124,19 @@ fn roles(up: &[String], module: bool) -> Option<Roles> {
         n: up.len(),
         vin,
         sw: all(&["SW", "PH", "VSW", "OUTPUT", "OUT"]),
-        gnd: all(&["GND", "AGND", "PGND", "DRGND", "RTN", "PWPD", "PWRPD", "PAD", "EP", "THERMALPAD", "POWERPAD"]),
-        fb: one(&["FB", "VFB", "VSENSE", "VSNS", "FEEDBACK", "FB_VSET", "SENSE+_FB", "SENSE+", "VOS", "ISENSE"])?,
-        out: if module { all(&["VOUT"]) } else { vec![] },
-        en: one(&["EN", "ENABLE", "SHDN", "EN_SYNC", "ON_OFF_N", "UVLO"]),
+        gnd: all(&["GND", "AGND", "PGND", "DRGND", "RTN", "PWPD", "PWRPD", "PAD", "EP", "THERMALPAD", "POWERPAD", "SGND"]),
+        fb: one(&["FB", "VFB", "VSENSE", "VSNS", "FEEDBACK", "FB_VSET", "SENSE+_FB", "SENSE+", "VOS", "ISENSE", "VADJ"])?,
+        out: if module { let v = all(&["VOUT"]); if v.is_empty() { all(&["VO"]) } else { v } } else { vec![] },
+        en: one(&["EN", "ENABLE", "SHDN", "EN_SYNC", "ON_OFF_N", "UVLO", "EN_UVLO", "INH_UVLO"]),
         en_low: false,
         bst: one(&["BST", "BOOST", "BOOT", "VBST", "CB", "CBOOT"]),
         pg: one(&["PG", "PGOOD", "PWRGD", "RESET_N"]),
         ctl,
         adj: one(&["IADJ"]),
+        sense: one(&["SENSE_P", "SENSE", "VS+"]).filter(|_| module && up.iter().any(|n| n == "VADJ")),
+        vcon: one(&["VCON"]),
+        vref_out: one(&["VREF"]).filter(|_| up.iter().any(|n| n == "VCON")),
+        off: one(&["OTHER_EN"]),
     };
     (!r.vin.is_empty() && !r.gnd.is_empty() && if module { !r.out.is_empty() } else { !r.sw.is_empty() }).then_some(r)
 }
@@ -147,6 +163,10 @@ struct Want {
     /// step-down with the diode outside
     diode: bool,
     adj: Option<Adjust>,
+    /// a module's own resistor from the output sense pin to the feedback
+    r_int: Option<f64>,
+    /// output over control voltage, and the reference output
+    gain: Option<(f64, f64)>,
 }
 
 impl Want {
@@ -179,6 +199,14 @@ impl Rig<'_> {
         }
         if let Some(k) = self.r.adj {
             nets[k] = "adj".into();
+        }
+        if let Some(k) = self.r.sense {
+            nets[k] = "out".into();
+        }
+        for (k, n) in [(self.r.vcon, "vcon"), (self.r.vref_out, "vr"), (self.r.off, "0")] {
+            if let Some(k) = k {
+                nets[k] = n.into();
+            }
         }
         bench_circuit(self.equiv, &nets, els)
     }
@@ -238,12 +266,19 @@ fn bench_buck(equiv: &Value, r: &Roles, w: &Want) -> Checks {
         if r.out.is_empty() {
             e.push(("L1", "ind", json!({ "l": 1e-5 }), vec!["sw", "out"]));
         }
-        e.extend(divider(vo / w.vref));
+        match w.r_int {
+            // only the resistor to ground is outside
+            Some(x) => e.push(("RB", "res", json!({ "r": x / (vo / w.vref - 1.0) }), vec!["fb", "0"])),
+            None => e.extend(divider(vo / w.vref)),
+        }
         if w.diode {
             e.push(("D1", "diode", json!({}), vec!["0", "sw"]));
         }
         if let Some(a) = w.adj {
             e.push(dc("VADJ", a.clamp, "adj"));
+        }
+        if let Some((g, _)) = w.gain {
+            e.push(dc("VCON", w.vref / g, "vcon"));
         }
         e
     };
@@ -265,6 +300,19 @@ fn bench_buck(equiv: &Value, r: &Roles, w: &Want) -> Checks {
         };
         put(&mut c, "set point", at(a.row.0).and_then(|p| p.v("fb")).map(|v| rel(v, a.row.1)), LIM_REF);
         put(&mut c, "adjust pin current", at(a.pts[1].0).and_then(|p| p.i("VADJ")).map(|i| rel(i, a.pts[1].1)), LIM_IQ);
+    }
+    if w.r_int.is_some() {
+        put(&mut c, "output through the inner resistor", rig.op(&with(on_v, load(small))).and_then(|p| p.v("out")).map(|v| rel(v, vo)), LIM_REF);
+    }
+    if let Some((g, vr)) = w.gain {
+        // half the control voltage, half the output
+        let mut e = with(on_v, load(small));
+        e.retain(|x| x.0 != "VCON");
+        e.push(dc("VCON", 0.5 * w.vref / g, "vcon"));
+        put(&mut c, "output at half the control voltage", rig.op(&e).and_then(|p| p.v("fb")).map(|v| rel(v, 0.5 * w.vref)), LIM_REF);
+        if r.vref_out.is_some() {
+            put(&mut c, "reference output", rig.op(&with(on_v, load(small))).and_then(|p| p.v("vr")).map(|v| rel(v, vr)), LIM_REF);
+        }
     }
     if let Some(il) = w.ilim {
         // the output held at 90 % by a source
@@ -306,7 +354,7 @@ fn bench_buck(equiv: &Value, r: &Roles, w: &Want) -> Checks {
     }
     if let Some(q) = w.iq {
         // no load but the divider, whose share of the input current is taken out
-        let share = if w.fixed { 0.0 } else { w.vref / 1e4 * vo / vin };
+        let share = if w.fixed { 0.0 } else { w.r_int.map_or(w.vref / 1e4, |x| (vo - w.vref) / x) * vo / vin };
         put(&mut c, "supply current", rig.op(&stage(on_v)).and_then(|p| p.i("VIN")).map(|i| rel(i - share, q)), LIM_IQ);
     }
     if let (Some(v), true) = (w.ven, r.en.is_some()) {
@@ -428,8 +476,60 @@ fn bench_boost(equiv: &Value, r: &Roles, w: &Want) -> Checks {
 /// enable 10 %, soft start 20 %, frequency 2 %.
 pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<EquivOut> {
     let up = upins(pins);
+    let bench = |equiv: &Value, x: &Built| if f.family == "boost" { bench_boost(equiv, &x.r, &x.w) } else { bench_buck(equiv, &x.r, &x.w) };
+    if !["SW1", "SW2", "EN1", "EN2", "DEF_1", "ADJ2"].iter().all(|k| up.iter().any(|n| n == k)) {
+        let mut x = build(job, pins, &up, f, None)?;
+        let equiv = if x.units.len() == 1 && x.nodes == x.r.n { x.units.remove(0) } else { json!({ "type": "multi", "nodes": x.nodes - x.r.n, "p": {}, "units": x.units }) };
+        let checks = bench(&equiv, &x);
+        return Some(make(job, "datasheet-converter", equiv, &checks, x.user, x.detail, true));
+    }
+    // two converters: the pins as each of them sees them, the second one's own nodes after the first one's
+    let of = |c: usize| {
+        let names: Vec<String> = up.iter().map(|n| match (n.as_str(), c) {
+            ("SW1", 1) | ("SW2", 2) => "SW",
+            ("EN1", 1) | ("EN2", 2) => "EN",
+            ("DEF_1", 1) | ("ADJ2", 2) => "FB",
+            ("EN1" | "EN2", _) => "OTHER_EN",
+            ("FB1", 1) => "VOS",
+            ("VIN" | "GND" | "MODE_DATA", _) => return n.clone(),
+            _ => "OTHER",
+        }.to_string()).collect();
+        build(job, pins, &names, f, Some(c))
+    };
+    let (a, b) = (of(1)?, of(2)?);
+    let (n, shift) = (a.r.n, a.nodes - a.r.n);
+    let mut units = a.units.clone();
+    for mut u in b.units.clone() {
+        for p in u["pins"].as_array_mut()? {
+            let k = p.as_u64()? as usize;
+            if k >= n {
+                *p = json!(k + shift);
+            }
+        }
+        units.push(u);
+    }
+    let equiv = json!({ "type": "multi", "nodes": shift + b.nodes - n, "p": {}, "units": units });
+    let mut checks = bench(&equiv, &a);
+    checks.extend(bench(&equiv, &b));
+    let mut user = a.user;
+    user.figure(f.v("ilim2").map_or("two converters".to_string(), |x| format!("two converters, the second limits at {}", amp(x))));
+    Some(make(job, "datasheet-converter", equiv, &checks, user, format!("two converters; first: {}; second: {}", a.detail, b.detail), true))
+}
+
+/// One converter: the units, the nodes with the pins, what the bench needs, and the texts.
+struct Built {
+    units: Vec<Value>,
+    nodes: usize,
+    r: Roles,
+    w: Want,
+    user: HowText,
+    detail: String,
+}
+
+/// The record of one converter; `ch` is its number in a dual part.
+fn build(job: &EquivJob, pins: &[String], up: &[String], f: &PartFacts, ch: Option<usize>) -> Option<Built> {
     let (boost, module) = (f.family == "boost", f.family == "buck_module");
-    let mut r = roles(&up, module)?;
+    let mut r = roles(up, module)?;
     r.en_low = f.v("en_low").is_some_and(|v| v > 0.5);
     let (vset, vref) = (f.v("vset"), f.v("vref"));
     let v0 = vset.or(vref)?;
@@ -439,7 +539,10 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
     let sync = module || f.v("ron_ls").is_some() || f.missing.iter().any(|m| m == "ron_ls");
     let mut user_figs: Vec<String> = vec![if vset.is_some() { format!("output {} V", n3(v0)) } else { format!("reference {} V", n3(v0)) }];
     let mut figs = user_figs.clone();
-    let mut w = Want { vref: v0, fixed: vset.is_some(), ilim: None, iq: f.v("iq"), ven: None, ven_high: None, ss: f.v("ss_time").or(f.v("ss_rise").map(|t| t / 0.8)), fsw: f.v("fsw"), ron: (None, None), neg: f.v("ilim_neg"), i_en: f.v("i_en"), diode: !sync, adj: r.adj.and(Adjust::of(f)) };
+    let mut w = Want { vref: v0, fixed: vset.is_some(), ilim: None, iq: f.v("iq"), ven: None, ven_high: None, ss: f.v("ss_time").or(f.v("ss_rise").map(|t| t / 0.8)), fsw: f.v("fsw"), ron: (None, None), neg: f.v("ilim_neg"), i_en: f.v("i_en"), diode: !sync, adj: r.adj.and(Adjust::of(f)), r_int: r.sense.and(f.v("r_int")), gain: r.vcon.and(f.v("gain").zip(f.v("vref_gain")).map(|(g, x)| (g, x / g))) };
+    if r.vcon.is_some() && w.gain.is_none() {
+        return None;
+    }
     // two phases with a switch pin each: the block is both together, twice the limit through half the resistance. The
     // record ties their switch pins, so the two inductors share the current
     let ph = f.v("phases").unwrap_or(1.0);
@@ -448,7 +551,7 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
         figs.push(format!("{} phases as one", n3(ph)));
     }
     let valley = f.v("ilim").is_none() && f.v("ilim_valley").is_some();
-    if let Some(il) = f.v("ilim").or_else(|| f.v("ilim_valley")) {
+    if let Some(il) = f.v("ilim2").filter(|_| ch == Some(2)).or_else(|| f.v("ilim")).or_else(|| f.v("ilim_valley")) {
         p.insert("ilim".into(), json!(ph * il));
         w.ilim = Some(ph * il);
         used.push(if valley { "ilim_valley" } else { "ilim" });
@@ -461,7 +564,7 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
         used.push("ilim_neg");
         figs.push(format!("negative current limit {}", amp(ing)));
     }
-    for (k, key, what) in [("ron_hs", if boost { "ron" } else { "ron_hs" }, if boost || !sync { "switch" } else { "high side" }), ("ron_ls", "ron_ls", "low side")] {
+    for (k, key, what) in [("ron_hs", if boost { "ron" } else { "ron_hs" }, if boost || !sync { "switch" } else if r.vcon.is_some() { "input to output" } else { "high side" }), ("ron_ls", "ron_ls", "low side")] {
         if let Some(x) = f.v(k) {
             p.insert(key.into(), json!(x / ph));
             if k == "ron_hs" {
@@ -490,6 +593,8 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
             // the block's switch pin leaks 1 uS to ground, which the input feeds: part of the datasheet current. Without a
             // load 3.3 V leave 1.4 uA at the input
             let leak = if w.fixed { 1e-6 * v0 * v0 / w.vin() } else { 0.0 };
+            // of two converters each takes half of what both draw together
+            let q = f.v("iq_both").filter(|_| ch.is_some()).map_or(q, |x| 0.5 * x);
             p.insert("iq".into(), json!((q - leak).max(0.0)));
         }
     }
@@ -509,6 +614,16 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
         };
         user_figs.push(t.clone());
         figs.push(t);
+    }
+    if let Some((g, vr)) = w.gain {
+        used.extend(["gain", "vref_gain"]);
+        user_figs[0] = format!("output {} x VCON", n3(g));
+        figs.push(format!("output {} x VCON, VREF {} V", n3(g), n3(vr)));
+    }
+    if let Some(x) = w.r_int {
+        used.push("r_int");
+        figs.push(format!("divider resistor inside {}", ohm(x)));
+        user_figs.insert(1, format!("divider resistor inside {}", ohm(x)));
     }
     if let Some(ss) = w.ss {
         p.insert("ss_time".into(), json!(ss));
@@ -566,6 +681,9 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
             }
             units.push(json!({ "type": "ind", "p": { "l": l }, "pins": [sw, r.out[0]] }));
         }
+        if let (Some(k), Some(x)) = (r.sense, w.r_int) {
+            units.push(json!({ "type": "res", "p": { "r": x }, "pins": [k, r.fb] }));
+        }
         if sync {
             map.push(r.pg.unwrap_or_else(&mut node));
         } else if let Some(k) = r.pg {
@@ -583,6 +701,16 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
             units.push(json!({ "type": "bsrc", "p": { "out": "i", "expr": format!("{g}*max(v(0,1)-{},0)", v1 - i1 / g) }, "pins": [k, gnd] }));
             units.push(json!({ "type": "res", "p": { "r": 1e9 }, "pins": [r.fb, gnd] }));
         }
+        if let (Some(k), Some((g, vr))) = (r.vcon, w.gain) {
+            map[3] = node();
+            units.push(json!({ "type": "bsrc", "p": { "out": "v", "expr": format!("v(2,1)+{v0}-{g}*limit(v(3,1),0,{vr})") }, "pins": [map[3], gnd, r.fb, k] }));
+            units.push(json!({ "type": "res", "p": { "r": 1e9 }, "pins": [k, gnd] }));
+            units.push(json!({ "type": "res", "p": { "r": 1e9 }, "pins": [r.fb, gnd] }));
+            if let Some(o) = r.vref_out {
+                // the reference stands while the part has its supply
+                units.push(json!({ "type": "bsrc", "p": { "out": "v", "expr": format!("limit(v(2,1),0,{vr})") }, "pins": [o, gnd, vin] }));
+            }
+        }
         units.insert(0, json!({ "type": "buckic", "variant": variant, "p": Value::Object(p), "pins": map }));
     }
     let mut tied: Vec<String> = Vec::new();
@@ -592,9 +720,6 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
             tied.push(pins[k].trim().to_string());
         }
     }
-    let equiv = if units.len() == 1 && nodes == r.n { units.remove(0) } else { json!({ "type": "multi", "nodes": nodes - r.n, "p": {}, "units": units }) };
-    let checks = if boost { bench_boost(&equiv, &r, &w) } else { bench_buck(&equiv, &r, &w) };
-
     let mut user = HowText::datasheet(&job.mpn, &f.doc, &f.pages(&used));
     for t in user_figs {
         user.figure(t);
@@ -636,7 +761,7 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
     for what in open {
         user.not_modelled(what);
     }
-    Some(make(job, "datasheet-converter", equiv, &checks, user, detail, true))
+    Some(Built { units, nodes, r, w, user, detail })
 }
 
 #[cfg(test)]
@@ -651,7 +776,7 @@ mod tests {
     fn the_bench_finds_a_wrong_figure() {
         // the block with other values than the wanted ones: each check must see its own
         let r = roles(&["VIN", "SW", "GND", "FB", "EN", "BST"].map(String::from), false).unwrap();
-        let w = Want { vref: 0.8, fixed: false, ilim: Some(5.5), iq: Some(146e-6), ven: Some(1.2), ven_high: None, ss: Some(2e-3), fsw: None, ron: (Some(0.05), None), neg: None, i_en: None, diode: true, adj: None };
+        let w = Want { vref: 0.8, fixed: false, ilim: Some(5.5), iq: Some(146e-6), ven: Some(1.2), ven_high: None, ss: Some(2e-3), fsw: None, ron: (Some(0.05), None), neg: None, i_en: None, diode: true, adj: None, r_int: None, gain: None };
         let rec = |p: Value| json!({ "type": "buckic", "variant": "async", "p": p, "pins": [0, 1, 2, 3, 4, 5] });
         let good = json!({ "vref": 0.8, "ilim": 5.5, "iq": 146e-6, "ven_on": 1.2, "ss_time": 2e-3, "ron_hs": 0.05 });
         let c = bench_buck(&rec(good.clone()), &r, &w);
@@ -666,13 +791,40 @@ mod tests {
     #[test]
     fn the_bench_tells_the_two_switches_apart() {
         let r = roles(&["VIN", "SW", "GND", "FB", "EN", "BST", "PG"].map(String::from), false).unwrap();
-        let w = Want { vref: 0.8, fixed: false, ilim: Some(4.0), iq: None, ven: Some(1.2), ven_high: None, ss: None, fsw: None, ron: (Some(0.08), Some(0.03)), neg: Some(1.5), i_en: None, diode: false, adj: None };
+        let w = Want { vref: 0.8, fixed: false, ilim: Some(4.0), iq: None, ven: Some(1.2), ven_high: None, ss: None, fsw: None, ron: (Some(0.08), Some(0.03)), neg: Some(1.5), i_en: None, diode: false, adj: None, r_int: None, gain: None };
         let rec = |hs: f64, ls: f64, neg: f64| json!({ "type": "buckic", "variant": "sync", "p": { "vref": 0.8, "ilim": 4.0, "ven_on": 1.2, "ron_hs": hs, "ron_ls": ls, "ilim_neg": neg }, "pins": [0, 1, 2, 3, 4, 5, 6] });
         let c = bench_buck(&rec(0.08, 0.03, 1.5), &r, &w);
         assert!(["switch resistance", "low side resistance", "negative current limit"].iter().all(|n| residual(&c, n) < 0.5), "{c:?}");
         // swapped, and without the reverse current
         let c = bench_buck(&rec(0.03, 0.08, 0.0), &r, &w);
         assert!(["switch resistance", "low side resistance", "negative current limit"].iter().all(|n| residual(&c, n) > 1.0), "{c:?}");
+    }
+
+    #[test]
+    fn the_bench_finds_a_wrong_control_gain_and_a_wrong_inner_divider() {
+        let r = roles(&["EN", "VCON", "FB", "SGND", "VOUT", "PGND", "PVIN", "VREF"].map(String::from), true).unwrap();
+        let mut w = Want { vref: 3.6, fixed: true, ilim: None, iq: None, ven: Some(1.2), ven_high: None, ss: None, fsw: None, ron: (None, None), neg: None, i_en: None, diode: false, adj: None, r_int: None, gain: Some((2.5, 2.35)) };
+        let rec = |g: f64, vr: f64| json!({ "type": "multi", "nodes": 5, "p": {}, "units": [
+            { "type": "buckic", "variant": "sync", "p": { "vref": 3.6, "ven_on": 1.2 }, "pins": [6, 8, 3, 9, 0, 10, 11] },
+            { "type": "ind", "p": { "l": 2.2e-6 }, "pins": [8, 4] },
+            { "type": "bsrc", "p": { "out": "v", "expr": format!("v(2,1)+3.6-{g}*v(3,1)") }, "pins": [9, 3, 2, 1] },
+            { "type": "bsrc", "p": { "out": "v", "expr": format!("{vr}") }, "pins": [7, 3] },
+            { "type": "res", "p": { "r": 1e-3 }, "pins": [3, 5] },
+            { "type": "res", "p": { "r": 1e9 }, "pins": [12, 3] } ] });
+        let names = ["output at half the control voltage", "reference output"];
+        let c = bench_buck(&rec(2.5, 2.35), &r, &w);
+        assert!(names.iter().all(|n| residual(&c, n) <= 1.0), "{c:?}");
+        let c = bench_buck(&rec(2.4, 2.3), &r, &w);
+        assert!(names.iter().all(|n| residual(&c, n) > 1.0), "{c:?}");
+        // the upper resistor inside: 1.43 kohm wanted, 1.5 kohm built
+        let r = roles(&["AGND", "VIN", "VADJ", "SENSE_P", "VOUT"].map(String::from), true).unwrap();
+        w = Want { vref: 0.6, fixed: false, ven: None, gain: None, r_int: Some(1430.0), ..w };
+        let rec = |x: f64| json!({ "type": "multi", "nodes": 4, "p": {}, "units": [
+            { "type": "buckic", "variant": "sync", "p": { "vref": 0.6 }, "pins": [1, 5, 0, 2, 6, 7, 8] },
+            { "type": "ind", "p": { "l": 2.2e-6 }, "pins": [5, 4] },
+            { "type": "res", "p": { "r": x }, "pins": [3, 2] } ] });
+        assert!(residual(&bench_buck(&rec(1430.0), &r, &w), "output through the inner resistor") <= 1.0);
+        assert!(residual(&bench_buck(&rec(1500.0), &r, &w), "output through the inner resistor") > 1.0);
     }
 
     #[test]

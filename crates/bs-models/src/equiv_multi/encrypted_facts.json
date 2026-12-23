@@ -1,7 +1,7 @@
 {
  "version": 1,
  "about": "Datasheet key figures for encrypted catalog models. Numbers only; each value names its document, its page and its line (1-based, like an editor line number: of the md text, or of the page text for a PDF). A flag stored as 0 because the md gives no such row or statement cites the first line of the md electrical-characteristics section, the table searched for it. Built by tools/model-index/encrypted_facts.py from the read-only datasheet text, and by encrypted_figures.py for a .pdf document.",
- "count": 666,
+ "count": 678,
  "parts": {
   "3fc170fa1c3c50d9": {
    "mpn": "2N7002_0",
@@ -72861,6 +72861,789 @@
    "missing": [
     "psrr_db",
     "iq"
+   ]
+  },
+  "90f3df8be83e9655": {
+   "mpn": "NCP161AMX250TBG",
+   "family": "ldo",
+   "template": "ldo",
+   "doc": "onsemi/NCP161.pdf",
+   "pages": [
+    4
+   ],
+   "values": {
+    "ilim": {
+     "v": 0.7,
+     "unit": "A",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 51
+    },
+    "iq": {
+     "v": 1.8e-05,
+     "unit": "A",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 55
+    },
+    "line_pct_v": {
+     "v": 0.02,
+     "unit": "%/V",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 16
+    },
+    "load_pct_ma": {
+     "v": 0.001,
+     "unit": "%/mA",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 18
+    },
+    "psrr_db": {
+     "v": 98,
+     "unit": "dB",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 70
+    },
+    "psrr_f": {
+     "v": 1000.0,
+     "unit": "Hz",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 70
+    },
+    "ven_min": {
+     "v": 1.2,
+     "unit": "V",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 4
+    },
+    "vin_min": {
+     "v": 1.9,
+     "unit": "V",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 8
+    },
+    "vin_max": {
+     "v": 5.5,
+     "unit": "V",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 8
+    },
+    "vset": {
+     "v": 2.5,
+     "unit": "V",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 25
+    },
+    "vdo": {
+     "v": 0.19,
+     "unit": "V",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 25
+    },
+    "i_vdo": {
+     "v": 0.45,
+     "unit": "A",
+     "doc": "onsemi/NCP161.pdf",
+     "page": 4,
+     "line": 11
+    }
+   },
+   "missing": []
+  },
+  "c6752a58c24cc378": {
+   "mpn": "TPS715A01",
+   "family": "ldo",
+   "template": "ldo",
+   "doc": "ti/TPS715A.pdf",
+   "pages": [
+    5
+   ],
+   "values": {
+    "vref": {
+     "v": 1.2,
+     "unit": "V",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 15
+    },
+    "ilim_min": {
+     "v": 0.16,
+     "unit": "A",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 61
+    },
+    "iq": {
+     "v": 3.2e-06,
+     "unit": "A",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 35
+    },
+    "load_reg": {
+     "v": 0.035,
+     "unit": "V",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 48
+    },
+    "load_di": {
+     "v": 0.0799,
+     "unit": "A",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 13
+    },
+    "line_reg": {
+     "v": 0.02,
+     "unit": "V",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 50
+    },
+    "line_dvin": {
+     "v": 21.5,
+     "unit": "V",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 22
+    },
+    "line_vmid": {
+     "v": 13.25,
+     "unit": "V",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 22
+    },
+    "psrr_db": {
+     "v": 60,
+     "unit": "dB",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 50
+    },
+    "psrr_f": {
+     "v": 100000.0,
+     "unit": "Hz",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 56
+    },
+    "vdo": {
+     "v": 0.67,
+     "unit": "V",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 75
+    },
+    "i_vdo": {
+     "v": 0.08,
+     "unit": "A",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 13
+    },
+    "vin_min": {
+     "v": 2.5,
+     "unit": "V",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 12
+    },
+    "vin_max": {
+     "v": 24,
+     "unit": "V",
+     "doc": "ti/TPS715A.pdf",
+     "page": 5,
+     "line": 12
+    }
+   },
+   "missing": []
+  },
+  "731955686ed9589a": {
+   "mpn": "LMZ31704_AVG",
+   "family": "buck_module",
+   "template": "buck-module",
+   "doc": "ti/LMZ31704.pdf",
+   "pages": [
+    4,
+    12
+   ],
+   "values": {
+    "vref": {
+     "v": 0.6,
+     "unit": "V",
+     "doc": "ti/LMZ31704.pdf",
+     "page": 4,
+     "line": 43
+    },
+    "ilim": {
+     "v": 9.0,
+     "unit": "A",
+     "doc": "ti/LMZ31704.pdf",
+     "page": 4,
+     "line": 60
+    },
+    "r_int": {
+     "v": 1430.0,
+     "unit": "ohm",
+     "doc": "ti/LMZ31704.pdf",
+     "page": 12,
+     "line": 23
+    }
+   },
+   "missing": [
+    "ron_hs",
+    "ron_ls",
+    "iq",
+    "l_int",
+    "ss_time"
+   ]
+  },
+  "fcf01ad97d59a109": {
+   "mpn": "LMZ31707_AVG",
+   "family": "buck_module",
+   "template": "buck-module",
+   "doc": "ti/LMZ31707.pdf",
+   "pages": [
+    4,
+    12
+   ],
+   "values": {
+    "vref": {
+     "v": 0.6,
+     "unit": "V",
+     "doc": "ti/LMZ31707.pdf",
+     "page": 4,
+     "line": 43
+    },
+    "ilim": {
+     "v": 12.0,
+     "unit": "A",
+     "doc": "ti/LMZ31707.pdf",
+     "page": 4,
+     "line": 33
+    },
+    "r_int": {
+     "v": 1430.0,
+     "unit": "ohm",
+     "doc": "ti/LMZ31707.pdf",
+     "page": 12,
+     "line": 23
+    }
+   },
+   "missing": [
+    "ron_hs",
+    "ron_ls",
+    "iq",
+    "l_int",
+    "ss_time"
+   ]
+  },
+  "d01878190fde5579": {
+   "mpn": "LMZ31710_AVG",
+   "family": "buck_module",
+   "template": "buck-module",
+   "doc": "ti/LMZ31710.pdf",
+   "pages": [
+    6,
+    12
+   ],
+   "values": {
+    "vref": {
+     "v": 0.6,
+     "unit": "V",
+     "doc": "ti/LMZ31710.pdf",
+     "page": 6,
+     "line": 42
+    },
+    "ilim": {
+     "v": 15.0,
+     "unit": "A",
+     "doc": "ti/LMZ31710.pdf",
+     "page": 6,
+     "line": 76
+    },
+    "r_int": {
+     "v": 1430.0,
+     "unit": "ohm",
+     "doc": "ti/LMZ31710.pdf",
+     "page": 12,
+     "line": 42
+    }
+   },
+   "missing": [
+    "ron_hs",
+    "ron_ls",
+    "iq",
+    "l_int",
+    "ss_time"
+   ]
+  },
+  "9a5f6f0ca730fa76": {
+   "mpn": "TPSM84A21_TRANS",
+   "family": "buck_module",
+   "template": "buck-module",
+   "doc": "ti/TPSM84A21.pdf",
+   "pages": [
+    5,
+    6,
+    11
+   ],
+   "values": {
+    "vref": {
+     "v": 0.508,
+     "unit": "V",
+     "doc": "ti/TPSM84A21.pdf",
+     "page": 11,
+     "line": 11
+    },
+    "ilim": {
+     "v": 15.0,
+     "unit": "A",
+     "doc": "ti/TPSM84A21.pdf",
+     "page": 5,
+     "line": 63
+    },
+    "r_int": {
+     "v": 1000.0,
+     "unit": "ohm",
+     "doc": "ti/TPSM84A21.pdf",
+     "page": 11,
+     "line": 11
+    },
+    "ven": {
+     "v": 1.23,
+     "unit": "V",
+     "doc": "ti/TPSM84A21.pdf",
+     "page": 6,
+     "line": 43
+    },
+    "ss_time": {
+     "v": 0.0041,
+     "unit": "s",
+     "doc": "ti/TPSM84A21.pdf",
+     "page": 6,
+     "line": 35
+    },
+    "fsw": {
+     "v": 4000000.0,
+     "unit": "Hz",
+     "doc": "ti/TPSM84A21.pdf",
+     "page": 5,
+     "line": 32
+    }
+   },
+   "missing": [
+    "ron_hs",
+    "ron_ls",
+    "iq",
+    "l_int"
+   ]
+  },
+  "7ed402813a05eddc": {
+   "mpn": "TPSM84A22_TRANS",
+   "family": "buck_module",
+   "template": "buck-module",
+   "doc": "ti/TPSM84A22.pdf",
+   "pages": [
+    5,
+    6,
+    12
+   ],
+   "values": {
+    "vref": {
+     "v": 0.508,
+     "unit": "V",
+     "doc": "ti/TPSM84A22.pdf",
+     "page": 12,
+     "line": 12
+    },
+    "ilim": {
+     "v": 15.0,
+     "unit": "A",
+     "doc": "ti/TPSM84A22.pdf",
+     "page": 5,
+     "line": 63
+    },
+    "r_int": {
+     "v": 1000.0,
+     "unit": "ohm",
+     "doc": "ti/TPSM84A22.pdf",
+     "page": 12,
+     "line": 11
+    },
+    "ven": {
+     "v": 1.23,
+     "unit": "V",
+     "doc": "ti/TPSM84A22.pdf",
+     "page": 6,
+     "line": 38
+    },
+    "ss_time": {
+     "v": 0.0041,
+     "unit": "s",
+     "doc": "ti/TPSM84A22.pdf",
+     "page": 6,
+     "line": 30
+    },
+    "fsw": {
+     "v": 4000000.0,
+     "unit": "Hz",
+     "doc": "ti/TPSM84A22.pdf",
+     "page": 5,
+     "line": 32
+    }
+   },
+   "missing": [
+    "ron_hs",
+    "ron_ls",
+    "iq",
+    "l_int"
+   ]
+  },
+  "a11a53adf00aad56": {
+   "mpn": "LMZ30606_TRANS",
+   "family": "buck_module",
+   "template": "buck-module",
+   "doc": "ti/LMZ30606.pdf",
+   "pages": [
+    3,
+    10
+   ],
+   "values": {
+    "vref": {
+     "v": 0.8,
+     "unit": "V",
+     "doc": "ti/LMZ30606.pdf",
+     "page": 3,
+     "line": 16
+    },
+    "ilim": {
+     "v": 9.0,
+     "unit": "A",
+     "doc": "ti/LMZ30606.pdf",
+     "page": 3,
+     "line": 58
+    },
+    "r_int": {
+     "v": 1430.0,
+     "unit": "ohm",
+     "doc": "ti/LMZ30606.pdf",
+     "page": 10,
+     "line": 43
+    },
+    "ven_min": {
+     "v": 1.25,
+     "unit": "V",
+     "doc": "ti/LMZ30606.pdf",
+     "page": 3,
+     "line": 64
+    },
+    "fsw": {
+     "v": 500000.0,
+     "unit": "Hz",
+     "doc": "ti/LMZ30606.pdf",
+     "page": 3,
+     "line": 21
+    }
+   },
+   "missing": [
+    "ron_hs",
+    "ron_ls",
+    "iq",
+    "l_int",
+    "ss_time"
+   ]
+  },
+  "4edd53631c563fdf": {
+   "mpn": "LMZ10500_TRANS",
+   "family": "buck_module",
+   "template": "buck-module",
+   "doc": "ti/LMZ10500.pdf",
+   "pages": [
+    5
+   ],
+   "values": {
+    "vset": {
+     "v": 3.6,
+     "unit": "V",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 16
+    },
+    "gain": {
+     "v": 2.5,
+     "unit": "V/V",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 19
+    },
+    "vref_gain": {
+     "v": 5.875,
+     "unit": "V",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 16
+    },
+    "ilim": {
+     "v": 1.0,
+     "unit": "A",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 26
+    },
+    "ron_hs": {
+     "v": 0.305,
+     "unit": "Ohm",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "iq": {
+     "v": 0.0065,
+     "unit": "A",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 5
+    },
+    "fsw": {
+     "v": 2000000.0,
+     "unit": "Hz",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 12
+    },
+    "ven_min": {
+     "v": 1.2,
+     "unit": "V",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 10
+    }
+   },
+   "missing": [
+    "ron_ls",
+    "l_int",
+    "ss_time"
+   ]
+  },
+  "2d7a9e7b40cabaa6": {
+   "mpn": "LMZ10500_AVG",
+   "family": "buck_module",
+   "template": "buck-module",
+   "doc": "ti/LMZ10500.pdf",
+   "pages": [
+    5
+   ],
+   "values": {
+    "vset": {
+     "v": 3.6,
+     "unit": "V",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 16
+    },
+    "gain": {
+     "v": 2.5,
+     "unit": "V/V",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 19
+    },
+    "vref_gain": {
+     "v": 5.875,
+     "unit": "V",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 16
+    },
+    "ilim": {
+     "v": 1.0,
+     "unit": "A",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 26
+    },
+    "ron_hs": {
+     "v": 0.305,
+     "unit": "Ohm",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "iq": {
+     "v": 0.0065,
+     "unit": "A",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 5
+    },
+    "fsw": {
+     "v": 2000000.0,
+     "unit": "Hz",
+     "doc": "ti/LMZ10500.pdf",
+     "page": 5,
+     "line": 12
+    }
+   },
+   "missing": [
+    "ron_ls",
+    "l_int",
+    "ss_time"
+   ]
+  },
+  "abb323f92b8b7ca3": {
+   "mpn": "LMZ10501_TRANS",
+   "family": "buck_module",
+   "template": "buck-module",
+   "doc": "ti/LMZ10501.pdf",
+   "pages": [
+    5
+   ],
+   "values": {
+    "vset": {
+     "v": 3.6,
+     "unit": "V",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 21
+    },
+    "gain": {
+     "v": 2.5,
+     "unit": "V/V",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 23
+    },
+    "vref_gain": {
+     "v": 5.875,
+     "unit": "V",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 20
+    },
+    "ilim": {
+     "v": 1.35,
+     "unit": "A",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 34
+    },
+    "ron_hs": {
+     "v": 0.305,
+     "unit": "Ohm",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 33
+    },
+    "iq": {
+     "v": 0.0065,
+     "unit": "A",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 9
+    },
+    "fsw": {
+     "v": 2000000.0,
+     "unit": "Hz",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 36
+    },
+    "ven_min": {
+     "v": 1.2,
+     "unit": "V",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 14
+    }
+   },
+   "missing": [
+    "ron_ls",
+    "l_int",
+    "ss_time"
+   ]
+  },
+  "63854cdcf3e87d9b": {
+   "mpn": "LMZ10501_TRANS_LOAD",
+   "family": "buck_module",
+   "template": "buck-module",
+   "doc": "ti/LMZ10501.pdf",
+   "pages": [
+    5
+   ],
+   "values": {
+    "vset": {
+     "v": 3.6,
+     "unit": "V",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 21
+    },
+    "gain": {
+     "v": 2.5,
+     "unit": "V/V",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 23
+    },
+    "vref_gain": {
+     "v": 5.875,
+     "unit": "V",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 20
+    },
+    "ilim": {
+     "v": 1.35,
+     "unit": "A",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 34
+    },
+    "ron_hs": {
+     "v": 0.305,
+     "unit": "Ohm",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 33
+    },
+    "iq": {
+     "v": 0.0065,
+     "unit": "A",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 9
+    },
+    "fsw": {
+     "v": 2000000.0,
+     "unit": "Hz",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 36
+    },
+    "ven_min": {
+     "v": 1.2,
+     "unit": "V",
+     "doc": "ti/LMZ10501.pdf",
+     "page": 5,
+     "line": 14
+    }
+   },
+   "missing": [
+    "ron_ls",
+    "l_int",
+    "ss_time"
    ]
   }
  }

@@ -193,7 +193,17 @@
   "diodes/BAT54.pdf": {"url": "https://www.diodes.com/assets/Datasheets/ds11005.pdf", "sha256": "60fc13d1c6e1086759bfbb91871c1a4648db7464461d3904a539d5c52a668bfa"},
   "ti/LM4040.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lm4040.pdf", "sha256": "0a502243bdc01b8fe51f6952509226b5015b13fa2c61cc5a843a24318f489911"},
   "onsemi/NCV4279A50.pdf": {"url": "https://web.archive.org/web/20250122154720id_/https://www.onsemi.com/pdf/datasheet/ncv4279a-d.pdf", "sha256": "3695cf7d77689415fc270d999cc0a093cfeacd6fefb6384904421b5d460e937d"},
-  "ti/TPS7A7100.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps7a7100.pdf", "sha256": "32406be81dc0767ea43b0cf75c09aa97ada2947177cf914a2e336ec5839c6462"}
+  "ti/TPS7A7100.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps7a7100.pdf", "sha256": "32406be81dc0767ea43b0cf75c09aa97ada2947177cf914a2e336ec5839c6462"},
+  "onsemi/NCP161.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncp161-d.pdf", "sha256": "50f5f27059c3f0f27bceae38c48af0de9e51b92e1eb7f865f06c5d243e8e7efb"},
+  "ti/TPS715A.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps715a.pdf", "sha256": "a3b8c41487f7560329b2d656bf43d1f18e5c1815944673a4a24ba481e9002765"},
+  "ti/LMZ31704.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lmz31704.pdf", "sha256": "ef368b42c2f94fd61487efb6eb752585523f7993c41150d7ea91bd6e6eae868c"},
+  "ti/LMZ31707.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lmz31707.pdf", "sha256": "fc60e7b5f1922953dbf5992150bcafc1baced36e79b7924625380621100da585"},
+  "ti/LMZ31710.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lmz31710.pdf", "sha256": "6db11dd2ad3b1b24e3ffd17736f203a2238296428688778349437d29bc9fdaa9"},
+  "ti/TPSM84A21.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tpsm84a21.pdf", "sha256": "40060c488063e16cce64c133f1b38aa68e376af9e2975a485ceb9e6bca6ee0f4"},
+  "ti/TPSM84A22.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tpsm84a22.pdf", "sha256": "fc0324890556026be377735899512562499818ae32771230b74d102f83d25c63"},
+  "ti/LMZ30606.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lmz30606.pdf", "sha256": "90ca568ec02556cf0fa7a8603e633663dce0cda17942e0407f6352649c379551"},
+  "ti/LMZ10500.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lmz10500.pdf", "sha256": "dad4337634f39c2308403662a71fa742516ff304f4f41107b446615a40d7ae25"},
+  "ti/LMZ10501.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lmz10501.pdf", "sha256": "a10e7c9a40fe1c2e5408f418dd54cc7f1dd15814c97102d10d5abd999309dd4e"}
  },
  "groups": [
   {
@@ -4505,6 +4515,182 @@
    },
    "parts": {
     "47cc713d8a46175b": {"mpn": "TPS7A7100", "pins": "OUT_0 SNS FB PG 50MV 100MV 200MV GND_0 400MV 800MV 1P6V SS EN IN_0 IN_1 IN_2 GND_1 OUT_1 OUT_2", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCP161.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "values": {
+    "ilim": [0.7, "A", 4, "700"],
+    "iq": [1.8e-05, "A", 4, "18"],
+    "line_pct_v": [0.02, "%/V", 4, "0.02"],
+    "load_pct_ma": [0.001, "%/mA", 4, "0.001"],
+    "psrr_db": [98, "dB", 4, "98"],
+    "psrr_f": [1000.0, "Hz", 4, "1 kHz"],
+    "ven_min": [1.2, "V", 4, "1.2"],
+    "vin_min": [1.9, "V", 4, "1.9"],
+    "vin_max": [5.5, "V", 4, "5.5"]
+   },
+   "parts": {
+    "90f3df8be83e9655": {"mpn": "NCP161AMX250TBG", "pins": "IN EN OUT GND", "values": {"vset": [2.5, "V", 4, "2.5 V"], "vdo": [0.19, "V", 4, "190"], "i_vdo": [0.45, "A", 4, "450 mA"]}}
+   }
+  },
+  {
+   "doc": "ti/TPS715A.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "note": "figures of the legacy chip",
+   "values": {
+    "vref": [1.2, "V", 5, "1.2"],
+    "ilim_min": [0.16, "A", 5, "160"],
+    "iq": [3.2e-06, "A", 5, "3.2"],
+    "load_reg": [0.035, "V", 5, "35"],
+    "load_di": [0.0799, "A", 5, "80 mA"],
+    "line_reg": [0.02, "V", 5, "20"],
+    "line_dvin": [21.5, "V", 5, "24 V"],
+    "line_vmid": [13.25, "V", 5, "24 V"],
+    "psrr_db": [60, "dB", 5, "60"],
+    "psrr_f": [100000.0, "Hz", 5, "100 kHz"],
+    "vdo": [0.67, "V", 5, "670"],
+    "i_vdo": [0.08, "A", 5, "80"],
+    "vin_min": [2.5, "V", 5, "2.5"],
+    "vin_max": [24, "V", 5, "24"]
+   },
+   "parts": {
+    "c6752a58c24cc378": {"mpn": "TPS715A01", "pins": "IN GND FB OUT PWPD", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/LMZ31704.pdf",
+   "family": "buck_module",
+   "template": "buck-module",
+   "missing": {"ron_hs": "the datasheet gives no figure in its tables", "ron_ls": "the datasheet gives no figure in its tables", "iq": "the datasheet gives no figure in its tables", "l_int": "the datasheet gives no figure in its tables", "ss_time": "set by a capacitor"},
+   "values": {
+    "vref": [0.6, "V", 4, "0.6"],
+    "ilim": [9.0, "A", 4, "9"],
+    "r_int": [1430.0, "ohm", 12, "1.43"]
+   },
+   "parts": {
+    "731955686ed9589a": {"mpn": "LMZ31704_AVG", "pins": "AGND VIN ILIM PH VADJ SENSE_P VOUT", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/LMZ31707.pdf",
+   "family": "buck_module",
+   "template": "buck-module",
+   "missing": {"ron_hs": "the datasheet gives no figure in its tables", "ron_ls": "the datasheet gives no figure in its tables", "iq": "the datasheet gives no figure in its tables", "l_int": "the datasheet gives no figure in its tables", "ss_time": "set by a capacitor"},
+   "values": {
+    "vref": [0.6, "V", 4, "0.6"],
+    "ilim": [12.0, "A", 4, "12"],
+    "r_int": [1430.0, "ohm", 12, "1.43"]
+   },
+   "parts": {
+    "fcf01ad97d59a109": {"mpn": "LMZ31707_AVG", "pins": "AGND VIN ILIM PH VADJ SENSE_P VOUT", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/LMZ31710.pdf",
+   "family": "buck_module",
+   "template": "buck-module",
+   "missing": {"ron_hs": "the datasheet gives no figure in its tables", "ron_ls": "the datasheet gives no figure in its tables", "iq": "the datasheet gives no figure in its tables", "l_int": "the datasheet gives no figure in its tables", "ss_time": "set by a capacitor"},
+   "values": {
+    "vref": [0.6, "V", 6, "0.6"],
+    "ilim": [15.0, "A", 6, "15"],
+    "r_int": [1430.0, "ohm", 12, "1.43"]
+   },
+   "parts": {
+    "d01878190fde5579": {"mpn": "LMZ31710_AVG", "pins": "AGND VIN ILIM PH VADJ SENSE_P VOUT", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPSM84A21.pdf",
+   "family": "buck_module",
+   "template": "buck-module",
+   "missing": {"ron_hs": "the datasheet gives no figure in its tables", "ron_ls": "the datasheet gives no figure in its tables", "iq": "the datasheet gives no figure in its tables", "l_int": "the datasheet gives no figure in its tables"},
+   "values": {
+    "vref": [0.508, "V", 11, "0.508"],
+    "ilim": [15.0, "A", 5, "15"],
+    "r_int": [1000.0, "ohm", 11, "RSET"],
+    "ven": [1.23, "V", 6, "1.23"],
+    "ss_time": [0.0041, "s", 6, "4.1"],
+    "fsw": [4000000.0, "Hz", 5, "FSW = 4 MHz"]
+   },
+   "parts": {
+    "9a5f6f0ca730fa76": {"mpn": "TPSM84A21_TRANS", "pins": "AGND EN_UVLO ILIM PGND_0 PGOOD SYNC VADJ VG VIN_0 VIN_1 VOUT VS+ PGND_1 PGND_2 PGND_3 PGND_4 PGND_5 PGND_6 PGND_7 PGND_8", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPSM84A22.pdf",
+   "family": "buck_module",
+   "template": "buck-module",
+   "missing": {"ron_hs": "the datasheet gives no figure in its tables", "ron_ls": "the datasheet gives no figure in its tables", "iq": "the datasheet gives no figure in its tables", "l_int": "the datasheet gives no figure in its tables"},
+   "values": {
+    "vref": [0.508, "V", 12, "0.508"],
+    "ilim": [15.0, "A", 5, "15"],
+    "r_int": [1000.0, "ohm", 12, "RSET"],
+    "ven": [1.23, "V", 6, "1.23"],
+    "ss_time": [0.0041, "s", 6, "4.1"],
+    "fsw": [4000000.0, "Hz", 5, "FSW = 4 MHz"]
+   },
+   "parts": {
+    "7ed402813a05eddc": {"mpn": "TPSM84A22_TRANS", "pins": "AGND EN_UVLO ILIM PGND_0 PGOOD SYNC VADJ VG VIN_0 VIN_1 VOUT VS+ PGND_1 PGND_2 PGND_3 PGND_4 PGND_5 PGND_6 PGND_7 PGND_8", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/LMZ30606.pdf",
+   "family": "buck_module",
+   "template": "buck-module",
+   "missing": {"ron_hs": "the datasheet gives no figure in its tables", "ron_ls": "the datasheet gives no figure in its tables", "iq": "the datasheet gives no figure in its tables", "l_int": "the datasheet gives no figure in its tables", "ss_time": "set by a capacitor"},
+   "values": {
+    "vref": [0.8, "V", 3, "0.8"],
+    "ilim": [9.0, "A", 3, "9"],
+    "r_int": [1430.0, "ohm", 10, "1.43"],
+    "ven_min": [1.25, "V", 3, "1.25"],
+    "fsw": [500000.0, "Hz", 3, "500"]
+   },
+   "parts": {
+    "a11a53adf00aad56": {"mpn": "LMZ30606_TRANS", "pins": "AGND_0 AGND_1 AGND_2 AGND_3 AGND_4 INH_UVLO PGND PH_0 PH_1 PH_2 PH_3 PH_4 PH_5 PH_6 PH_7 PH_8 PH_9 PWRGD RT_CLK SENSE SS_TR STSEL VADJ VIN_0 VIN_1 VIN_2 VOUT_0 VOUT_1 VOUT_2 VOUT_3 VOUT_4 VOUT_5 VOUT_6 VOUT_7", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/LMZ10500.pdf",
+   "family": "buck_module",
+   "template": "buck-module",
+   "missing": {"ron_ls": "the datasheet gives only the resistance from input to output", "l_int": "the datasheet gives no figure in its tables", "ss_time": "the datasheet gives only the rise of the reference"},
+   "values": {
+    "vset": [3.6, "V", 5, "1.44"],
+    "gain": [2.5, "V/V", 5, "2.5"],
+    "vref_gain": [5.875, "V", 5, "5.875"],
+    "ilim": [1.0, "A", 5, "1000"],
+    "ron_hs": [0.305, "Ohm", 5, "305"],
+    "iq": [0.0065, "A", 5, "6.5"],
+    "fsw": [2000000.0, "Hz", 5, "2"],
+    "ven_min": [1.2, "V", 5, "1.2"]
+   },
+   "parts": {
+    "4edd53631c563fdf": {"mpn": "LMZ10500_TRANS", "pins": "EN VCON FB SGND VOUT PGND PVIN VREF", "values": {}},
+    "2d7a9e7b40cabaa6": {"mpn": "LMZ10500_AVG", "pins": "VCON FB VO GND VINP VREF", "values": {}, "drop": ["ven_min"]}
+   }
+  },
+  {
+   "doc": "ti/LMZ10501.pdf",
+   "family": "buck_module",
+   "template": "buck-module",
+   "missing": {"ron_ls": "the datasheet gives only the resistance from input to output", "l_int": "the datasheet gives no figure in its tables", "ss_time": "the datasheet gives only the rise of the reference"},
+   "values": {
+    "vset": [3.6, "V", 5, "1.44"],
+    "gain": [2.5, "V/V", 5, "2.5"],
+    "vref_gain": [5.875, "V", 5, "5.875"],
+    "ilim": [1.35, "A", 5, "1350"],
+    "ron_hs": [0.305, "Ohm", 5, "305"],
+    "iq": [0.0065, "A", 5, "6.5"],
+    "fsw": [2000000.0, "Hz", 5, "2.0"],
+    "ven_min": [1.2, "V", 5, "1.2"]
+   },
+   "parts": {
+    "abb323f92b8b7ca3": {"mpn": "LMZ10501_TRANS", "pins": "EN VCON FB SGND VOUT PGND PVIN VREF", "values": {}},
+    "63854cdcf3e87d9b": {"mpn": "LMZ10501_TRANS_LOAD", "pins": "EN VCON FB SGND VOUT PGND PVIN VREF", "values": {}}
    }
   }
  ]

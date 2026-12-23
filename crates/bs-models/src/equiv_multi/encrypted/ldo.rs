@@ -392,6 +392,10 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
         }
         units.push(u);
     }
+    // an output left open still has a path to ground
+    for r in [&a.r, &b.r] {
+        units.push(json!({ "type": "res", "p": { "r": 1e9 }, "pins": [r.out[0], r.gnd[0]] }));
+    }
     let equiv = json!({ "type": "multi", "nodes": shift + b.nodes - n, "p": {}, "units": units });
     let mut checks = bench(&equiv, &a.r, &a.w);
     checks.extend(bench(&equiv, &b.r, &b.w));
@@ -547,7 +551,8 @@ fn build(job: &EquivJob, pins: &[String], up: &[String], f: &PartFacts, share: f
         if rd > 1e6 {
             p.insert("rdis".into(), json!(sig2(rd)));
         }
-        if q < 20e-6 && r.en.is_some() {
+        // an adjustable part without an enable pin has the block's own at VIN
+        if q < 20e-6 && (r.en.is_some() || gadj) {
             p.insert("ren".into(), json!(1e8));
         }
     }
@@ -594,6 +599,13 @@ fn build(job: &EquivJob, pins: &[String], up: &[String], f: &PartFacts, share: f
         } else {
             format!("line regulation {} %/V ({} mV/V at {} V out)", n3(pct), n3(lnr * 1e3), n3(vout))
         });
+    }
+    if let (Some((lr, dv, _)), Some((db, fr))) = (w.line, w.psrr) {
+        // the part of the line regulation left at the test frequency adds to the ripple: at most a tenth of it
+        let room = 0.1 * 10f64.powf(-db / 20.0) * fr / (lr / dv);
+        if lr > 0.0 && p.get("psrr_fc").and_then(Value::as_f64).is_some_and(|fc| fc > 4.0 * room) {
+            p.insert("psrr_fc".into(), json!(sig2(room)));
+        }
     }
     // load regulation, as the output resistance (1 mohm at least)
     let mut rout = None;
@@ -913,6 +925,28 @@ mod tests {
         let w = Want { kind: Kind::Fixed, vout: 5.0, vout_hi: None, vin: 6.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: Some(0.5), vdo: None, iq: None, line: None, load: None, psrr: None, reset: Some((4.6, Some(0.1))), r_ro: Some(3e4), track: None, cso: None };
         let c = bench(&old, &r, &w);
         assert!(residual(&c, "reset hysteresis") > 1.0 && residual(&c, "reset pull-up") > 1.0, "{c:?}");
+    }
+
+    /// A record of the shapes with a `bsrc`, one expression replaced: the bench must see it.
+    fn planted(id: &str, mpn: &str, names: &[&str], from: &str, to: &str, name: &str) {
+        let pins: Vec<String> = names.iter().map(|s| s.to_string()).collect();
+        let job = EquivJob { id: id.into(), mpn: mpn.into(), kind: "regulator".into(), path: std::path::PathBuf::from("x.lib"), line: 1, native_only: false, mode: "encrypted".into() };
+        let x = build(&job, &pins, &upins(&pins), facts().get(id).unwrap(), 1.0).unwrap();
+        let rec = json!({ "type": "multi", "nodes": x.nodes - x.r.n, "p": {}, "units": x.units });
+        assert!(residual(&bench(&rec, &x.r, &x.w), name) <= 1.0, "{mpn} {name}");
+        let t = rec.to_string();
+        assert!(t.contains(from), "{from} in {t}");
+        let c = bench(&serde_json::from_str(&t.replace(from, to)).unwrap(), &x.r, &x.w);
+        assert!(residual(&c, name) > 1.0, "{mpn} {name}: {c:?}");
+    }
+
+    #[test]
+    fn the_bench_sees_a_wrong_tracking_output_and_a_wrong_sense_current() {
+        let trk = ["VIN", "EN_REF", "GND", "ADJ", "VOUT"];
+        planted("c0778c4997a80df8", "NCV8182C", &trk, "-v(4,3)+5", "-v(4,3)+4.98", "tracking");
+        let cso = ["P_IN", "P_EN", "P_GND", "P_OUT", "P_ADJ", "P_CSO"];
+        planted("b0981d4204fca64f", "NCV47700", &cso, "max(v(2,3),0)*10", "max(v(2,3),0)*11", "current sense ratio");
+        planted("b0981d4204fca64f", "NCV47700", &cso, "v(3,1)-2.55", "v(3,1)-2.3", "sense voltage at the limit");
     }
 
     #[test]

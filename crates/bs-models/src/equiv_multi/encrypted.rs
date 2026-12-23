@@ -1838,6 +1838,8 @@ mod tests {
             "vtrk", "trk_max", "cso_ratio", "cso_v", "cso_r",
             // diodes with datasheet limits, modules with a divider resistor inside
             "vf1", "if1", "vf4", "if4", "vf5", "if5", "vrrm", "vr", "ir", "vz", "izt", "zzt", "izk", "zzk", "pin_a", "pin_k", "r_int",
+            // modules set by a control voltage, two converters in one part
+            "gain", "vref_gain", "iq_both",
             // LED drivers with an analog adjust pin
             "adj_ratio", "adj_v1", "adj_i1", "adj_v2", "adj_i2", "adj_row", "vref_row",
             // the pins of a dual MOSFET
