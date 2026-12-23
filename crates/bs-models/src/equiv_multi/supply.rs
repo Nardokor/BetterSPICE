@@ -21,6 +21,8 @@ pub struct Rails {
     pub driven: Vec<usize>,
     /// inputs held at one voltage in every run
     pub held: Vec<(usize, f64)>,
+    /// an amplifier's output
+    pub output: Option<usize>,
 }
 
 impl Rails {
@@ -148,7 +150,7 @@ mod tests {
     #[test]
     fn a_row_gives_rails_driven_and_held_pins() {
         let (id, n) = row("ab\tX\tsupply\t3,7\t4\t5,8\t15,5,-9\t1,2,6=5\tcomment above the .subckt line").unwrap();
-        let r = Rails { rails: vec![(2, 15.0), (6, 5.0), (3, -9.0)], grounds: vec![4, 7], driven: vec![0, 1], held: vec![(5, 5.0)] };
+        let r = Rails { rails: vec![(2, 15.0), (6, 5.0), (3, -9.0)], grounds: vec![4, 7], driven: vec![0, 1], held: vec![(5, 5.0)], output: None };
         assert_eq!((id, &n), ("ab", &Need::Supply(r.clone())));
         assert_eq!((r.span(), r.mid(), r.levels()), (15.0, 0.0, (0.0, 5.0)));
         assert!(r.takes(5) && r.takes(7) && !r.takes(8));

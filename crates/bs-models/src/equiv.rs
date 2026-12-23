@@ -1842,7 +1842,7 @@ impl EquivWorker {
             let trial = match job.mode.as_str() {
                 _ if nport_only => Ok(crate::equiv_multi::FamilyTrial::default()),
                 "blocks" => crate::equiv_multi::try_blocks(job, &mut rig, &pins, skip),
-                "network" | crate::equiv_multi::network::GROUND_MODE => crate::equiv_multi::try_network_only(job, &mut rig, &pins),
+                "network" | crate::equiv_multi::network::GROUND_MODE | crate::equiv_multi::network::SUPPLIED_MODE | crate::equiv_multi::network::HUNG_MODE => crate::equiv_multi::try_network_only(job, &mut rig, &pins),
                 _ if need.is_some() => crate::equiv_multi::try_own_families(job, &mut rig, &pins, skip),
                 _ => crate::equiv_multi::try_families(job, &mut rig, &pins, skip),
             };

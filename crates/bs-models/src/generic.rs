@@ -1697,6 +1697,19 @@ fn relax_left(job: &GenericJob, tried: &[String]) -> bool {
     amplifier(job) && !tried.iter().any(|r| r == "relax")
 }
 
+/// The network bench left for an amplifier whose pair sweep, with its supply pins open, did not pass: it compares on the supplies
+/// ([`crate::equiv_multi::network::SUPPLIED_MODE`]).
+fn on_supplies(o: &GenericOut) -> Option<&'static str> {
+    use crate::equiv_multi::network::{HUNG_MODE, SUPPLIED_MODE};
+    let sweep = |w: &str| ["network dc", "network ac", "vendor dc"].iter().any(|b| w.contains(b));
+    let any = |f: &dyn Fn(&str) -> bool| o.attempts.iter().map(|a| a.why.as_str()).chain([o.reason.as_str()]).any(f);
+    if any(&|w| sweep(w) && (w.contains("timeout") || w.contains("did not finish") || w.contains(" died in "))) {
+        return Some(HUNG_MODE);
+    }
+    let over = (o.family == "network" && o.over_limit) || o.attempts.iter().any(|a| a.family == "network" && a.over_limit);
+    (over || any(&|w| w.contains("network-run") || sweep(w))).then_some(SUPPLIED_MODE)
+}
+
 /// Seconds one attempt may take: six benches at their limit. An amplifier has two more families before the network, with
 /// 45 s and 60 s of their own (LM386: killed before the network's turn).
 fn watchdog_secs(timeout: u64, kind: &str) -> u64 {
@@ -1710,10 +1723,16 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
     let mut cpu = None;
     let (o, tried) = run_ladder(job, cfg, exe, args, proc, say, None, &mut cpu);
     let mut o = o;
-    // the last readings of an amplifier: the coarse options, then the gentle benches when a bench had stopped ngspice
-    for last in ["relax", "blocks"] {
-        let left = if last == "relax" { relax_left(job, &tried) } else { amplifier(job) && o.attempts.iter().any(|a| stopped(&a.why)) };
-        if o.no_verdict || o.retries == 0 || (live_class(&o.class) && !o.over_limit) || !left {
+    // the last readings of an amplifier: its network on its supplies when the pair sweep with them open did not pass, the coarse
+    // options, then the gentle benches when a bench had stopped ngspice
+    let supplied = if amplifier(job) { on_supplies(&o) } else { None };
+    for last in supplied.into_iter().chain(["relax", "blocks"]) {
+        let left = match last {
+            "relax" => relax_left(job, &tried),
+            "blocks" => amplifier(job) && o.attempts.iter().any(|a| stopped(&a.why)),
+            _ => true,
+        };
+        if o.no_verdict || (o.retries == 0 && Some(last) != supplied) || (live_class(&o.class) && !o.over_limit) || !left {
             continue;
         }
         let (mut r, _) = run_ladder(job, cfg, exe, args, proc, say, Some(last), &mut cpu);
@@ -2493,6 +2512,21 @@ mod tests {
         for used in ["pins", "converted", "nport", "network"] {
             assert!(!circuit_first(&job(2, used)), "{used}");
         }
+    }
+
+    #[test]
+    fn an_amplifier_whose_open_pair_sweep_did_not_pass_is_compared_on_its_supplies() {
+        use crate::equiv_multi::network::{HUNG_MODE, SUPPLIED_MODE};
+        let at = |family: &str, over_limit: bool, why: &str| Attempt { stage: "family".into(), family: family.into(), err: None, limit: None, over_limit, why: why.into() };
+        let o = |a: Vec<Attempt>| GenericOut { attempts: a, ..Default::default() };
+        // CLC501, NJU7011: the sweep never finished. TSX3XX: no operating point. LT1101: a network over the limit
+        assert_eq!(on_supplies(&o(vec![at("", false, "families: no-run: timeout (Ltpsa): network: network dc: > 80 s.")])), Some(HUNG_MODE));
+        assert_eq!(on_supplies(&o(vec![at("", false, "network-run: network dc: Transient op failed, timestep too small")])), Some(SUPPLIED_MODE));
+        assert_eq!(on_supplies(&o(vec![at("network", true, "over the limit: Measured on the vendor model.")])), Some(SUPPLIED_MODE));
+        assert_eq!(on_supplies(&GenericOut { family: "network".into(), over_limit: true, ..Default::default() }), Some(SUPPLIED_MODE));
+        // nothing about its pair sweep: not this bench
+        assert_eq!(on_supplies(&o(vec![at("", false, "network-live: the live engine finds no operating point"), at("gainamp", true, "over the limit")])), None);
+        assert_eq!(on_supplies(&o(vec![at("", false, "families: no-run: timeout (Ltpsa): opamp: > 80 s.")])), None);
     }
 
     #[test]

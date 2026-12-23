@@ -27,6 +27,8 @@ use crate::parse::{parse_model_card, parse_subckt_header, Param};
 use std::collections::HashMap;
 
 mod held;
+mod supplied;
+pub use supplied::{HUNG_MODE, SUPPLIED_MODE};
 mod islands;
 
 /// Worst relative DC current deviation of the network from the vendor model (floor 1 nA + 1e-6 of the sweep's largest
@@ -3049,13 +3051,18 @@ fn vendor_unsolved(rig: &mut PinRig, net: &Network, g: usize, vmax: f64, r: f64)
     Ok(found)
 }
 
-/// [`check`], or with `ground` every other pin against that one pin only.
-fn check_from(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vmax_cap: f64, bench_r: Option<f64>, ground: Option<usize>) -> Result<Checked, NgFail> {
+/// The end of the pair sweep (V).
+fn sweep_end(net: &Network, diode_like: bool, vmax_cap: f64) -> f64 {
     let bvs: Vec<f64> = net.units.iter().filter(|u| u.ty == "diode" || u.ty == "led").filter_map(|u| u.p.get("bv").and_then(|v| v.as_f64())).filter(|x| x.is_finite() && *x > 0.0).collect();
     // diode parts: the series breakdown voltages; active parts: the smallest clamp (or none: 0 -> +-5 V)
-    let bv = if diode_like { bvs.iter().sum::<f64>() } else { bvs.iter().copied().fold(f64::INFINITY, f64::min).min(f64::INFINITY) };
+    let bv = if diode_like { bvs.iter().sum::<f64>() } else { bvs.iter().copied().fold(f64::INFINITY, f64::min) };
     let bv = if bv.is_finite() { bv } else { 0.0 };
-    let vmax = (1.2 * bv + 3.0).clamp(5.0, vmax_cap);
+    (1.2 * bv + 3.0).clamp(5.0, vmax_cap)
+}
+
+/// [`check`], or with `ground` every other pin against that one pin only.
+fn check_from(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vmax_cap: f64, bench_r: Option<f64>, ground: Option<usize>) -> Result<Checked, NgFail> {
+    let vmax = sweep_end(net, diode_like, vmax_cap);
     let bench_r = bench_r.unwrap_or(if diode_like { BENCH_R } else { ACTIVE_R });
     let dbg = std::env::var_os("BSPICE_EQUIV_DEBUG").is_some();
     // a large network is checked on fewer pin pairs and a shorter sweep so each ngspice run stays inside the per-run
@@ -3380,7 +3387,8 @@ fn rails_of_roles(roles: &[&str], (vp, vn): (f64, f64)) -> Option<Rails> {
     if inp.is_empty() || inn.is_empty() || pos.is_empty() || neg.is_empty() {
         return None;
     }
-    let mut r = Rails { rails: pos.iter().map(|k| (*k, vp)).collect(), grounds: at("gnd"), driven: vec![inp[0], inn[0]], held: at("en").iter().map(|k| (*k, vp)).collect() };
+    let held = at("en").iter().map(|k| (*k, vp)).collect();
+    let mut r = Rails { rails: pos.iter().map(|k| (*k, vp)).collect(), grounds: at("gnd"), driven: vec![inp[0], inn[0]], held, output: at("out").first().copied() };
     if vn == 0.0 {
         r.grounds.extend(neg);
     } else {
@@ -3835,7 +3843,23 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
             return Ok(None);
         }
     }
-    let mut c = match check_from(rig, &net, 1e9, diode_like, vmax_cap, None, grounded.map(|g| g.1)) {
+    // the bench of an amplifier whose pair sweep, with its supplies open, did not pass
+    let mut on_supplies: Option<supplied::Supplied> = None;
+    let first = if supplied::is_mode(&job.mode) {
+        match supplied::bench(job, rig, &net, names)? {
+            Ok((c, s)) => {
+                on_supplies = Some(s);
+                Ok(c)
+            }
+            Err(m) => {
+                *why = Some(format!("network-supplied: {m}"));
+                return Ok(None);
+            }
+        }
+    } else {
+        check_from(rig, &net, 1e9, diode_like, vmax_cap, None, grounded.map(|g| g.1))
+    };
+    let mut c = match first {
         Ok(c) => c,
         Err(e) => {
             if dbg {
@@ -3898,7 +3922,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     // a node held only by junctions of tiny IS (Wurth's RGB LEDs, IS 1e-20 A) and 1 GOhm is all but floating: ngspice's
     // two copies then stop at points that differ by 1e-7 A. The same comparison with the open pins on 1 MOhm says whether
     // the networks differ
-    if held_bench.is_none() && (c.dc > MAX_DC_ERR || c.ac > MAX_AC_ERR) {
+    if held_bench.is_none() && on_supplies.is_none() && (c.dc > MAX_DC_ERR || c.ac > MAX_AC_ERR) {
         let r_used = Some(c.bench_r);
         if let Ok(c2) = check(rig, &net, 1e6, diode_like, vmax_cap, r_used) {
             if c2.dc <= MAX_DC_ERR && c2.ac <= MAX_AC_ERR {
@@ -3998,7 +4022,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
             }
         }
     };
-    let live = match live_cost(&net, names) {
+    let live = match if let Some(s) = &on_supplies { supplied::live(&net, s) } else { live_cost(&net, names) } {
         Ok(l) => l,
         Err(m) => {
             if dbg {
@@ -4046,15 +4070,20 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     };
     let tran = time_span(&net).is_some();
     let mut detail = format!(
-        "{shape}: the vendor's own network ({} element{}{}){cards}; in ngspice it matches the vendor model within {} DC (every pin pair, +-{} V{}) and {} AC (zero bias, 1 kHz to 100 MHz)",
+        "{shape}: the vendor's own network ({} element{}{}){cards}; in ngspice it matches the vendor model within {} DC ({}, +-{} V{}) and {} AC ({}1 kHz to 100 MHz)",
         net.units.len(),
         if net.units.len() == 1 { "" } else { "s" },
         if net.nodes > 0 { format!(", {} internal node{}", net.nodes, if net.nodes == 1 { "" } else { "s" }) } else { String::new() },
         pct(c.dc),
+        if on_supplies.is_some() { "every pin but the supplies swept" } else { "every pin pair" },
         fmt_v(c.vmax),
         if tran { ", and a 5 V transient over its time function" } else { "" },
-        pct(c.ac)
+        pct(c.ac),
+        if on_supplies.is_some() { "" } else { "zero bias, " }
     );
+    if let Some(s) = &on_supplies {
+        detail += &format!(" {}", s.text(names));
+    }
     if c.pairs < c.all_pairs {
         detail += &format!(" ({} of {} pin pairs checked)", c.pairs, c.all_pairs);
     }
@@ -4074,9 +4103,10 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     if let Some(h) = &held_bench {
         detail += &format!("; {}", h.text(names));
     }
-    if net.units.len() > 200 {
+    let sized = if on_supplies.is_some() { 0 } else { net.units.len() };
+    if sized > 200 {
         detail += "; a large network is checked on 6 pin pairs with one 101-step sweep";
-    } else if net.units.len() > 100 {
+    } else if sized > 100 {
         detail += "; a large network is checked on 8 pin pairs with one 101-step sweep";
     }
     if c.shunt == 1e6 {

@@ -49,6 +49,7 @@ Add one line to `families()` in `../equiv_multi.rs` to plug it in.
 | `drive.rs` | The driven check of parts with a control pin, from `data/drive-pins.tsv` |
 | `network/` | The held bench of `network.rs` and its handling of unconnected parts. |
 | `network/held.rs` | The held bench of `network.rs`: every pin against one reference pin, the others at fixed voltages, for vendor models without an operating point with open pins. |
+| `network/supplied.rs` | The supplied bench of `network.rs`: an amplifier on its supplies, every other pin swept and the loop closed, when the vendor model has no single state with its supply pins open. |
 | `network/islands.rs` | Leaves out the parts of a network that reach no pin and no ground. |
 | `netprep.rs` | Vendor cards without a live part written as cards that have one, before `network.rs` reads the text: currents of any element, `ISWITCH` switches, current sources of time, lines given by frequency. |
 | `mos_pair.rs` | Two power MOSFETs in one package, half bridge or dual, found by pin names, or by pin numbers after every other family: each one measured on the single MOSFET bench with the other held off, recorded as two units. |

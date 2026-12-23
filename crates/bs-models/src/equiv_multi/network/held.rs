@@ -34,7 +34,7 @@ impl Held {
 }
 
 /// The first pin pair whose sweep the vendor model alone does not solve with the other pins open.
-fn open_unsolved(rig: &mut PinRig, net: &Network, vmax: f64, r: f64) -> Result<Option<(usize, usize)>, NgFail> {
+pub(super) fn open_unsolved(rig: &mut PinRig, net: &Network, vmax: f64, r: f64) -> Result<Option<(usize, usize)>, NgFail> {
     let mut found = None;
     for (a, b) in bench_pairs(net, pairs(net, MAX_PAIRS).0) {
         rig.nodes = (0..net.npins).map(|k| if k == b { "0".to_string() } else { format!("p{k}") }).collect();
