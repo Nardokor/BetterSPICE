@@ -3134,7 +3134,7 @@ mod tests {
 
     /// The bound start brackets the answer of `v + R i(v) + Rq qc(v) = p` on one diode port (a diode, two unequal
     /// diodes both ways, a zener breaking down at 5.1 V with its charges), from 10 ohms to 10 Mohms, with no charge
-    /// current and with the trapezoidal rule's at 48 kHz, and p from 1 uV to 1 kV either way: the answer, found by
+    /// current and with the trapezoidal rule's at 48 kHz, and p from 1 uV to 3 kV either way: the answer, found by
     /// bisection on the port's own current, lies in [lo, hi]. Newton from the start, kept in the bracket, reaches it
     /// within 1e-12 V in at most 8 steps everywhere, however far p drives the port.
     #[test]
