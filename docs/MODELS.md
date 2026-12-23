@@ -342,6 +342,14 @@ element (opamp 216, regulator 336, nmos 106, logic 54, reference 40, other 2,836
 family ran on the diode kinds only then; it now runs on every kind. Proof and the list per part of that run:
 `.claude/agent-reports/v4-model-limits.md`.
 
+A pin sweep with every other pin open never turns a part on, so the network family tests two kinds of part in use as well.
+**Powered check** (`supply.rs`, `data/supply-pins.tsv` by catalogue id, else the pin names): the supplies on, each driven
+input low, high and alternating. **Driven check** (`drive.rs`, `data/drive-pins.tsv`): transistors, tubes, thyristors,
+optocouplers, photodiodes, light sources, gates and flip-flops, the main pin through a load, the control pins from off to on
+in 11 steps. Clocked logic gets 12 pulses with its inputs low, then high. A thyristor must stay on without its gate drive,
+and a triac runs in both polarities. Pin voltages and control currents have the 2 % limit. When the vendor model does not
+answer (no pin or current moves by 10 %), or its supply pins are not known, the part is over the limit and the record says why.
+
 The N-port keeps pins from being left open and the supply rail from being unloaded; an output pin (a source in the model, more than 100 uS) is left open on purpose, since a resistor on it would load the circuit. All three report `W_LIVE_GENERIC` ("runs in the live view as an approximation ... Simulate runs the vendor model"). The N-port's short `how` says what loads the pins and that the function is not modelled ("Measured on the vendor model at 5 V. Supply current 27 uA, 5 inputs loaded, 3 pins left open. Not modelled: the part's function."); the measured bias, supply pins and the families' last reason are in `detail`. The logic blocks have no supply pin: their output swings between 0 and the record's `vdd`.
 
 ## One automatic run (`bspice models generic`)

@@ -22,6 +22,7 @@
 
 use super::*;
 use super::supply::{self, Need, Rails};
+use super::drive;
 use crate::parse::{parse_model_card, parse_subckt_header, Param};
 use std::collections::HashMap;
 
@@ -2669,7 +2670,7 @@ pub fn equiv_value(net: &Network) -> Value {
 
 // ------------------------------------------------------------------------------------------------------ ngspice check
 
-fn spnum(x: f64) -> String {
+pub(super) fn spnum(x: f64) -> String {
     format!("{x:e}")
 }
 
@@ -3391,8 +3392,8 @@ fn powered_state(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rail
 /// sweep DC 1 %; pair sweep AC, powered pin voltages, supply current and AC point 2 %), `max` the worst raw figure of
 /// the 2 % checks, and the flag true when the live budget (ms per transient step) is exceeded. The record's `limit` is
 /// 1.0, so a network is within its limit when `err <= 1.0` and it is not over the live budget.
-fn bench_verdict(c: &Checked, powered: Option<&Powered>, live: &LiveCost) -> (f64, f64, bool) {
-    let p_raw = powered.map_or(0.0, |p| p.worst_raw());
+fn bench_verdict(c: &Checked, powered: Option<&Powered>, control: Option<&drive::Driven>, live: &LiveCost) -> (f64, f64, bool) {
+    let p_raw = powered.map_or(0.0, |p| p.worst_raw()).max(control.map_or(0.0, |d| d.worst_raw()));
     let max = c.ac.max(p_raw);
     let err = (c.dc / MAX_DC_ERR).max(max / MAX_AC_ERR);
     (err, max, live_over_budget(live))
@@ -3401,7 +3402,7 @@ fn bench_verdict(c: &Checked, powered: Option<&Powered>, live: &LiveCost) -> (f6
 /// The reason sentence(s) a network is over its limit, empty when it is within: the bench figures that missed their
 /// limit and the live budget ("too slow live"). The sentence stays in the record's `how`, so an over-limit network is
 /// kept and flagged, never silently accepted.
-fn over_reason(c: &Checked, powered: Option<&Powered>, live: &LiveCost, over_slow: bool) -> String {
+fn over_reason(c: &Checked, powered: Option<&Powered>, control: Option<&drive::Driven>, live: &LiveCost, over_slow: bool) -> String {
     let mut parts: Vec<String> = vec![];
     if c.dc > MAX_DC_ERR {
         parts.push(format!("pair sweep DC deviation {:.2} % (1 % limit, worst {})", c.dc * 100.0, c.worst));
@@ -3413,6 +3414,9 @@ fn over_reason(c: &Checked, powered: Option<&Powered>, live: &LiveCost, over_slo
         if p.worst_raw() > MAX_POWERED_ERR {
             parts.push(format!("powered check deviation {:.2} % (2 % limit): {}", p.worst_raw() * 100.0, p.worst));
         }
+    }
+    if let Some(d) = control.filter(|d| d.worst_raw() > MAX_POWERED_ERR) {
+        parts.push(format!("driven check deviation {:.2} % (2 % limit): {}", d.worst_raw() * 100.0, d.worst));
     }
     if over_slow {
         parts.push(format!("too slow live: {:.3} ms per transient step against the {} ms live budget", live.ms_per_step(), fmt_ms(MAX_LIVE_MS)));
@@ -3703,6 +3707,22 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     } else {
         None
     };
+    // the driven comparison: main pin through its load, control pins from off to on
+    let control = drive::rows(&job.id);
+    let control = if control.is_empty() {
+        None
+    } else {
+        match drive::check(rig, &net, names, control) {
+            Ok(d) => Some(d),
+            Err(e) => {
+                if e.fatal || rig.dead {
+                    return Err(e);
+                }
+                *why = Some(format!("network-driven: the driven bench did not run: {}", e.message.chars().take(110).collect::<String>()));
+                return Ok(None);
+            }
+        }
+    };
     let live = match live_cost(&net, names) {
         Ok(l) => l,
         Err(m) => {
@@ -3715,9 +3735,12 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     };
     // the normalised bench: pair sweep DC 1 %; pair sweep AC, powered pin voltages, supply current and AC point 2 %.
     // `err` is the worst ratio to its limit (the record's `limit` is 1.0), `max` the worst raw figure of the 2 % checks.
-    let (err, max, over_slow) = bench_verdict(&c, powered.as_ref(), &live);
+    let (err, max, over_slow) = bench_verdict(&c, powered.as_ref(), control.as_ref(), &live);
     // an IC whose supply pins nobody could establish, or that did not answer under power, is not shown to work
-    let unproven = if matches!(supply::need(&job.id), Some(Need::Unknown)) {
+    // (nor a part whose control pins did nothing)
+    let unproven = if let Some(i) = control.as_ref().and_then(|d| d.idle.as_deref()) {
+        Some(i)
+    } else if matches!(supply::need(&job.id), Some(Need::Unknown)) {
         Some("its supply pins are not known, so it was not checked under power")
     } else if powered.as_ref().is_some_and(|p| p.idle()) {
         Some("under power neither an output nor the supply current moved with the inputs")
@@ -3797,9 +3820,13 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
                 detail += &format!("; {m}");
             }
         }
+        None if control.is_some() => {}
         None if matches!(supply::need(&job.id), Some(Need::None)) => detail += "; unpowered check (the part needs no supply)",
         None if diode_like => detail += "; unpowered check (a diode part or a diode-only network: the pin sweep only)",
         None => detail += "; unpowered check (the pin names give no single supply and ground pin: the pair sweep only)",
+    }
+    if let Some(d) = &control {
+        detail += &drive::sentence(d);
     }
     if let Some(d) = &driven {
         detail += &format!("; the live engine follows the vendor model on random input pulses within {} ({} inputs, {} of {} outputs moved, {} samples)", pct(d.err), d.inputs, d.moved, d.outputs, d.samples);
@@ -3819,7 +3846,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     }
     // over its limit (bench or live budget): a real candidate that misses its limit; the reason and the numbers stay in
     // the record so it is never silently accepted as a live equivalent
-    let mut why_over = over_reason(&c, powered.as_ref(), &live, over_slow);
+    let mut why_over = over_reason(&c, powered.as_ref(), control.as_ref(), &live, over_slow);
     if let Some(u) = unproven {
         why_over = if why_over.is_empty() { u.into() } else { format!("{why_over}; {u}") };
     }
@@ -3835,6 +3862,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     ht.figure(format!("DC {}, AC {}", pct(c.dc), pct(c.ac)));
     match &powered {
         Some(p) => ht.figure(format!("powered check at {} V on {}", p.volts, p.supply)),
+        None if control.is_some() => ht.figure("driven check"),
         None => ht.figure("unpowered check"),
     };
     if driven.is_some() {
@@ -4175,7 +4203,7 @@ pub fn live_cost_record(equiv: &Value, npins: usize) -> Result<LiveCost, String>
     live_cost(&net, &[])
 }
 
-fn pct(x: f64) -> String {
+pub(super) fn pct(x: f64) -> String {
     if x < 1e-4 {
         "0.01 %".to_string()
     } else {
@@ -4201,10 +4229,10 @@ fn fmt_v(v: f64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn deck(text: &str) -> Deck {
+    pub fn deck(text: &str) -> Deck {
         let mut d = Deck::default();
         for l in text.lines() {
             d.push(l, None);
@@ -5106,7 +5134,7 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
         // the correct translation: both benches within their limits
         let c0 = check(&mut rig, &base, 1e9, false, MAX_IC_V, None).unwrap();
         let p0 = powered_check(&mut rig, &base, &names, &Rails::plain(3, 4, 5.0)).unwrap();
-        let (e0, m0, slow0) = bench_verdict(&c0, Some(&p0), &zero);
+        let (e0, m0, slow0) = bench_verdict(&c0, Some(&p0), None, &zero);
         eprintln!("correct: pair dc {:.4} % ac {:.4} %; powered vs {:.1} V v {:.3} % i {:.3} % ac {:.3} %; err {e0:.3} max {m0:.5}", c0.dc * 100.0, c0.ac * 100.0, p0.vs, p0.v * 100.0, p0.i * 100.0, p0.ac * 100.0);
         assert!(c0.dc <= MAX_DC_ERR && c0.ac <= MAX_AC_ERR, "the correct network must pass the pair sweep: {c0:?}");
         assert!(p0.worst_raw() <= MAX_POWERED_ERR, "the correct network must pass the powered check: {p0:?}");
@@ -5118,9 +5146,9 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
             plant(&mut n);
             let c = check(&mut rig, &n, 1e9, false, MAX_IC_V, None).unwrap();
             let p = powered_check(&mut rig, &n, &names, &Rails::plain(3, 4, 5.0)).unwrap();
-            let (e_pair, _, _) = bench_verdict(&c, None, &zero);
-            let (e, _, _) = bench_verdict(&c, Some(&p), &zero);
-            let why = over_reason(&c, Some(&p), &zero, false);
+            let (e_pair, _, _) = bench_verdict(&c, None, None, &zero);
+            let (e, _, _) = bench_verdict(&c, Some(&p), None, &zero);
+            let why = over_reason(&c, Some(&p), None, &zero, false);
             eprintln!(
                 "planted {what}: pair dc {:.4} % ac {:.4} % (pair-only err {e_pair:.3}); powered v {:.2} % i {:.2} % ac {:.2} % ({}) -> err {e:.2}; {why}",
                 c.dc * 100.0,
@@ -5199,27 +5227,27 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
         assert!(!over_live_budget(f64::NAN, 16.7) && !over_live_budget(f64::INFINITY, 16.7));
         // the too-slow reason carries the numbers and the words "too slow live"
         let c = Checked::default();
-        let why = over_reason(&c, None, &live, true);
+        let why = over_reason(&c, None, None, &live, true);
         assert!(why.starts_with("too slow live: 50.000 ms per transient step"), "{why}");
         assert!(why.contains("16.7 ms live budget"), "{why}");
         // the pair sweep's own reasons
         let c = Checked { dc: 0.05, ac: 0.03, worst: "pins 1-2 at 0.000 V".into(), ..Default::default() };
-        let why = over_reason(&c, None, &live, false);
+        let why = over_reason(&c, None, None, &live, false);
         assert!(why.contains("pair sweep DC deviation 5.00 % (1 % limit, worst pins 1-2 at 0.000 V)"), "{why}");
         assert!(why.contains("pair sweep AC deviation 3.00 % (2 % limit)"), "{why}");
         assert!(!why.contains("too slow live") && !why.contains("powered check"), "{why}");
         // a network inside the bench but over the live budget is still over its limit (the debug engine is not judged)
         let c = Checked::default();
-        let (e, m, slow) = bench_verdict(&c, None, &live);
+        let (e, m, slow) = bench_verdict(&c, None, None, &live);
         assert_eq!((e, m), (0.0, 0.0));
         assert_eq!(slow, !cfg!(debug_assertions), "the live budget is judged in the release engine only");
         // a powered over-limit record: the worst figure and the 2 % limit are in the reason
         let p = Powered { vs: 5.0, supply: "VCC".into(), ground: "GND".into(), pins: 5, v: 0.091, i: 0.01, ac: 0.02, worst: "pin OUT at 3.910 V vendor / 4.280 V network".into(), ..Default::default() };
-        let why = over_reason(&c, Some(&p), &live, false);
+        let why = over_reason(&c, Some(&p), None, &live, false);
         assert!(why.contains("powered check deviation 9.10 % (2 % limit): pin OUT at 3.910 V vendor / 4.280 V network"), "{why}");
         // the verdict normalises each bench against its own limit: 1 % DC, 2 % everything else
         let c = Checked { dc: 0.008, ac: 0.01, ..Default::default() };
-        let (e, m, _) = bench_verdict(&c, Some(&p), &LiveCost::default());
+        let (e, m, _) = bench_verdict(&c, Some(&p), None, &LiveCost::default());
         assert!((e - 0.091 / 0.02).abs() < 1e-9 && (m - 0.091).abs() < 1e-9, "err {e} max {m}");
     }
 

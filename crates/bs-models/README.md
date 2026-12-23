@@ -12,7 +12,7 @@
 
 | Folder | What it holds |
 |---|---|
-| `data/` | Generic fallback models, the global dependency table and XSPICE counter state files used by the resolver and the digital converter. |
+| `data/` | Generic fallback models, the global dependency table and XSPICE counter state files used by the resolver and the digital converter. `supply-pins.tsv` and `drive-pins.tsv`: how to power and drive a part in the network family's checks, by catalogue id. |
 | `examples/` | Small developer programs: an ngspice runner, a parser coverage scan, a PSpice batch runner and diagnostics. |
 | `src/` | The library source: parser, converter, mapper, benches, validation, accurate decks, equivalents. |
 | `tests/` | Integration tests, one file per feature or per fixed class of catalog failures, with `fixtures/`. |
