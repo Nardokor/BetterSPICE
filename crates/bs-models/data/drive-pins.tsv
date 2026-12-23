@@ -1,6 +1,6 @@
 id	part	type	section	main	common	main_volts	load_ohm	control	low	high	control_ohm	tie	clocked	source
 1dc598c17a9ad425	CE3514M4_EXT	JFET	1	2	3	2	220	1	-2	0	1000	-	no	line 6: gate, drain, source by pin name
-de07f7a874605865	JFE2325	JFET	1	3	2	5	1000	1	-3	0	1000	-	no	line 64: gate, source, drain by pin name
+de07f7a874605865	JFE2325	JFET	1	3	2	5	4700	1	-3	0	1000	-	no	line 64: gate, source, drain by pin name, 0.37 mA at 0 V
 645d1a043441aec5	BF861A_x	JFET	1	1	3	10	1000	2	-8	0	1000	-	no	line 4: drain, gate, source by pin name
 d28478e2ed7579e0	BF861C_x	JFET	1	1	3	10	1000	2	-8	0	1000	-	no	line 4: drain, gate, source by pin name
 0018e21c3ced3526	BF862_x	JFET	1	1	3	10	1000	2	-8	0	1000	-	no	line 4: drain, gate, source by pin name
@@ -3014,7 +3014,7 @@ fd016e946554adfc	NVT4858HK_INPUT_CLKA_11_MIN	digital buffer, rail inside	1	-	3	0
 d3a0bec593af4559	NVT4858HK_INPUT_CLKA_18_MIN	digital buffer, rail inside	1	-	3	0	0	1	0	1.8	50	-	no	line 10704: input 1, die node 2, reference 3, own rail
 7149d185eaf9ed5b	NVT4858HK_INPUT_CLKA_18_MAX	digital buffer, rail inside	1	-	3	0	0	1	0	1.8	50	-	no	line 10900: input 1, die node 2, reference 3, own rail
 cbc743c653e9464c	262MULERR	live part with a control pin	1	4	-	0	10000	2	0	2	100	1=2	no	line 432: multiplier input 2, output 4 makes its own voltage
-0cc5592adb9711ef	2N2647	live part with a control pin	1	3	2	10	470	1	0	12	470	-	no	line 21: emitter 1, base one 2, base two 3
+0cc5592adb9711ef	2N2647	live part with a control pin	1	3	2	10	2200	1	0	12	470	-	yes 1	line 21: emitter 1, base one 2, base two 3, fired by pulses on the emitter
 8557115cca803859	40055Mod	live part with a control pin	1	3	4	0	10000	1,2	0	8	100000	-	no	line 104: feedforward 1, compensation 2, duty output 3
 3aca1ab44416ba70	6L6GC	live part with a control pin	1	1	4	200	47000	3	-50	0	1000	2=100	no	line 208: plate, screen, grid 1, cathode by the header
 0d0ce2e2902000a5	6LQ8T	live part with a control pin	1	1	3	200	47000	2	-13	0	1000	-	no	line 6: anode, grid, cathode; amplification 46
@@ -3072,7 +3072,7 @@ e5bc513a4db5db73	SRLATCHRHP_BASIC_GEN1	live part with a control pin	1	-	-	0	0	1	
 3abece462a21e7f6	SRLATCHSHP_BASIC1V	live part with a control pin	1	-	-	0	0	1	0	5	100	2=0	no	line 653: set 1, reset 2, outputs 3,4, set is active high
 7dda194aa52f874f	SRLATCHSHP_BASIC_GEN_BUCK1	live part with a control pin	1	-	-	0	0	1	0	1	100	2=0	no	line 480: set 1, reset 2, outputs 3,4, set is active high
 dbc0a03da2bb4000	SRLATCHSHP_BASIC_GEN_BUCK2	live part with a control pin	1	-	-	0	0	1	0	1	100	2=0	no	line 1093: set 1, reset 2, outputs 3,4, set is active high
-f802bdc8182182c8	T2N2646	live part with a control pin	1	3	2	10	470	1	0	12	470	-	no	line 18: emitter 1, base one 2, base two 3
+f802bdc8182182c8	T2N2646	live part with a control pin	1	3	2	10	2200	1	0	12	470	-	yes 1	line 18: emitter 1, base one 2, base two 3, fired by pulses on the emitter
 3ae3d8c35dd16987	TEMD1000	photodiode with a light pin	1	2	1	5	4700	3	0	0.00091	0.001	-	no	line 2305: light pin, sensitivity 0.55 A per unit, high level gives 0.5 mA
 2dfedba15b556e14	TEMD1020	photodiode with a light pin	1	2	1	5	4700	3	0	0.00091	0.001	-	no	line 2360: light pin, sensitivity 0.55 A per unit, high level gives 0.5 mA
 30997c19a19e9555	TEMD1030	photodiode with a light pin	1	2	1	5	4700	3	0	0.00091	0.001	-	no	line 2416: light pin, sensitivity 0.55 A per unit, high level gives 0.5 mA
@@ -3082,11 +3082,11 @@ f43f51c30d5aa107	TEMD5110X01	photodiode with a light pin	1	2	1	5	4700	3	0	0.0006
 8ee79a6877f31170	TLMAG005	live part with a control pin	1	3	2	0	1000000000	1	0	1	100	-	no	line 3742: winding 1 and 2, flux output 3
 069b3fe7562c523f	TLMAG01	live part with a control pin	1	3	2	0	1000000000	1	0	1	100	-	no	line 3708: winding 1 and 2, flux output 3
 6310673f6303b98a	TLMAG03	live part with a control pin	1	3	2	0	1000000000	1	0	1	100	-	no	line 3674: winding 1 and 2, flux output 3
-cee152987397786c	UN2646	live part with a control pin	1	3	2	10	470	1	0	12	470	-	no	line 336: emitter 1, base one 2, base two 3
-dbf0f0e304b141d7	UN2647	live part with a control pin	1	3	2	10	470	1	0	12	470	-	no	line 354: emitter 1, base one 2, base two 3
-62f2b0b40362c9ca	UN4851	live part with a control pin	1	3	2	10	470	1	0	12	470	-	no	line 318: emitter 1, base one 2, base two 3
-3570e2522b6577e0	UN4870	live part with a control pin	1	3	2	10	470	1	0	12	470	-	no	line 280: emitter 1, base one 2, base two 3
-cc5559d3970a5857	UN4871	live part with a control pin	1	3	2	10	470	1	0	12	470	-	no	line 299: emitter 1, base one 2, base two 3
+cee152987397786c	UN2646	live part with a control pin	1	3	2	10	2200	1	0	12	470	-	yes 1	line 336: emitter 1, base one 2, base two 3, fired by pulses on the emitter
+dbf0f0e304b141d7	UN2647	live part with a control pin	1	3	2	10	2200	1	0	12	470	-	yes 1	line 354: emitter 1, base one 2, base two 3, fired by pulses on the emitter
+62f2b0b40362c9ca	UN4851	live part with a control pin	1	3	2	10	2200	1	0	12	470	-	yes 1	line 318: emitter 1, base one 2, base two 3, fired by pulses on the emitter
+3570e2522b6577e0	UN4870	live part with a control pin	1	3	2	10	2200	1	0	12	470	-	yes 1	line 280: emitter 1, base one 2, base two 3, fired by pulses on the emitter
+cc5559d3970a5857	UN4871	live part with a control pin	1	3	2	10	2200	1	0	12	470	-	yes 1	line 299: emitter 1, base one 2, base two 3, fired by pulses on the emitter
 2bbc5d4e4d0a939a	VBP104FAS	photodiode with a light pin	1	2	1	5	4700	3	0	0.00063	0.001	-	no	line 2746: light pin, sensitivity 0.79 A per unit, high level gives 0.5 mA
 40c505f0caa50e3f	VBP104FASR	photodiode with a light pin	1	2	1	5	4700	3	0	0.00063	0.001	-	no	line 2801: light pin, sensitivity 0.79 A per unit, high level gives 0.5 mA
 6ac679cc94b80033	VBPW34FAS	photodiode with a light pin	1	2	1	5	4700	3	0	0.00068	0.001	-	no	line 2856: light pin, sensitivity 0.73 A per unit, high level gives 0.5 mA
@@ -3095,7 +3095,7 @@ b61419f791f72c37	VBPW34FASR	photodiode with a light pin	1	2	1	5	4700	3	0	0.00068
 c5e6dd3632b3e6a8	VBPW34SR	photodiode with a light pin	1	2	1	5	4700	3	0	0.00063	0.001	-	no	line 3021: light pin, sensitivity 0.79 A per unit, high level gives 0.5 mA
 afbb353fb8d805dc	Vtl5c2_A	live part with a control pin	1	3	4	5	1000	1	0	5	240	2=0	no	line 39: LED 1 and 2, light resistor 3 and 4
 66655f2ec4299729	Vtl5c2_B	live part with a control pin	1	3	4	5	1000	1	0	5	240	2=0	no	line 58: LED 1 and 2, light resistor 3 and 4
-a65ad20652bd6d61	X2N2646	live part with a control pin	1	3	2	10	470	1	0	12	470	-	no	line 20: emitter 1, base one 2, base two 3
+a65ad20652bd6d61	X2N2646	live part with a control pin	1	3	2	10	2200	1	0	12	470	-	yes 1	line 20: emitter 1, base one 2, base two 3, fired by pulses on the emitter
 98e596457f8d1b2d	XS19CF	live part with a control pin	1	1	3	24	47	2	0	10	47	-	no	line 54: anode 1, gate 2, cathode 3
 1d5623edff3d29af	ZHT431	live part with a control pin	1	1	3	12	1000	2	2	3	1000	-	no	line 10394: cathode 1, reference 2, anode 3
 77b525dfa10452ac	ZR431	live part with a control pin	1	1	3	12	1000	2	2	3	1000	-	no	line 10112: cathode 1, reference 2, anode 3
