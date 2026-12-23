@@ -1750,66 +1750,93 @@ fn break_circular_defaults(src: &Deck) -> Option<Deck> {
     Some(d)
 }
 
-/// The same `.model` name defined inside two top-level subcircuits (`RMOD2 RES (TC1={TC1})` in BANDGAP_0 and `RMOD2 RES (TC1={RG_Tc})`
-/// in GAINSET_0 of the TI REF70xx references): in PSpice each subcircuit sees its own; the converter keeps one model per name and
-/// folded the later card into the earlier subcircuit's resistor ("Undefined parameter [rg_tc]"). The copies in all but the first
-/// block get the subcircuit's name as a suffix, on the card and on the tokens that name it.
+/// The same `.model` name defined in two scopes (`RMOD2 RES (TC1={TC1})` in BANDGAP_0 and `RMOD2 RES (TC1={RG_Tc})` in GAINSET_0
+/// of the TI REF70xx references; `DZ` in three comparators inside ROHM's BD46xx detectors; a card of a block beside a top-level
+/// one): each scope sees its own, but the converter keeps one model per name, and the last card's values went into all of them
+/// (BD46382 stuck low at 5 V). The copies in all but one scope get the subcircuit's name as a suffix, on the card and on the
+/// tokens that name it, down to the blocks inside that define the name themselves. The top-level card, else the first, keeps it.
+/// Only the model position of a card is read: a net may have the name of a model (a switcher's `SW` pin).
 fn scope_duplicate_models(src: &Deck) -> Option<Deck> {
-    let mut blocks: Vec<(usize, usize)> = vec![];
-    let (mut depth, mut start) = (0, 0);
+    // scope 0 is the top level; the others are (first line, last line, enclosing scope)
+    let mut scopes: Vec<(usize, usize, usize)> = vec![(0, src.lines.len(), 0)];
+    let mut of_line = vec![0usize; src.lines.len()];
+    let mut open = vec![0usize];
     for (k, l) in src.lines.iter().enumerate() {
-        match first_lower(l).as_str() {
-            ".subckt" => {
-                if depth == 0 {
-                    start = k;
-                }
-                depth += 1;
-            }
-            ".ends" if depth > 0 => {
-                depth -= 1;
-                if depth == 0 {
-                    blocks.push((start, k));
-                }
-            }
-            _ => {}
+        let w = first_lower(l);
+        if w == ".subckt" {
+            scopes.push((k, src.lines.len(), *open.last().unwrap()));
+            open.push(scopes.len() - 1);
+        }
+        of_line[k] = *open.last().unwrap();
+        if w == ".ends" && open.len() > 1 {
+            scopes[open.pop().unwrap()].1 = k;
         }
     }
-    let model_name = |l: &str| -> Option<String> { (first_lower(l) == ".model").then(|| l.split_whitespace().nth(1).map(|n| n.to_ascii_lowercase())).flatten() };
-    let mut seen: HashMap<String, Vec<usize>> = HashMap::new();
-    for (bi, (a, b)) in blocks.iter().enumerate() {
-        for l in &src.lines[*a + 1..*b] {
-            if let Some(n) = model_name(l) {
-                let v = seen.entry(n).or_default();
-                if !v.contains(&bi) {
-                    v.push(bi);
-                }
-            }
-        }
-    }
-    let mut lines = src.lines.clone();
-    let mut any = false;
-    for (n, bs) in seen.iter().filter(|(_, v)| v.len() > 1) {
-        // the card texts must differ, else the copies are the same model and nothing is wrong
-        let texts: Vec<String> = bs
-            .iter()
-            .map(|&bi| src.lines[blocks[bi].0 + 1..blocks[bi].1].iter().filter(|l| model_name(l).as_deref() == Some(n)).cloned().collect::<Vec<_>>().join("
-").to_ascii_lowercase())
-            .collect();
-        if texts.windows(2).all(|w| w[0] == w[1]) {
+    // name -> the scopes that define it, in line order, with the cards of each
+    let mut names: Vec<String> = vec![];
+    let mut seen: HashMap<String, Vec<(usize, String)>> = HashMap::new();
+    for (k, l) in src.lines.iter().enumerate() {
+        if first_lower(l) != ".model" {
             continue;
         }
-        for &bi in bs.iter().skip(1) {
-            let (a, b) = blocks[bi];
+        let Some(n) = l.split_whitespace().nth(1).map(|n| n.to_ascii_lowercase()) else { continue };
+        let v = seen.entry(n.clone()).or_insert_with(|| {
+            names.push(n);
+            vec![]
+        });
+        match v.iter_mut().find(|(s, _)| *s == of_line[k]) {
+            Some((_, t)) => *t += &format!("\n{}", l.to_ascii_lowercase()),
+            None => v.push((of_line[k], l.to_ascii_lowercase())),
+        }
+    }
+    // the first token of a card that can be its model
+    let model_at = |t: &[&str]| -> usize {
+        let known = |i: usize| t.get(i).is_some_and(|x| seen.contains_key(&x.to_ascii_lowercase()));
+        match t.first().and_then(|x| x.chars().next()).map(|c| c.to_ascii_lowercase()) {
+            Some('.') if t[0].eq_ignore_ascii_case(".model") => 1,
+            Some('d' | 'r' | 'c' | 'l' | 'k') => 3,
+            Some('j' | 'z' | 'w') => 4,
+            Some('q' | 'm') => 4 + usize::from(known(5)),
+            Some('s' | 't' | 'o') => 5,
+            Some('a' | 'u' | 'n' | 'y' | 'p') => 2,
+            _ => usize::MAX,
+        }
+    };
+    let mut lines = src.lines.clone();
+    let mut any = false;
+    for n in &names {
+        let defs = &seen[n];
+        // the card texts must differ, else the copies are the same model and nothing is wrong
+        if defs.windows(2).all(|w| w[0].1 == w[1].1) {
+            continue;
+        }
+        let keeps = if defs.iter().any(|d| d.0 == 0) { 0 } else { defs[0].0 };
+        let mut taken: Vec<String> = vec![];
+        for &(sc, _) in defs.iter().filter(|d| d.0 != keeps) {
+            let (a, b, _) = scopes[sc];
             let sname = src.lines[a].split_whitespace().nth(1).unwrap_or("blk").to_ascii_lowercase();
-            let new = format!("{n}_{}", sname.replace(['-', '.', '/'], "_"));
-            for l in lines.iter_mut().take(b).skip(a + 1) {
-                if l.starts_with('*') {
+            let mut new = format!("{n}_{}", sname.replace(['-', '.', '/'], "_"));
+            if taken.contains(&new) || seen.contains_key(&new) {
+                new = format!("{new}_{sc}");
+            }
+            taken.push(new.clone());
+            // the scope that a name used on this line belongs to: the nearest one outwards that defines it
+            let owner = |k: usize| {
+                let mut s = of_line[k];
+                while s != 0 && !defs.iter().any(|d| d.0 == s) {
+                    s = scopes[s].2;
+                }
+                s
+            };
+            for k in a + 1..b {
+                if lines[k].starts_with('*') || first_lower(&lines[k]) == ".subckt" || owner(k) != sc {
                     continue;
                 }
-                let toks: Vec<String> = l.split_whitespace().map(|t| if t.eq_ignore_ascii_case(n) { new.clone() } else { t.to_string() }).collect();
-                let r = toks.join(" ");
-                if r != l.split_whitespace().collect::<Vec<_>>().join(" ") {
-                    *l = r;
+                let toks: Vec<&str> = lines[k].split_whitespace().collect();
+                let from = model_at(&toks);
+                if toks.iter().skip(from).any(|t| t.eq_ignore_ascii_case(n)) {
+                    let r: Vec<&str> = toks.iter().enumerate().map(|(i, t)| if i >= from && t.eq_ignore_ascii_case(n) { new.as_str() } else { *t }).collect();
+                    lines[k] = r.join(" ");
                     any = true;
                 }
             }
@@ -6835,6 +6862,27 @@ R2 a b RM 1k
 .ends
 ", "T");
         assert!(c.rules.contains_key("same .model name in two subcircuits->suffixed per subcircuit"), "{:?}", c.rules);
+    }
+
+    /// Every scope keeps its own card of a name: blocks inside a subcircuit, the subcircuit around them, a block beside a
+    /// top-level card. All of them got the last card's values (BD46382 stuck low at 5 V). A net keeps a name it shares with a model.
+    #[test]
+    fn a_model_name_defined_in_two_scopes_keeps_both_cards() {
+        let c = conv(
+            ".subckt T a SW g\n.subckt C1 p n\n.model DZ D(IS=1e-9 BV=10)\nD1 n p DZ\n.ends C1\n.subckt C2 p n\nD5 n p DZ\nD2 n p SW\n.ends C2\nX1 a g C1\nX2 a g C2\nX3 a g U\nD3 g SW DZ\nD4 a SW SW\n.model DZ D(IS=1e-8 BV=5)\n.model SW D(IS=1e-7)\n.ends T\n.subckt U SW b\nD6 SW b SW\n.model SW D(IS=1e-6)\n.ends U\n",
+            "T",
+        );
+        let t = c.deck.text().to_ascii_lowercase();
+        // the card that the line `<element and nets> <model>` reads
+        let card = |line: &str| -> &str {
+            let m = t.lines().find_map(|l| l.strip_prefix(line)).unwrap_or_else(|| panic!("{line}: {t}"));
+            t.lines().find_map(|l| l.strip_prefix(&format!(".model {} ", m.trim()))).unwrap_or_else(|| panic!("{m}: {t}"))
+        };
+        assert_eq!(card("d1 n p "), "d(is=1e-9 bv=10)", "{t}");
+        // C2 defines no DZ: it reads the one of the subcircuit around it, as D3 does
+        assert_eq!((card("d5 n p "), card("d3 g sw ")), ("d(is=1e-8 bv=5)", "d(is=1e-8 bv=5)"), "{t}");
+        assert_eq!((card("d2 n p "), card("d4 a sw ")), ("d(is=1e-7)", "d(is=1e-7)"), "{t}");
+        assert_eq!(card("d6 sw b "), "d(is=1e-6)", "{t}");
     }
 
     #[test]
