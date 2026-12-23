@@ -469,7 +469,7 @@ An agent's run on an empty circuit gets the same answer instead of a missing-gro
     that turn power into heat get an orange wash that deepens with the loss. A capacitor or inductor shows a level
     that rises with the energy it holds (½CV² or ½LI²) against its own largest value of the last 30 seconds, and says
     "holds 26 µJ".
-  - *Ledger*: the panel lists **Input** (net power of the sources), **Output** (the loads),
+  - *Ledger*: the panel lists **Input** (net power of the sources and the power flags with a voltage), **Output** (the loads),
     **Losses** (including the ESR of capacitors and the DCR of inductors), **Stored change** (the rate at which
     capacitors, inductors and transformers gain energy), **Efficiency** and **Energy held**. **Residual** is input minus
     output, losses and stored change. It is zero when every pin current is accounted for, and the panel says

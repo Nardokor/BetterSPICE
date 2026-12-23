@@ -7,7 +7,8 @@
 // which is how the Inspector and the Measurements table read it, so a part with negative power delivers it.
 //
 // Sign conventions (power ABSORBED by the part, positive = takes power from the circuit):
-//   source    p < 0 while it delivers. Input power is the sum of -p over the sources (net: a charging battery counts negative).
+//   source    p < 0 while it delivers. A power flag with a voltage is one too: no pin current of its own, so it gives what
+//             the parts and sheet boxes on its net take. Input power is the sum of -p over the sources (net: a charging battery counts negative).
 //   load      p > 0. Output power. LEDs, lamps, motors, speakers, and a resistor named like a load (RL, RLOAD, ...).
 //   loss      resistors, switches, diodes, transistors, regulators, ICs: whatever they absorb ends as heat.
 //   cap / ind absorbed power splits into the series loss (ESR, DCR, parallel loss) and the rate the stored energy changes.
@@ -18,6 +19,7 @@ import { bypassOf } from './bypass';
 import type { BscDoc, BscPart, Pt } from '../engine/types';
 import { pkey, sheetPinAt } from '../engine/types';
 import { parseEng } from '../engine/format';
+import { powerFlagVoltage } from '../engine/powerSource';
 
 export type Role = 'source' | 'load' | 'loss' | 'cap' | 'ind' | 'magnetic' | 'module' | 'skip';
 
@@ -117,7 +119,8 @@ export function splitPower(info: PartInfo, p: number, vPins: number, iPin: numbe
 }
 
 /* ------------------------------------------------------------------------------------------------- ledger */
-export interface LedgerRow { id: string; type: string; role: Role; p: number; loss: number; stored: number; energy: number | null;
+/** `pick`: what a click on the row selects, when that is not the part `id` (a power flag). */
+export interface LedgerRow { pick?: string; id: string; type: string; role: Role; p: number; loss: number; stored: number; energy: number | null;
   /** switching loss of a loss-model part (W): heat on top of `p`, which the source of the ideal circuit does not deliver */
   sw?: number }
 export interface Ledger {
@@ -226,6 +229,8 @@ interface Plan {
   /** per part, per pin: engine net or -1 */
   pinNet: Int32Array[];
   wireA: Int32Array;
+  /** the supplies of the power flags with a voltage, one per net; their figures follow the parts' in the arrays, `ids` and `info` */
+  flags: { net: number; pick: string; pins: [number, number][]; boxes: Pt[] }[];
   modules: { id: string; pts: Pt[]; pinNet: Int32Array }[];
   over: LoadOverride | undefined;
 }
@@ -264,7 +269,16 @@ export function buildPlan(doc: BscDoc, nop: Map<string, number>, over?: LoadOver
     const pts = (sh.pins ?? []).map(sp => sheetPinAt(sh, sp));
     modules.push({ id: sh.id, pts, pinNet: Int32Array.from(pts, q => netOf(nop, q[0], q[1])) });
   }
-  return { doc, nop, ids, info, pinNet, wireA, modules, over };
+  const flags: Plan['flags'] = [];
+  for (const pw of doc.power ?? []) {
+    const net = powerFlagVoltage(pw) === null ? -1 : netOf(nop, pw.at[0], pw.at[1]);
+    if (net < 0 || flags.some(q => q.net === net)) continue;
+    const pins: [number, number][] = [];
+    for (let k = 0; k < n; k++) pinNet[k].forEach((q, j) => { if (q === net) pins.push([k, j]); });
+    flags.push({ net, pick: `pw:${pw.net}@${pw.at[0]},${pw.at[1]}`, pins, boxes: modules.flatMap(m => m.pts.filter((_, j) => m.pinNet[j] === net)) });
+    ids.push(pw.net); info.push({ role: 'source', val: 0, series: 0, rp: Infinity, hasEnergy: false });
+  }
+  return { doc, nop, ids, info, pinNet, wireA, flags, modules, over };
 }
 
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -415,7 +429,7 @@ export class EnergyMeter {
     const nodeV = f.nodeV, nv = nodeV.length;
     let vb = this.vbuf(8);
     let ci = 0, eTotal = 0, pref = 0, lref = 0;
-    const n = plan.ids.length;
+    const n = plan.doc.parts.length;
     for (let k = 0; k < n; k++) {
       const info = plan.info[k];
       if (info.role === 'skip') continue;
@@ -434,6 +448,14 @@ export class EnergyMeter {
       if (a > pref) pref = a;
       const l = Math.abs(info.role === 'cap' || info.role === 'ind' ? this.lossA[k] : info.role === 'loss' ? this.pA[k] : 0);
       if (l > lref) lref = l;
+    }
+    for (let q = 0; q < plan.flags.length; q++) {
+      const fl = plan.flags[q], v = fl.net < nv ? nodeV[fl.net] : 0;
+      let i = 0;
+      for (const [k, j] of fl.pins) { const c = f.pinI[k]?.[j]; if (Number.isFinite(c)) i += c; }
+      for (const b of fl.boxes) { const c = f.pinCur?.get(pkey(b[0], b[1])); if (c !== undefined && Number.isFinite(c)) i += c; }
+      this.setPart(n + q, Number.isFinite(v) ? -v * i : 0, 0, 0, NaN, alpha, peakK, true);
+      pref = Math.max(pref, Math.abs(this.pA[n + q]));
     }
     for (let m = 0; m < plan.modules.length; m++) {
       const mod = plan.modules[m];
@@ -512,8 +534,8 @@ export class EnergyMeter {
       const info = plan.info[k];
       if (info.role === 'skip') continue;
       if (this.unreadMask[k]) { unread.push(plan.ids[k]); continue; }
-      const part = plan.doc.parts[k];
-      rows.push({ id: plan.ids[k], type: part.type, role: info.role, p: P[k], loss: L[k], stored: S[k], energy: info.hasEnergy ? E[k] : null, ...(this.sw.has(plan.ids[k]) ? { sw: this.sw.get(plan.ids[k]) } : {}) });
+      const part = plan.doc.parts[k], flag = plan.flags[k - plan.doc.parts.length];
+      rows.push({ id: plan.ids[k], type: part?.type ?? 'power', ...(flag ? { pick: flag.pick } : {}), role: info.role, p: P[k], loss: L[k], stored: S[k], energy: info.hasEnergy ? E[k] : null, ...(this.sw.has(plan.ids[k]) ? { sw: this.sw.get(plan.ids[k]) } : {}) });
     }
     const MP = average ? this.mA : this.mI;
     plan.modules.forEach((m, i) => rows.push({ id: m.id, type: 'module', role: 'module', p: MP[i], loss: MP[i], stored: 0, energy: null }));

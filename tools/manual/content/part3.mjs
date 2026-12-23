@@ -77,7 +77,7 @@ ${tbl(['What you see', 'What it means'], [
   ['Parts that give power', 'An orange outline and the words <i>gives 5.8 W</i>. A part that takes power says <i>takes</i>.'],
   ['Parts that make heat', 'An orange wash that deepens with the loss.'],
   ['Capacitors and inductors', 'A level that rises with the energy held (½CV² or ½LI²) against the part\'s own largest value of the last 30 seconds, and the words <i>holds 26 µJ</i>.'],
-  ['Ledger', 'A panel with <b>Input</b> (net power of the sources), <b>Output</b> (the loads), <b>Losses</b> (including capacitor ESR and inductor DCR), <b>Stored change</b>, <b>Efficiency</b> and <b>Energy held</b>. <b>Residual</b> is input minus output, losses and stored change. It is zero when every pin current is accounted for, and the panel says <i>Does not balance</i> in red when it is not. Click a row to select the part.'],
+  ['Ledger', 'A panel with <b>Input</b> (net power of the sources and the power flags with a voltage), <b>Output</b> (the loads), <b>Losses</b> (including capacitor ESR and inductor DCR), <b>Stored change</b>, <b>Efficiency</b> and <b>Energy held</b>. <b>Residual</b> is input minus output, losses and stored change. It is zero when every pin current is accounted for, and the panel says <i>Does not balance</i> in red when it is not. Click a row to select the part.'],
 ], 'fields')}
 ${bullets([
   'The ledger stands in a corner where it covers no part, label or note. When the circuit leaves no room, it opens folded to its header, which shows the input power and the efficiency. The plus button unfolds it.',

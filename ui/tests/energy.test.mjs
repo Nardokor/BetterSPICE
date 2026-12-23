@@ -255,6 +255,23 @@ test('meter: sheet boxes count by the current into their pins', () => {
   assert.ok(L.balanced, `residual ${L.residual}`);
 });
 
+test('meter: a power flag with a voltage is a source and gives what its net takes', () => {
+  // R1 (the flag's net to C1) and a sheet box hang on +5V. A plain flag on the other net is only a name
+  const doc = {
+    bsc: 1, name: 'rail', sim: {}, wires: [[0, 0, 4, 0]], labels: [], probes: [],
+    parts: rcDoc().parts.slice(1),
+    power: [{ net: '+5V', at: [0, 0], style: 'bar', v: 5 }, { net: '+5V', at: [0, 0], style: 'bar', v: 5 }, { net: 'OUT', at: [4, 0], style: 'bar' }],
+    sheets: [{ id: 'S1', name: 'box', at: [0, 0], size: [4, 4], pins: [{ name: 'A', side: 'l', offset: 0 }, { name: 'G', side: 'l', offset: 4 }], doc: { bsc: 1, name: 'in', sim: {}, parts: [], wires: [], labels: [], probes: [] } }],
+  };
+  const i = 1e-3, box = 2e-3, m = new E.EnergyMeter();
+  m.push(doc, { t: 1e-3, nodeV: [0, 5, 4], pinI: [[i, -i], [i, -i], [0]], netOfPoint: NOP, wireI: [i], pinCur: new Map([['0,0', box], ['0,4', -box]]) }, 0);
+  const L = m.ledger(false), rows = L.rows.filter(r => r.role === 'source');
+  assert.deepEqual(rows.map(r => [r.id, r.type, r.pick]), [['+5V', 'power', 'pw:+5V@0,0']]);
+  near(rows[0].p, -5 * (i + box));
+  near(L.input, 5 * (i + box));
+  assert.ok(L.balanced, `residual ${L.residual}`);
+});
+
 /* ------------------------------------------------------------------------------- the engine's stored frames */
 const { SnapRing } = await import('../src/engine/live/snaps.ts');
 

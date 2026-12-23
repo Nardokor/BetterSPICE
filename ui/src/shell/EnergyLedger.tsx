@@ -22,7 +22,7 @@ function PartRow({ r, sel }: { r: LedgerRow; sel: boolean }) {
   // a part that only dissipates cannot give power: a small negative figure is the sampling, shown as zero
   const p = ((r.role === 'loss' || r.role === 'load') && r.p < 0 ? 0 : r.p) + (r.sw ?? 0);
   return (
-    <div class={'en-part' + (sel ? ' sel' : '')} onClick={() => { selection.value = [r.id]; }}>
+    <div class={'en-part' + (sel ? ' sel' : '')} onClick={() => { selection.value = [r.pick ?? r.id]; }}>
       <span class="en-id">{r.id}</span>
       <span class="en-role">{ROLE[r.role] ?? r.role}</span>
       <span class="en-p" title={r.sw !== undefined ? 'conduction and switching loss' : r.p < 0 ? 'gives this power to the circuit' : 'takes this power from the circuit'}>{eng(p, 'W')}</span>
@@ -77,7 +77,7 @@ export function EnergyLedger() {
         </div>}
         {L.unread.length > 0 && <div class="en-check bad">No pin currents for {L.unread.slice(0, 4).join(', ')}{L.unread.length > 4 ? ` and ${L.unread.length - 4} more` : ''}</div>}
         <div class="en-parts">
-          {L.rows.filter(r => Math.abs(r.p) > 1e-12 || r.role === 'load').slice(0, SHOWN).map(r => <PartRow key={r.id} r={r} sel={sel.has(r.id)} />)}
+          {L.rows.filter(r => Math.abs(r.p) > 1e-12 || r.role === 'load').slice(0, SHOWN).map(r => <PartRow key={r.id} r={r} sel={sel.has(r.pick ?? r.id)} />)}
           {L.rows.length > SHOWN && <div class="en-more">{L.rows.length - SHOWN} more parts: see the Measurements table</div>}
         </div>
       </>}

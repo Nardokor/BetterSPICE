@@ -8,7 +8,7 @@
 - Live view equals Simulate: the live view uses the integration method of the Simulation setup, Gear included. At the same step it gives the same numbers as Simulate on every example.
 - Report a problem from the command line: `bspice report-problem` and the MCP tool report_problem send the same report as Help > Report a problem. You see every field before anything is sent.
 - Waveform math: V(V3 PIN 1) reads a probe name with spaces, and a probe you named INP answers to INP and V(INP).
-- Energy flow: a wire from a power flag, a net label or a sheet port shows its current and its energy. Before, such a wire could read zero.
+- Energy flow: a wire from a power flag, a net label or a sheet port shows its current and its energy. Before, such a wire could read zero. A power flag with a voltage counts as input in the energy ledger.
 - Panel switches run in Simulate: every switch goes to ngspice at the position it has in the schematic.
 - Regulators and load switches: new Inspector fields. PSRR corner, Dropout at zero current and Negative output on regulators, Enable hysteresis and Enable active low on load switches.
 - Faust export: germanium transistors run as in the simulator. New examples: a RAT distortion, a Bad Monkey overdrive and a Harmonic Percolator fuzz.
