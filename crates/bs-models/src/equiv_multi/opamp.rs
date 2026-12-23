@@ -521,20 +521,6 @@ struct Found {
     rf: f64,
 }
 
-/// The open-loop bench with 1 kOhm between the feedback and the inverting pin.
-fn resistor_in_loop(mut b: Bench) -> Bench {
-    for e in &mut b.els {
-        if let El::Dut { nodes } = e {
-            for n in nodes.iter_mut().filter(|n| *n == "bsinn") {
-                *n = "bsfb".into();
-            }
-        }
-    }
-    b.els.push(El::R { name: "RFB".into(), a: "bsinn".into(), b: "bsfb".into(), r: 1e3 });
-    b.ana = Ana::Ac { f1: 0.1, f2: 1e11, ppd: 20 };
-    b
-}
-
 /// The follower at three inputs around its bias.
 fn near_bench(roles: &[&str], vp: f64, vn: f64, cm: f64, rf: f64) -> Bench {
     let d = if vp - vn < 3.0 { 0.25 } else { 0.5 };
@@ -552,6 +538,25 @@ fn cheap_follow(rig: &mut PinRig, roles: &[&str], vp: f64, vn: f64, cm: f64, rf:
         Err(f) if f.fatal || rig.dead => Err(f),
         Err(_) => Ok(false),
     }
+}
+
+/// The pin order with one of up to three free pins on the negative, then on the positive supply. A record's supply pins are
+/// the first of their role: a free pin before them stays open.
+fn control_levels(roles: &[&'static str]) -> Vec<Vec<&'static str>> {
+    let free: Vec<usize> = (0..roles.len()).filter(|&i| roles[i] == "x").collect();
+    if !(1..=3).contains(&free.len()) {
+        return vec![];
+    }
+    let mut out = vec![];
+    for level in ["vn", "vp"] {
+        let Some(own) = roles.iter().position(|r| *r == level) else { continue };
+        for &i in free.iter().filter(|&&i| i > own) {
+            let mut r = roles.to_vec();
+            r[i] = level;
+            out.push(r);
+        }
+    }
+    out
 }
 
 /// Where in the supply range the follower follows, for an input pair that cannot reach mid-supply: one coarse sweep
@@ -586,6 +591,17 @@ fn find_follower(rig: &mut PinRig, cands: &[Vec<&'static str>], supplies: &[(f64
             let br = bench_roles(roles);
             if cheap_follow(rig, &br, vp, vn, mid, 0.0)? {
                 return Ok(Some(Found { roles: roles.clone(), vp, vn, cm: mid, rf: 0.0 }));
+            }
+        }
+    }
+    // a shutdown or enable pin that holds the part off when it is open (LT1398: active low)
+    for &(vp, vn) in supplies.iter().take(3) {
+        for roles in cands.iter().take(2).flat_map(|c| control_levels(c)) {
+            if t0.elapsed() > Duration::from_secs(30) {
+                return Ok(None);
+            }
+            if cheap_follow(rig, &bench_roles(&roles), vp, vn, (vp + vn) / 2.0, 0.0)? {
+                return Ok(Some(Found { roles, vp, vn, cm: (vp + vn) / 2.0, rf: 0.0 }));
             }
         }
     }
@@ -871,7 +887,7 @@ fn fit_opamp_found(job: &EquivJob, rig: &mut PinRig, pins: &[String], found: &Fo
     // product where it is
     let suspect = m.get("gbw").is_some_and(|g| *g > 2e9 || (*g > 2e7 && m.get("pm").is_some_and(|p| *p < 20.0)));
     if let (Some(lf), true, true) = (m.get("gbw_lf"), found.rf == 0.0 && !rig.dead, suspect) {
-        let b = resistor_in_loop(ic::opamp_benches_cm(&br, found.vp, found.vn, 1e-3, 0.5, 0.0, found.cm, 100).remove(1));
+        let b = ic::resistor_in_loop(ic::opamp_benches_cm(&br, found.vp, found.vn, 1e-3, 0.5, 0.0, found.cm, 100).remove(1));
         let with = run_opt(rig, &b, comp_used.as_ref())?.and_then(|p| ol_measure(&p).get("gbw_lf").copied());
         if with.is_some_and(|w| w < 0.5 * lf) {
             *why = Some("opamp-cfa: 1 kOhm in the feedback path takes the loop gain down: a current-feedback amplifier; read on the follower response with a feedback resistor instead".into());
@@ -999,7 +1015,9 @@ fn loop_measures(p: &Plot) -> BTreeMap<String, f64> {
 /// Fit a voltage-feedback stand-in to a current-feedback amplifier or a closed-loop buffer, which have no open-loop
 /// voltage-feedback crossing to read. The vendor's follower response H(jw) gives the loop crossover (Re H = 0.5, T =
 /// H / (1 - H)) as the GBW target and the phase margin there as the PM target; the follower benches give slew, offset,
-/// bias current, supply current, output swing, PSRR and output current. The targets are handed to `ic::fit_opamp_at`,
+/// bias current, supply current, output swing, PSRR and output current. A current-feedback amplifier becomes
+/// [`ic::Cfa::record`], whose loop answers to the feedback resistor, where the resistance of its inverting input can be
+/// read. The targets are handed to `ic::fit_opamp_at`,
 /// which tunes the engine's open-loop crossing and phase margin to them (the engine's follower loop gain is its
 /// open-loop gain). CMRR and open-loop gain are not measured for such a part: a buffer has no differential input pair,
 /// and the stand-in's open-loop gain is 100 dB.
@@ -1074,7 +1092,8 @@ fn fit_follower(job: &EquivJob, rig: &mut PinRig, pins: &[String], found: &Found
         *why = Some(w);
         return Ok(None);
     }
-    let Some(fit) = ic::fit_opamp_at_fmax(&m, &found.roles, vp, vn, cm, t_step, rf, sweep_end(fc_v)) else {
+    let cfa_record = if cfa && rf > 0.0 { input_resistor(rig, &br, vp, vn, cm, comp)?.map(|rinn| ic::Cfa { rinn, rf }) } else { None };
+    let Some(fit) = ic::fit_opamp_as(&m, &found.roles, (vp, vn, cm), t_step, rf, sweep_end(fc_v), cfa_record) else {
         if std::env::var_os("BSPICE_OPAMP_DEBUG").is_some() {
             ic::opamp_debug(&format!("opamp {}: follower fit none; target {:?}", job.mpn, m));
         }
@@ -1110,7 +1129,30 @@ fn fit_follower(job: &EquivJob, rig: &mut PinRig, pins: &[String], found: &Found
     if worst > 1.0 {
         how.push_str(" Over the limit.");
     }
-    Ok(Some(record(job, fit, worst, how)))
+    let eq = cfa_record.and_then(|c| {
+        how.push_str(&format!("; inverting input {}", fmt_si(c.rinn, "Ohm")));
+        c.record(&fit.params, &fit.pinmap, pins.len())
+    });
+    let mut o = record(job, fit, worst, how);
+    if eq.is_some() {
+        o.equiv = eq;
+    }
+    Ok(Some(o))
+}
+
+/// The resistance of a current-feedback amplifier's inverting input: 1 kOhm in its path takes the loop gain at low
+/// frequency down by 1 + 1 kOhm / Rinn.
+fn input_resistor(rig: &mut PinRig, br: &[&str], vp: f64, vn: f64, cm: f64, comp: Option<&Comp>) -> Result<Option<f64>, NgFail> {
+    let open = ic::opamp_benches_cm(br, vp, vn, 1e-3, 0.5, 0.0, cm, 100).remove(1);
+    let mut gain = [0.0f64; 2];
+    for (g, mut b) in gain.iter_mut().zip([open.clone(), ic::resistor_in_loop(open)]) {
+        b.ana = Ana::Ac { f1: 0.1, f2: 1.0, ppd: 5 };
+        let Some(v) = run_opt(rig, &b, comp)?.and_then(|p| p.cget("v(bsout)").and_then(|v| v.first().copied())) else { return Ok(None) };
+        *g = v.0.hypot(v.1);
+    }
+    let r = 1e3 / (gain[0] / gain[1] - 1.0);
+    ic::opamp_debug(&format!("opamp: loop gain {:.1} without and {:.1} with 1 kOhm: inverting input {r:.2} Ohm", gain[0], gain[1]));
+    Ok((0.5..500.0).contains(&r).then_some(r))
 }
 
 /// Where the engine's open-loop sweep ends for a loop that crosses at `fc`: the crossing has to lie inside it, or the
@@ -1328,12 +1370,22 @@ mod tests {
         assert!(["gbw", "gbw_lf", "pm_deg"].iter().all(|k| f.norm.contains_key(*k)), "{:?}", f.norm);
     }
 
+    /// LT1398: the last pin turns the part on at the negative supply.
+    #[test]
+    fn a_free_pin_is_tried_on_both_supplies() {
+        let r = control_levels(&["inp", "inn", "vp", "vn", "out", "x"]);
+        assert_eq!(r, [vec!["inp", "inn", "vp", "vn", "out", "vn"], vec!["inp", "inn", "vp", "vn", "out", "vp"]]);
+        // the supply pins of the record stay the part's own
+        assert_eq!(control_levels(&["x", "inp", "inn", "vp", "vn", "out"]).len(), 0);
+        assert!(control_levels(&["inp", "inn", "vp", "vn", "out"]).is_empty());
+    }
+
     /// CLC404: the open loop read 554 MHz at -84 degrees. The resistor has to sit in the inverting pin's path, or a
     /// current-feedback amplifier never shows.
     #[test]
     fn the_resistor_sits_in_the_inverting_pins_path() {
         let roles = ["inp", "inn", "out", "vp", "vn"];
-        let b = resistor_in_loop(ic::opamp_benches_cm(&roles, 5.0, -5.0, 1e-3, 0.5, 0.0, 0.0, 100).remove(1));
+        let b = ic::resistor_in_loop(ic::opamp_benches_cm(&roles, 5.0, -5.0, 1e-3, 0.5, 0.0, 0.0, 100).remove(1));
         let nodes = b.els.iter().find_map(|e| if let El::Dut { nodes } = e { Some(nodes.clone()) } else { None }).unwrap();
         assert_eq!(nodes[1], "bsfb");
         assert!(b.els.iter().any(|e| matches!(e, El::R { a, b, r, .. } if a == "bsinn" && b == "bsfb" && *r == 1e3)));

@@ -200,6 +200,73 @@ struct LoopTarget {
     fc: f64,
     lf: f64,
     pm: Option<f64>,
+    /// a zero in the left half plane is at hand ([`Cfa`])
+    lead: bool,
+}
+
+/// A current-feedback amplifier: a buffer from the non-inverting to the inverting input behind `rinn` ohm, and an op-amp
+/// that reads the current through it. The loop gain then depends on the feedback resistor alone, as in the part; `rf` is
+/// the resistor the part was read with.
+#[derive(Clone, Copy, Debug)]
+pub struct Cfa {
+    pub rinn: f64,
+    pub rf: f64,
+}
+
+impl Cfa {
+    /// The live record on the part's pins (in+, in-, out, v+, v- as pin indices of `n` pins). `q`: the op-amp's
+    /// parameters with the loop gain at `rf`, and `fz1` and `fp3`, the zero and the pole an inductance with a resistor across
+    /// it gives behind `rinn`.
+    pub fn record(&self, q: &Values, pins: &[usize], n: usize) -> Option<serde_json::Value> {
+        let &[ip, im, out, vp, vn] = pins else { return None };
+        let mut p = q.clone();
+        let zero = p.remove("fz1").zip(p.remove("fp3")).filter(|(z, f)| f > z);
+        let ib = p.remove("ib");
+        let k = (self.rf + self.rinn) / self.rinn;
+        for key in ["gbw", "gain"] {
+            if let Some(v) = p.get_mut(key) {
+                *v *= k;
+            }
+        }
+        // input-referred errors of the loop: the op-amp sees 1 / k of the difference
+        if let Some(v) = p.get_mut("vos") {
+            *v /= k;
+        }
+        if let Some(v) = p.get_mut("psrr_db") {
+            *v += 20.0 * k.log10();
+        }
+        let nodes = if zero.is_some() { 2 } else { 1 };
+        let (b, gnd) = (n, n + nodes);
+        let r_end = if zero.is_some() { n + 1 } else { im };
+        let mut units = vec![
+            json!({ "type": "vcvs", "p": { "gain": 1 }, "pins": [b, gnd, ip, gnd] }),
+            json!({ "type": "res", "p": { "r": self.rinn }, "pins": [b, r_end] }),
+        ];
+        if let Some((z, f)) = zero {
+            let r = self.rinn * (f / z - 1.0);
+            units.push(json!({ "type": "res", "p": { "r": r }, "pins": [r_end, im] }));
+            units.push(json!({ "type": "ind", "p": { "l": r / (2.0 * std::f64::consts::PI * f) }, "pins": [r_end, im] }));
+        }
+        units.push(json!({ "type": "opamp", "variant": "5pin", "p": p, "pins": [b, im, out, vp, vn] }));
+        if let Some(i) = ib {
+            units.push(json!({ "type": "idc", "p": { "i": i }, "pins": [gnd, ip] }));
+        }
+        Some(json!({ "type": "multi", "nodes": nodes, "p": {}, "units": units }))
+    }
+}
+
+/// The open-loop bench with 1 kOhm between the feedback and the inverting pin.
+pub fn resistor_in_loop(mut b: Bench) -> Bench {
+    for e in &mut b.els {
+        if let El::Dut { nodes } = e {
+            for n in nodes.iter_mut().filter(|n| *n == "bsinn") {
+                *n = "bsfb".into();
+            }
+        }
+    }
+    b.els.push(El::R { name: "RFB".into(), a: "bsinn".into(), b: "bsfb".into(), r: 1e3 });
+    b.ana = Ana::Ac { f1: 0.1, f2: 1e11, ppd: 20 };
+    b
 }
 
 /// The engine op-amp's `gbw`, `fp2` and `fz2` that put the loop on the target. With L(jf) = gbw / jf (1 + jf/fz2) /
@@ -230,11 +297,55 @@ fn loop_params(t: &LoopTarget) -> (f64, Option<f64>, Option<f64>) {
     pole_only(g)
 }
 
+/// The loop of [`Cfa`] where the gain falls by less than a pole and the margin ask for: L(jf) = gbw / jf (1 + jf/fz1)
+/// (1 + jf/fz2) / (1 + jf/fp)^2 through the three figures, as (gbw, fp, fz1, fz2); the product is read at a tenth of the
+/// crossing, as on the vendor's model. Of the poles that do, with the zero no lower than a fifth of the crossing, the one
+/// whose loop stays furthest from -1 above the crossing. None: no such loop.
+fn lead_loop(t: &LoopTarget) -> Option<(f64, f64, f64, f64)> {
+    let (g, d) = (t.lf / t.fc, (90.0 - t.pm?).to_radians());
+    let edge = std::f64::consts::FRAC_PI_2 - 1e-3;
+    let mut best: Option<(f64, [f64; 4])> = None;
+    for i in 0..45 {
+        let x = 0.05 * 1.1f64.powi(i);
+        // the other zero's part, from the phase at the crossing (positive: right half plane)
+        let right = |u: f64| (d + u.atan() - 2.0 * x.atan()).tan();
+        let size = |f: f64, u: f64| (right(u) * f).hypot(1.0) * (u * f).hypot(1.0) / (1.0 + (x * f).powi(2));
+        let ratio = |u: f64| g * size(1.0, u) / size(0.1, u);
+        let (mut lo, mut hi) = (x.max((2.0 * x.atan() - d).clamp(0.0, edge).tan()), (edge - d + 2.0 * x.atan()).min(edge).tan().min(5.0));
+        if !(hi > lo) || ratio(lo) > 1.0 || ratio(hi) < 1.0 {
+            continue;
+        }
+        for _ in 0..60 {
+            let u = 0.5 * (lo + hi);
+            if ratio(u) < 1.0 { lo = u } else { hi = u }
+        }
+        let (u, a) = (lo, right(lo));
+        let k = 1.0 / size(1.0, u);
+        let distance = (0..100)
+            .map(|n| {
+                let f = 1.05f64.powi(n);
+                let m = k / f * size(f, u);
+                let ph = (u * f).atan() - (a * f).atan() - 2.0 * (x * f).atan() - std::f64::consts::FRAC_PI_2;
+                if ph < -std::f64::consts::PI && m >= 1.0 { 0.0 } else { (1.0 + m * ph.cos()).hypot(m * ph.sin()) }
+            })
+            .fold(f64::INFINITY, f64::min);
+        if distance > 0.15 && best.is_none_or(|b| distance > b.0) {
+            best = Some((distance, [k * t.fc, t.fc / x, t.fc / u, if a.abs() < 1e-4 { f64::INFINITY } else { -t.fc / a }]));
+        }
+    }
+    best.map(|(_, [k, p, z1, z2])| (k, p, z1, z2))
+}
+
 fn set_loop(q: &mut Values, t: &LoopTarget) {
-    let (gbw, fp2, fz2) = loop_params(t);
+    let (mut gbw, mut fp2, mut fz2) = loop_params(t);
+    let (mut fz1, mut fp3) = (None, None);
+    // the pole and zero of the op-amp alone meet the crossing and the margin, not the product
+    if let Some((k, p, z1, z2)) = (t.lead && (gbw / t.lf - 1.0).abs() > 0.01).then(|| lead_loop(t)).flatten() {
+        (gbw, fp2, fz2, fz1, fp3) = (k, Some(p), Some(z2).filter(|z| z.is_finite()), Some(z1), Some(p));
+    }
     q.remove("pm");
     q.insert("gbw".into(), gbw);
-    for (k, v) in [("fp2", fp2), ("fz2", fz2)] {
+    for (k, v) in [("fp2", fp2), ("fz2", fz2), ("fz1", fz1), ("fp3", fp3)] {
         match v {
             Some(v) => q.insert(k.into(), v),
             None => q.remove(k),
@@ -249,6 +360,7 @@ struct OpampRig<'a> {
     vp: f64,
     vn: f64,
     cm: f64,
+    cfa: Option<Cfa>,
 }
 
 impl OpampRig<'_> {
@@ -257,7 +369,15 @@ impl OpampRig<'_> {
     fn measure(&self, q: &Values) -> Option<Values> {
         let mut plots: Vec<Plot> = vec![Plot::default(); self.benches.len().max(4)];
         for (i, b) in self.benches.iter().enumerate() {
-            match engine_bench(b, "opamp", Some("5pin"), q, &[0, 1, 2, 3, 4]) {
+            let t0 = std::time::Instant::now();
+            let run = match &self.cfa {
+                Some(c) => engine_record_bench(b, &c.record(q, &[0, 1, 2, 3, 4], 5)?),
+                None => engine_bench(b, "opamp", Some("5pin"), q, &[0, 1, 2, 3, 4]),
+            };
+            if t0.elapsed().as_millis() > 1000 {
+                opamp_debug(&format!("engine bench {} took {} ms", b.name, t0.elapsed().as_millis()));
+            }
+            match run {
                 Ok(Some(p)) => plots[i] = p,
                 Ok(None) => {}
                 Err(e) => {
@@ -435,6 +555,12 @@ pub fn fit_opamp_at(m: &Values, roles: &[&str], vp: f64, vn: f64, cm: f64, t_ste
 /// unity-gain crossing lies above 1 GHz; the vendor's `m` must have been measured on the same sweep).
 #[allow(clippy::too_many_arguments)]
 pub fn fit_opamp_at_fmax(m: &Values, roles: &[&str], vp: f64, vn: f64, cm: f64, t_step: f64, rf: f64, f_max: f64) -> Option<Fit> {
+    fit_opamp_as(m, roles, (vp, vn, cm), t_step, rf, f_max, None)
+}
+
+/// `fit_opamp_at_fmax` on [`Cfa::record`] where `cfa` is given: `gbw`, `gbw_lf`, `pm` and `a0_db` of `m` are those of
+/// the loop with `cfa.rf`, and the fit's parameters are the ones that record takes.
+pub fn fit_opamp_as(m: &Values, roles: &[&str], (vp, vn, cm): (f64, f64, f64), t_step: f64, rf: f64, f_max: f64, cfa: Option<Cfa>) -> Option<Fit> {
     opamp_debug(&format!("fit_opamp {vp}/{vn} roles {roles:?} cm {cm:.3} rf {rf:.0} m {m:?}"));
     let gbw_v = *m.get("gbw")?;
     let a0_v = *m.get("a0_db")?;
@@ -454,7 +580,10 @@ pub fn fit_opamp_at_fmax(m: &Values, roles: &[&str], vp: f64, vn: f64, cm: f64, 
     if f_max != 1e9 {
         benches[1].ana = Ana::Ac { f1: 0.1, f2: f_max, ppd: 20 };
     }
-    let rig = OpampRig { benches, m, vp, vn, cm };
+    if cfa.is_some() {
+        benches[1] = resistor_in_loop(benches[1].clone());
+    }
+    let rig = OpampRig { benches, m, vp, vn, cm, cfa };
     let t = fit_opamp_core(&rig)?;
     let mut at = BTreeMap::new();
     at.insert("vs".into(), vs);
@@ -486,7 +615,7 @@ fn fit_opamp_core(rig: &OpampRig) -> Option<Try> {
     let get = |k: &str| m.get(k).copied().filter(|x| x.is_finite());
     let vs = (rig.vp - rig.vn) / 2.0;
     let gbw = get("gbw")?;
-    let target = LoopTarget { fc: gbw, lf: get("gbw_lf").filter(|x| *x > 0.0).unwrap_or(gbw), pm: get("pm").map(wrapped_pm) };
+    let target = LoopTarget { fc: gbw, lf: get("gbw_lf").filter(|x| *x > 0.0).unwrap_or(gbw), pm: get("pm").map(wrapped_pm), lead: rig.cfa.is_some() };
     let mut q = Values::new();
     q.insert("gain".into(), 10f64.powf(get("a0_db")? / 20.0));
     q.insert("slew".into(), get("slew").filter(|s| *s > 0.0).unwrap_or((gbw * 0.5).max(1.0)));
@@ -537,7 +666,9 @@ fn fit_opamp_core(rig: &OpampRig) -> Option<Try> {
     }
     let Some(base) = plain_opamp(rig) else { return cands.into_iter().min_by(|a, b| a.score.total_cmp(&b.score)) };
     let base_err = rig.figures(&base.o);
-    let fine = |t: &Try| !worse(&rig.figures(&t.o), &base_err);
+    // a single-pole fit over its limits is no live part: nothing of it has to be kept
+    let live = norm_worst(&base.norm) <= 1.0;
+    let fine = |t: &Try| !live && norm_worst(&t.norm) < norm_worst(&base.norm) || !worse(&rig.figures(&t.o), &base_err);
     if !cands.iter().any(fine) {
         // the single-pole fit's own loop with the other figures corrected around it
         let mut q2 = base.q.clone();
@@ -554,18 +685,20 @@ fn fit_opamp_core(rig: &OpampRig) -> Option<Try> {
         return Some(best);
     }
     let from = best.clone();
-    Some(shared_error(best, target, &run).filter(|t| norm_worst(&t.norm) <= 1.0).unwrap_or(from))
+    // the crossing and the product move by 1.2 % at most where that is enough (AD8055)
+    Some([0.12, 0.95].into_iter().find_map(|far| shared_error(&best, target, &run, far).filter(|t| norm_worst(&t.norm) <= 1.0)).unwrap_or(from))
 }
 
 /// One figure over its limit while the loop is exact (THS6222: the step is 22 % slower than the vendor's at the same loop,
 /// limit 15 %): the crossing, the product and the phase margin move inside their own limits until the largest ratio is the
-/// smallest. Every ratio in the result is measured against the vendor's own figure.
-fn shared_error(best: Try, t0: LoopTarget, run: &dyn Fn(Values) -> Option<Try>) -> Option<Try> {
+/// smallest. `far`: how far the crossing and the product may move, in parts of their limits. Every ratio in the result is
+/// measured against the vendor's own figure.
+fn shared_error(best: &Try, t0: LoopTarget, run: &dyn Fn(Values) -> Option<Try>, far: f64) -> Option<Try> {
     if best.norm.iter().any(|(k, v)| *v > if k == "slew" { 2.5 } else { 1.6 }) {
         return None;
     }
     let at = |x: [f64; 3]| {
-        let t = LoopTarget { fc: t0.fc * (1.0 + 0.1 * x[0]), lf: t0.lf * (1.0 + 0.1 * x[1]), pm: t0.pm.map(|p| p + 10.0 * x[2]) };
+        let t = LoopTarget { fc: t0.fc * (1.0 + 0.1 * x[0]), lf: t0.lf * (1.0 + 0.1 * x[1]), pm: t0.pm.map(|p| p + 10.0 * x[2]), ..t0 };
         let mut q = best.q.clone();
         set_loop(&mut q, &t);
         run(q)
@@ -577,7 +710,8 @@ fn shared_error(best: Try, t0: LoopTarget, run: &dyn Fn(Values) -> Option<Try>) 
         for i in 0..3 {
             for d in [step, -step] {
                 let mut y = x;
-                y[i] = (y[i] + d).clamp(-0.95, 0.95);
+                let top = if i < 2 { far } else { 0.95 };
+                y[i] = (y[i] + d).clamp(-top, top);
                 if let Some(t) = at(y).filter(|t| norm_worst(&t.norm) < norm_worst(&now.norm) - 1e-3) {
                     (x, now, moved) = (y, t, true);
                 }
@@ -749,7 +883,44 @@ mod tests {
     fn a_step_faster_than_the_loop_gives_shares_its_error() {
         let m = vendor(&[("gbw", 1.437e8), ("gbw_lf", 2.133e8), ("pm", 56.88), ("slew", 1.289e9), ("a0_db", 59.55), ("zout", 2.0), ("vout_max", 2.0059), ("vout_min", -1.9899), ("headroom", 3.002), ("isc", 0.504), ("iq", 0.0229), ("psrr_db", 66.9)]);
         let f = fit_opamp_at(&m, &ROLES, 5.0, -5.0, 0.0, 2e-6, 1e3).expect("a fit");
-        assert!(f.norm.values().all(|x| *x < 0.9) && f.err["slew"] > 0.05, "{:?} {:?}", f.params, f.norm);
+        assert!(f.norm.values().all(|x| *x <= 1.0) && f.err["slew"] > 0.05, "{:?} {:?}", f.params, f.norm);
+        // the figures an earlier fit had right stay within 2 points
+        assert!(f.err["gbw"] < 0.02 && f.err["gbw_lf"] < 0.02, "{:?}", f.err);
+    }
+
+    /// LMH6703, AD8010 and AD8003 with 1 kOhm: the loop gain falls by less than ten from a tenth of the crossing on, with
+    /// less lag than one zero in the right half plane gives. The product was 36, 43 and 16 % off.
+    #[test]
+    fn a_current_feedback_loop_keeps_its_product() {
+        for (fc, lf, pm, a0, rinn) in [(1.297e9, 0.655e9, 41.5, 45.5, 20.9), (335e6, 151.7e6, 38.3, 53.1, 12.0), (1.197e9, 526e6, 64.8, 44.45, 25.0), (176e6, 126e6, 81.0, 50.0, 60.0)] {
+            let m = vendor(&[("gbw", fc), ("gbw_lf", lf), ("pm", pm), ("a0_db", a0), ("slew", 0.5 * fc), ("iq", 0.0109)]);
+            let m: Values = m.into_iter().filter(|(k, _)| !["zout", "cmrr_db"].contains(&k.as_str())).collect();
+            let f = fit_opamp_as(&m, &ROLES, (5.0, -5.0, 0.0), 2e-6, 1e3, 1e11, Some(Cfa { rinn, rf: 1e3 })).expect("a fit");
+            assert!(["gbw", "gbw_lf", "pm_deg"].iter().all(|k| f.norm[*k] < 0.3), "{fc}: {:?} {:?}", f.params, f.norm);
+        }
+    }
+
+    /// The loop of a current-feedback amplifier depends on the feedback resistor alone: half of it, twice the product.
+    #[test]
+    fn a_current_feedback_record_answers_to_its_feedback_resistor() {
+        let q: Values = [("gain", 200.0), ("gbw", 5e8), ("slew", 2e9), ("vos", 0.0), ("iq", 0.01), ("rout", 5.0), ("fz1", 3e9), ("fp3", 9e9)].iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        let eq = Cfa { rinn: 20.0, rf: 1e3 }.record(&q, &[0, 1, 2, 3, 4], 5).unwrap();
+        let product = |r: f64| {
+            let mut b = resistor_in_loop(opamp_benches_cm(&ROLES, 5.0, -5.0, 1e-6, 0.5, 0.0, 0.0, 100).remove(1));
+            for e in &mut b.els {
+                if let El::R { name, r: x, .. } = e {
+                    if name == "RFB" {
+                        *x = r;
+                    }
+                }
+            }
+            let p = engine_record_bench(&b, &eq).unwrap().unwrap();
+            let v = p.cget("v(bsout)").unwrap();
+            let i = p.x.iter().position(|f| *f >= 2e7).unwrap();
+            v[i].0.hypot(v[i].1) * p.x[i]
+        };
+        let (a, b) = (product(1e3), product(490.0));
+        assert!((a / 5e8 - 1.0).abs() < 0.05 && (b / a - 2.0).abs() < 0.05, "{a:e} {b:e}");
     }
 
     /// LM4766: the supply rejection (92.8 dB) is far better than the common-mode term alone would leave it (82 dB). It
