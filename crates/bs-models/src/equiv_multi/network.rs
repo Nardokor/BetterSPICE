@@ -1421,11 +1421,12 @@ impl Flat<'_> {
                     }
                     let (mut vals, kv) = split_inst(&toks[nn + 1..]);
                     vals.retain(|v| !v.eq_ignore_ascii_case("off"));
-                    let mut no_r = None;
+                    let (mut no_r, mut own_sub) = (None, false);
                     // a fourth node (the BJT substrate) when the next token is not a .model of the scope: its junction
                     // becomes a diode of its own when the card gives it a current or a charge
                     if letter == 'q' && vals.len() >= 2 && self.model_card(&vals[0].to_ascii_lowercase(), &scope).is_none() {
-                        let sub = self.node(&vals.remove(0), map, prefix)?;
+                        // (`[s]` in PSpice and LTspice)
+                        let sub = self.node(vals.remove(0).trim_matches(['[', ']']), map, prefix)?;
                         let m = vals.first().ok_or("a transistor without a model")?.to_ascii_lowercase();
                         let (mtype, params) = self.model_params(&m, &scope, 0)?;
                         if let Some(p) = params.iter().find(|p| matches!(p.key.as_str(), "isub" | "rsub")) {
@@ -1446,6 +1447,7 @@ impl Flat<'_> {
                                 no_r = Some(if lateral { "rb" } else { "rc" });
                             }
                             self.els.push(El::Unit { ty: "diode", variant: None, p, nodes: vec![sub, nodes[k].clone()] });
+                            own_sub = true;
                         }
                     }
                     let model = vals.first().ok_or("a transistor without a model")?.to_ascii_lowercase();
@@ -1465,6 +1467,10 @@ impl Flat<'_> {
                     }
                     // the resistance that became a part of its own, before the substrate junction
                     inst.extend(no_r.map(|k| (k.to_string(), 0.0)));
+                    // and its substrate junction: left on the card as well, it would run a second time, from the circuit ground
+                    if own_sub {
+                        inst.extend([("cjs".to_string(), 0.0), ("iss".to_string(), 0.0)]);
+                    }
                     self.els.push(El::Semi { nodes, model, inst, scope: scope.clone(), env: env.clone() });
                 }
                 'm' => {
@@ -1930,14 +1936,26 @@ fn substrate(params: &[Param], env: &HashMap<String, f64>, npn: bool, area: f64)
         return Err("a lateral substrate junction behind a base resistance that changes with the current".into());
     }
     let p = [
+        // no ISS: a charge and no current. 1e-30 A at N = 1 is 2 mA at 2 V forward (a substrate on the emitter, the collector below it)
         ("is", if iss > 0.0 { iss * area } else { 1e-30 }),
-        ("n", get(&["ns"], 1.0)?),
+        ("n", if iss > 0.0 { get(&["ns"], 1.0)? } else { 100.0 }),
         ("cjo", cjs * area),
         ("vj", get(&["vjs", "ps"], 0.75)?),
         ("m", get(&["mjs", "ms"], 0.0)?),
         ("fc", 0.0),
     ];
     Ok(Some((p.map(|(k, v)| (k.to_string(), json!(v))).into_iter().collect(), lateral, r / area)))
+}
+
+/// PSpice's temperatures on a device card, as ngspice reads them in its PSpice mode (measured on D, NPN, NMOS and NJF
+/// cards): T_ABS (deg C) is the temperature the device runs at, T_MEASURED the one its values were taken at (TNOM).
+fn card_temperature(params: &[Param], env: &HashMap<String, f64>, p: &mut Map<String, Value>) {
+    for (key, to) in [("t_abs", "temp"), ("t_measured", "tnom")] {
+        let own: Vec<Param> = params.iter().filter(|q| q.key == key).cloned().collect();
+        if let Some(t) = crate::map::numeric(&own, env).ok().and_then(|m| m.get(key).copied()) {
+            p.insert(to.into(), json!(t));
+        }
+    }
 }
 
 /// Node pairs written `(a,b)` right after the element's name, joined or not (`Sbg (100,101),(Ground,Input) Sbg1`,
@@ -2416,16 +2434,7 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                 if p.get("is").and_then(|v| v.as_f64()) == Some(0.0) {
                     p.insert("is".into(), num(1e-28));
                 }
-                // PSpice's device temperature on the card (T_ABS, deg C; ngspice reads it in its PSpice mode) is the
-                // instance temperature of the live diode; T_MEASURED is TNOM
-                if let Ok(nums) = crate::map::numeric(&params, &env) {
-                    if let Some(t) = nums.get("t_abs") {
-                        p.insert("temp".into(), num(*t));
-                    }
-                    if let Some(t) = nums.get("t_measured") {
-                        p.insert("tnom".into(), num(*t));
-                    }
-                }
+                card_temperature(&params, &env, &mut p);
                 for (k, v) in inst {
                     p.insert(k, num(v));
                 }
@@ -2531,8 +2540,15 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                 }
                 cards.push((model.clone(), m.note.clone()));
                 let mut p: Map<String, Value> = m.params.iter().map(|(k, v)| (k.clone(), num(*v))).collect();
+                card_temperature(&params, &env, &mut p);
                 for (k, v) in inst {
                     p.insert(k, num(v));
+                }
+                // (0 is the default of both)
+                for k in ["cjs", "iss"] {
+                    if p.get(k).and_then(|v| v.as_f64()) == Some(0.0) {
+                        p.remove(k);
+                    }
                 }
                 let ty: &'static str = match m.ty.as_str() {
                     "npn" => "npn",
@@ -2559,6 +2575,7 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                 }
                 cards.push((model.clone(), m.note.clone()));
                 let mut p: Map<String, Value> = m.params.iter().map(|(k, v)| (k.clone(), num(*v))).collect();
+                card_temperature(&params, &env, &mut p);
                 for (k, v) in inst {
                     p.insert(k, num(v));
                 }
@@ -4767,6 +4784,38 @@ pub(super) mod tests {
         assert_eq!((d.pins[0], d.pins[1]), (3, 1), "a PNP is lateral: the junction sits on the base");
     }
 
+    /// TIP142-60C: a Darlington whose two cards run at 60 C (T_ABS). At 27 C its base-collector current is 4.5 times too low.
+    #[test]
+    fn a_transistor_runs_at_the_temperature_of_its_card() {
+        let d = deck(".subckt T c b e\nQ1 c b m QM\nQ2 c m e QM 5.888\nD1 e c DM\nR1 b m 8k\nR2 m e 120\n.model DM D(IS=4.7e-12 T_ABS=60)\n.model QM NPN(IS=8e-14 BF=7827 T_ABS=60)\n.ends\n");
+        let n = translate(&d, "T", "npn").unwrap();
+        assert!(n.units.iter().filter(|u| u.ty != "res").all(|u| u.p["temp"].as_f64() == Some(60.0)), "{:?}", n.units);
+        let d = deck(".subckt T d g s\nM1 d g s s MM\nJ1 d g s JM\n.model MM NMOS(VTO=1 KP=1m T_ABS=100 T_MEASURED=25)\n.model JM NJF(VTO=-2 BETA=1m T_ABS=100)\n.ends\n");
+        let n = translate(&d, "T", "nmos").unwrap();
+        let m = |ty: &str, k: &str| n.units.iter().find(|u| u.ty == ty).unwrap().p.get(k).and_then(|v| v.as_f64());
+        assert_eq!((m("nmos", "temp"), m("nmos", "tnom"), m("njf", "temp")), (Some(100.0), Some(25.0), Some(100.0)));
+        bs_ngspice::require_ngspice!();
+        let d = deck(".subckt T c b e\nQ1 c b m QM\nQ2 c m e QM 5.888\nR1 b m 8k\nR2 m e 120\n.model QM NPN(IS=8e-14 BF=7827 BR=0.1 T_ABS=60)\n.ends\n");
+        let n = translate(&d, "T", "npn").unwrap();
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "T".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(20), dead: false, params: vec![], gentle: false };
+        let r = check(&mut rig, &n, 1e9, false, 12.0, None).unwrap_or_else(|e| panic!("{}", e.message));
+        assert!(r.dc < 1e-3 && r.ac < 1e-3, "dc {} ac {} ({})", r.dc, r.ac, r.worst);
+    }
+
+    /// An RF transistor in its package (BFP640, BFU610F): the substrate junction of the inner transistor counts once.
+    #[test]
+    fn a_substrate_junction_counts_once_in_the_bench() {
+        bs_ngspice::require_ngspice!();
+        for card in ["CJS=0.32p VJS=0.6 MJS=0.29", "CJS=0.32p ISS=1e-15 NS=1.1"] {
+            // (no ISS, the collector below the substrate: no current)
+            let d = deck(&format!(".subckt T 1 2 3\nQ1 11 22 33 [33] QM\nL1 1 11 0.07n\nL2 2 22 0.3n\nR3 33 3 0.2\n.model QM NPN(IS=9e-18 BF=190 RB=15 RC=5.7 RE=0.3 CJE=61f CJC=15.5f {card})\n.ends\n"));
+            let n = translate(&d, "T", "npn").unwrap();
+            let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "T".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(20), dead: false, params: vec![], gentle: false };
+            let r = check(&mut rig, &n, 1e9, false, 12.0, None).unwrap_or_else(|e| panic!("{}", e.message));
+            assert!(r.dc < 1e-3 && r.ac < 1e-3, "{card}: dc {} ac {} ({})", r.dc, r.ac, r.worst);
+        }
+    }
+
     /// IH5022 (a depletion PJF tied gate to source): the card written back has the vendor's VTO sign, else the network
     /// check compares a conducting vendor transistor with an off one.
     #[test]
@@ -5146,6 +5195,12 @@ pub(super) mod tests {
         let n = translate(&c, "Q4", "timer").unwrap();
         let j = n.units.iter().find(|u| u.ty == "diode").unwrap();
         assert_eq!((j.pins[1], j.p["cjo"].as_f64()), (0, Some(1e-12)));
+        // and only there: the transistor itself keeps neither CJS nor ISS, whatever the card calls them
+        for card in ["CJS=1p ISS=1e-15", "CSUB=1p", "CCS=1p"] {
+            let c = deck(&format!(".subckt Q4 1 2 3 4\nQ1 1 2 3 4 QN\n.model QN NPN(IS=1e-15 {card})\n.ends\n"));
+            let q = translate(&c, "Q4", "npn").unwrap().units.into_iter().find(|u| u.ty == "npn").unwrap();
+            assert!(!q.p.contains_key("cjs") && !q.p.contains_key("iss"), "{card}: {:?}", q.p);
+        }
         // an LPNP card (LM555's PN model)
         let l = deck(".subckt L 1 2 3\nQ1 1 2 3 0 PN\n.model PN LPNP(BF=25 Cje=.3p Cjc=1.5p Rb=250)\n.ends\n");
         let nl = translate(&l, "L", "timer").unwrap();
