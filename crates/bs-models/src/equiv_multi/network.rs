@@ -3281,6 +3281,45 @@ fn rails(id: &str, mpn: &str, names: &[String]) -> Option<Rails> {
     }
 }
 
+/// The powered benches of an op-amp or comparator without a row in the supply table: its supplies, and its two inputs
+/// driven. The pin order is the one the header or the pin names state, else the likely ones, in turn. Each order runs on the
+/// supplies the op-amp family tries first.
+fn amplifier_rails(job: &EquivJob, names: &[String]) -> Vec<Rails> {
+    let class = match job.kind.as_str() {
+        "opamp" => crate::bench::Class::Opamp,
+        "comparator" => crate::bench::Class::Comparator,
+        _ => return vec![],
+    };
+    if supply::need(&job.id).is_some() {
+        return vec![];
+    }
+    let header = crate::ic::header_comments_at(&job.path, job.line);
+    let body = crate::ic::body_comments_at(&job.path, job.line);
+    let named = || crate::ic::named_core_roles(names, class).map(|r| r.into_iter().map(|x| x.unwrap_or("x")).collect::<Vec<_>>());
+    let orders = match crate::ic::stated_pin_roles(&header, names, class).or_else(named) {
+        Some(r) => vec![r],
+        None => crate::ic::role_candidates_from_text(&job.mpn, class, names, &header, &body).into_iter().take(3).collect(),
+    };
+    let supplies = crate::ic::opamp_supply_order(&job.mpn, &header);
+    orders.iter().flat_map(|o| supplies.iter().take(2).filter_map(|v| rails_of_roles(o, *v))).collect()
+}
+
+/// The powered bench of a pin order (`inp`, `inn`, `vp`, `vn`, `gnd`, `en`). None without both inputs and both supplies.
+fn rails_of_roles(roles: &[&str], (vp, vn): (f64, f64)) -> Option<Rails> {
+    let at = |r: &str| roles.iter().enumerate().filter(|(_, x)| **x == r).map(|(k, _)| k).collect::<Vec<usize>>();
+    let (inp, inn, pos, neg) = (at("inp"), at("inn"), at("vp"), at("vn"));
+    if inp.is_empty() || inn.is_empty() || pos.is_empty() || neg.is_empty() {
+        return None;
+    }
+    let mut r = Rails { rails: pos.iter().map(|k| (*k, vp)).collect(), grounds: at("gnd"), driven: vec![inp[0], inn[0]], held: at("en").iter().map(|k| (*k, vp)).collect() };
+    if vn == 0.0 {
+        r.grounds.extend(neg);
+    } else {
+        r.rails.extend(neg.iter().map(|k| (*k, vn)));
+    }
+    Some(r)
+}
+
 /// What the powered comparison measured: the supply voltage and the worst relative deviations on the powered bench,
 /// each against the 2 % limit of [`MAX_POWERED_ERR`].
 #[derive(Clone, Debug, Default)]
@@ -3340,6 +3379,25 @@ pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], rails: &
         out = Powered { moved, ..worse };
     }
     Ok(out)
+}
+
+/// [`powered_check`] of an amplifier on the first of `benches` where the vendor model answers. None when it answers on none
+/// of them: its pins are not known then. Err when no bench ran.
+fn amplifier_check(rig: &mut PinRig, net: &Network, names: &[String], benches: &[Rails]) -> Result<Option<Powered>, NgFail> {
+    let mut failed = None;
+    let mut ran = false;
+    for r in benches {
+        match powered_check(rig, net, names, r) {
+            Ok(p) if !p.idle() => return Ok(Some(p)),
+            Ok(_) => ran = true,
+            Err(e) if e.fatal || rig.dead => return Err(e),
+            Err(e) => failed = Some(e),
+        }
+    }
+    match failed {
+        Some(e) if !ran => Err(e),
+        _ => Ok(None),
+    }
 }
 
 /// The runs of [`powered_check`] with driven inputs. `apart`: the other pins sit a quarter of the supply above or below
@@ -3823,7 +3881,20 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     // the powered comparison: one operating point and one AC point with the supplies on, the inputs at mid-supply
     // +-10 mV and the outputs on 10 kOhm. An active network whose pin names give one supply and one ground pin is
     // compared powered; a part without recognised supplies is checked unpowered (pair sweep only) and says so in `how`.
-    let powered = if diode_like {
+    // An op-amp or comparator runs with its inputs driven, on the first bench where the vendor model answers.
+    let amplifier = if rails.is_none() { amplifier_rails(job, names) } else { vec![] };
+    let powered = if !amplifier.is_empty() {
+        match amplifier_check(rig, &net, names, &amplifier) {
+            Ok(p) => p,
+            Err(e) => {
+                if e.fatal || rig.dead {
+                    return Err(e);
+                }
+                *why = Some(format!("network-powered: the powered bench did not run: {}", e.message.chars().take(110).collect::<String>()));
+                return Ok(None);
+            }
+        }
+    } else if diode_like {
         None
     } else if let Some(r) = &rails {
         match powered_check(rig, &net, names, r) {
@@ -3963,6 +4034,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
         }
         None if control.is_some() => {}
         None if matches!(supply::need(&job.id), Some(Need::None)) => detail += "; unpowered check (the part needs no supply)",
+        None if !amplifier.is_empty() => detail += "; the part did not answer on the powered bench, so its pins are not known: the pair sweep only",
         None if diode_like => detail += "; unpowered check (a diode part or a diode-only network: the pin sweep only)",
         None => detail += "; unpowered check (the pin names give no single supply and ground pin: the pair sweep only)",
     }
@@ -5036,7 +5108,7 @@ U1 LOGICEXP(4,2) DPWR DGND A B C D Y Z DLY IO_AC MNTYMXDLY={MNTYMXDLY} IO_LEVEL=
         )
         .unwrap();
         let mut w = crate::equiv::EquivWorker::new(vec![]);
-        let r = w.run_multi(&EquivJob { id: "GATES".into(), mpn: "GATES".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: "network".into() });
+        let r = w.run_multi(&EquivJob { id: "GATES".into(), mpn: "GATES".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: "network".into() }, &[]);
         let o = r.chosen.unwrap_or_else(|| panic!("no network: {:?} {:?}", r.why, r.over));
         assert_eq!((o.status.as_str(), o.family.as_str(), o.over_limit), ("fit", "network", false), "{} {}", o.reason, o.detail);
         assert!(o.how.contains("input pulse check"), "{}", o.how);
@@ -5071,7 +5143,7 @@ C2 Tj Tcase 1m
         )
         .unwrap();
         let mut w = crate::equiv::EquivWorker::new(vec![]);
-        let r = w.run_multi(&EquivJob { id: "HOT".into(), mpn: "HOT".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: "network".into() });
+        let r = w.run_multi(&EquivJob { id: "HOT".into(), mpn: "HOT".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: "network".into() }, &[]);
         let o = r.chosen.unwrap_or_else(|| panic!("no network: {:?} {:?}", r.why, r.over));
         assert_eq!((o.status.as_str(), o.family.as_str(), o.over_limit), ("fit", "network", false), "{} {}", o.reason, o.detail);
         std::fs::remove_dir_all(&dir).ok();
@@ -5123,7 +5195,7 @@ MO VOUT z GND GND MNH L=1u W=2m
         )
         .unwrap();
         let mut w = crate::equiv::EquivWorker::new(vec![]);
-        let r = w.run_multi(&EquivJob { id: "DET".into(), mpn: "DET".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: GROUND_MODE.into() });
+        let r = w.run_multi(&EquivJob { id: "DET".into(), mpn: "DET".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: GROUND_MODE.into() }, &[]);
         let o = r.chosen.unwrap_or_else(|| panic!("no network: {:?} {:?}", r.why, r.over));
         assert_eq!((o.status.as_str(), o.family.as_str(), o.over_limit), ("fit", "network", false), "{} {}", o.reason, o.detail);
         assert!(o.detail.contains("every pin against GND only") && o.detail.contains("powered check at 5.0 V on VDD"), "{}", o.detail);
@@ -5368,6 +5440,35 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
             assert!(p.worst_raw() > MAX_POWERED_ERR, "{what}: the powered check must catch it: {p:?}");
             assert!(e > 1.0, "{what}: the normalised bench err must be over its limit 1.0, got {e}");
             assert!(why.contains("powered check deviation") && why.contains("2 % limit"), "{what}: the reason must name the powered check: {why}");
+        }
+    }
+
+    /// Most vendor op-amps number their pins, so the names show no supply: the header's pin order powers them, with both
+    /// inputs driven. The planted errors turn red there. A part of diodes and controlled sources is powered too.
+    #[test]
+    fn an_amplifier_with_numbered_pins_is_checked_under_power() {
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-network-numbered-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.lib");
+        let body = ["INP", "INN", "OUT", "VCC", "GND"].iter().enumerate().fold(PLANTED.to_string(), |s, (k, n)| {
+            s.split_inclusive(|c: char| !c.is_ascii_alphanumeric()).map(|w| if w.trim_end_matches(|c: char| !c.is_ascii_alphanumeric()) == *n { w.replacen(n, &(k + 1).to_string(), 1) } else { w.to_string() }).collect()
+        });
+        std::fs::write(&file, format!("* CONNECTIONS: NON-INVERTING INPUT\n* | INVERTING INPUT\n* | | OUTPUT\n* | | | POSITIVE POWER SUPPLY\n* | | | | NEGATIVE POWER SUPPLY\n* | | | | |\n{body}")).unwrap();
+        let job = EquivJob { id: "AMPN".into(), mpn: "AMP".into(), kind: "opamp".into(), path: file.clone(), line: 7, native_only: false, mode: "multi".into() };
+        let names: Vec<String> = (1..=5).map(|k| k.to_string()).collect();
+        let r = amplifier_rails(&job, &names);
+        assert_eq!((r[0].rails.clone(), r[0].driven.clone()), (vec![(3, 5.0), (4, -5.0)], vec![0, 1]), "{r:?}");
+        assert!(amplifier_rails(&EquivJob { kind: "other".into(), ..job.clone() }, &names).is_empty());
+        let mut w = crate::equiv::EquivWorker::new(vec![]);
+        let o = w.run(&job);
+        assert_eq!((o.status.as_str(), o.family.as_str(), o.over_limit), ("fit", "network", false), "{} {}", o.reason, o.how);
+        assert!(o.detail.contains("powered check at 5.0, -5.0 V on 4, 5 (2 driven inputs"), "{}", o.detail);
+        for (what, plant) in planted_wrong() {
+            MUTATE.with(|m| *m.borrow_mut() = Some(plant));
+            let o = w.run(&job);
+            MUTATE.with(|m| *m.borrow_mut() = None);
+            assert!(o.over_limit, "{what}: {}", o.detail);
         }
     }
 

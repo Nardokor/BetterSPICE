@@ -1485,8 +1485,8 @@ mod tests {
 
     /// End to end through ngspice: a voltage-feedback op-amp (GBW, PM, slew, offset, bias, Iq, swing), an externally
     /// compensated one whose header names the compensation pins, a closed-loop buffer (no inverting pin) and a
-    /// comparator. Each model carries a dummy coupled inductor pair (`Kd Ld1 Ld2 0.5`, both windings grounded, no effect
-    /// on the signal): the network family does not translate a coupling card, so in the full registry (network before
+    /// comparator. Each model carries a grounded diode on a smooth ideal-diode card (`NETSTOP`, no effect
+    /// on the signal): the network family does not translate that card, so in the full registry (network before
     /// opamp) these models reach the op-amp family instead of being caught as an element-for-element network.
     #[test]
     fn family_fits_an_opamp_a_compensated_one_a_buffer_and_a_comparator() {
@@ -1495,6 +1495,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("oa.lib");
         let text = "* op-amp family test models
+.MODEL NETSTOP D(RON=1 ROFF=1K EPSILON=0.5)
 .SUBCKT OA INP INN OUT VP VN
 Rinp INP 0 1e9
 Rinn INN 0 1e9
@@ -1511,9 +1512,7 @@ E3 n5 0 n4 0 1
 Eout n5o 0 VALUE = {4.2*tanh(V(n5)/4.2)}
 Rout n5o OUT 50
 Iq VP VN 1m
-Ld1 nd1 0 1u
-Ld2 nd2 0 1u
-Kd Ld1 Ld2 0.5
+Dstop 0 0 NETSTOP
 .ENDS OA
 * connections: non-inverting input
 * | inverting input
@@ -1535,9 +1534,7 @@ E4 n4 0 6 0 1
 Eout n4o 0 VALUE = {4.8*tanh(V(n4)/4.8)}
 Rout n4o 5 50
 Iq 3 4 1m
-Ld1 nd1 0 1u
-Ld2 nd2 0 1u
-Kd Ld1 Ld2 0.5
+Dstop 0 0 NETSTOP
 .ENDS OAEXT
 * connections: input
 * | ground
@@ -1552,9 +1549,7 @@ C1 n2 0 1e-6
 Eout n1o 0 VALUE = {4.5*tanh(V(n2)/4.5)}
 Rout n1o OUT 50
 Iq VP VN 1m
-Ld1 nd1 0 1u
-Ld2 nd2 0 1u
-Kd Ld1 Ld2 0.5
+Dstop 0 0 NETSTOP
 .ENDS BUF
 .SUBCKT CMP INP INN OUT VP VN
 Rinp INP 0 1e9
@@ -1565,9 +1560,7 @@ C1 d2 0 100p
 Eout nco 0 VALUE = {5*(0.5+0.5*tanh(V(d2)*1000))}
 Rout nco OUT 50
 Iq VP VN 300u
-Ld1 nd1 0 1u
-Ld2 nd2 0 1u
-Kd Ld1 Ld2 0.5
+Dstop 0 0 NETSTOP
 .ENDS CMP
 ";
         std::fs::write(&file, text).unwrap();
