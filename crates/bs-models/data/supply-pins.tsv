@@ -3906,3 +3906,75 @@ ae275b7b0f6b43c8	ZXTD4591E6	none	-	-	-	-	-	comment and netlist
 c890459eefcbe1c0	ZXTPS717MC	none	-	-	-	-	-	comment and netlist
 2cbd9ecfdb507f1d	ZXTPS718MC	none	-	-	-	-	-	comment and netlist
 0ab6699bbd237871	ZXTPS720MC	none	-	-	-	-	-	comment and netlist
+a5bfbc86fa499c0e	ADG407B_AD	supply	23	25	24	15,-15	17,18,19,20=5	comment above the .SUBCKT line: VDD 1, GND 12, VSS 27, A2 15, A1 16, A0 17, EN 18
+e967069ae5160445	ADG411_AD	supply	13,12	4	5	15,5,-15	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+7da519e478d69db6	ADG413_AD	supply	13,12	4	5	15,5,-15	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+91603f7a136dd54d	ADG413B_AD	supply	13,12	4	5	15,5,-15	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+636426ba3e152c48	ADG413T_AD	supply	13,12	4	5	15,5,-15	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+11b8065dfd2e52e3	ADG441S_AD	supply	12	4	5	15,-15	1,8,9,15	comment above the .SUBCKT line: Vss 4, GND 5, Vdd 13, IN1 1, IN4 8, IN3 9, IN2 16
+e23319c11fc44662	ADG442S_AD	supply	12	4	5	15,-15	1,8,9,15	comment above the .SUBCKT line: Vss 4, GND 5, Vdd 13, IN1 1, IN4 8, IN3 9, IN2 16
+64adad4742adfa48	ADG511	supply	13,12	4	5	5,5,-5	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+291f581592186d19	ADG511_3	supply	13,12	4	5	3.3,3.3,-3.3	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+25da20bf6b469b3a	ADG511_5	supply	13,12	4	5	5,5,-5	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+a772df3636eb3e95	ADG512	supply	13,12	4	5	5,5,-5	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+10844e5d5fe4fa4c	ADG512_3	supply	13,12	4	5	3.3,3.3,-3.3	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+dab7948e7ace5922	ADG512_5	supply	13,12	4	5	5,5,-5	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+9a7a2ab5ab174728	ADG513	supply	13,12	4	5	5,5,-5	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+498e30733c7eb4c8	ADG513_3	supply	13,12	4	5	3.3,3.3,-3.3	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+a7fb552b0fb338a2	ADG513_5	supply	13,12	4	5	5,5,-5	1,8,9,16	pin diagram above the .SUBCKT line: IN1 1, VSS 4, GND 5, IN4 8, IN3 9, VL 12, VDD 13, IN2 16
+37a42b5c050e9d88	bd6210f	supply	2,3	-	8	5,5	4,5,6=5	pin table above the .subckt line
+edfce06e171aa28e	bd6210hfp	supply	7	-	4	5	3,5,1=5	pin table above the .subckt line
+165eda6f3a473a16	bd6211f	supply	2,3	-	8	5,5	4,5,6=5	pin table above the .subckt line
+b93095befee3bec5	bd6211hfp	supply	7	-	4	5	3,5,1=5	pin table above the .subckt line
+b0f717f15dde36b7	bd6212fp	supply	11,12,13	-	3,4,5	5,5,5	10,9,8=5	pin table above the .subckt line
+a11be67399882b3f	bd6212hfp	supply	7	-	4	5	3,5,1=5	pin table above the .subckt line
+69bc1cf7f2db058d	bd6220f	supply	2,3	-	8	12,12	4,5,6=12	pin table above the .subckt line
+a1d2c728be06cbf4	bd6221f	supply	2,3	-	8	12,12	4,5,6=12	pin table above the .subckt line
+bc5a41c2c03cad76	bd6222fp	supply	11,12,13	-	3,4,5	12,12,12	10,9,8=12	pin table above the .subckt line
+e6ef71769a51b194	bd6222hfp	supply	7	-	4	12	3,5,1=12	pin table above the .subckt line
+6de672dad040b71a	bd6230f	supply	2,3	-	8	24,24	4,5,6=24	pin table above the .subckt line
+fd8d4983ecbdf491	bd6231f	supply	2,3	-	8	24,24	4,5,6=24	pin table above the .subckt line
+d80f114b2e0fabf5	bd6231hfp	supply	7	-	4	24	3,5,1=24	pin table above the .subckt line
+216b9b6408286c13	bd6232fp	supply	11,12,13	-	3,4,5	24,24,24	10,9,8=24	pin table above the .subckt line
+178d329cbcb6e3a5	bd6232hfp	supply	7	-	4	24	3,5,1=24	pin table above the .subckt line
+9cc5aefa65984ab2	DG300	supply	4	5	6	15,-15	3	comment below the .SUBCKT line: control 3, VDD 4, VSS 5, ground 6
+1fe498b0f5c9cb0b	DG301	supply	4	5	6	15,-15	3	comment below the .SUBCKT line: control 3, VDD 4, VSS 5, ground 6
+0832394a58cf894e	DG303	supply	4	5	6	15,-15	3	comment below the .SUBCKT line: control 3, VDD 4, VSS 5, ground 6
+685f544ec6d1629d	DG304	supply	4	5	6	15,-15	3	comment below the .SUBCKT line: control 3, VDD 4, VSS 5, ground 6
+ed8acfae87f10f0a	DG305	supply	4	5	6	15,-15	3	comment below the .SUBCKT line: control 3, VDD 4, VSS 5, ground 6
+86bb755986d1e175	DG307	supply	4	5	6	15,-15	3	comment below the .SUBCKT line: control 3, VDD 4, VSS 5, ground 6
+3e9707320685be46	DG381	supply	4	5	6	15,-15	3	comment below the .SUBCKT line: control 3, VDD 4, VSS 5, ground 6
+7287a20eacb84241	DG387	supply	4	5	6	15,-15	3	comment below the .SUBCKT line: control 3, VDD 4, VSS 5, ground 6
+5346ce092be4803a	DG390	supply	4	5	6	15,-15	3	comment below the .SUBCKT line: control 3, VDD 4, VSS 5, ground 6
+0e596e6a6a22bfbf	EHA2500/EL	supply	3	4	-	15,-15	1,2	comment above the .subckt line: inputs 3 and 2, V+ 7, V- 4
+9b75246debbf882c	EHA2520/EL	supply	3	4	-	15,-15	1,2	comment above the .subckt line: inputs 3 and 2, V+ 7, V- 4
+a2601d7d06fe9f7d	EHA2600/EL	supply	3	4	-	15,-15	1,2	comment above the .subckt line: inputs 3 and 2, V+ 7, V- 4
+dcd5894182268a5b	EHA2620/EL	supply	3	4	-	15,-15	1,2	comment above the .subckt line: inputs 3 and 2, V+ 7, V- 4
+1a93355e88899bf5	IPS6011	supply	3	-	1	14	2	pin names
+406f1965475f57f4	IPS6011R	supply	3	-	1	14	2	pin names
+f104cbeabe10959b	IPS6011S	supply	3	-	1	14	2	pin names
+55b59fb29ca9976d	IPS6021	supply	3	-	1	14	2	pin names
+98e534e69af8a314	IPS6021R	supply	3	-	1	14	2	pin names
+82132e615b968707	IPS6021S	supply	3	-	1	14	2	pin names
+35cf8db29f69033d	IPS6031	supply	3	-	1	14	2	pin names
+3a93ae86758cfe3f	IPS6031R	supply	3	-	1	14	2	pin names
+59e402d5735c0347	IPS6031S	supply	3	-	1	14	2	pin names
+98d55252392f1b14	LF398H	supply	7	4	-	15,-15	1,2=5,3=0	netlist: input 3, logic 8 against 7, hold capacitor 6, output 5, the inner middle node between 1 and 4
+cdbc176a0ba7b1fa	LF398J	supply	7	4	-	15,-15	1,2=5,3=0	netlist: input 3, logic 8 against 7, hold capacitor 6, output 5, the inner middle node between 1 and 4
+9488f482eb3ff54e	LP239	supply	3	-	4	5	1,2	comment above the .SUBCKT line: inputs 1 and 2, supplies 3 and 4, open collector 5
+242eac7d136dddfc	LP339	supply	3	-	4	5	1,2	comment above the .SUBCKT line: inputs 1 and 2, supplies 3 and 4, open collector 5
+7c767a775f010dcb	MIC4416	supply	3	-	4	12	1	comment below the .subckt line: In Out Vcc Gnd
+945b51e64f9f4520	MIC4420	supply	3	-	4	12	1	comment below the .subckt line: In Out Vcc Gnd
+360305a7b32858ac	MIC4421	supply	3	-	4	12	1	comment below the .subckt line: In Out Vcc Gnd
+a830ed6a91ca556c	MIC4421A	supply	3	-	4	12	1	comment below the .subckt line: In Out Vcc Gnd
+ab82a82fed0e0142	MIC4422	supply	3	-	4	12	1	comment below the .subckt line: In Out Vcc Gnd
+406acce7eb24b885	MIC4422A	supply	3	-	4	12	1	comment below the .subckt line: In Out Vcc Gnd
+5b3041849828bbd0	MIC4423	supply	3	-	4	12	1	comment below the .subckt line: In Out Vcc Gnd
+cf983ed064e0a970	MIC4424	supply	3	-	4	12	1	comment below the .subckt line: In Out Vcc Gnd
+65bf16fd0e81c812	MIC4429	supply	3	-	4	12	1	comment below the .subckt line: In Out Vcc Gnd
+1768190d7f49939a	MIC4451	supply	3	-	4	12	1	comment below the .subckt line: In Out Vcc Gnd
+62369c8b36accd51	MIC4452	supply	3	-	4	12	1	comment below the .subckt line: In Out Vcc Gnd
+8b8c44ffbf402644	NCS210R	supply	3	-	4	5	1,2,6=2.5	header: +IN -IN +V GND OUT REF
+b65ce7daf8bd57d9	NCS211R	supply	3	-	4	5	1,2,6=2.5	header: +IN -IN +V GND OUT REF
+9d5e56da962c15fa	NCS213R	supply	3	-	4	5	1,2,6=2.5	header: +IN -IN +V GND OUT REF
+5dfcb7bcdb0d4eef	NCS214R	supply	3	-	4	5	1,2,6=2.5	header: +IN -IN +V GND OUT REF
