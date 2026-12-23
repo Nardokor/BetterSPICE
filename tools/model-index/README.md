@@ -6,7 +6,7 @@ These scripts build and maintain the model catalog that the library panel reads 
 
 | File | What it does |
 |---|---|
-| `adopt_generic.py` | Copies the live records of `bspice models generic` into `model-params` / `model-equiv` (the stores the live view and `live-cover` read), replacing N-port placeholders and keeping live records. Dry run by default. |
+| `adopt_generic.py` | Copies the live records of `bspice models generic` into `model-params` / `model-equiv` (the stores the live view and `live-cover` read), replacing N-port placeholders and keeping live records. `--wrong` replaces or takes out stored fits a later measurement disproved. Dry run by default. |
 | `audit_apply.py` | Applies the decision files in `audit/` to the catalog shards: drop duplicates into aliases, retire junk, remove fragments, apply fixes. |
 | `audit_bjt_jfet.py` | Audit of the npn, pnp and jfet kinds: one model per part number, the most correct and complete copy kept. Writes the decision file. |
 | `audit_bjt_jfet_specs.json` | Datasheet figures for the BJT and JFET audit (JFET Idss and Vgs(off) and similar). |
@@ -51,7 +51,7 @@ These scripts build and maintain the model catalog that the library panel reads 
 | `global_deps.py` | Generates the global dependency index (`crates/bs-models/data/global-deps.tsv`) for names a vendor file uses but does not ship. |
 | `index.py` | The catalog indexer: scans model folders, classifies each `.model` and `.subckt`, and writes the shards, `categories.json` and fragments. |
 | `jellybeans.json` | The checklist of core and extended commonly used parts per category, read by `coverage.py`. |
-| `nonparts_apply.py` | Removes entries that are not real parts (helper sub-models, PDK cells, generic blocks) from the library through the fragment flow, reversibly. |
+| `nonparts_apply.py` | Removes entries that are not real parts (helper sub-models, PDK cells, generic blocks) from the library through the fragment flow, reversibly. `--catalog` works on another store. |
 | `rebuild.py` | Rebuilds the model catalog end to end, step by step, and calls the other scripts in order. |
 | `rekind.py` | Moves entries that run but show no behaviour of their kind to `other` and remembers the move. |
 | `rekind_rules.py` | Files entries under the right kind by the classification rules of `index.py` (zeners and TVS, capacitors, MOSFETs). |
