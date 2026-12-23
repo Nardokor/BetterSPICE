@@ -33,3 +33,30 @@ fn a_switching_stage_matches_ngspice() {
         }
     }
 }
+
+/// A depletion part: the threshold against the direction of its channel, on at 0 V gate and off below it.
+#[test]
+fn a_depletion_part_matches_ngspice() {
+    bs_ngspice::require_ngspice!();
+    for sgn in [1.0, -1.0] {
+        let kind = if sgn > 0.0 { "nmos:power" } else { "pmos:power" };
+        let c = net(&[
+            ("VD", "vdc", &["r", "0"], &format!(r#"{{"v":{}}}"#, 10.0 * sgn)),
+            ("RD", "res", &["r", "d"], r#"{"r":10}"#),
+            ("VG", "vdc", &["g", "0"], r#"{"v":0}"#),
+            ("M1", kind, &["d", "g", "0"], &format!(r#"{{"vto":{},"kp":0.4,"lambda":0.01,"bodyDiode":1}}"#, -1.1 * sgn)),
+        ]);
+        let (from, to, step) = (-2.0 * sgn, 2.0 * sgn, 0.1 * sgn);
+        let w = analysis::dc_sweep(&c, "VG", from, to, step).unwrap_or_else(|d| panic!("{d:#?}"));
+        // at its default reltol ngspice stops 0.24 mV from the closed-form 1.879326 V at 0.9 V gate
+        let deck = bs_engine::export::to_spice_deck(&c, &[".options reltol=1e-7", &format!(".dc VG {from} {to} {step}")]);
+        let ng = bs_cli::ngspice::run_ngspice(&deck, None).unwrap_or_else(|d| panic!("{d:?}\n{deck}"));
+        let (e, g) = (wave(&w, "V(d)"), ng.get("V(D)").unwrap_or_else(|| panic!("no V(d)\n{deck}")));
+        assert_eq!((e.len(), e.len()), (g.values.len(), 41));
+        for (k, (a, b)) in e.iter().zip(&g.values).enumerate() {
+            assert!((a - b).abs() < 1e-4, "sign {sgn} step {k}: {a} V, ngspice {b} V\n{deck}");
+        }
+        // 0.24 A at 0 V gate, off at -2 V
+        assert!((10.0 - e[20].abs() - 2.4).abs() < 0.3 && (10.0 - e[0].abs()) < 1e-3, "sign {sgn}: {} V and {} V", e[20], e[0]);
+    }
+}
