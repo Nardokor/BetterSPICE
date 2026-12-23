@@ -1663,12 +1663,18 @@ fn family_only_repair(job: &GenericJob, prev: &str, done: u32) -> Option<String>
 }
 
 /// The device class a model is measured as: an amplifier the catalog files as `other` gets the benches and families of its
-/// class.
+/// class, and a regulator it files as an op-amp (LT1529_LT, `* OUT ADJ GND SDN IN`) those of a regulator.
 fn measured_kind(job: &GenericJob) -> &str {
-    if job.kind != "other" {
-        return &job.kind;
+    match job.kind.as_str() {
+        "other" => crate::ic::gain::series_kind(&job.mpn).unwrap_or("other"),
+        "opamp" if !job.encrypted && has_regulator_pins(&crate::ic::header_comments_at(&job.path, job.line), job.pins.len()) => "regulator",
+        kind => kind,
     }
-    crate::ic::gain::series_kind(&job.mpn).unwrap_or("other")
+}
+
+/// The row of pin names above the subcircuit is an adjustable regulator's.
+fn has_regulator_pins(header: &[String], npins: usize) -> bool {
+    crate::ic::regulator_name_row(header, npins).is_some_and(|row| row.iter().any(|n| n.eq_ignore_ascii_case("adj")))
 }
 
 /// An op-amp or comparator whose ladder went to its families before the coarse convergence options were tried gets one
@@ -1706,13 +1712,17 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
     // the last readings of an amplifier: its network on its supplies when the pair sweep with them open did not pass, the coarse
     // options, then the gentle benches when a bench had stopped ngspice
     let supplied = if amplifier(job) { on_supplies(&o) } else { None };
-    for last in supplied.into_iter().chain(["relax", "blocks"]) {
+    for last in supplied.into_iter().chain(["hung", "relax", "blocks"]) {
+        // the look at the vendor model with its supplies open never finished either: its supplies alone
+        let last = if last == "hung" { crate::equiv_multi::network::HUNG_MODE } else { last };
+        let hung = last == crate::equiv_multi::network::HUNG_MODE && Some(last) != supplied;
         let left = match last {
+            _ if hung => supplied.is_some() && on_supplies(&o) == Some(last),
             "relax" => relax_left(job, &tried),
             "blocks" => amplifier(job) && o.attempts.iter().any(|a| stopped(&a.why)),
             _ => true,
         };
-        if o.no_verdict || (o.retries == 0 && Some(last) != supplied) || (live_class(&o.class) && !o.over_limit) || !left {
+        if o.no_verdict || (o.retries == 0 && Some(last) != supplied && !hung) || (live_class(&o.class) && !o.over_limit) || !left {
             continue;
         }
         let (mut r, _) = run_ladder(job, cfg, exe, args, proc, say, Some(last), &mut cpu);
@@ -2492,6 +2502,22 @@ mod tests {
         for used in ["pins", "converted", "nport", "network"] {
             assert!(!circuit_first(&job(2, used)), "{used}");
         }
+    }
+
+    #[test]
+    fn a_regulator_filed_as_an_op_amp_is_measured_as_one() {
+        let row = |t: &str| has_regulator_pins(&["*CCM    Thu May 20 9:42:15 1998".to_string(), "*".into(), t.into()], 5);
+        assert!(row("*                  OUT ADJ GND SDN IN"));
+        for other in ["* IN+ IN- V+ V- OUT", "* IN GND OUT EN NC", "* OUT ADJ GND IN"] {
+            assert!(!row(other), "{other}");
+        }
+        let dir = std::env::temp_dir().join(format!("bs-generic-ldo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("r.lib");
+        std::fs::write(&path, "* OUT ADJ GND SDN IN\n.SUBCKT LDO 1 2 3 4 5\nR1 1 5 1\n.ENDS\n").unwrap();
+        let job = GenericJob { mpn: "LDO".into(), kind: "opamp".into(), path, line: 2, pins: (1..=5).map(|k| k.to_string()).collect(), ..Default::default() };
+        assert_eq!((measured_kind(&job), measured_kind(&GenericJob { kind: "comparator".into(), ..job.clone() })), ("regulator", "comparator"));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
