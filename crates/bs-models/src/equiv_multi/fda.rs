@@ -240,6 +240,12 @@ struct Knobs {
     lo: f64,
 }
 
+/// Headroom of a part whose gain is too low to drive its outputs to the rails: with none at all the live engine finds no operating point
+/// (LTC6363-.5).
+fn unread(a: &Amp) -> f64 {
+    0.01 * (a.vp - a.vn)
+}
+
 fn record(a: &Amp, m: &Read, k: &Knobs) -> Option<Value> {
     let n = a.roles.len();
     let (ip, im, op, on, cm, vp, vn) = (a.pin("inp")?, a.pin("inn")?, a.pin("out")?, a.pin("outn")?, a.pin("vocm")?, a.pin("vp")?, a.pin("vn")?);
@@ -257,8 +263,8 @@ fn record(a: &Amp, m: &Read, k: &Knobs) -> Option<Value> {
     }
     // input offset that gives the measured offset of the difference
     let vos = m.off / (1.0 + m.g);
-    // two loops, one inside the other: gains above these leave the operating point to rounding
-    let mut core = json!({ "gain": 1e5, "gbw": sig(k.gbw), "slew": sig(k.slew), "pm": sig(k.pm), "rout": 1.0, "vos": sig(vos) });
+    // two loops, one inside the other: more gain, or faster output stages, and the live engine misses operating points (THS4531A)
+    let mut core = json!({ "gain": 1e4, "gbw": sig(k.gbw), "slew": sig(k.slew), "pm": sig(k.pm), "rout": 1.0, "vos": sig(vos) });
     if let Some(i) = m.iq {
         core["iq"] = json!(sig(i));
     }
@@ -266,7 +272,7 @@ fn record(a: &Amp, m: &Read, k: &Knobs) -> Option<Value> {
     for x in [vp, vn] {
         units.push(json!({ "type": "res", "p": { "r": 1e7 }, "pins": [x, half] }));
     }
-    let fast = k.gbw.max(1e6) * 1e3;
+    let fast = k.gbw.max(1e6) * 100.0;
     for (node, out, s) in [(p, op, K), (q, on, -K)] {
         units.push(json!({ "type": "vcvs", "variant": "poly2", "p": { "poly": [sig6(m.ocm), sig6(m.kcm), s] }, "pins": [node, gnd, cm, gnd, d, half] }));
         let mut o = json!({ "gain": 1e4, "gbw": sig(fast), "slew": sig(k.slew * 1e3), "rail_hi": sig(k.hi), "rail_lo": sig(k.lo), "rout": 10.0, "iq": 0 });
@@ -334,8 +340,8 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
         gbw: fc * (1.0 + m.g) / (2.0 * K),
         pm: pm.clamp(1.0, 90.0),
         slew: m.slew.unwrap_or(fc * 6.0 * (a.vp - a.vn)) / (2.0 * K),
-        hi: m.hi.map_or(0.0, |v| (a.vp - v).max(0.0)),
-        lo: m.lo.map_or(0.0, |v| (v - a.vn).max(0.0)),
+        hi: m.hi.map_or(unread(&a), |v| (a.vp - v).max(0.0)),
+        lo: m.lo.map_or(unread(&a), |v| (v - a.vn).max(0.0)),
     };
     let mut best: Option<(f64, BTreeMap<String, f64>, Value)> = None;
     for _ in 0..6 {
@@ -430,6 +436,23 @@ mod tests {
         let eq = record(&amp(true), &m, &k).unwrap();
         let o = read(&mut Dut::Record(&eq), &amp(true), Some(&m)).unwrap().unwrap_or_else(|| panic!("does not run: {eq}"));
         assert!((o.g - 2.0).abs() < 2e-3 && (o.yin / yin - 1.0).abs() < 0.01, "{o:?}");
+    }
+
+    #[test]
+    fn a_gain_of_a_half_has_an_operating_point_and_a_bandwidth() {
+        // LTC6363-.5: no swing is read, the bandwidth of the record was not either
+        let a = Amp { roles: vec!["inn", "vocm", "vp", "out", "outn", "vn", "en", "inp"], vp: 5.0, vn: -5.0, inside: true };
+        let m = Read { g: 0.5, kcm: 0.999991, ycm: 5.5756e-7, yin: 5.95235e-4, iq: Some(1.8617e-3), fc: Some(20.538e6), pm: Some(56.57), f3: Some(34.49e6), slew: Some(43.9e6), ..Default::default() };
+        let k = Knobs { gbw: 7.7e6, pm: 56.57, slew: 11.08e6, hi: unread(&a), lo: unread(&a) };
+        let o = read(&mut Dut::Record(&record(&a, &m, &k).unwrap()), &a, Some(&m)).unwrap().unwrap();
+        assert!((o.g - 0.5).abs() < 1e-3 && o.fc.is_some() && o.f3.is_some(), "{o:?}");
+        // THS4531A: the bandwidth was missing at every other step of its fit
+        let a = Amp { roles: vec!["outn", "out", "vocm", "inn", "inp", "vn", "vp", "en"], inside: false, ..a };
+        let m = Read { g: 1.0, off: 1.96e-4, ocm: 3e-3, kcm: 1.012, ycm: 1.54e-5, yin: 7.5e-4, iq: Some(2.54e-4), fc: Some(18.99e6), pm: Some(54.46), f3: Some(51.05e6), slew: Some(2.76e8), hi: Some(4.803), lo: Some(-4.913), isc: Some(0.0435) };
+        for (gbw, pm, slew, hi, lo) in [(9.4958e6, 54.46, 6.9005e7, 0.19684, 0.08709), (9.4958e6, 54.46, 9.7403e7, 0.13746, 0.02714), (1.22656e7, 65.17, 1.07776e8, 0.14084, 0.03044)] {
+            let o = read(&mut Dut::Record(&record(&a, &m, &Knobs { gbw, pm, slew, hi, lo }).unwrap()), &a, Some(&m)).unwrap().unwrap();
+            assert!(o.fc.is_some() && o.f3.is_some() && (o.g - 1.0).abs() < 1e-3, "{gbw}: {o:?}");
+        }
     }
 
     #[test]
