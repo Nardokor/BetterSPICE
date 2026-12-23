@@ -12,7 +12,11 @@ import { parseKept, addKept, mergeDocs, crashQuestion, KEEP_DAYS, KEEP_MS } from
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 globalThis.window = globalThis;
-globalThis.addEventListener ??= () => {};
+const listeners = [];
+globalThis.addEventListener = (type, f) => { listeners.push([type, f]); };
+/** Close the page that is open, as the browser does: it says goodbye and its heartbeat stops. Without this it beats on every
+ *  5 s in this process, and a page that takes longer to load finds another tab open and starts blank. */
+const closePage = () => { for (const [type, f] of listeners.splice(0)) if (type === 'pagehide') f({ type }); };
 globalThis.document ??= { addEventListener() {}, visibilityState: 'visible' };
 // the heartbeat's interval and the pages' channels must not keep node running after the tests
 const SI = globalThis.setInterval;
@@ -248,6 +252,7 @@ test('browser tab: a heartbeat left behind (the tab crashed) asks, a tab that cl
   assert.ok(await until(() => r1s(p.C).includes(8080)), 'reopened');
   assert.equal(local.getItem('bspice.alive.deadtab1'), null, 'the old heartbeat is gone, the next start asks nothing');
   // closed the normal way: no heartbeat left
+  closePage();
   await killedRun('closedtab', 9090);
   const q = await page();
   q.A.installAutosave({ session: true });
