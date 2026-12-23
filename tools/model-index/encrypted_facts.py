@@ -2091,6 +2091,19 @@ def ldo(lines, mpn, pins=()):
             miss.append(k)
     return v, miss
 
+# ---------------------------------------------------------------- test conditions and corrected readings
+CONDITIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'encrypted_conditions.json')
+
+def conditions(doc, lines, table):
+    """The hand-read figures of `doc` ({key: {v, unit, line}}, 0-based lines): the test condition a figure is measured at, and
+    readings that go over the rule's. Each names the printed text on its line; a text that is not there raises."""
+    out = {}
+    for k, (v, unit, line, token) in table.get(doc, {}).items():
+        if not (0 < line <= len(lines) and token and token in lines[line - 1]):
+            raise ValueError('%s %s: "%s" is not on line %d' % (doc, k, token, line))
+        out[k] = {'v': v, 'unit': unit, 'line': line - 1}
+    return out
+
 # ---------------------------------------------------------------- plan -> facts
 FAMILIES = {
     'gatedrv': ('gatedrv', gate_driver),
@@ -2112,6 +2125,8 @@ def main():
     a = ap.parse_args()
     with open(a.plan, encoding='utf-8') as fh:
         plan = json.load(fh)
+    with open(CONDITIONS, encoding='utf-8') as fh:
+        cond = json.load(fh)['docs']
     only = {x.strip() for x in a.only.split(',') if x.strip()}
     cache = {}
     parts = {}
@@ -2139,6 +2154,9 @@ def main():
         if not vals:
             skipped.append((p['mpn'], tpl, 'no key figure extracted'))
             continue
+        hand = conditions(doc, lines, cond)
+        vals = {**vals, **hand}
+        miss = [k for k in miss if k not in hand]
         out = {}
         for k, x in vals.items():
             # md lines are stored 1-based (an editor's line number, the line a reader jumps to)

@@ -1,0 +1,529 @@
+{
+ "about": "Test conditions and corrected readings of datasheet figures that encrypted_facts.py takes by rule: value, unit, line of the datasheet text and the printed text on that line. They go over what the rule read.",
+ "docs": {
+  "ti/2N70020.md": {
+   "vto_id": [
+    0.001,
+    "A",
+    81,
+    "ID= 1 mA"
+   ],
+   "rds_id": [
+    0.5,
+    "A",
+    84,
+    "ID= 500 mA"
+   ],
+   "gm_vds": [
+    10.0,
+    "V",
+    87,
+    "VDS= 10 V"
+   ],
+   "ciss_vds": [
+    10.0,
+    "V",
+    88,
+    "VDS= 10 V"
+   ],
+   "vbr_id": [
+    0.0001,
+    "A",
+    80,
+    "ID= 100"
+   ]
+  },
+  "onsemi/NCV8411.md": {
+   "vto_id": [
+    0.0012,
+    "A",
+    57,
+    "ID= 1.2 mA"
+   ],
+   "rds_id": [
+    5.0,
+    "A",
+    59,
+    "ID= 5 A"
+   ],
+   "rds_id2": [
+    5.0,
+    "A",
+    61,
+    "ID= 5 A"
+   ],
+   "vbr_id": [
+    0.00025,
+    "A",
+    51,
+    "ID= 250"
+   ]
+  },
+  "ti/LM5100B.md": {
+   "vdd_test": [
+    12.0,
+    "V",
+    320,
+    "VDD = VHB = 12 V"
+   ],
+   "tpd": [
+    20.0,
+    "ns",
+    417,
+    "||20|45|ns|"
+   ]
+  },
+  "ti/LM5100C.md": {
+   "vdd_test": [
+    12.0,
+    "V",
+    320,
+    "VDD = VHB = 12 V"
+   ],
+   "tpd": [
+    20.0,
+    "ns",
+    417,
+    "||20|45|ns|"
+   ]
+  },
+  "ti/LM5101A.md": {
+   "vdd_test": [
+    12.0,
+    "V",
+    320,
+    "VDD = VHB = 12 V"
+   ]
+  },
+  "ti/LM5101B.md": {
+   "vdd_test": [
+    12.0,
+    "V",
+    320,
+    "VDD = VHB = 12 V"
+   ]
+  },
+  "ti/LM5101C.md": {
+   "vdd_test": [
+    12.0,
+    "V",
+    320,
+    "VDD = VHB = 12 V"
+   ]
+  },
+  "ti/LM5109B.md": {
+   "vdd_test": [
+    12.0,
+    "V",
+    268,
+    "VDD = VHB = 12 V"
+   ]
+  },
+  "ti/LM5112.md": {
+   "vdd_test": [
+    12.0,
+    "V",
+    266,
+    "VCC = 12 V"
+   ],
+   "drv_frac": [
+    0.5,
+    "",
+    286,
+    "OUT = VCC / 2"
+   ]
+  },
+  "ti/LM5134A.md": {
+   "vdd_test": [
+    12.0,
+    "V",
+    276,
+    "VDD = 12 V"
+   ],
+   "drv_c": [
+    1e-08,
+    "F",
+    288,
+    "CL = 10,000 pF"
+   ],
+   "vth_vdd": [
+    0.67,
+    "",
+    301,
+    "0.67 × VDD"
+   ],
+   "tpd_off": [
+    12.0,
+    "ns",
+    344,
+    "||12|||"
+   ]
+  },
+  "ti/UCC27517.md": {
+   "vdd_test": [
+    12.0,
+    "V",
+    318,
+    "VDD = 12 V"
+   ]
+  },
+  "ti/UCC27533.md": {
+   "vdd_test": [
+    18.0,
+    "V",
+    392,
+    "VDD = 18 V"
+   ]
+  },
+  "ti/UCC27712.md": {
+   "vdd_test": [
+    15.0,
+    "V",
+    296,
+    "VDD = VHB = 15 V"
+   ],
+   "interlock": [
+    1.0,
+    "",
+    18,
+    "interlock"
+   ]
+  },
+  "ti/UCD7138.md": {
+   "vdd_test": [
+    5.0,
+    "V",
+    312,
+    "5-V output"
+   ]
+  },
+  "ti/TVS0500.md": {
+   "cj_v": [
+    5.0,
+    "V",
+    303,
+    "VIN = 5 V"
+   ]
+  },
+  "ti/TVS0701.md": {
+   "cj_v": [
+    7.0,
+    "V",
+    318,
+    "VRWM"
+   ]
+  },
+  "ti/TVS1400.md": {
+   "cj_v": [
+    14.0,
+    "V",
+    307,
+    "VRWM"
+   ]
+  },
+  "ti/TVS1401.md": {
+   "cj_v": [
+    14.0,
+    "V",
+    286,
+    "VRWM"
+   ]
+  },
+  "ti/TVS1800.md": {
+   "cj_v": [
+    18.0,
+    "V",
+    307,
+    "VRWM"
+   ]
+  },
+  "ti/TVS1801.md": {
+   "cj_v": [
+    18.0,
+    "V",
+    281,
+    "VRWM"
+   ]
+  },
+  "ti/TVS2200.md": {
+   "cj_v": [
+    22.0,
+    "V",
+    287,
+    "VRWM"
+   ]
+  },
+  "ti/TVS2201.md": {
+   "cj_v": [
+    22.0,
+    "V",
+    317,
+    "VRWM"
+   ]
+  },
+  "ti/TVS2700.md": {
+   "cj_v": [
+    27.0,
+    "V",
+    301,
+    "VRWM"
+   ]
+  },
+  "ti/TVS2701.md": {
+   "cj_v": [
+    27.0,
+    "V",
+    317,
+    "VRWM"
+   ]
+  },
+  "ti/TVS3300.md": {
+   "cj_v": [
+    12.0,
+    "V",
+    311,
+    "VIN = 12 V"
+   ]
+  },
+  "ti/TVS3301.md": {
+   "cj_v": [
+    33.0,
+    "V",
+    291,
+    "VRWM"
+   ]
+  },
+  "ti/TPD1E01B04DPL.md": {
+   "cj_v": [
+    0.0,
+    "V",
+    322,
+    "VIO= 0 V"
+   ],
+   "cj": [
+    0.18,
+    "pF",
+    322,
+    "||0.18|0.20|"
+   ]
+  },
+  "ti/TPD1E01B04DPY.md": {
+   "cj_v": [
+    0.0,
+    "V",
+    322,
+    "VIO= 0 V"
+   ],
+   "cj": [
+    0.2,
+    "pF",
+    323,
+    "||0.20|0.23|"
+   ]
+  },
+  "ti/VB40100CE34W.md": {
+   "vf2": [
+    0.67,
+    "V",
+    94,
+    "|0.67|0.73|V|"
+   ],
+   "if2": [
+    20.0,
+    "A",
+    94,
+    "IF= 20 A"
+   ]
+  },
+  "ti/REF6045.md": {
+   "vin_nom": [
+    5.0,
+    "V",
+    335,
+    "VIN = 5 V for all devices"
+   ],
+   "rout_i": [
+    0.0035,
+    "A",
+    294,
+    "3.5 mA"
+   ],
+   "lnr_head": [
+    0.25,
+    "V",
+    288,
+    "0.25 V"
+   ],
+   "lnr_hi": [
+    5.5,
+    "V",
+    288,
+    "5.5 V"
+   ]
+  },
+  "ti/REF6050.md": {
+   "vin_nom": [
+    5.4,
+    "V",
+    335,
+    "VIN = 5.4 V for REF6050"
+   ],
+   "rout_i": [
+    0.003,
+    "A",
+    296,
+    "3 mA"
+   ],
+   "lnr_head": [
+    0.3,
+    "V",
+    289,
+    "V03 V"
+   ],
+   "lnr_hi": [
+    5.5,
+    "V",
+    289,
+    "55 V"
+   ]
+  },
+  "ti/LM4040C25.md": {
+   "iz": [
+    0.0001,
+    "A",
+    23,
+    "100"
+   ],
+   "zz_i": [
+    0.001,
+    "A",
+    36,
+    "IZ= 1 mA"
+   ]
+  },
+  "ti/SN74LVC125ABUF.md": {
+   "vcc_test": [
+    3.3,
+    "V",
+    130,
+    "3.3 V"
+   ]
+  },
+  "onsemi/NCV451.md": {
+   "vin_test": [
+    3.6,
+    "V",
+    59,
+    "VIN = 3.6 V"
+   ],
+   "ron_i": [
+    0.2,
+    "A",
+    72,
+    "IOUT= 200 mA"
+   ],
+   "t_rise": [
+    0.0008,
+    "s",
+    88,
+    "||800|"
+   ],
+   "iq": [
+    8e-06,
+    "A",
+    84,
+    "||8|15|"
+   ]
+  },
+  "onsemi/NCV84140.md": {
+   "vin_test": [
+    13.0,
+    "V",
+    107,
+    "VD= 13 V"
+   ],
+   "ron_i": [
+    1.0,
+    "A",
+    101,
+    "IOUT= 1 A"
+   ]
+  },
+  "ti/TPS1653TOP.md": {
+   "vin_test": [
+    24.0,
+    "V",
+    209,
+    "V(IN)= 24V"
+   ],
+   "ron_i": [
+    0.6,
+    "A",
+    135,
+    "0.6 A"
+   ]
+  },
+  "ti/TPS2511.md": {
+   "vin_test": [
+    5.0,
+    "V",
+    357,
+    "VIN = 5 V"
+   ],
+   "ron_i": [
+    2.0,
+    "A",
+    276,
+    "IOUT = 2 A"
+   ]
+  },
+  "ti/TPS2530.md": {
+   "vin_test": [
+    5.0,
+    "V",
+    185,
+    "5 V and 25"
+   ],
+   "ron_i": [
+    0.5,
+    "A",
+    201,
+    "0.5 A"
+   ]
+  },
+  "ti/TPS2543.md": {
+   "vin_test": [
+    5.0,
+    "V",
+    321,
+    "VIN = 5 V"
+   ],
+   "ron_i": [
+    2.0,
+    "A",
+    319,
+    "IOUT = 2 A"
+   ]
+  },
+  "ti/TPS25942A.md": {
+   "vin_test": [
+    12.0,
+    "V",
+    327,
+    "V(IN)= 12 V"
+   ],
+   "ron_i": [
+    1.0,
+    "A",
+    397,
+    "1 A"
+   ],
+   "rise_v": [
+    11.0,
+    "V",
+    455,
+    "V(OUT)= 11 V"
+   ]
+  }
+ }
+}

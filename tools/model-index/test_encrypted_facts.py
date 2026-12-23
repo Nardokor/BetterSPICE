@@ -644,6 +644,22 @@ class Ldo(unittest.TestCase):
         self.assertIn("vdo", miss)
 
 
+class Conditions(unittest.TestCase):
+    LINES = ["title", "|td|delay|CL= 2 nF||20|45|ns|", "at VDD = 12 V, no load"]
+
+    def test_a_reading_stands_on_its_line(self):
+        t = {"ti/X.md": {"tpd": [20.0, "ns", 2, "|20|45|"], "vdd_test": [12.0, "V", 3, "VDD = 12 V"]}}
+        got = E.conditions("ti/X.md", self.LINES, t)
+        self.assertEqual(got["tpd"], {"v": 20.0, "unit": "ns", "line": 1})
+        self.assertEqual(got["vdd_test"]["line"], 2)
+        self.assertEqual(E.conditions("ti/Y.md", self.LINES, t), {})
+
+    def test_a_text_that_is_not_there_is_refused(self):
+        for line, token in [(1, "|20|45|"), (2, "|25|45|"), (9, "x"), (0, "title"), (2, "")]:
+            with self.assertRaises(ValueError):
+                E.conditions("ti/X.md", self.LINES, {"ti/X.md": {"tpd": [20.0, "ns", line, token]}})
+
+
 class Pipeline(unittest.TestCase):
     """The plan -> facts step: 1-based md lines, the about text, and a negative flag that cites the section heading."""
 
