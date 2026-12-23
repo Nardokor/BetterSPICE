@@ -59,6 +59,8 @@ class LoadSw extends Dev {
   bp = [0, 1, -1]; ctl = 2; gnd = 3;
   edge = new Edge(0, 1e-3); von = 1; vonHys = 0; enLow = false; vonRef = false; qod = true; tAcc = 0; on = false; inLimitSince: number | null = null; tFlt = 1e-3; tripped = false;
   fv = [0, 0, 0];
+  /** power.rs LoadSw: s V(IN) - V(OUT) at the last point, and the ramp value of the last load */
+  drop = 0; sLoad = 0;
   setup() {
     const p = this.part, v = p.variant ?? 'loadsw';
     this.ok = VARIANTS.includes(v) && this.n.length === PINS[v].length;
@@ -104,6 +106,9 @@ class LoadSw extends Dev {
     if (!this.ok) return;
     const s = this.ramp(c.t), p = this.pv, nd = this.nodes(), v = this.fv;
     for (let k = 0; k < 3; k++) v[k] = nv(c, nd[k]);
+    // the first load of a new point on the ramp starts at the drop of the last point (power.rs load, FdLim::load_from)
+    if (!c.dc && s !== this.sLoad && s > 0 && s < 1 && this.drop > 0) v[1] = s * v[0] - this.drop;
+    this.sLoad = s;
     // a fine step: the pass element turns on within w0 / gon (0.2 uV at 2 mOhm), well under the default 1 uV step
     fdStamp(c, nd, v, (x, i) => lswI(p, s, x, i), 1e-9);
     // quick output discharge 100 ohm while off
@@ -113,6 +118,7 @@ class LoadSw extends Dev {
   accept(c: Ctx) {
     if (!this.ok) return;
     this.tAcc = c.t;
+    this.drop = this.ramp(c.t) * nv(c, this.n[this.bp[0]]) - nv(c, this.n[this.bp[1]]);
     const lv = this.onLevel(c);
     let ch = false;
     if (lv !== this.on) {

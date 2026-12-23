@@ -5,6 +5,9 @@
   "tran": 1e-05
  },
  "devices": {
+  "hsctl": {"why": "the editor has no hsctl symbol (engine-only block of vendor parts): its 11 pins are given here", "pins": ["VIN","GND","GATE","SENSE","OUT","EN","TIMER","PGD","FB","OVLO","PWR"]},
+  "hsctl/hotswap": {"why": "the editor has no hsctl symbol (engine-only block of vendor parts): its 11 pins are given here", "pins": ["VIN","GND","GATE","SENSE","OUT","EN","TIMER","PGD","FB","OVLO","PWR"]},
+  "hsctl/ideal_diode": {"why": "the editor has no hsctl symbol (engine-only block of vendor parts): its 11 pins are given here", "pins": ["VIN","GND","GATE","SENSE","OUT","EN","TIMER","PGD","FB","OVLO","PWR"]},
   "sw/dip7": {
    "why": "the editor has no dip7 symbol (engine-only variant): its 14 pins com1, a1, ... are given here",
    "pins": [
