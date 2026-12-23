@@ -125,13 +125,34 @@ fn undefined_params(msg: &str) -> Vec<String> {
     out
 }
 
+thread_local! {
+    static FIXED_STEPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The benches of this thread solve a hard point with source steps of a fixed number ([`bench_options`]). The retry of a part sets it.
+pub(crate) fn fixed_steps(on: bool) {
+    FIXED_STEPS.with(|f| f.set(on));
+}
+
+/// The option lines a bench runs with, the second after the first did not converge. ngspice's own source stepping adapts its step
+/// and goes on for good at a point where the vendor model jumps (LMT70 at 0 V: 30 s and no end, 0.5 s with ten fixed steps), and
+/// each of its tries is given up after `itl` iterations only. `fixed` takes ten steps and ngspice's own iteration limits, so a hard
+/// point is solved or is a failure the caller can read: the bench from the ground pin and the held one come after that.
+fn bench_options(fixed: bool) -> [&'static str; 2] {
+    if fixed {
+        [".options reltol=1e-3 srcsteps=10 itl1=100 itl2=50", ".options reltol=1e-3 srcsteps=10 abstol=1e-10 vntol=1e-5 gmin=1e-10 rshunt=1e12 itl1=100 itl2=50 method=gear"]
+    } else {
+        [".options reltol=1e-3 itl1=500 itl2=200", ".options reltol=1e-3 abstol=1e-10 vntol=1e-5 gmin=1e-10 rshunt=1e12 itl1=1000 itl2=500 method=gear"]
+    }
+}
+
 impl PinRig<'_> {
     /// Run `ana` with the bench lines `src` around `XDUT <nodes> <model>`.
     pub fn run(&mut self, title: &str, src: &[String], ana: &str) -> Result<Plot, NgFail> {
         let mut last: Option<NgFail> = None;
         for _round in 0..3 {
-            for opts in [".options reltol=1e-3 itl1=500 itl2=200".to_string(), ".options reltol=1e-3 abstol=1e-10 vntol=1e-5 gmin=1e-10 rshunt=1e12 itl1=1000 itl2=500 method=gear".to_string()] {
-                let mut lines = vec![opts];
+            for opts in bench_options(FIXED_STEPS.with(|f| f.get())) {
+                let mut lines = vec![opts.to_string()];
                 lines.extend(self.params.iter().map(|(n, v)| format!(".param {n}={v}")));
                 lines.extend(src.iter().cloned());
                 lines.extend(dut_lines(self.deck, &self.nodes, &self.model));
@@ -2813,6 +2834,13 @@ pub fn measure(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<Equ
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ngspice's adaptive source stepping has no end at a jump of the vendor model (LMT70); a retry takes a fixed number of steps.
+    #[test]
+    fn a_retry_runs_with_a_fixed_number_of_source_steps() {
+        assert!(bench_options(true).iter().all(|o| o.contains("srcsteps=10") && o.contains("reltol=1e-3")));
+        assert!(bench_options(false).iter().all(|o| !o.contains("srcsteps")));
+    }
 
     fn names(s: &str) -> Vec<String> {
         s.split_whitespace().map(|x| x.to_string()).collect()

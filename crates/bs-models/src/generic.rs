@@ -429,6 +429,8 @@ impl GenericWorker {
     /// restarted (ngspice died or hung) or the raw text killed ngspice.
     pub fn run(&mut self, job: &GenericJob) -> GenericOut {
         let t0 = Instant::now();
+        // the first attempt that went on for good was ngspice's adaptive source stepping: a retry has a fixed number of steps
+        crate::equiv_multi::fixed_steps(job.attempt > 0);
         let mut o = GenericOut::base(job);
         // the record keeps the catalog's kind
         let kind = measured_kind(job);
@@ -1430,24 +1432,6 @@ pub(crate) fn spawn_worker(exe: &Path, args: &[String]) -> Option<WorkerProc> {
     Some(WorkerProc { child, stdin, rx, done: 0 })
 }
 
-/// Processor time a worker process has used since it started (seconds); it can still be read after the process ended.
-#[cfg(windows)]
-fn cpu_seconds(child: &Child) -> Option<f64> {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Foundation::FILETIME;
-    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
-    let (mut made, mut ended, mut kernel, mut user) = (zero, zero, zero, zero);
-    // SAFETY: the handle belongs to `child`, which outlives the call; the four outputs are plain structs
-    let ok = unsafe { windows_sys::Win32::System::Threading::GetProcessTimes(child.as_raw_handle() as _, &mut made, &mut ended, &mut kernel, &mut user) };
-    let s = |t: FILETIME| (((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64) as f64 * 1e-7;
-    (ok != 0).then(|| s(kernel) + s(user))
-}
-
-#[cfg(not(windows))]
-fn cpu_seconds(_child: &Child) -> Option<f64> {
-    None
-}
-
 pub(crate) fn retire(proc: &mut Option<WorkerProc>) {
     if let Some(mut p) = proc.take() {
         let _ = p.child.kill();
@@ -1473,9 +1457,9 @@ fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &Ge
     let Some(p) = proc.as_mut() else {
         return AttemptRes::NoRun;
     };
-    let before = cpu_seconds(&p.child);
+    let before = crate::ng::child_cpu(&p.child);
     let mut spent = |p: &WorkerProc| {
-        if let (Some(a), Some(b)) = (before, cpu_seconds(&p.child)) {
+        if let (Some(a), Some(b)) = (before, crate::ng::child_cpu(&p.child)) {
             *cpu = Some(cpu.unwrap_or(0.0) + (b - a).max(0.0));
         }
     };
@@ -1485,14 +1469,14 @@ fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &Ge
         return AttemptRes::NoRun;
     }
     let t0 = Instant::now();
+    let mut limit = crate::ng::CpuLimit::new(watchdog, before);
     let mut started = false;
     loop {
-        let left = watchdog.saturating_sub(t0.elapsed());
-        if left.is_zero() {
+        let Some(left) = limit.left(t0.elapsed().as_secs_f64(), crate::ng::child_cpu(&p.child)) else {
             spent(p);
             retire(proc);
             return AttemptRes::Hang;
-        }
+        };
         match p.rx.recv_timeout(left) {
             Ok(Some(s)) => {
                 if s.starts_with('>') {
@@ -1518,11 +1502,7 @@ fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &Ge
                 retire(proc);
                 return if started { AttemptRes::Crash } else { AttemptRes::NoRun };
             }
-            Err(RecvTimeoutError::Timeout) => {
-                spent(p);
-                retire(proc);
-                return AttemptRes::Hang;
-            }
+            Err(RecvTimeoutError::Timeout) => {}
         }
     }
 }
@@ -2355,7 +2335,7 @@ mod tests {
             let t0 = Instant::now();
             let mut c = c.spawn().unwrap();
             c.wait().unwrap();
-            (cpu_seconds(&c).unwrap(), t0.elapsed().as_secs_f64())
+            (crate::ng::child_cpu(&c).unwrap(), t0.elapsed().as_secs_f64())
         };
         let (idle, clock) = run("ping -n 2 127.0.0.1");
         let (busy, _) = run("for /l %i in (1,1,400000) do @rem");
