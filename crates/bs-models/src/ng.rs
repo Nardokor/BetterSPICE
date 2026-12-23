@@ -132,6 +132,10 @@ pub fn run(lines: &[String], mode: Mode, timeout: Duration) -> Result<Plot, NgFa
     dump_deck(lines, mode);
     let ng = bs_ngspice::NgSpice::get(None).map_err(|e| NgFail { kind: "dll", message: e.to_string(), deck_line: None, lines: vec![], fatal: true })?;
     let mut s = ng.session();
+    if s.is_running() {
+        // a run that ignored its time limit is still going: a netlist loaded now waits for it for good
+        return Err(NgFail { kind: "timeout", message: "an earlier run of this ngspice never stopped.".into(), deck_line: None, lines: vec![], fatal: true });
+    }
     let mode_cmd = match mode {
         Mode::Ltpsa => "set ngbehavior=ltpsa",
         Mode::Native => "unset ngbehavior",
@@ -145,8 +149,10 @@ pub fn run(lines: &[String], mode: Mode, timeout: Duration) -> Result<Plot, NgFa
     s.bg_run().map_err(|e| fail_from("run", &e))?;
     if let Err(e) = s.wait(timeout) {
         if e.code == "NG_TIMEOUT" {
+            crate::ic::opamp_debug(&format!("ngspice over {:.0} s: {}", timeout.as_secs_f64(), lines.iter().rev().find(|l| l.starts_with('.')).cloned().unwrap_or_default()));
             let _ = s.halt();
             let _ = s.wait(Duration::from_secs(5));
+            crate::ic::opamp_debug(&format!("ngspice halted: {}", !s.is_running()));
             // a halted background run leaves ngspice's bg thread in a state where later runs can hang:
             // treat it as fatal so the worker process restarts
             return Err(NgFail { kind: "timeout", message: format!("ngspice did not finish within {:.0} s.", timeout.as_secs_f64()), deck_line: None, lines: vec![], fatal: true });
