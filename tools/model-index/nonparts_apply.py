@@ -23,6 +23,7 @@ Usage:
     python -I tools/model-index/nonparts_apply.py undo  (then `bspice models reshard` to recount status / params)
     python -I tools/model-index/nonparts_apply.py lookup   rewrite fragments.json rows + fragment-params/ from the journal
                                                            (after a rebuild whose audit_apply.py step rewrote fragments.json)
+    every command: [--catalog DIR] [--broken DIR] [--decision FILE]   an installed model store or a copy (default: this repo's)
 
 L.json: {"entries": [{"id", "cls", "why", "parents": [...] (optional)}]}.
 """
@@ -152,7 +153,10 @@ def apply(acc, backup, stamp, cat=CAT, broken=BROKEN, decision=DECISION):
     want = {i: (c, w, p) for i, c, w, p in acc}
 
     def bk(p):
-        dst = os.path.join(backup, os.path.relpath(p, REPO))
+        # a store on another drive or outside the repo keeps its path below the backup, without the drive colon
+        full = os.path.abspath(p)
+        inside = os.path.normcase(full).startswith(os.path.normcase(REPO) + os.sep)
+        dst = os.path.join(backup, os.path.relpath(full, REPO) if inside else full.replace(":", "").lstrip("\\/"))
         if os.path.exists(p) and not os.path.exists(dst):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(p, dst)
@@ -295,22 +299,25 @@ def undo(cat=CAT, broken=BROKEN, decision=DECISION):
     return n
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["dry", "apply", "undo", "lookup"])
     ap.add_argument("--list")
     ap.add_argument("--out")
     ap.add_argument("--backup")
-    a = ap.parse_args()
+    ap.add_argument("--catalog", default=CAT)
+    ap.add_argument("--broken", default=BROKEN)
+    ap.add_argument("--decision", default=DECISION)
+    a = ap.parse_args(argv)
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     if a.cmd == "undo":
-        return undo()
+        return undo(a.catalog, a.broken, a.decision)
     if a.cmd == "lookup":
-        n, f = write_lookup()
+        n, f = write_lookup(a.catalog, a.broken)
         print(f"fragments.json rows {n}, fragment-params fits {f}")
         return
     lst = load_json(a.list)
-    cats, ents = load_catalog()
+    cats, ents = load_catalog(a.catalog)
     acc, skip = plan(lst, ents)
     before = Counter(k for k, _ in ents.values())
     after = Counter(before)
@@ -325,7 +332,7 @@ def main():
     if a.cmd == "apply":
         if not a.backup:
             sys.exit("--backup DIR required")
-        n = apply(acc, a.backup, stamp)
+        n = apply(acc, a.backup, stamp, a.catalog, a.broken, a.decision)
         print("applied", n)
 
 

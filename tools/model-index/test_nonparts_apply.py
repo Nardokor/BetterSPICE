@@ -82,6 +82,19 @@ class ApplyUndo(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.cat, "fragment-params")))
 
 
+    def test_the_command_line_works_on_another_store(self):
+        lst = os.path.join(self.t, "l.json")
+        w(lst, {"entries": [{"id": "h1", "cls": "helper", "why": "called by 74HC123"}]})
+        bk = os.path.join(self.t, "bk")
+        where = ["--catalog", self.cat, "--broken", self.broken, "--decision", self.dec]
+        n.main(["dry", "--list", lst] + where)
+        self.assertEqual(len(r(os.path.join(self.cat, "models-diode.json"))), 2)
+        n.main(["apply", "--list", lst, "--backup", bk] + where)
+        self.assertEqual([e["id"] for e in r(os.path.join(self.cat, "models-diode.json"))], ["a1"])
+        saved = [os.path.join(d, f) for d, _, fs in os.walk(bk) for f in fs if f == "models-diode.json"]
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(len(r(saved[0])), 2)
+
     def test_second_apply_adds_to_the_first(self):
         bk = os.path.join(self.t, "bk")
         _, ents = n.load_catalog(self.cat)
