@@ -21,7 +21,7 @@ in the release, not later.
 - [ ] Tracker: every item of <version> Done (`python tools/release/tracker_check.py <version>`; every build script and `release.py publish` refuse otherwise)
 - [ ] Language packs: `python tools/release/lang_gate.py update <version>`, translate `target/lang-missing/*.json` (every pack), `lang_gate.py merge <id> <file>`, update again, commit; `lang_gate.py check <version>` passes (every build script, `release.py publish` and the web deploy refuse otherwise)
 - [ ] Full weekly test run green: every failure triaged, real bugs fixed, the entries rerun
-- [ ] Mutation gate: every planted engine bug caught
+- [ ] Mutation gate: every planted engine bug caught (`python tools/test/mutation_gate.py`, about 70 min, alone on the PC)
 - [ ] Readiness PDF for the owner (branded)
 - [ ] Model library frozen and checked: datasheet-check.json hash noted, corrected models validate
 - [ ] Catalog committed at the release commit
@@ -29,6 +29,22 @@ in the release, not later.
       ui/package-lock.json, nix/default.nix, the Arch package, the Debian control, the installer scripts, codemagic.yaml and the web app's version.json
 - [ ] Windows installer pictures drawn for <version> before the bundle step: `python docs/readme/brand/make_brand.py --installer` (version from Cargo.toml, model count from facts.json), then LOOK at header.bmp, sidebar.bmp and model-sidebar.bmp in src-tauri/installer and commit them with installer-images.json
 - [ ] THIRD-PARTY-NOTICES.md matches Cargo.lock and ui/package-lock.json (`python tools/gen_notices.py --check`)
+
+## 1a. The release commit, in order
+
+Rehearsed for 1.3.0 on 23 December. Each step needs the ones before it. The pictures and the manual need `ui/node_modules`.
+
+1. Merge the branches, adopt the catalog records, then the gates: `python tools/test/run_tier.py quick`, `bspice validate examples`, `python tools/release/tracker_check.py <version>` in the main tree (the tracker is not in git, a worktree skips it).
+2. `grep -rnE "TODO-LEAD|RELEASE-DAY" docs README.md ui/src tools/manual/content tools/release-email/releases/<version>`: fill in each, delete the marks.
+3. The version: `Cargo.toml`, then `cargo update --workspace --offline` (Cargo.lock), `src-tauri/tauri.conf.json`, `ui/package.json`, the first two places in `ui/package-lock.json` (a later hit is a dependency), `nix/default.nix` line 11.
+4. `python -u tools/release/version_sweep.py --facts-update --to <version>`, once catalog and examples are final.
+5. `docs/readme/brand/make_brand.py`: the figures in `BADGES` (status, signals, models, examples). Run it, then run it with `--installer`. Look at the pictures.
+6. `cargo build --release -p bs-cli`, then `bspice verify verification/circuits`. Its counts go to `verification/runs/<version>.txt` (copy the head of the last one), `docs/VERIFICATION.md` line 12 and the README result table. `python scripts/release/test_release_verification.py` stays green.
+7. README.md: version paragraph, What's new, and the `alt` text of the status and examples badges at the top.
+8. Language packs, after the last text change: `lang_gate.py update`, translate, `merge`, `update`, `check` (section 1).
+9. Pictures: `node tools/manual/capture.mjs --url <preview> --only=<scene>`. Then DATE in `tools/manual/content/index.mjs`, `node tools/manual/build.mjs`, `node --test ui/tests/guide-fresh.test.mjs`.
+10. `python -u tools/release/version_sweep.py --from <previous> --to <version>`: only the README Install tables may be left. Commit. This is the commit the packages are built from.
+11. After the builds: README Install tables (names, sizes, checksums), commit, sweep again: PASS. Publish needs this one.
 
 ## 2. App contents
 
