@@ -11,7 +11,7 @@ const P = await import('../src/engine/probepair.ts');
 // docops.ts cannot be loaded by plain node (TypeScript parameter properties), so the probe rule of normalizeDoc is mirrored
 // here (a probe without a kind gets one, the rest is kept as written). The real load and save of every example runs in
 // tools/qa/probe-quantity.mjs, in the built UI.
-const normalizeDoc = raw => ({ ...raw, probes: (raw.probes ?? []).map(p => (p.kind === 'v' || p.kind === 'vd' || p.kind === 'i' ? p : { ...p, kind: p.part && !p.at ? 'i' : p.at && p.ref ? 'vd' : 'v' })) });
+const normalizeDoc = raw => ({ ...raw, probes: (raw.probes ?? []).map(p => (p.kind === 'v' || p.kind === 'vd' || p.kind === 'i' || (p.kind === 'q' && typeof p.part === 'string' && typeof p.q === 'string' && p.q !== '') ? p : { ...p, kind: p.part && !p.at ? 'i' : p.at && p.ref ? 'vd' : 'v' })) });
 
 // V1 -- R1 -- R2 -- gnd, with a third part R3 hanging on the middle node (three pins on it)
 const doc = () => normalizeDoc({
@@ -144,7 +144,8 @@ test('all examples: load and save keep every probe exactly as it was', () => {
       const saved = JSON.parse(JSON.stringify(d));
       const withKind = (raw.probes ?? []).map(p => (p.kind ? p : saved.probes[(raw.probes ?? []).indexOf(p)]));
       assert.deepEqual(saved.probes, withKind, `${dir}/${f}: probes changed by load and save`);
-      for (const p of d.probes) { assert.ok(p.kind === 'v' || p.kind === 'vd' || p.kind === 'i', f); assert.equal(P.quantityOf(d.probes, p), p.kind === 'i' ? 'i' : 'v', `${f}: an old probe is single`); assert.ok(P.isPrimary(d.probes, p)); }
+      // a part quantity (kind q) is no voltage or current: it is kept, and is not part of a pair
+      for (const p of d.probes.filter(p => p.kind !== 'q')) { assert.ok(p.kind === 'v' || p.kind === 'vd' || p.kind === 'i', f); assert.equal(P.quantityOf(d.probes, p), p.kind === 'i' ? 'i' : 'v', `${f}: an old probe is single`); assert.ok(P.isPrimary(d.probes, p)); }
       files++; probes += d.probes.length;
     }
   }
