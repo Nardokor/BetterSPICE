@@ -29,6 +29,8 @@ use std::collections::HashMap;
 pub const MAX_DC_ERR: f64 = 0.01;
 /// Worst relative deviation of the small-signal current (zero bias, 1 kHz to 100 MHz), floor 1e-3 of the largest.
 pub const MAX_AC_ERR: f64 = 0.02;
+/// Bias beside a corner at 0 V where the two copies' slopes are compared (V).
+const CORNER_V: f64 = 0.05;
 /// Most pin pairs swept in the check.
 const MAX_PAIRS: usize = 60;
 /// Series resistance of the check bench (ohms), so a forward-biased path does not take the source to infinite current.
@@ -87,6 +89,20 @@ pub struct Network {
     pub notes: Vec<String>,
     /// `.model` names of the diodes, in unit order (None for other units)
     pub dmodel: Vec<Option<String>>,
+    /// case and ambient pins of an electro-thermal model ([`heat_pins`]): every bench holds them at 25 degrees
+    pub heat: Vec<usize>,
+}
+
+/// The case and ambient pins of an electro-thermal model (volts = degrees C): Infineon's `Tcase`, `TREF`, `Tamb`. The vendor
+/// says they go to a temperature or a heatsink, never open: on 1 GOhm one watt is a billion degrees, and ngspice then ran out
+/// of time or left the range of a power law (IDH10S60C_L3, AIMBG75R016M1H_L3). Simulate and the validation benches hold them at
+/// 25 degrees too. A short name (`TC`, `TA`, `TH`, `TEMP`) is one only beside a junction or case pin: alone it can be a threshold or an output.
+pub fn heat_pins(names: &[String]) -> Vec<usize> {
+    let plain = |n: &str| n.trim().to_ascii_lowercase().replace(['_', '-'], "");
+    let clear = |n: &str| ["tcase", "tamb", "tsink", "theat", "tref"].iter().any(|k| plain(n).starts_with(k));
+    let junction = |n: &str| crate::validate::is_thermal_junction_pin(n) || matches!(plain(n).as_str(), "tj1" | "tj2" | "tjh" | "tjl");
+    let model = names.iter().any(|n| junction(n)) || names.iter().filter(|n| clear(n)).count() > 0;
+    (0..names.len()).filter(|&k| model && !junction(&names[k]) && (clear(&names[k]) || crate::validate::is_thermal_boundary_pin(&names[k]))).collect()
 }
 
 impl Network {
@@ -339,7 +355,10 @@ enum El {
     D { a: String, k: String, model: String, inst: Vec<(String, f64)>, scope: Vec<String>, env: HashMap<String, f64> },
     R { a: String, b: String, r: f64 },
     C { a: String, b: String, c: f64 },
-    L { a: String, b: String, l: f64 },
+    /// `name`: its full name (a K card refers to it)
+    L { name: String, a: String, b: String, l: f64 },
+    /// a K card: the full names of its inductors and their coupling
+    K { of: Vec<String>, k: f64 },
     /// `name`: the source's full name (a current-controlled source refers to it)
     V { name: String, a: String, b: String, v: f64 },
     /// DC current source: `i` from a through the source to b (SPICE `I a b i`)
@@ -361,6 +380,22 @@ enum El {
     /// an engine part as it is (a transmission line, a switch, a MOSFET): `variant` selects the engine variant when the
     /// part has one (the mapped MOSFET: `4pin` / `dep` / `vdmos`)
     Unit { ty: &'static str, variant: Option<String>, p: Map<String, Value>, nodes: Vec<String> },
+    /// a digital cell or bridge: all of them together become one `dnet` part
+    A(digital_net::Card),
+}
+
+impl El {
+    /// The nodes the element's terminals and senses use.
+    fn nodes(&self) -> Vec<&String> {
+        match self {
+            El::D { a, k, .. } => vec![a, k],
+            El::R { a, b, .. } | El::C { a, b, .. } | El::L { a, b, .. } | El::V { a, b, .. } | El::I { a, b, .. } | El::Cc { a, b, .. } | El::Wave { a, b, .. } => vec![a, b],
+            El::Ctl { a, b, c, d, .. } => vec![a, b, c, d],
+            El::B { a, b, ctl, .. } => [a, b].into_iter().chain(ctl).collect(),
+            El::Semi { nodes, .. } | El::Mos { nodes, .. } | El::Unit { nodes, .. } => nodes.iter().collect(),
+            El::A(_) | El::K { .. } => vec![],
+        }
+    }
 }
 
 /// A `.func name(args) {body}` of the deck or a subcircuit.
@@ -639,8 +674,28 @@ fn expr_number(t: &str) -> Option<f64> {
     Some(x * m)
 }
 
+/// XSPICE's `zener` code model as a diode and a resistor. Measured on ngspice 47 for four cards from -7 to +1 V:
+/// i = v 1e-6 / v_breakdown + i_sat (exp(v / (n_forward 0.026)) - 1) - i_breakdown exp(-(v + v_breakdown) / i_breakdown).
+/// The breakdown really is steeper for a smaller i_breakdown: its slope is 1 / i_breakdown per volt.
+fn zener_parts(params: &[Param], env: &HashMap<String, f64>) -> Result<(Map<String, Value>, Map<String, Value>), String> {
+    let (flags, plain): (Vec<Param>, Vec<Param>) = params.iter().cloned().partition(|p| p.key == "limit_switch");
+    if flags.iter().any(|p| !matches!(p.value.as_deref().unwrap_or("").trim().trim_matches(|c| c == '{' || c == '}').to_ascii_lowercase().as_str(), "" | "false" | "f" | "0" | "no")) {
+        return Err("a zener with its current limit on".into());
+    }
+    let m = crate::map::numeric(&plain, env).map_err(|k| format!("{k} is not a constant"))?;
+    let g = |k: &str, d: f64| m.get(k).copied().unwrap_or(d);
+    let (vb, ib, is, nf) = (m.get("v_breakdown").copied().ok_or("a zener without v_breakdown")?, g("i_breakdown", 2e-2), g("i_sat", 1e-12), g("n_forward", 1.0));
+    if !(vb > 0.0 && ib > 0.0 && is > 0.0 && nf > 0.0) {
+        return Err("a zener with a value of zero or less".into());
+    }
+    // the thermal voltage at 27 C, which the code model rounds to 26 mV
+    let vt = 8.617333262e-5 * 300.15;
+    let d = [("is", is), ("n", nf * 0.026 / vt), ("bv", vb), ("ibv", ib), ("nbv", ib / vt), ("rs", 0.0), ("cjo", 0.0)];
+    Ok((d.iter().map(|(k, v)| (k.to_string(), json!(*v))).collect(), Map::from_iter([("r".to_string(), json!(vb * 1e6))])))
+}
+
 /// The circuit ground inside a model (node `0`, or `gnd` when no pin is called that).
-const GND_NODE: &str = "<gnd>";
+pub(super) const GND_NODE: &str = "<gnd>";
 
 struct Flat<'a> {
     lib: &'a Lib,
@@ -676,10 +731,8 @@ impl Flat<'_> {
         if n == "0" || n == "gnd" {
             return Ok(GND_NODE.to_string());
         }
-        if self.globals.contains(&n) {
-            return Err(format!("it uses the global node `{n}` inside the model"));
-        }
-        if n.starts_with("$g_") {
+        // a `.global` node of the deck (the digital supply `$G_DPWR` the converter writes with its 5 V source), and
+        if self.globals.contains(&n) || n.starts_with("$g_") {
             // PSpice's global node inside the vendor model ($G_INTGND, $G_INTVCC): the whole model is flattened into one
             // box, so it is one shared internal node of the network (ngspice reads it as a deck global; the bench holds
             // this one model)
@@ -949,7 +1002,7 @@ impl Flat<'_> {
                                     return Err(format!("i({inner}) does not read"));
                                 }
                                 let v = format!("{prefix}{}", names[0].to_ascii_lowercase());
-                                if !names[0].to_ascii_lowercase().starts_with('v') {
+                                if !names[0].to_ascii_lowercase().starts_with(['v', 'b', 'e', 'h', 'l']) {
                                     return Err(format!("the expression reads the current of `{}`, which is not a V source", names[0]));
                                 }
                                 let s = match senses.iter().position(|x| *x == v) {
@@ -1057,9 +1110,26 @@ impl Flat<'_> {
                 self.gexpr.insert(format!("{prefix}{}", first.to_ascii_lowercase()), e);
             }
         }
+        let branches = sensed_branches(&sub.body);
         for l in &sub.body {
-            let toks = crate::deck::inst_tokens(l);
+            let mut toks = crate::deck::inst_tokens(l);
+            if toks.first().is_some_and(|t| t.starts_with(['e', 'E', 'g', 'G', 's', 'S', 't', 'T'])) {
+                split_node_pairs(&mut toks);
+            }
+            if toks.len() > 3 && branches.contains(&toks[0].to_ascii_lowercase()) {
+                // the current of a B (V=), E, H or L that an expression or an F / H reads is that of a 0 V source in
+                // series with it (ngspice 47: the same to the last digit)
+                let name = format!("{prefix}{}", toks[0].to_ascii_lowercase());
+                let a = self.node(&toks[1], map, prefix)?;
+                toks[1] = format!("{}.sense", toks[0]);
+                let b = self.node(&toks[1], map, prefix)?;
+                self.els.push(El::V { name, a, b, v: 0.0 });
+            }
             let Some(first) = toks.first() else { continue };
+            // the `)` that closes a .model card, on a line of its own (ngspice reads it as an empty line)
+            if first.starts_with(')') {
+                continue;
+            }
             if first.starts_with('.') {
                 let d = first.to_ascii_lowercase();
                 if matches!(d.as_str(), ".param" | ".ic" | ".nodeset" | ".options" | ".option" | ".temp" | ".end" | ".func" | ".title") {
@@ -1103,17 +1173,36 @@ impl Flat<'_> {
                     let (a, b) = (self.node(&toks[1], map, prefix)?, self.node(&toks[2], map, prefix)?);
                     // a value written with the subcircuit's `.func`s (`rs 401 403 {rsm()}`)
                     let vals: Result<Vec<String>, String> = toks[3..].iter().map(|t| if t.contains('(') { inline_funcs(t, funcs, 0) } else { Ok(t.clone()) }).collect();
-                    let x = self.rcl(letter, &vals?, &env, &scope)?;
+                    let vals = vals?;
+                    let x = match self.rcl(letter, &vals, &env, &scope) {
+                        Ok(x) => x,
+                        // a resistor whose value reads the circuit (a thermistor on its temperature pin, a supply current):
+                        // ngspice's current is v / R(v), the same source here
+                        Err(e) => {
+                            let law = match &vals[..] {
+                                [one] if letter == 'r' && reads_circuit(one) => one.strip_prefix("r=").or_else(|| one.strip_prefix("R=")).unwrap_or(one),
+                                _ => return Err(e),
+                            };
+                            let el = self.b_el("i", a, b, &format!("v({},{})/({})", toks[1], toks[2], law.trim_matches(|c| c == '{' || c == '}')), &env, map, prefix, funcs)?;
+                            self.els.push(el);
+                            continue;
+                        }
+                    };
                     self.els.push(match letter {
                         'r' => El::R { a, b, r: x },
                         'c' => El::C { a, b, c: x },
-                        _ => El::L { a, b, l: x },
+                        _ => El::L { name: format!("{prefix}{}", toks[0].to_ascii_lowercase()), a, b, l: x },
                     });
                 }
                 'i' => {
                     need(4)?;
                     let (a, b) = (self.node(&toks[1], map, prefix)?, self.node(&toks[2], map, prefix)?);
                     let rest: Vec<String> = toks[3..].iter().filter(|t| !t.eq_ignore_ascii_case("dc")).map(|t| t.strip_prefix("dc=").or_else(|| t.strip_prefix("DC=")).unwrap_or(t).to_string()).collect();
+                    // `dc 8e-005 ac 0 0` (AD8418): an AC magnitude of 0 adds nothing
+                    let rest: Vec<String> = match rest.iter().position(|t| t.eq_ignore_ascii_case("ac")) {
+                        Some(k) if k >= 1 && rest.len() <= k + 3 && rest.get(k + 1).and_then(|t| eval(t, &env).ok()) == Some(0.0) => rest[..k].to_vec(),
+                        _ => rest,
+                    };
                     if rest.len() != 1 {
                         return Err(format!("a current source that is not DC `{}`", shorten(l)));
                     }
@@ -1241,7 +1330,10 @@ impl Flat<'_> {
                 }
                 'f' | 'h' => {
                     // F / H n+ n- Vname gain, or POLY(n) V1 .. Vn p0 p1 ...
-                    need(5)?;
+                    split_node_pairs(&mut toks);
+                    if toks.len() < 5 {
+                        return Err(format!("a short card `{l}`"));
+                    }
                     let ty = if letter == 'f' { "cccs" } else { "ccvs" };
                     let out = if letter == 'f' { "i" } else { "v" };
                     let (a, b) = (self.node(&toks[1], map, prefix)?, self.node(&toks[2], map, prefix)?);
@@ -1304,15 +1396,31 @@ impl Flat<'_> {
                     }
                     let (mut vals, kv) = split_inst(&toks[nn + 1..]);
                     vals.retain(|v| !v.eq_ignore_ascii_case("off"));
-                    // a fourth node (the BJT substrate) when the next token is not a .model of the scope: the live
-                    // transistor's substrate is the ground, so the node is dropped only when the card has no substrate
-                    // parameters (CJS/VJS/MJS, ISS/NS, ...) that would make its potential matter
+                    let mut no_r = None;
+                    // a fourth node (the BJT substrate) when the next token is not a .model of the scope: its junction
+                    // becomes a diode of its own when the card gives it a current or a charge
                     if letter == 'q' && vals.len() >= 2 && self.model_card(&vals[0].to_ascii_lowercase(), &scope).is_none() {
-                        vals.remove(0);
+                        let sub = self.node(&vals.remove(0), map, prefix)?;
                         let m = vals.first().ok_or("a transistor without a model")?.to_ascii_lowercase();
-                        let (_, params) = self.model_params(&m, &scope, 0)?;
-                        if let Some(p) = params.iter().find(|p| matches!(p.key.as_str(), "cjs" | "csub" | "ccs" | "vjs" | "ps" | "mjs" | "ms" | "iss" | "ns" | "isub" | "rsub")) {
+                        let (mtype, params) = self.model_params(&m, &scope, 0)?;
+                        if let Some(p) = params.iter().find(|p| matches!(p.key.as_str(), "isub" | "rsub")) {
                             return Err(format!("`{}` has a substrate node and the model's {} parameter", shorten(l), p.key.to_ascii_uppercase()));
+                        }
+                        let kv = split_inst(&toks[nn + 1..]).1;
+                        let area = match vals.get(1).or_else(|| kv.iter().find(|(k, _)| k == "area").map(|(_, v)| v)) {
+                            Some(a) => eval(a, &env).map_err(|_| format!("transistor area `{a}`"))?,
+                            None => 1.0,
+                        };
+                        let mult = kv.iter().find(|(k, _)| k == "m").and_then(|(_, v)| eval(v, &env).ok()).unwrap_or(1.0);
+                        if let Some((p, lateral, r)) = substrate(&params, &env, mtype == "NPN", area * mult).map_err(|e| format!("transistor model {m}: {e}"))? {
+                            let k = lateral as usize;
+                            if r > 0.0 {
+                                let inner = format!("{prefix}{}.in", toks[0].to_ascii_lowercase());
+                                self.els.push(El::R { a: nodes[k].clone(), b: inner.clone(), r });
+                                nodes[k] = inner;
+                                no_r = Some(if lateral { "rb" } else { "rc" });
+                            }
+                            self.els.push(El::Unit { ty: "diode", variant: None, p, nodes: vec![sub, nodes[k].clone()] });
                         }
                     }
                     let model = vals.first().ok_or("a transistor without a model")?.to_ascii_lowercase();
@@ -1330,6 +1438,8 @@ impl Flat<'_> {
                             _ => return Err(format!("transistor instance parameter `{key}`")),
                         }
                     }
+                    // the resistance that became a part of its own, before the substrate junction
+                    inst.extend(no_r.map(|k| (k.to_string(), 0.0)));
                     self.els.push(El::Semi { nodes, model, inst, scope: scope.clone(), env: env.clone() });
                 }
                 'm' => {
@@ -1387,16 +1497,64 @@ impl Flat<'_> {
                     }
                     let (vt, vh) = (nums.get("vt").copied().unwrap_or(0.0), nums.get("vh").copied().unwrap_or(0.0));
                     let (ron, roff) = (nums.get("ron").copied().unwrap_or(1.0), nums.get("roff").copied().unwrap_or(1e12));
-                    if vh != 0.0 {
-                        return Err(format!("switch model {mname} has hysteresis (VH = {vh})"));
-                    }
                     if !(ron > 0.0 && roff > 0.0) {
                         return Err(format!("switch model {mname}: RON / ROFF"));
+                    }
+                    if vh < 0.0 {
+                        // ngspice turns such a switch on at VT - |VH| and off at VT + |VH| by the direction it moves in
+                        return Err(format!("switch model {mname} has a negative hysteresis (VH = {vh})"));
+                    }
+                    if vh > 0.0 {
+                        // on above VT + VH, off below VT - VH, its state kept between them (measured on ngspice 47)
+                        let on = toks[6..].iter().any(|t| t.eq_ignore_ascii_case("on"));
+                        let p = Map::from_iter([("ron", ron), ("roff", roff), ("von", vt + vh), ("voff", vt - vh), ("hold", 1.0), ("ic", on as u8 as f64)].map(|(k, v)| (k.to_string(), json!(v))));
+                        self.els.push(El::Unit { ty: "vswitch", variant: None, p, nodes: n });
+                        continue;
                     }
                     let e = format!("v({},{})/((v({},{}) > {}) ? {} : {})", toks[1], toks[2], toks[3], toks[4], spnum(vt), spnum(ron), spnum(roff));
                     let _ = n;
                     let el = self.b_el("i", self.node(&toks[1], map, prefix)?, self.node(&toks[2], map, prefix)?, &e, &env, map, prefix, funcs)?;
                     self.els.push(el);
+                }
+                'w' => {
+                    // W n+ n- Vname model: the switch on a current; it is the S switch on 1 kOhm times that current (measured on
+                    // ngspice 47: on above IT + IH, off below IT - IH)
+                    need(5)?;
+                    let mname = toks[4].to_ascii_lowercase();
+                    let (mtype, params) = self.model_params(&mname, &scope, 0)?;
+                    if mtype != "CSW" {
+                        return Err(format!("switch model {mname} of type {mtype}"));
+                    }
+                    let nums = crate::map::numeric(&params, &env).map_err(|k| format!("switch model {mname}: {k} is not a constant"))?;
+                    let g = |k: &str, d: f64| nums.get(k).copied().unwrap_or(d);
+                    let (it, ih, ron, roff) = (g("it", 0.0), g("ih", 0.0), g("ron", 1.0), g("roff", 1e12));
+                    if !(ron > 0.0 && roff > 0.0) || ih < 0.0 {
+                        return Err(format!("switch model {mname}: RON / ROFF / IH"));
+                    }
+                    if ih == 0.0 {
+                        let e = format!("v({},{})/((i({}) > {}) ? {} : {})", toks[1], toks[2], toks[3], spnum(it), spnum(ron), spnum(roff));
+                        let el = self.b_el("i", self.node(&toks[1], map, prefix)?, self.node(&toks[2], map, prefix)?, &e, &env, map, prefix, funcs)?;
+                        self.els.push(el);
+                        continue;
+                    }
+                    let level = format!("{prefix}{}.current", toks[0].to_ascii_lowercase());
+                    let vname = format!("{prefix}{}", toks[3].to_ascii_lowercase());
+                    self.els.push(El::Cc { ty: "ccvs", a: level.clone(), b: GND_NODE.to_string(), vname, poly: vec![0.0, 1e3] });
+                    let on = toks[5..].iter().any(|t| t.eq_ignore_ascii_case("on"));
+                    let p = Map::from_iter([("ron", ron), ("roff", roff), ("von", 1e3 * (it + ih)), ("voff", 1e3 * (it - ih)), ("hold", 1.0), ("ic", on as u8 as f64)].map(|(k, v)| (k.to_string(), json!(v))));
+                    let n = vec![self.node(&toks[1], map, prefix)?, self.node(&toks[2], map, prefix)?, level, GND_NODE.to_string()];
+                    self.els.push(El::Unit { ty: "vswitch", variant: None, p, nodes: n });
+                }
+                'k' => {
+                    // K L1 L2 [L3 ...] k: the inductors it names become one ind_matrix part
+                    need(4)?;
+                    let v = toks.last().map(|t| t.split_once('=').map_or(t.as_str(), |x| x.1)).unwrap_or("");
+                    let k = eval(v, &env).map_err(|_| format!("the coupling `{v}` is not a constant"))?;
+                    if !(k.abs() <= 1.0) {
+                        return Err(format!("a coupling of {k}"));
+                    }
+                    let of = toks[1..toks.len() - 1].iter().map(|t| format!("{prefix}{}", t.to_ascii_lowercase())).collect();
+                    self.els.push(El::K { of, k });
                 }
                 't' => {
                     // T a+ a- b+ b- Z0= TD=: the lossless line (bs-engine tline, its references not tied: rref 0)
@@ -1460,16 +1618,24 @@ impl Flat<'_> {
                     // `.PARAM v_rail=1` in the parent)
                     let mut cenv = self.global_env();
                     cenv.extend(env.iter().map(|(k, v)| (k.clone(), *v)));
-                    for p in &child.params {
-                        if let Some(v) = &p.value {
-                            if let Ok(x) = eval_f(v, &cenv, funcs) {
-                                cenv.insert(p.key.clone(), x);
-                            }
-                        }
-                    }
+                    let mut given: HashSet<String> = HashSet::new();
                     for (k, v) in kv {
                         let x = eval_f(&v, &env, funcs).map_err(|_| format!("instance parameter {k}={v}"))?;
+                        given.insert(k.clone());
                         cenv.insert(k, x);
+                    }
+                    // a default that names another parameter of the header takes that one's value on this instance, in either
+                    // order (74LVC1G06 `vcc3={vcc2} vcc2=1`; measured on ngspice 47)
+                    for _ in 0..4 {
+                        let mut moved = false;
+                        for p in child.params.iter().filter(|p| !given.contains(&p.key)) {
+                            if let Some(x) = p.value.as_ref().and_then(|v| eval_f(v, &cenv, funcs).ok()) {
+                                moved |= cenv.insert(p.key.clone(), x) != Some(x);
+                            }
+                        }
+                        if !moved {
+                            break;
+                        }
                     }
                     let cp = format!("{prefix}{iname}.");
                     self.walk(&subname, &cmap, &cenv, &cp, &scope, depth + 1, funcs)?;
@@ -1481,10 +1647,38 @@ impl Flat<'_> {
                     let (a, k) = (self.node(&a, map, prefix)?, self.node(&k, map, prefix)?);
                     self.els.push(El::D { a, k, model, inst: vec![], scope: scope.clone(), env: env.clone() });
                 }
+                // XSPICE's zener (54LS30, 74LS09): a junction, its breakdown and a leak, each a part of its own
+                'a' if self.zener(&toks, &scope).is_some() => {
+                    let params = self.zener(&toks, &scope).unwrap();
+                    let (diode, leak) = zener_parts(&params, &env).map_err(|e| format!("the element `{}`: {e}", shorten(l)))?;
+                    let n = vec![self.node(&toks[1], map, prefix)?, self.node(&toks[2], map, prefix)?];
+                    self.els.push(El::Unit { ty: "diode", variant: None, p: diode, nodes: n.clone() });
+                    self.els.push(El::Unit { ty: "res", variant: None, p: leak, nodes: n });
+                }
+                'a' if self.digital_model(l, &scope).is_some() => {
+                    let (ty, params) = self.digital_model(l, &scope).unwrap();
+                    let nums = crate::map::numeric(&params, &env).map_err(|k| format!("the digital element `{}`: {k} is not a constant", shorten(l)))?;
+                    let card = digital_net::Card::read(l, &ty, nums.into_iter().collect(), |n| self.node(n, map, prefix)).map_err(|e| format!("the digital element `{}`: {e}", shorten(l)))?;
+                    self.els.push(El::A(card));
+                }
                 _ => return Err(format!("the element `{}` ({} cards have no live part here)", shorten(l), letter.to_ascii_uppercase())),
             }
         }
         Ok(())
+    }
+
+    /// The parameters of the `.model .. zener` card of an `A` card with two plain nodes.
+    fn zener(&self, toks: &[String], scope: &[String]) -> Option<Vec<Param>> {
+        let [_, _, _, model] = toks else { return None };
+        let (ty, params) = self.model_params(&model.to_ascii_lowercase(), scope, 0).ok()?;
+        ty.eq_ignore_ascii_case("zener").then_some(params)
+    }
+
+    /// (type in lower case, parameters) of the model of a digital `A` card.
+    fn digital_model(&self, card: &str, scope: &[String]) -> Option<(String, Vec<Param>)> {
+        let (ty, params) = self.model_params(&digital_net::model_of(card)?, scope, 0).ok()?;
+        let ty = ty.to_ascii_lowercase();
+        digital_net::known(&ty).then_some((ty, params))
     }
 
     /// (anode, cathode, model) of an `A` card with one `%gd(a k)` port on a `.model .. sidiode` card.
@@ -1621,6 +1815,118 @@ fn paren_tokens(toks: &[String]) -> Vec<String> {
         }
     }
     out
+}
+
+/// Every set of inductors that K cards join becomes one `ind_matrix` part (L_ij = k sqrt(L_i L_j)); the others stay.
+fn couple(els: &mut Vec<El>) -> Result<(), String> {
+    let mut sets: Vec<Vec<String>> = vec![];
+    let mut ks: HashMap<(String, String), f64> = HashMap::new();
+    for e in els.iter() {
+        let El::K { of, k } = e else { continue };
+        for (i, a) in of.iter().enumerate() {
+            for b in &of[i + 1..] {
+                ks.insert((a.clone(), b.clone()), *k);
+                ks.insert((b.clone(), a.clone()), *k);
+            }
+        }
+        let (hit, mut rest): (Vec<_>, Vec<_>) = sets.into_iter().partition(|s| s.iter().any(|n| of.contains(n)));
+        let mut one: Vec<String> = hit.into_iter().flatten().collect();
+        for n in of {
+            if !one.contains(n) {
+                one.push(n.clone());
+            }
+        }
+        rest.push(one);
+        sets = rest;
+    }
+    for set in sets {
+        let mut w = vec![];
+        for n in &set {
+            let e = els.iter().find_map(|e| if let El::L { name, a, b, l } = e { (name == n).then(|| (a.clone(), b.clone(), *l)) } else { None });
+            w.push(e.ok_or_else(|| format!("a K card names `{n}`, which is not an inductor of the model"))?);
+        }
+        if let Some(x) = w.iter().find(|x| !(x.2 > 0.0)) {
+            return Err(format!("a coupled inductance of {} H", x.2));
+        }
+        let l: Vec<Vec<f64>> = (0..set.len())
+            .map(|i| (0..set.len()).map(|j| if i == j { w[i].2 } else { ks.get(&(set[i].clone(), set[j].clone())).copied().unwrap_or(0.0) * (w[i].2 * w[j].2).sqrt() }).collect())
+            .collect();
+        els.retain(|e| !matches!(e, El::L { name, .. } if set.contains(name)));
+        let nodes = w.into_iter().flat_map(|x| [x.0, x.1]).collect();
+        els.push(El::Unit { ty: "ind_matrix", variant: None, p: Map::from_iter([("l".to_string(), json!(l))]), nodes });
+    }
+    Ok(())
+}
+
+/// The substrate junction of a transistor card with a fourth node, as ngspice 47 runs it (measured): a junction diode
+/// (IS = ISS, N = NS, CJO = CJS, VJ = VJS, M = MJS, FC = 0) with its anode on the substrate and its cathode on the inner
+/// collector of a vertical transistor (the default of an NPN) or the inner base of a lateral one (the default of a PNP).
+/// None: the card gives the substrate no current and no charge. Else the diode's parameters, true for lateral, and the
+/// series resistance (RC or RB) that comes before the cathode.
+#[allow(clippy::type_complexity)]
+fn substrate(params: &[Param], env: &HashMap<String, f64>, npn: bool, area: f64) -> Result<Option<(Map<String, Value>, bool, f64)>, String> {
+    let get = |names: &[&str], d: f64| -> Result<f64, String> {
+        let own: Vec<Param> = params.iter().filter(|p| names.contains(&p.key.as_str())).cloned().collect();
+        let n = crate::map::numeric(&own, env).map_err(|k| format!("{k} is not a constant"))?;
+        Ok(names.iter().find_map(|k| n.get(*k).copied()).unwrap_or(d))
+    };
+    let (cjs, iss) = (get(&["cjs", "csub", "ccs"], 0.0)?, get(&["iss"], 0.0)?);
+    if cjs <= 0.0 && iss <= 0.0 {
+        return Ok(None);
+    }
+    let lateral = get(&["subs"], if npn { 1.0 } else { -1.0 })? < 0.0;
+    let r = if lateral { get(&["rb"], 0.0)? } else { get(&["rc"], 0.0)? };
+    if lateral && r > 0.0 && (get(&["irb"], 0.0)? > 0.0 || get(&["rbm"], r)? != r) {
+        return Err("a lateral substrate junction behind a base resistance that changes with the current".into());
+    }
+    let p = [
+        ("is", if iss > 0.0 { iss * area } else { 1e-30 }),
+        ("n", get(&["ns"], 1.0)?),
+        ("cjo", cjs * area),
+        ("vj", get(&["vjs", "ps"], 0.75)?),
+        ("m", get(&["mjs", "ms"], 0.0)?),
+        ("fc", 0.0),
+    ];
+    Ok(Some((p.map(|(k, v)| (k.to_string(), json!(v))).into_iter().collect(), lateral, r / area)))
+}
+
+/// Node pairs written `(a,b)` right after the element's name, joined or not (`Sbg (100,101),(Ground,Input) Sbg1`,
+/// `Ebg (102,0),(Input,Ground) 1`), as plain node tokens.
+fn split_node_pairs(toks: &mut Vec<String>) {
+    let n = toks.iter().skip(1).take_while(|t| t.starts_with('(') && t.ends_with(')')).count();
+    if n == 0 {
+        return;
+    }
+    let nodes: Vec<String> = toks[1..=n].iter().flat_map(|t| t.split(|c: char| matches!(c, '(' | ')' | ',') || c.is_whitespace())).filter(|t| !t.is_empty()).map(String::from).collect();
+    toks.splice(1..=n, nodes);
+}
+
+/// The B (V=), E, H and L cards of a body whose branch current another card reads: `i(name)` in an expression, or the
+/// sensed name of an F / H.
+fn sensed_branches(body: &[String]) -> HashSet<String> {
+    let mut read = HashSet::new();
+    for l in body {
+        let low = l.to_ascii_lowercase();
+        for (k, _) in low.match_indices("i(") {
+            if !low[..k].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+                read.extend(low[k + 2..].split(')').next().map(|n| n.trim().to_string()));
+            }
+        }
+        if low.starts_with(['f', 'h']) {
+            read.extend(low.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | ',')).skip(3).filter(|t| t.starts_with(['b', 'e', 'h', 'l'])).map(String::from));
+        }
+    }
+    body.iter()
+        .map(|l| l.to_ascii_lowercase())
+        .filter(|l| {
+            l.starts_with(['e', 'h', 'l']) || {
+                let mut t = l.split_whitespace().skip(3);
+                l.starts_with('b') && t.next().is_some_and(|x| x.starts_with('v'))
+            }
+        })
+        .filter_map(|l| l.split_whitespace().next().map(String::from))
+        .filter(|n| read.contains(n))
+        .collect()
 }
 
 /// The number of controls of a `POLY(n)` (also `POLY (n)`), None when it does not read.
@@ -1887,6 +2193,28 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
     if f.els.is_empty() {
         return Err("the subcircuit has no element".into());
     }
+    // the digital cells: one `dnet` part on the nodes they share with the analog elements and the box pins
+    let cards: Vec<digital_net::Card> = f.els.iter().filter_map(|e| if let El::A(c) = e { Some(c.clone()) } else { None }).collect();
+    if !cards.is_empty() {
+        f.els.retain(|e| !matches!(e, El::A(_)));
+        let mut analog: HashSet<String> = f.els.iter().flat_map(|e| e.nodes().into_iter().cloned()).collect();
+        analog.extend(pins.iter().map(|p| format!("pin:{p}")));
+        let b = digital_net::build(&cards, &analog).map_err(|e| format!("the digital elements: {e}"))?;
+        f.els.push(El::Unit { ty: "dnet", variant: None, p: Map::from_iter([("net".to_string(), json!(b.net))]), nodes: b.pins });
+        for (pin, level) in b.both {
+            let p = Map::from_iter([("expr".to_string(), json!(digital_net::BIDI_I)), ("ns".to_string(), json!(0)), ("out".to_string(), json!("i"))]);
+            f.els.push(El::Unit { ty: "bsrc", variant: None, p, nodes: vec![pin.clone(), GND_NODE.to_string(), pin, level] });
+        }
+    }
+    couple(&mut f.els)?;
+    // an inductor of 0 H is a short for ngspice too (BSO150N03)
+    for e in &mut f.els {
+        if let El::L { name, a, b, l } = e {
+            if *l == 0.0 {
+                *e = El::V { name: std::mem::take(name), a: std::mem::take(a), b: std::mem::take(b), v: 0.0 };
+            }
+        }
+    }
     // the sources a current-controlled source senses: each becomes the sense branch (0 V) of its F / H, with the source's
     // own voltage after it on a node of its own
     let mut sensed: HashSet<String> = f.els.iter().filter_map(|e| if let El::Cc { vname, .. } = e { Some(vname.clone()) } else { None }).collect();
@@ -2045,7 +2373,8 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                 }
                 ("cap", Map::from_iter([("c".to_string(), num(c))]), vec![idx(&mut uf, &a), idx(&mut uf, &b)], None)
             }
-            El::L { a, b, l } => {
+            El::K { .. } => continue,
+            El::L { a, b, l, .. } => {
                 if l <= 0.0 {
                     return Err(format!("an inductance of {l} H"));
                 }
@@ -2091,6 +2420,8 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                 ("bsrc", p, nodes, None)
             }
             El::Wave { a, b, ty, p, .. } => (ty, p, vec![idx(&mut uf, &a), idx(&mut uf, &b)], None),
+            // joined into one `dnet` above
+            El::A(c) => return Err(format!("a {} element outside the digital network", c.ty)),
             El::Unit { ty, variant, p, nodes } => {
                 e_variant = variant;
                 let n: Vec<usize> = nodes.iter().map(|x| idx(&mut uf, x)).collect();
@@ -2245,7 +2576,7 @@ pub fn structure(net: &Network, names: &[String]) -> String {
     let all_pins = both.len() == paths.len();
     let mut s = if nd == 0 {
         // a network without diodes: say whether it is only passives or carries sources / controlled sources / transistors
-        if net.units.iter().any(|u| !matches!(u.ty, "res" | "cap" | "ind")) {
+        if net.units.iter().any(|u| !matches!(u.ty, "res" | "cap" | "ind" | "ind_matrix")) {
             "an active network".to_string()
         } else {
             "a passive network".to_string()
@@ -2301,7 +2632,7 @@ pub fn structure(net: &Network, names: &[String]) -> String {
     };
     let count = |t: &str| net.units.iter().filter(|u| u.ty == t).count();
     let mut extra = vec![];
-    for (t, w) in [("res", "R"), ("cap", "C"), ("ind", "L"), ("vdc", "V"), ("idc", "I"), ("vccs", "G"), ("vcvs", "E"), ("cccs", "F"), ("ccvs", "H"), ("bsrc", "B"), ("vpulse", "pulse V"), ("vsin", "sine V"), ("vpwl", "PWL V"), ("vswitch", "switch"), ("led", "LED"), ("npn", "NPN"), ("pnp", "PNP"), ("nmos", "NMOS"), ("pmos", "PMOS"), ("njf", "JFET"), ("pjf", "JFET"), ("tline", "T")] {
+    for (t, w) in [("res", "R"), ("cap", "C"), ("ind", "L"), ("vdc", "V"), ("idc", "I"), ("vccs", "G"), ("vcvs", "E"), ("cccs", "F"), ("ccvs", "H"), ("bsrc", "B"), ("vpulse", "pulse V"), ("vsin", "sine V"), ("vpwl", "PWL V"), ("vswitch", "switch"), ("led", "LED"), ("npn", "NPN"), ("pnp", "PNP"), ("nmos", "NMOS"), ("pmos", "PMOS"), ("njf", "JFET"), ("pjf", "JFET"), ("tline", "T"), ("dnet", "digital network")] {
         let c = count(t);
         if c > 0 {
             extra.push(format!("{c} {w}"));
@@ -2359,6 +2690,15 @@ pub fn spice_subckt(net: &Network, name: &str) -> Vec<String> {
             }
             "res" => out.push(format!("r{j} {} {} {}", n[0], n[1], spnum(f("r").unwrap_or(1.0)))),
             "cap" => out.push(format!("c{j} {} {} {}", n[0], n[1], spnum(f("c").unwrap_or(0.0)))),
+            "ind_matrix" => {
+                let l: Vec<Vec<f64>> = serde_json::from_value(u.p["l"].clone()).unwrap_or_default();
+                for (a, row) in l.iter().enumerate() {
+                    out.push(format!("l{j}_{a} {} {} {}", n[2 * a], n[2 * a + 1], spnum(row[a])));
+                    for (b, m) in row.iter().enumerate().skip(a + 1).filter(|x| *x.1 != 0.0) {
+                        out.push(format!("k{j}_{a}_{b} l{j}_{a} l{j}_{b} {}", spnum(m / (row[a] * l[b][b]).sqrt())));
+                    }
+                }
+            }
             "ind" => out.push(format!("l{j} {} {} {}", n[0], n[1], spnum(f("l").unwrap_or(0.0)))),
             "vdc" => out.push(format!("v{j} {} {} dc {}", n[0], n[1], spnum(f("v").unwrap_or(0.0)))),
             "idc" => out.push(format!("i{j} {} {} dc {}", n[1], n[0], spnum(f("i").unwrap_or(0.0)))),
@@ -2402,14 +2742,22 @@ pub fn spice_subckt(net: &Network, name: &str) -> Vec<String> {
                 };
                 out.push(format!("v{j} {} {} dc {} {fun}", n[0], n[1], spnum(f("dc").unwrap_or(t0))));
             }
+            "vswitch" if f("hold") == Some(1.0) => {
+                let (on, off) = (f("von").unwrap_or(1.0), f("voff").unwrap_or(0.0));
+                out.push(format!(".model sw{j} sw(vt={} vh={} ron={} roff={})", spnum(0.5 * (on + off)), spnum(0.5 * (on - off)), spnum(f("ron").unwrap_or(1.0)), spnum(f("roff").unwrap_or(1e12))));
+                out.push(format!("s{j} {} {} {} {} sw{j} {}", n[0], n[1], n[2], n[3], if f("ic") == Some(1.0) { "on" } else { "off" }));
+            }
             "vswitch" => {
                 out.push(format!(".model sw{j} vswitch(ron={} roff={} von={} voff={})", spnum(f("ron").unwrap_or(1.0)), spnum(f("roff").unwrap_or(1e6)), spnum(f("von").unwrap_or(1.0)), spnum(f("voff").unwrap_or(0.0))));
                 out.push(format!("s{j} {} {} {} {} sw{j}", n[0], n[1], n[2], n[3]));
             }
+            "dnet" => out.extend(digital_net::to_spice(u.p.get("net").and_then(|v| v.as_str()).unwrap_or(""), &n, j)),
             "tline" => out.push(format!("t{j} {} {} {} {} z0={} td={}", n[0], n[1], n[2], n[3], spnum(f("z0").unwrap_or(50.0)), spnum(f("td").unwrap_or(1e-9)))),
             "npn" | "pnp" | "njf" | "pjf" => {
                 let inst = ["area", "mult", "temp"];
-                let mp: Vec<String> = u.p.iter().filter(|(k, _)| !inst.contains(&k.as_str())).filter_map(|(k, v)| v.as_f64().map(|x| format!("{k}={}", spnum(x)))).collect();
+                // the engine's pjf holds VTO as the p-channel value, SPICE's card has it negated (map.rs map_jfet)
+                let sign = |k: &str, x: f64| if u.ty == "pjf" && k == "vto" { -x } else { x };
+                let mp: Vec<String> = u.p.iter().filter(|(k, _)| !inst.contains(&k.as_str())).filter_map(|(k, v)| v.as_f64().map(|x| format!("{k}={}", spnum(sign(k, x))))).collect();
                 out.push(format!(".model mq{j} {}({})", u.ty, mp.join(" ")));
                 let ip: Vec<String> = inst.iter().filter_map(|k| f(k).map(|x| format!("{}={}", if *k == "mult" { "m" } else { k }, spnum(x)))).collect();
                 let l = if u.ty.ends_with("jf") { 'j' } else { 'q' };
@@ -2522,9 +2870,12 @@ fn bench_pairs(net: &Network, prs: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
     let gnd = net.npins + net.nodes;
     let held = |k: usize| net.units.iter().any(|u| {
         let v_out = matches!(u.ty, "vcvs" | "ccvs" | "vdc" | "vpulse" | "vsin" | "vpwl") || (u.ty == "bsrc" && u.p.get("out").and_then(|v| v.as_str()) == Some("v"));
-        v_out && ((u.pins[0] == k && u.pins[1] == gnd) || (u.pins[1] == k && u.pins[0] == gnd))
+        let bridge = u.ty == "dnet" && u.p.get("net").and_then(|v| v.as_str()).and_then(|s| bs_engine::devices::dnet::Net::parse(s, u.pins.len()).ok()).is_some_and(|n| n.dac.iter().any(|d| u.pins[d.pin] == k));
+        bridge || v_out && ((u.pins[0] == k && u.pins[1] == gnd) || (u.pins[1] == k && u.pins[0] == gnd))
     });
-    prs.into_iter().map(|(a, b)| if held(b) && !held(a) { (b, a) } else { (a, b) }).filter(|&(_, b)| !held(b)).collect()
+    // a temperature is swept against a grounded electrical pin, never the other way round
+    let heat = |k: usize| net.heat.contains(&k);
+    prs.into_iter().map(|(a, b)| if (held(b) && !held(a)) || (heat(b) && !heat(a) && !held(a)) { (b, a) } else { (a, b) }).filter(|&(_, b)| !held(b)).collect()
 }
 
 /// Result of [`check`]: worst DC and AC deviations and how much was compared.
@@ -2541,6 +2892,8 @@ pub struct Checked {
     pub shunt: f64,
     /// the source resistance the sweep ran through (ohms)
     pub bench_r: f64,
+    /// pin pairs whose slope was compared 50 mV on both sides of a corner at 0 V
+    pub corners: usize,
 }
 
 /// Run the vendor model and the network side by side in ngspice: for each pin pair a DC sweep of +-`vmax` through the
@@ -2580,6 +2933,10 @@ pub fn check(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vmax
         let mut src = sub.clone();
         let q: Vec<String> = (0..net.npins).map(|k| if k == b { "0".to_string() } else { format!("q{k}") }).collect();
         rig.nodes = (0..net.npins).map(|k| if k == b { "0".to_string() } else { format!("p{k}") }).collect();
+        for &k in net.heat.iter().filter(|&&k| k != a && k != b) {
+            src.push(format!("vhp{k} p{k} 0 25"));
+            src.push(format!("vhq{k} q{k} 0 25"));
+        }
         for k in (0..net.npins).filter(|&k| k != b) {
             // 1 GOhm (the live engine's open pin): 1 TOhm left a node held only by junctions of IS 1e-20 A singular
             src.push(format!("rlp{k} p{k} 0 {}", spnum(shunt)));
@@ -2611,20 +2968,38 @@ pub fn check(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vmax
                 }
             }
         }
-        let p = rig.run("network ac", &ac_src(true), ".ac dec 2 1k 100meg")?;
-        let (Some(ip), Some(iq)) = (p.cget("i(vmp)"), p.cget("i(vmq)")) else { return Err(nofail("no i(vmp) / i(vmq) in the network AC sweep")) };
-        let mag = |c: &(f64, f64)| (c.0 * c.0 + c.1 * c.1).sqrt();
-        let imax = ip.iter().map(mag).fold(0.0_f64, f64::max);
-        for (k, (x, y)) in ip.iter().zip(iq).enumerate() {
-            let d = mag(&(y.0 - x.0, y.1 - x.1));
-            let e = d / (mag(x) + 1e-3 * imax + 1e-15);
-            if e > out.ac {
-                out.ac = e;
-                if dbg {
-                    eprintln!("  ac worst {e:.4} pins {}-{} f={:.3e}: vendor={:.6e} network={:.6e} imax={imax:.3e}", a + 1, b + 1, p.x.get(k).copied().unwrap_or(0.0), mag(x), mag(y));
+        let ac_at = |rig: &mut PinRig, bias: f64| -> Result<f64, NgFail> {
+            let mut s = ac_src(true);
+            let k = s.len() - 6;
+            s[k] = format!("v1 s 0 dc {} ac 1", spnum(bias));
+            let p = rig.run("network ac", &s, ".ac dec 2 1k 100meg")?;
+            let (Some(ip), Some(iq)) = (p.cget("i(vmp)"), p.cget("i(vmq)")) else { return Err(nofail("no i(vmp) / i(vmq) in the network AC sweep")) };
+            let mag = |c: &(f64, f64)| (c.0 * c.0 + c.1 * c.1).sqrt();
+            let imax = ip.iter().map(mag).fold(0.0_f64, f64::max);
+            let mut worst = 0.0;
+            for (k, (x, y)) in ip.iter().zip(iq).enumerate() {
+                let d = mag(&(y.0 - x.0, y.1 - x.1));
+                let e = d / (mag(x) + 1e-3 * imax + 1e-15);
+                if e > worst {
+                    worst = e;
+                    if dbg {
+                        eprintln!("  ac worst {e:.4} pins {}-{} at {bias} V f={:.3e}: vendor={:.6e} network={:.6e} imax={imax:.3e}", a + 1, b + 1, p.x.get(k).copied().unwrap_or(0.0), mag(x), mag(y));
+                    }
                 }
             }
+            Ok(worst)
+        };
+        let mut ac = ac_at(rig, 0.0)?;
+        if ac > MAX_AC_ERR {
+            // a law with a corner at 0 V (`if(v>0, ..)`, `max(v, 0)`) has two slopes there and no right one: the two copies
+            // may take one each. On both sides of the corner there is one slope, and there they must agree
+            let sides = ac_at(rig, CORNER_V)?.max(ac_at(rig, -CORNER_V)?);
+            if sides <= MAX_AC_ERR {
+                ac = sides;
+                out.corners += 1;
+            }
         }
+        out.ac = out.ac.max(ac);
         // a network with a time function (a ripple source, a B source of `time`): the transient too, 5 V on the pair
         if let Some(stop) = time_span(net) {
             let mut s = ac_src(false);
@@ -2794,9 +3169,13 @@ pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], s: usize
     let sub = spice_subckt(net, "md1_equiv_net");
     let mid = vs / 2.0;
     let mut src: Vec<String> = vec![format!("vsup p{s} 0 DC {}", spnum(vs)), format!("vsuq q{s} 0 DC {}", spnum(vs)), format!("vmid m 0 DC {}", spnum(mid))];
+    for k in &net.heat {
+        src.push(format!("vhp{k} p{k} 0 DC 25"));
+        src.push(format!("vhq{k} q{k} 0 DC 25"));
+    }
     let mut n_in = 0usize;
     for k in 0..net.npins {
-        if k == s || k == g {
+        if k == s || k == g || net.heat.contains(&k) {
             continue;
         }
         match pin_role(names.get(k).map(|x| x.as_str()).unwrap_or("")) {
@@ -2939,9 +3318,84 @@ fn mutate_translated(net: &mut Network) {
     });
 }
 
+/// A bench copy of a deck whose E / G `TABLE` cards are B sources with the same points: a PSpice TABLE joins its points
+/// with straight lines, and ngspice runs the card through its pwl code model, which rounds every corner (measured on
+/// ngspice 47, points (0,0) (1,2) (2,2): 1.95 at x = 1, not 2). None when no card changes. A card another card names (an
+/// F, an `I(E1)`) stays as it is. A `.model` card with T_MEASURED beside T_ABS gets it as TNOM: ngspice 47 drops
+/// T_MEASURED when T_ABS is there too (measured: IS 1e-4 A, both 60 C: 157 uA, not 16 uA).
+fn true_bench_deck(deck: &Deck) -> Option<Deck> {
+    let mut lines = logical(deck);
+    let words = |l: &str| -> Vec<String> { l.to_ascii_lowercase().split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).map(String::from).collect() };
+    let mut count: HashMap<String, usize> = HashMap::new();
+    for l in &lines {
+        for w in words(l).into_iter().collect::<HashSet<_>>() {
+            *count.entry(w).or_insert(0) += 1;
+        }
+    }
+    // the same card name in two subcircuits is no reference to it
+    let mut heads: HashMap<String, usize> = HashMap::new();
+    for l in &lines {
+        *heads.entry(l.split_whitespace().next().unwrap_or("").to_ascii_lowercase()).or_insert(0) += 1;
+    }
+    let mut changed = false;
+    for l in lines.iter_mut() {
+        let low = l.to_ascii_lowercase();
+        if low.starts_with(".model") && low.contains("t_abs") && !low.contains("tnom") {
+            if let Some(k) = low.find("t_measured") {
+                l.replace_range(k..k + "t_measured".len(), "tnom");
+                changed = true;
+            }
+            continue;
+        }
+        if !l.starts_with(['e', 'E', 'g', 'G']) {
+            continue;
+        }
+        let mut toks = crate::deck::inst_tokens(l);
+        split_node_pairs(&mut toks);
+        if toks.len() < 4 || !toks[3].to_ascii_lowercase().starts_with("table") {
+            continue;
+        }
+        let name = toks[0].to_ascii_lowercase();
+        let own: String = words(&name).into_iter().next().unwrap_or_default();
+        if own != name || count.get(&own) != heads.get(&name) {
+            continue;
+        }
+        let txt = toks[3..].join(" ");
+        let Some((x, pts)) = table_parts(txt[5..].trim_start()) else { continue };
+        let x = x.trim();
+        let x = x.strip_prefix('{').and_then(|t| t.strip_suffix('}')).unwrap_or(x);
+        let pts: Vec<String> = pts
+            .iter()
+            .map(|p| {
+                let (neg, t) = p.strip_prefix('-').map_or((1.0, p.trim_start_matches('+')), |t| (-1.0, t));
+                expr_number(t).map_or(p.clone(), |v| spnum(neg * v))
+            })
+            .collect();
+        *l = format!("btab_{} {} {} {}={}", toks[0], toks[1], toks[2], if name.starts_with('e') { "v" } else { "i" }, crate::expr::table_expr(x, &pts));
+        changed = true;
+    }
+    changed.then(|| Deck { origin: vec![None; lines.len()], lines, ..deck.clone() })
+}
+
 /// The network family: translate, check against the vendor model, and the record. Ok(None) with `why` when the subcircuit
 /// is not a network of live primitives or the check does not agree.
 pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
+    if job.mode != "nport" {
+        if let Some(deck) = true_bench_deck(rig.deck) {
+            let mut own = PinRig { deck: &deck, mode: rig.mode, model: rig.model.clone(), nodes: rig.nodes.clone(), timeout: rig.timeout, dead: rig.dead, params: rig.params.clone() };
+            let r = try_network_on(job, &mut own, names, why);
+            rig.dead = own.dead;
+            // the exact corners may not converge where the rounded ones do: then the deck as ngspice reads it is the reference
+            let ran = !matches!(&r, Ok(None) if why.as_deref().is_some_and(|w| w.starts_with("network-run"))) && !matches!(&r, Err(e) if !e.fatal);
+            if ran || rig.dead {
+                return r;
+            }
+        }
+    }
+    try_network_on(job, rig, names, why)
+}
+
+fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
     // the retry of a job whose ngspice died or hung (equiv.rs retry_as_nport) goes straight to the N-port
     let dbg = std::env::var_os("BSPICE_EQUIV_DEBUG").is_some();
     if dbg {
@@ -2962,6 +3416,7 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
             return Ok(None);
         }
     };
+    net.heat = heat_pins(names);
     #[cfg(test)]
     mutate_translated(&mut net);
     if dbg {
@@ -3037,6 +3492,38 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
         *why = Some("network: no pin pair could be driven on the bench".into());
         return Ok(None);
     }
+    // a digital network: the sweeps above compare two ngspice decks at rest; this one runs the live engine itself on
+    // input pulses against the vendor model
+    let driven = if net.units.iter().any(|u| u.ty == "dnet") {
+        let d = match digital_net::drive_check(rig, &net, names) {
+            Ok(Ok(d)) => d,
+            Ok(Err(m)) => {
+                *why = Some(format!("network-digital: {m}"));
+                return Ok(None);
+            }
+            Err(e) => {
+                if e.fatal || rig.dead {
+                    return Err(e);
+                }
+                *why = Some(format!("network-digital: the vendor model does not run the input pulses: {}", e.message.chars().take(110).collect::<String>()));
+                return Ok(None);
+            }
+        };
+        if dbg {
+            eprintln!("network[{}]: driven {d:?}", job.id);
+        }
+        if d.err > MAX_AC_ERR {
+            *why = Some(format!("network-digital: {} differs on input pulses: {}", pct(d.err), d.worst));
+            return Ok(None);
+        }
+        if d.moved == 0 {
+            *why = Some(format!("network-digital: no output of the vendor model moved on {} input pulses", d.samples / d.outputs.max(1)));
+            return Ok(None);
+        }
+        Some(d)
+    } else {
+        None
+    };
     // the powered comparison: one operating point and one AC point with the supplies on, the inputs at mid-supply
     // +-10 mV and the outputs on 10 kOhm. An active network whose pin names give one supply and one ground pin is
     // compared powered; a part without recognised supplies is checked unpowered (pair sweep only) and says so in `how`.
@@ -3108,6 +3595,9 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
     if c.pairs < c.all_pairs {
         detail += &format!(" ({} of {} pin pairs checked)", c.pairs, c.all_pairs);
     }
+    if c.corners > 0 {
+        detail += &format!("; {} pin pair{} compared at +-50 mV, beside a corner at 0 V", c.corners, if c.corners == 1 { "" } else { "s" });
+    }
     if net.units.len() > 200 {
         detail += "; a large network is checked on 6 pin pairs with one 101-step sweep";
     } else if net.units.len() > 100 {
@@ -3133,6 +3623,9 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
         }
         None if diode_like => detail += "; unpowered check (a diode part or a diode-only network: the pin sweep only)",
         None => detail += "; unpowered check (the pin names give no single supply and ground pin: the pair sweep only)",
+    }
+    if let Some(d) = &driven {
+        detail += &format!("; the live engine follows the vendor model on random input pulses within {} ({} inputs, {} of {} outputs moved, {} samples)", pct(d.err), d.inputs, d.moved, d.outputs, d.samples);
     }
     // the live run: counts only. The times are this machine's, a record must be the same on every run; they go to the
     // debug log. A live transient that stops is a note, not a rejection (the operating-point smoke is the live gate)
@@ -3164,6 +3657,9 @@ pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut
         Some(p) => ht.figure(format!("powered check at {} V on {}", fmt_v(p.vs), p.supply)),
         None => ht.figure("unpowered check"),
     };
+    if driven.is_some() {
+        ht.figure("input pulse check");
+    }
     if over {
         ht.figure("over the limit");
     } else if tran {
@@ -3337,6 +3833,9 @@ fn smoke_doc(net: &Network, equiv: &Value, a: usize, b: usize, sine: bool, dc: f
     place("R1", "res", vec!["IN".into(), "PA".into()], json!({"r": 1000.0}), &mut parts, &mut labels);
     let pin_net = |k: usize| if k == a { "PA".to_string() } else if k == b { "0".to_string() } else { format!("Q{k}") };
     place("U", "subckt", (0..net.npins).map(pin_net).collect(), json!({"pinout": pinout.join(" "), "model": "EQUIV", "equiv": equiv.clone()}), &mut parts, &mut labels);
+    for &k in net.heat.iter().filter(|&&k| k != a && k != b) {
+        place(&format!("VH{k}"), "vdc", vec![format!("Q{k}"), "0".into()], json!({"v": 25.0}), &mut parts, &mut labels);
+    }
     for k in (0..net.npins).filter(|&k| k != a && k != b) {
         place(&format!("RL{k}"), "res", vec![format!("Q{k}"), "0".into()], json!({"r": 1e6}), &mut parts, &mut labels);
     }
@@ -3466,6 +3965,7 @@ pub fn live_cost_record(equiv: &Value, npins: usize) -> Result<LiveCost, String>
             "res" => "res",
             "cap" => "cap",
             "ind" => "ind",
+            "ind_matrix" => "ind_matrix",
             "vdc" => "vdc",
             "idc" => "idc",
             "vcvs" => "vcvs",
@@ -3473,6 +3973,7 @@ pub fn live_cost_record(equiv: &Value, npins: usize) -> Result<LiveCost, String>
             "cccs" => "cccs",
             "ccvs" => "ccvs",
             "bsrc" => "bsrc",
+            "dnet" => "dnet",
             "vpulse" => "vpulse",
             "vsin" => "vsin",
             "vpwl" => "vpwl",
@@ -3580,6 +4081,174 @@ mod tests {
         // any other XSPICE part keeps its own reason
         let o = translate(&deck(".subckt X 1 2\nA1 1 2 G\n.model G gain(gain=2)\n.ends\n"), "X", "other").unwrap_err();
         assert!(o.contains("A cards have no live part"), "{o}");
+    }
+
+    /// Triode decks read the grid and cathode currents of their own B sources (`i(b2)`), and an F may sense an E or an L.
+    #[test]
+    fn the_current_of_a_behavioural_source_is_read_through_a_series_sense() {
+        let d = deck(".subckt S a o\nB2 a2 0 V=0.3*v(a)*v(a)\nR9 a a2 1k\nB3 o 0 V=pwl(1000*i(b2),-1,-1,1,1)\nE1 x 0 a 0 0.5\nR1 a x 1k\nF1 0 y E1 2\nR2 y 0 1k\nR3 y o 1k\n.ends\n");
+        let n = translate(&d, "S", "other").unwrap();
+        let b = n.units.iter().find(|u| u.ty == "bsrc" && u.p["ns"] == json!(1)).unwrap();
+        assert!(b.p["expr"].as_str().unwrap().contains("i(0)"), "{:?}", b.p);
+        assert!(n.units.iter().any(|u| u.ty == "cccs"), "{:?}", n.units);
+        engine_smoke(&n, &["a".into(), "o".into()]).unwrap();
+        // the current of a B source of current is its own law, no sense source
+        let e = translate(&deck(".subckt S a o\nB2 a 0 I=0.3*v(a)\nB3 o 0 V=abs(i(b2))\nR1 o 0 1k\n.ends\n"), "S", "other").unwrap();
+        assert!(e.units.iter().any(|u| u.p.get("expr").and_then(|v| v.as_str()).is_some_and(|x| x.starts_with("abs(") && !x.contains("i("))), "{:?}", e.units);
+    }
+
+    /// Cards that stopped the translation or were read wrong, each with ngspice 47's own reading (single-device runs).
+    #[test]
+    fn small_card_readings_are_those_of_ngspice() {
+        // a header default that names a later parameter: 5 Ohm, not 1 Ohm and not an error
+        for head in ["p3={p2} p2=1", "p2=1 p3={p2}"] {
+            let n = translate(&deck(&format!(".subckt S a b\nX1 a b IN p2=5\n.ends\n.subckt IN a b params: {head}\nR1 a b {{p3}}\n.ends\n")), "S", "other").unwrap();
+            assert_eq!(n.units[0].p["r"].as_f64(), Some(5.0), "{head}");
+        }
+        // 0 H is a short, and its current can still be read
+        let n = translate(&deck(".subckt S a b c\nR1 a m 1k\nL1 m b 0\nR2 b c 1k\n.ends\n"), "S", "other").unwrap();
+        assert!(n.units.iter().all(|u| u.ty == "res") && n.units[0].pins == vec![0, 1], "{:?}", n.units.iter().map(|u| (u.ty, u.pins.clone())).collect::<Vec<_>>());
+        // the resistance follows a pin
+        let n = translate(&deck(".subckt S a b t\nR1 a b {1k*(1+v(t))}\nR2 t 0 1k\n.ends\n"), "S", "other").unwrap();
+        let u = n.units.iter().find(|u| u.ty == "bsrc").unwrap();
+        assert!(u.p["expr"].as_str().unwrap().contains(")/("), "{}", u.p["expr"]);
+        // a node pair on an F card, and the current switch
+        let n = translate(&deck(".subckt S a b c d\nF1 (a,b) VS 3e-4\nVS c d 0\nW1 a c VS SM\n.model SM CSW(it=5m ih=1m ron=2 roff=1e6)\n.ends\n"), "S", "other").unwrap();
+        assert!(n.units.iter().any(|u| u.ty == "cccs"));
+        let w = n.units.iter().find(|u| u.ty == "vswitch").unwrap();
+        assert!((w.p["von"].as_f64().unwrap() - 6.0).abs() < 1e-9 && (w.p["voff"].as_f64().unwrap() - 4.0).abs() < 1e-9 && w.p["hold"] == json!(1.0), "{:?}", w.p);
+        // numbers and groups of a .model card
+        let n = translate(&deck(".subckt S a k g\nD1 a k DM\nM1 a g k k MM L=1u W=10u\n.model DM D(IS=1E-16.65 IKF=1+ EG=1.11)\n.model MM NMOS LEVEL=1 (VTO=0.4       LOT=0.025        DEV=0.002) GAMMA=0.85\n.ends\n"), "S", "other").unwrap();
+        let d = n.units.iter().find(|u| u.ty == "diode").unwrap();
+        assert_eq!((d.p["is"].as_f64(), d.p["ikf"].as_f64()), (Some(1e-16), Some(1.0)));
+        let m = n.units.iter().find(|u| u.ty == "nmos").unwrap();
+        assert_eq!((m.p["vto"].as_f64(), m.p["gamma"].as_f64()), (Some(0.4), Some(0.85)));
+    }
+
+    /// A plain inverter, two pins. Its output on node 0 in a bench ended the process at the next load.
+    #[test]
+    fn worker_runs_a_two_pin_gate_with_its_output_on_ground() {
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-network-inv-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("i.lib");
+        std::fs::write(&file, "* gate\n.subckt INV in out\nainv in out ls_inv\n.model ls_inv d_inverter(rise_delay=12n fall_delay=8n)\n.ends\n").unwrap();
+        let mut w = crate::equiv::EquivWorker::new(vec![]);
+        let o = w.run(&EquivJob { id: "INV".into(), mpn: "INV".into(), kind: "logic".into(), path: file.clone(), line: 2, native_only: false, mode: String::new() });
+        assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "network"), "{} {}", o.reason, o.detail);
+        assert!(o.how.contains("input pulse check"), "{}", o.how);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The `)` of a .model card on its own line, a global supply node of the deck, and XSPICE's zener (54LS30): all three
+    /// stopped the translation.
+    #[test]
+    fn a_zener_card_a_loose_bracket_and_a_global_node_translate() {
+        let zener = |v: f64| v * 1e-6 / 5.6 + 1e-12 * ((v / 0.026).exp() - 1.0) - 0.02 * (-(v + 5.6) / 0.02).exp();
+        let d = deck(".global gv\n.subckt S a k\n.model DM D(IS=1n\n)\nDX gv 0 DM\nVG gv 0 5\nA1 a k zz\nR1 a gv 1g\n.model zz zener(v_breakdown=5.6 i_breakdown=2.0e-2 i_sat=1.0e-12 n_forward=1.0 limit_switch=FALSE )\n.ends\n");
+        let n = translate(&d, "S", "other").unwrap();
+        let d1 = n.units.iter().find(|u| u.p.contains_key("nbv")).unwrap();
+        assert_eq!(d1.pins, vec![0, 1]);
+        for v in [-5.7, -5.6, -5.3, -2.0, 0.4, 0.6, 0.7] {
+            let doc = json!({"bsc": 1, "name": "t", "parts": [
+                {"id": "V1", "type": "vdc", "pins": [[0, 0], [0, 4]], "p": {"v": v}}, {"id": "G1", "type": "gnd", "pins": [[0, 4]]},
+                {"id": "D1", "type": "diode", "pins": [[0, 0], [0, 4]], "p": d1.p}, {"id": "R1", "type": "res", "pins": [[0, 0], [0, 4]], "p": {"r": 5.6e6}}], "wires": [], "labels": []});
+            let op = bs_engine::analysis::op(&bs_engine::load(&doc.to_string()).unwrap()).unwrap();
+            let i = -op.pin_i[op.part_ids.iter().position(|p| p == "V1").unwrap()][0];
+            assert!((i - zener(v)).abs() < 2e-3 * zener(v).abs() + 2e-12, "{v}: {i:e} {:e}", zener(v));
+        }
+        let e = translate(&deck(".subckt S a k\nA1 a k zz\n.model zz zener(v_breakdown=5.6 limit_switch=TRUE)\n.ends\n"), "S", "other").unwrap_err();
+        assert!(e.contains("current limit"), "{e}");
+    }
+
+    #[test]
+    fn k_cards_become_one_inductance_matrix_and_go_back_as_k_cards() {
+        let d = deck(".subckt S a b c\nL1 a 0 1m\nL2 b 0 4m\nL3 c 0 1m\nL4 c a 1u\nK1 L1 L2 0.5\nK2 L2 L3 {q}\n.param q=0.25\n.ends\n");
+        let n = translate(&d, "S", "other").unwrap();
+        let m = n.units.iter().find(|u| u.ty == "ind_matrix").unwrap();
+        let l: Vec<Vec<f64>> = serde_json::from_value(m.p["l"].clone()).unwrap();
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{l:?}");
+        close(l[0][0], 1e-3);
+        close(l[0][1], 0.5 * 2e-3);
+        close(l[1][2], 0.25 * 2e-3);
+        close(l[0][2], 0.0);
+        assert_eq!(n.units.iter().filter(|u| u.ty == "ind").count(), 1);
+        let t = spice_subckt(&n, "x").join("\n");
+        assert_eq!((t.matches("\nk").count(), t.matches("\nl").count()), (2, 4), "{t}");
+        engine_smoke(&n, &["a".into(), "b".into(), "c".into()]).unwrap();
+        assert!(translate(&deck(".subckt S a\nL1 a 0 1m\nK1 L1 L9 0.5\n.ends\n"), "S", "other").unwrap_err().contains("not an inductor"));
+    }
+
+    /// ngspice 47 at 1 MHz: 2 pF of CJS on an NPN sits between the substrate and the inner collector (behind RC), on a PNP
+    /// between the substrate and the inner base.
+    #[test]
+    fn a_substrate_junction_is_a_diode_on_the_inner_collector_or_base() {
+        let q = |ty: &str| deck(&format!(".subckt S c b e s\nQ1 c b e s QM 2\n.model QM {ty}(IS=1e-16 BF=100 RC=10 CJS=2p VJS=0.6 MJS=0.4)\n.ends\n"));
+        let n = translate(&q("NPN"), "S", "other").unwrap();
+        let d = n.units.iter().find(|u| u.ty == "diode").unwrap();
+        let t = n.units.iter().find(|u| u.ty == "npn").unwrap();
+        let r = n.units.iter().find(|u| u.ty == "res").unwrap();
+        assert_eq!((d.pins[0], d.pins[1]), (3, t.pins[0]), "anode on the substrate, cathode behind RC");
+        assert_eq!((r.pins[0], r.pins[1], r.p["r"].as_f64()), (0, t.pins[0], Some(5.0)));
+        assert_eq!((t.p["rc"].as_f64(), d.p["cjo"].as_f64()), (Some(0.0), Some(4e-12)));
+        let n = translate(&q("PNP"), "S", "other").unwrap();
+        let d = n.units.iter().find(|u| u.ty == "diode").unwrap();
+        assert_eq!((d.pins[0], d.pins[1]), (3, 1), "a PNP is lateral: the junction sits on the base");
+    }
+
+    /// IH5022 (a depletion PJF tied gate to source): the card written back has the vendor's VTO sign, else the network
+    /// check compares a conducting vendor transistor with an off one.
+    #[test]
+    fn a_p_channel_jfet_goes_back_with_the_vendors_threshold_sign() {
+        for (ty, v) in [("PJF", -1.7), ("NJF", -1.7), ("PJF", 0.4)] {
+            let n = translate(&deck(&format!(".subckt S d s\nJ1 d s s JM\n.model JM {ty}(BETA=3.5m VTO={v} RD=1 RS=1)\n.ends\n")), "S", "other").unwrap();
+            let t = spice_subckt(&n, "x").join("\n");
+            assert!(t.contains(&format!("vto={}", spnum(v))), "{ty} {v}: {t}");
+        }
+    }
+
+    #[test]
+    fn table_cards_run_with_straight_lines_in_the_bench_copy() {
+        let d = deck(".subckt S a b\nGc a b TABLE {V(a,b)}\n+ -5.0v, -1825m\n+ -0.4v, 0m\n+ 0.0v, 0m\nE2 x b TABLE {V(a,b)*{k}} = (0,0) (1,2)\nF2 a b E2 1\nR1 x b 1k\n.param k=2\n.ends\n");
+        let x = true_bench_deck(&d).unwrap();
+        let g = x.lines.iter().find(|l| l.starts_with("btab_Gc a b i=")).unwrap_or_else(|| panic!("{:?}", x.lines));
+        assert!(g.contains("pwl(") && g.contains("-1.825e0") && g.contains("-4e-1"), "{g}");
+        assert!(x.lines.iter().any(|l| l.starts_with("E2 ")), "a sensed source stays: {:?}", x.lines);
+        assert_eq!(x.origin.len(), x.lines.len());
+        assert!(true_bench_deck(&deck(".subckt S a b\nR1 a b 1k\n.ends\n")).is_none());
+    }
+
+    #[test]
+    fn a_current_source_with_a_zero_ac_part_is_its_dc_value() {
+        let n = translate(&deck(".subckt S a b\nI6 a b dc 8e-005 ac 0 0\nR1 a b 1k\n.ends\n"), "S", "other").unwrap();
+        assert_eq!(n.units.iter().find(|u| u.ty == "idc").unwrap().p["i"].as_f64(), Some(8e-5));
+        assert!(translate(&deck(".subckt S a b\nI6 a b dc 8e-005 ac 1 0\nR1 a b 1k\n.ends\n"), "S", "other").is_err());
+    }
+
+    /// Micro-Cap's node pairs in brackets, joined by commas (LM120K regulators).
+    #[test]
+    fn node_pairs_in_brackets_are_nodes() {
+        let mut t: Vec<String> = ["Sbg", "(100,101),(Ground,Input)", "Sbg1"].map(String::from).to_vec();
+        split_node_pairs(&mut t);
+        assert_eq!(t, ["Sbg", "100", "101", "Ground", "Input", "Sbg1"]);
+        let n = translate(&deck(".subckt S i g\nEbg (102,0),(i,g) 0.5\nR1 102 g 1k\n.ends\n"), "S", "other").unwrap();
+        assert!(n.units.iter().any(|u| u.ty == "vcvs"), "{:?}", n.units);
+    }
+
+    /// SPICE's switch with VH > 0 keeps its state between VT - VH and VT + VH (T1235H triacs, power stages); ngspice's
+    /// VH < 0 is another law and stays refused.
+    #[test]
+    fn a_switch_with_hysteresis_becomes_a_holding_vswitch_and_goes_back_as_sw() {
+        let d = deck(".subckt S 1 2 3\nS1 1 2 3 2 SM on\nR1 1 2 1meg\n.model SM SW(VT=2 VH=0.5 RON=1 ROFF=1meg)\n.ends\n");
+        let n = translate(&d, "S", "other").unwrap();
+        let s = n.units.iter().find(|u| u.ty == "vswitch").unwrap();
+        let g = |k: &str| s.p[k].as_f64().unwrap();
+        assert_eq!((g("von"), g("voff"), g("ron"), g("roff"), g("hold"), g("ic")), (2.5, 1.5, 1.0, 1e6, 1.0, 1.0));
+        let t = spice_subckt(&n, "x").join("\n");
+        assert!(t.contains("sw(vt=2e0 vh=5e-1 ron=1e0 roff=1e6)") && t.contains(" on"), "{t}");
+        engine_smoke(&n, &["1".into(), "2".into(), "3".into()]).unwrap();
+        let e = translate(&deck(".subckt S 1 2 3\nS1 1 2 3 2 SM\n.model SM SW(VT=2 VH=-0.5)\n.ends\n"), "S", "other").unwrap_err();
+        assert!(e.contains("negative hysteresis"), "{e}");
     }
 
     #[test]
@@ -3765,16 +4434,17 @@ mod tests {
     }
 
     #[test]
-    fn a_four_terminal_transistor_drops_its_substrate_only_without_substrate_parameters() {
+    fn a_four_terminal_transistor_keeps_its_substrate_junction_when_the_card_has_one() {
         // LM555: Q1 N5 5 N7 1 NP, substrate on the GND pin, NP has no CJS: dropping the fourth node is exact
         let d = deck(".subckt Q4 1 2 3\nQ1 1 2 3 0 QN\n.model QN NPN(IS=1e-15 BF=100)\n.ends\n");
         let n = translate(&d, "Q4", "timer").unwrap();
         let q = n.units.iter().find(|u| u.ty == "npn").unwrap();
         assert_eq!((q.pins.clone(), q.p["bf"].as_f64()), (vec![0, 1, 2], Some(100.0)));
-        // a substrate capacitance makes the fourth node matter: refused, naming the card and the parameter
+        // a substrate capacitance makes the fourth node matter: a junction of its own, from the ground to the collector
         let c = deck(".subckt Q4 1 2 3\nQ1 1 2 3 0 QN\n.model QN NPN(IS=1e-15 CJS=1p)\n.ends\n");
-        let e = translate(&c, "Q4", "timer").unwrap_err();
-        assert!(e.contains("substrate node") && e.contains("CJS"), "{e}");
+        let n = translate(&c, "Q4", "timer").unwrap();
+        let j = n.units.iter().find(|u| u.ty == "diode").unwrap();
+        assert_eq!((j.pins[1], j.p["cjo"].as_f64()), (0, Some(1e-12)));
         // an LPNP card (LM555's PN model)
         let l = deck(".subckt L 1 2 3\nQ1 1 2 3 0 PN\n.model PN LPNP(BF=25 Cje=.3p Cjc=1.5p Rb=250)\n.ends\n");
         let nl = translate(&l, "L", "timer").unwrap();
@@ -3874,6 +4544,130 @@ BY Y 0 V = V(S) > 2.5 ? V(B) : V(A)
             assert_eq!((o.limit, o.over_limit), (1.0, false), "{name}: limit {} over_limit {} ({})", o.limit, o.over_limit, o.how);
             assert!(o.err <= 1.0 && o.max <= 0.02, "{name}: err {} max {} ({})", o.err, o.max, o.how);
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Four translations that were right and were refused by their reference: a depletion P-channel JFET (its VTO sign on
+    /// the way back), a TABLE clamp (ngspice rounds the corners of the card), a law with a corner at 0 V (two slopes), and
+    /// a card with T_MEASURED beside T_ABS (ngspice drops the first).
+    #[test]
+    fn worker_keeps_networks_whose_reference_was_wrong() {
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-network-ref-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("r.lib");
+        std::fs::write(
+            &file,
+            "* reference tests
+.SUBCKT PJ 1 2 3
+R1 3 2 800
+J1 1 2 2 PM
+.MODEL PM PJF(BETA=3.5m VTO=-1.7 LAMBDA=40m RD=1 RS=1 IS=460f)
+.ENDS PJ
+.SUBCKT CLAMP 1 2 3
+G1 1 3 TABLE {V(1,3)}
++ -5.0v, -1825m
++ -0.8v, -30m
++ -0.4v, 0m
++ 0.0v, 0m
+G2 1 2 TABLE {V(2,1)}
++ -5.0v, 1150m
++ -0.8v, 20m
++ -0.4v, 0m
++ 0.0v, 0m
+.ENDS CLAMP
+.SUBCKT SCHMITT in1 out p v00
+E1 e1 v00 in1 v00 1
+R1 e1 1 1k
+R2 v00 1 2k
+R3 1 2 4k
+C3 2 v00 1p
+R4 2 3 1k
+B1 3 v00 V=LIMIT(0, IF( (V(1,v00)>1), (100*(V(1,v00)-1)), 0 ), V(p,v00) )
+G2 v00 out 3 v00 -1
+RG2 out p 1
+.ENDS SCHMITT
+.SUBCKT WARM 1 2 3
+D1 1 2 DM
+R1 2 3 1k
+.MODEL DM D(IS=0.0001 N=2 T_MEASURED=60 T_ABS=60)
+.ENDS WARM
+",
+        )
+        .unwrap();
+        let line_of = |name: &str| std::fs::read_to_string(&file).unwrap().lines().position(|l| l.starts_with(&format!(".SUBCKT {name} "))).unwrap() + 1;
+        let mut w = crate::equiv::EquivWorker::new(vec![]);
+        for name in ["PJ", "CLAMP", "SCHMITT", "WARM"] {
+            let o = w.run(&EquivJob { id: name.into(), mpn: name.into(), kind: "other".into(), path: file.clone(), line: line_of(name), native_only: false, mode: "multi".into() });
+            assert_eq!((o.status.as_str(), o.family.as_str(), o.over_limit), ("fit", "network", false), "{name}: {} {}", o.reason, o.detail);
+            assert_eq!(o.detail.contains("beside a corner at 0 V"), name == "SCHMITT", "{name}: {}", o.detail);
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// PSpice `U` gates are no elements of the network in the raw text. The converted text spells them as XSPICE gates, and
+    /// the network of that text is the part (74AC800, 74F37).
+    #[test]
+    fn worker_reads_pspice_gates_from_the_converted_text() {
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-network-ugate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("u.lib");
+        std::fs::write(
+            &file,
+            "* gate test
+.subckt GATES A B C D Y Z
++ optional: DPWR=$G_DPWR DGND=$G_DGND
++ params: MNTYMXDLY=0 IO_LEVEL=0
+U1 LOGICEXP(4,2) DPWR DGND A B C D Y Z DLY IO_AC MNTYMXDLY={MNTYMXDLY} IO_LEVEL={IO_LEVEL}
++ LOGIC:
++ Y = {A & B & (C | D)}
++ Z = {~(A ^ D)}
+.model DLY ugate (tplhty=6n tphlty=4n)
+.model IO_AC uio (drvh=24 drvl=20 inld=4.5p)
+.ends GATES
+",
+        )
+        .unwrap();
+        let mut w = crate::equiv::EquivWorker::new(vec![]);
+        let r = w.run_multi(&EquivJob { id: "GATES".into(), mpn: "GATES".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: "network".into() });
+        let o = r.chosen.unwrap_or_else(|| panic!("no network: {:?} {:?}", r.why, r.over));
+        assert_eq!((o.status.as_str(), o.family.as_str(), o.over_limit), ("fit", "network", false), "{} {}", o.reason, o.detail);
+        assert!(o.how.contains("input pulse check"), "{}", o.how);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// An electro-thermal model (Infineon L3: 1 V = 1 degree): on an open case pin its own heat has nowhere to go and the bench
+    /// has no operating point. Held at 25 degrees it runs, as in Simulate.
+    #[test]
+    fn worker_holds_the_case_of_a_thermal_model_at_25_degrees() {
+        let n = |v: &str| v.split(' ').map(String::from).collect::<Vec<_>>();
+        assert_eq!(heat_pins(&n("ANODE KATODE TCASE TREF")), [2, 3]);
+        assert_eq!(heat_pins(&n("drain gate source Tj Tcase")), [4]);
+        assert_eq!(heat_pins(&n("D G S Tj Tc")), [4]);
+        assert_eq!(heat_pins(&n("D1 G1 S1 TJH TJL TcaseH TcaseL")), [5, 6]);
+        assert!(heat_pins(&n("VIN GND TEMP TH OUT")).is_empty(), "a temperature output and a threshold are no case pins");
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-network-heat-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("h.lib");
+        std::fs::write(
+            &file,
+            "* thermal test
+.SUBCKT HOT ANODE KATODE Tj Tcase
+B1 ANODE m I=1e-3*((V(Tj)+273)/300)^3*(exp(min(V(ANODE,m)*300/(V(Tj)+273)/0.05,60))-1)
+R1 m KATODE 0.05
+B2 0 Tj I=abs(V(ANODE,KATODE)*V(m,KATODE)/0.05)
+R2 Tj Tcase 2
+C2 Tj Tcase 1m
+.ENDS HOT
+",
+        )
+        .unwrap();
+        let mut w = crate::equiv::EquivWorker::new(vec![]);
+        let r = w.run_multi(&EquivJob { id: "HOT".into(), mpn: "HOT".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: "network".into() });
+        let o = r.chosen.unwrap_or_else(|| panic!("no network: {:?} {:?}", r.why, r.over));
+        assert_eq!((o.status.as_str(), o.family.as_str(), o.over_limit), ("fit", "network", false), "{} {}", o.reason, o.detail);
         std::fs::remove_dir_all(&dir).ok();
     }
 

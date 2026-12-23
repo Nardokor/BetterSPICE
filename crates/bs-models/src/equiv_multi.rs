@@ -25,7 +25,7 @@
 use crate::deck::Deck;
 use crate::equiv::{EquivJob, EquivOut};
 use crate::ng::{self, Mode, NgFail, Plot};
-use crate::validate::assemble;
+use crate::validate::{assemble, dut_lines};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -130,9 +130,13 @@ impl PinRig<'_> {
                 let mut lines = vec![opts];
                 lines.extend(self.params.iter().map(|(n, v)| format!(".param {n}={v}")));
                 lines.extend(src.iter().cloned());
-                lines.push(format!("XDUT {} {}", self.nodes.join(" "), self.model));
+                lines.extend(dut_lines(self.deck, &self.nodes, &self.model));
                 lines.push(ana.to_string());
                 let a = assemble(self.deck, title, &lines);
+                // the bench ngspice stops on or never ends
+                if let Some(f) = std::env::var_os("BSPICE_EQUIV_DUMP") {
+                    let _ = std::fs::write(f, a.lines.join("\n"));
+                }
                 match ng::run(&a.lines, self.mode, self.timeout) {
                     Ok(p) => return Ok(p),
                     Err(mut f) => {
@@ -2290,6 +2294,7 @@ mod accurate;
 mod builtin;
 mod comb;
 mod detector;
+mod digital_net;
 mod encrypted;
 mod family;
 mod igbt;
@@ -2431,10 +2436,18 @@ pub struct FamilyTrial {
     pub why: Option<String>,
 }
 
+/// A network whose switches remember their state (a flip-flop, latch or timer built from `SW` cards with VH), compared at
+/// rest only: the bench of a block, with its clocks or its astable, says more about such a part.
+fn only_at_rest(o: &EquivOut) -> bool {
+    let holds = |u: &Value| u["type"] == "vswitch" && u["p"]["hold"].as_f64() == Some(1.0);
+    o.equiv.as_ref().and_then(|e| e["units"].as_array()).is_some_and(|us| us.iter().any(holds)) && !o.how.contains("input pulse check")
+}
+
 /// Try each family in [`families`] that applies to the part, in order; stop at the first fit within its limit.
 /// A fit over its limit is kept in `over` and the next family is tried. `Err` is an ngspice failure that ends the part.
 /// A block fit of a family that yields to the exact network ([`Family::yields_to_network`]) is replaced by the vendor's
-/// own network when that fits too. The network comes second, so a bench of it that stops ngspice costs nothing.
+/// own network when that fits too, unless the block was proven on clocks and the network only at rest ([`only_at_rest`]).
+/// The network comes second, so a bench of it that stops ngspice costs nothing.
 /// A family that asks for the converted text ([`Family::retries_converted`]) does not end this reading: the families
 /// after it are tried on this text first, and its error is returned only when none of them fits.
 pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
@@ -2457,7 +2470,7 @@ pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Resul
             // runs as the block over its limit instead of falling to the N-port placeholder.
             Some(o) if within(&o) || f.keeps_over_limit() => {
                 // the exact network already is this fit when the fitting family is the network itself: no second bench
-                let exact = if f.yields_to_network() && f.name() != "network" { builtin::NetworkFamily.fit(job, rig, names, &mut None).ok().flatten().filter(within) } else { None };
+                let exact = if f.yields_to_network() && f.name() != "network" { builtin::NetworkFamily.fit(job, rig, names, &mut None).ok().flatten().filter(|n| within(n) && !only_at_rest(n)) } else { None };
                 return Ok(FamilyTrial { chosen: Some(exact.unwrap_or(o)), over, why });
             }
             Some(o) => over.push(o),
@@ -2468,6 +2481,20 @@ pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Resul
         return Err(e);
     }
     Ok(FamilyTrial { chosen: None, over, why })
+}
+
+/// The vendor's own network only: on the converted text of a part whose raw text has elements the network cannot read,
+/// and on the retry of a part whose ngspice died in the bench of another family.
+pub fn try_network_only(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
+    let mut why: Option<String> = None;
+    let mut t = FamilyTrial::default();
+    match builtin::NetworkFamily.fit(job, rig, names, &mut why)? {
+        Some(o) if within(&o) => t.chosen = Some(o),
+        Some(o) => t.over.push(o),
+        None => {}
+    }
+    t.why = why;
+    Ok(t)
 }
 
 /// The flip-flop, counter and shift register families only. A deck with tri-state outputs runs its converted text, and
@@ -2864,7 +2891,7 @@ Rt Tj Tcase 1
 .ENDS MYFET
 .SUBCKT SN74AC00 Y A B VCC GND
 BY Y GND V = {V(VCC,GND)} * ((V(A,GND) > V(VCC,GND)/2 && V(B,GND) > V(VCC,GND)/2) ? 0 : 1)
-QSTOP 0 0 0 0 NETSTOP
+DSTOP 0 0 NETSTOP
 .ENDS SN74AC00
 .SUBCKT MYAMP INP INN OUT VCC GND
 Rin INP GND 10Meg
@@ -2872,7 +2899,7 @@ Rin2 INN GND 10Meg
 Iq VCC GND 2m
 E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
 .ENDS MYAMP
-.MODEL NETSTOP NPN(CJS=1p)
+.MODEL NETSTOP D(RON=1 ROFF=1K EPSILON=0.5)
 ",
         )
         .unwrap();
@@ -2893,7 +2920,7 @@ E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
         assert!(o.err < 0.1, "rms {}", o.err);
         let o = w.run(&job("SN74AC00", 14));
         assert_eq!(o.status, "fit", "{}", o.reason);
-        // a gate with supply pins runs as the powered block (QSTOP keeps the one-element vendor network out)
+        // a gate with supply pins runs as the powered block (DSTOP keeps the one-element vendor network out)
         assert_eq!(o.family, "gate", "{}", o.how);
         let e = o.equiv.as_ref().unwrap();
         assert_eq!((e["variant"].as_str(), &e["pins"]), (Some("nand2_p"), &json!([1, 2, 0, 3, 4])));
@@ -3154,16 +3181,16 @@ E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
 
     // a vendor-style library for the bench: a 3-input NAND with supply pins, a 4-input AND with implicit supply, an AND-OR-INVERT
     // that is not a plain gate, a master-slave D flip-flop (plain, and with a clear), an up counter of four of them, a down counter, an open-collector NAND3
-    // QSTOP is a grounded transistor with a substrate capacitance: the vendor network refuses such a model, so these
+    // DSTOP is a shorted ideal diode with Epsilon: the vendor network refuses such a model, so these
     // parts test the engine blocks
     const SEQ_LIB: &str = "* sequential and wide-gate test models
 .SUBCKT NAND3X Y A B C VCC GND
 BY Y GND V = {V(VCC,GND)} * (((V(A,GND) > V(VCC,GND)/2) && (V(B,GND) > V(VCC,GND)/2) && (V(C,GND) > V(VCC,GND)/2)) ? 0 : 1)
-QSTOP 0 0 0 0 NETSTOP
+DSTOP 0 0 NETSTOP
 .ENDS NAND3X
 .SUBCKT AND4X IN1 IN2 IN3 IN4 OUT
 BO OUT 0 V = ((V(IN1) > 2.5) && (V(IN2) > 2.5) && (V(IN3) > 2.5) && (V(IN4) > 2.5)) ? 5 : 0
-QSTOP 0 0 0 0 NETSTOP
+DSTOP 0 0 NETSTOP
 .ENDS AND4X
 .SUBCKT AOI22X A B C D Y
 BO Y 0 V = (((V(A) > 2.5) && (V(B) > 2.5)) || ((V(C) > 2.5) && (V(D) > 2.5))) ? 0 : 5
@@ -3178,7 +3205,7 @@ S2 M S CLK 0 SWH
 CS S 0 1p
 BQ Q 0 V = V(S) > 2.5 ? 5 : 0
 BQN QN 0 V = V(S) > 2.5 ? 0 : 5
-QSTOP 0 0 0 0 NETSTOP
+DSTOP 0 0 NETSTOP
 .ENDS MYDFF
 .SUBCKT FFCLR CLRBAR D CLK Q QBAR
 X1 DD CLK Q QBAR MYDFF
@@ -3192,19 +3219,19 @@ X3 QDN QCN QD QDN MYDFF
 .ENDS UPCNT
 .SUBCKT OCNAND3 A B C Y
 BY Y 0 I = ((V(A) > 2.5) && (V(B) > 2.5) && (V(C) > 2.5)) ? V(Y)/10 : 0
-QSTOP 0 0 0 0 NETSTOP
+DSTOP 0 0 NETSTOP
 .ENDS OCNAND3
 .SUBCKT TRIBUF Y A OEZ VCC AGND
 BN N1 0 V = V(A) > 2.5 ? 5 : 0
 BE EN 0 V = V(OEZ) < 2.5 ? 5 : 0
 S1 N1 Y EN 0 SWM
-QSTOP 0 0 0 0 NETSTOP
+DSTOP 0 0 NETSTOP
 .ENDS TRIBUF
 .SUBCKT TRIINV Y A OE
 BN N1 0 V = V(A) > 2.5 ? 0 : 5
 BE EN 0 V = V(OE) < 2.5 ? 5 : 0
 S1 N1 Y EN 0 SWM
-QSTOP 0 0 0 0 NETSTOP
+DSTOP 0 0 NETSTOP
 .ENDS TRIINV
 .SUBCKT TRIHIGH Y A OE
 BN N1 0 V = V(A) > 2.5 ? 5 : 0
@@ -3217,7 +3244,7 @@ X1 QBN QA QB QBN MYDFF
 X2 QCN QB QC QCN MYDFF
 X3 QDN QC QD QDN MYDFF
 .ENDS DOWNCNT
-.MODEL NETSTOP NPN(CJS=1p)
+.MODEL NETSTOP D(RON=1 ROFF=1K EPSILON=0.5)
 ";
 
     #[test]

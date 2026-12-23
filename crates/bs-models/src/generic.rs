@@ -547,7 +547,7 @@ impl GenericWorker {
         //    subckt is the multi-pin families' part, the generic/digital bench cannot yield a params fit for it, and
         //    on a slow model it costs a whole bench timeout before the families run.
         let params_applies = is_model || !matches!(job.kind.as_str(), "other" | "logic" | "timer");
-        if params_applies && job.repair != "nport" && !job.repair.starts_with("model") {
+        if params_applies && !matches!(job.repair.as_str(), "nport" | "network") && !job.repair.starts_with("model") {
             match self.params_stage(job, o) {
                 StageRes::Fit(f) => {
                     note(o, "params", &f.family, f.err, f.limit, f.over_limit, &f.how);
@@ -616,7 +616,7 @@ impl GenericWorker {
         }
 
         // 3. two-terminal equivalents (`equiv.rs`: cap, ind, res, mov, diode)
-        if two && job.repair != "nport" {
+        if two && !matches!(job.repair.as_str(), "nport" | "network") {
             match self.equiv_stage(job) {
                 StageRes::Fit(f) => {
                     note(o, "equiv", &f.family, f.err, f.limit, f.over_limit, &f.how);
@@ -646,8 +646,8 @@ impl GenericWorker {
 
         // 4. multi-pin families (`equiv_multi::families`), or the N-port fallback of the last retry
         let not_two = reasons.iter().any(|r| r.contains("not-2-pin"));
-        if multi || (two && not_two) || job.repair == "nport" {
-            let mode = if job.repair == "nport" { "nport" } else { "multi" };
+        if multi || (two && not_two) || matches!(job.repair.as_str(), "nport" | "network") {
+            let mode = if matches!(job.repair.as_str(), "nport" | "network") { job.repair.as_str() } else { "multi" };
             let r = self.multi_stage(job, mode);
             if let Some(n) = r.nport {
                 note(o, "nport", "nport", None, None, false, r.why.as_deref().unwrap_or("generic loading model"));
@@ -756,7 +756,7 @@ pub fn next_repair(job: &GenericJob, stage: &str) -> String {
             }
         }
         _ => {
-            if used == "converted" || used == "nport" {
+            if used == "converted" || used == "nport" || used == "network" {
                 "nport".into()
             } else {
                 "converted".into()
@@ -1251,12 +1251,25 @@ fn model_only_repair(job: &GenericJob, prev: &str) -> Option<String> {
     }
 }
 
+/// The attempt before the N-port: when the bench of another family stopped ngspice every time, the vendor's own network
+/// never had its turn, so it runs alone once. Not when a bench of the network itself was the one that stopped.
+fn network_first(next: String, tried: &mut bool, acc: &[Attempt]) -> String {
+    let own_bench = |w: &str| ["network dc", "network ac", "network op", "network tran", "network drive", "network powered"].iter().any(|b| w.contains(b));
+    if next != "nport" || *tried || acc.iter().any(|a| own_bench(&a.why)) {
+        return next;
+    }
+    *tried = true;
+    "network".into()
+}
+
 /// Run one model with its retry ladder on this thread's worker process. The RAM gate is checked before every
 /// attempt. Returns the final record, with the attempts of every try merged.
 fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str)) -> GenericOut {
     let mut acc: Vec<Attempt> = vec![];
     let mut attempt = 0u32;
     let mut repair = String::new();
+    // one attempt more for a part that gets the network-only retry
+    let mut network = false;
     loop {
         let ready = wait_for_ram(cfg.min_free_ram, &job.id, cfg.max_wait_secs, available_memory, |d| std::thread::sleep(d), say);
         if !ready {
@@ -1280,9 +1293,9 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
                 o.attempts = acc.clone();
                 o.retries = attempt;
                 if let Some(next) = o.retry.take() {
-                    if attempt + 1 < MAX_ATTEMPTS {
+                    if attempt + 1 < MAX_ATTEMPTS + u32::from(network) {
                         retire(proc);
-                        repair = next;
+                        repair = network_first(next, &mut network, &acc);
                         attempt += 1;
                         continue;
                     }
@@ -1311,8 +1324,12 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
                 };
                 acc.push(Attempt { stage: "worker".into(), family: String::new(), err: None, limit: None, over_limit: false, why: short(&why) });
                 retire(proc);
-                if attempt + 1 < MAX_ATTEMPTS {
-                    repair = if matches!(no, AttemptRes::NoRun) { String::new() } else { driver_repair(job, attempt, &repair) };
+                if attempt + 1 < MAX_ATTEMPTS + u32::from(network) {
+                    repair = match no {
+                        AttemptRes::NoRun => String::new(),
+                        _ if repair == "network" => "nport".into(),
+                        _ => network_first(driver_repair(job, attempt, &repair), &mut network, &acc),
+                    };
                     attempt += 1;
                     continue;
                 }
@@ -1835,6 +1852,13 @@ mod tests {
         let mut j = multi.clone();
         j.repair = "converted".into();
         assert_eq!(next_repair(&j, "multi"), "nport");
+        // the network runs alone once before the N-port, unless its own bench was the one that stopped ngspice
+        let at = |why: &str| Attempt { stage: "family".into(), family: "families".into(), err: None, limit: None, over_limit: false, why: why.into() };
+        let mut tried = false;
+        assert_eq!(network_first("converted".into(), &mut tried, &[at("families: timeout (Ltpsa): comb roles: ngspice did not finish")]), "converted");
+        assert_eq!(network_first("nport".into(), &mut tried, &[at("families: timeout (Native): comb roles: ngspice did not finish")]), "network");
+        assert_eq!(network_first("nport".into(), &mut tried, &[at("crash")]), "nport", "once only");
+        assert_eq!(network_first("nport".into(), &mut false, &[at("families: timeout (Native): network dc: ngspice did not finish")]), "nport");
         let model = GenericJob { ty: "model:D".into(), pins: vec![], ..multi.clone() };
         assert_eq!(next_repair(&model, "params"), "relax");
         let mut j = model.clone();

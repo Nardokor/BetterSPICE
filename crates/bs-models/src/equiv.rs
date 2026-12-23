@@ -24,7 +24,7 @@ use crate::deck::Deck;
 use crate::ng::{self, Mode, NgFail};
 use crate::parse::{DefRef, Library};
 use crate::text::fmt_num;
-use crate::validate::assemble;
+use crate::validate::{assemble, dut_lines};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -1017,7 +1017,7 @@ impl Rig<'_> {
             for n in self.xnodes.iter().filter(|n| n.starts_with("nc")) {
                 lines.push(format!("R{n} {n} 0 1e12"));
             }
-            lines.push(format!("XDUT {} {}", self.xnodes.join(" "), self.model));
+            lines.extend(dut_lines(self.deck, &self.xnodes, &self.model));
             lines.push(ana.to_string());
             let a = assemble(self.deck, title, &lines);
             match ng::run(&a.lines, self.mode, self.timeout) {
@@ -1727,7 +1727,8 @@ impl EquivWorker {
         if std::env::var_os("BSPICE_EQUIV_DEBUG").is_some() {
             eprintln!("equiv {}: modes {:?}", job.mpn, modes);
         }
-        if raw_skipped && job.mode != "nport" {
+        // (the network-only retry starts at the network: a family's bench stopped ngspice before)
+        if raw_skipped && !matches!(job.mode.as_str(), "nport" | "network") {
             if let Some(o) = self.raw_register(job, &deck, &name, &pins) {
                 out.chosen = Some(o);
                 return out;
@@ -1745,14 +1746,45 @@ impl EquivWorker {
             };
             let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model, nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![] };
             // `mode: "nport"` is the N-port-only retry: no family is tried, the generic loading record is measured
-            let trial = if job.mode == "nport" {
-                Ok(crate::equiv_multi::FamilyTrial::default())
-            } else {
-                crate::equiv_multi::try_families(job, &mut rig, &pins)
+            let trial = match job.mode.as_str() {
+                "nport" => Ok(crate::equiv_multi::FamilyTrial::default()),
+                "network" => crate::equiv_multi::try_network_only(job, &mut rig, &pins),
+                _ => crate::equiv_multi::try_families(job, &mut rig, &pins),
             };
             self.dead |= rig.dead;
             match trial {
-                Ok(t) => {
+                Ok(mut t) => {
+                    // PSpice `U` gates are elements the network reads only in the converted text, where each is an
+                    // XSPICE gate with the same function, delay and thresholds (74AC800, 74F37, CD4056B)
+                    if t.chosen.is_none() && mode == Mode::Ltpsa && native && job.mode != "nport" && deck.lines.iter().any(|l| u_card(l).is_some()) {
+                        let mut on = crate::equiv_multi::PinRig {
+                            deck: &conv.deck,
+                            mode: Mode::Native,
+                            model: conv.native_name(&name).to_string(),
+                            nodes: vec!["0".into(); pins.len()],
+                            timeout: self.timeout,
+                            dead: false,
+                            params: vec![],
+                        };
+                        let r = crate::equiv_multi::try_network_only(job, &mut on, &pins);
+                        self.dead |= on.dead;
+                        match r {
+                            Ok(n) => {
+                                t.chosen = n.chosen;
+                                t.over.extend(n.over);
+                                t.why = n.why.or(t.why);
+                            }
+                            Err(f) => {
+                                t.why = Some(format!("{} (Native): {}", f.kind, f.message));
+                                if self.dead {
+                                    out.over = t.over;
+                                    out.why = t.why.clone();
+                                    out.rejected = Some(EquivOut::rejected(job, "no-run", t.why.unwrap_or_default()));
+                                    return out;
+                                }
+                            }
+                        }
+                    }
                     if let Some(o) = t.chosen {
                         out.chosen = Some(o);
                         out.over = t.over;
