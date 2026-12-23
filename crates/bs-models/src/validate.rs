@@ -125,26 +125,143 @@ pub struct Assembled {
     pub origin: Vec<Option<(usize, usize)>>,
 }
 
-/// The deck has digital cells (XSPICE `d_` models and bridges, or PSpice `U` cards, which ngspice turns into them). A digital
-/// output wired straight to node 0 corrupts ngspice's heap (measured on ngspice 47: the run ends normally and the next load
-/// ends the process, 5404), so the grounded pins of such a model go through 1 uOhm.
-pub fn has_digital(dut: &Deck) -> bool {
-    dut.lines.iter().any(|l| {
-        let mut w = l.split_whitespace().map(|x| x.to_ascii_lowercase());
-        match w.next() {
-            Some(k) if k == ".model" => w.nth(1).is_some_and(|t| t.starts_with("d_") || t.starts_with("dac_bridge")),
-            Some(k) => k.starts_with('u') && k != "u",
-            None => false,
+/// The digital outputs of one card (XSPICE `a` cell or bridge, PSpice `U` gate), as net names in lower case. `types` holds the
+/// type of every `.model` of the deck. A card whose layout is not known here gives all its nets.
+fn digital_outputs(line: &str, types: &std::collections::HashMap<String, String>) -> Vec<String> {
+    let low = line.to_ascii_lowercase();
+    let mut w = low.split_whitespace();
+    let Some(name) = w.next() else { return vec![] };
+    let net = |t: &str| t.trim_start_matches('~').to_string();
+    if name.starts_with('a') && name.len() > 1 {
+        // ports: `net`, `~net`, `[a b c]` or `%vd(a b)`, a bracket holding one port; the model name is last
+        let rest = low[low.find(name).unwrap() + name.len()..].to_string();
+        let (mut ports, mut cur, mut depth) = (Vec::<Vec<String>>::new(), String::new(), 0);
+        for c in rest.chars().chain([' ']) {
+            match c {
+                '[' | '(' => {
+                    if depth == 0 {
+                        ports.push(vec![]);
+                    }
+                    depth += 1;
+                    cur = String::new();
+                }
+                ']' | ')' | ' ' | '\t' | ',' => {
+                    if !cur.is_empty() && !cur.starts_with('%') {
+                        match ports.last_mut() {
+                            Some(p) if depth > 0 => p.push(net(&cur)),
+                            _ => ports.push(vec![net(&cur)]),
+                        }
+                    }
+                    cur = String::new();
+                    if c == ']' || c == ')' {
+                        depth -= 1;
+                    }
+                }
+                _ => cur.push(c),
+            }
         }
-    })
+        let ty = ports.pop().and_then(|m| m.first().and_then(|m| types.get(m)).cloned()).unwrap_or_default();
+        let outs = match ty.as_str() {
+            "d_and" | "d_nand" | "d_or" | "d_nor" | "d_xor" | "d_xnor" | "d_buffer" | "d_inverter" | "d_tristate" | "d_pullup" | "d_pulldown" | "d_open_c" | "d_open_e" | "d_lut" | "d_genlut" | "d_state"
+            | "d_fdiv" | "d_source" | "d_osc" | "dac_bridge" => 1,
+            "d_dff" | "d_jkff" | "d_tff" | "d_srff" | "d_dlatch" | "d_srlatch" => 2,
+            t if t.starts_with("d_") || t == "bidi_bridge" => ports.len(),
+            _ => 0,
+        };
+        let from = ports.len().saturating_sub(outs);
+        return ports.split_off(from).concat();
+    }
+    if name.starts_with('u') && name.len() > 1 {
+        // `U1 nand(2) pwr gnd a b y timing io`: the supply nets are not digital, the last two words are models
+        let t: Vec<&str> = low[low.find(name).unwrap() + name.len()..].split(|c: char| c.is_whitespace() || "(),".contains(c)).filter(|x| !x.is_empty()).collect();
+        let args: Vec<usize> = t.iter().skip(1).map_while(|x| x.parse().ok()).collect();
+        let end = t.iter().position(|x| x.contains('=')).unwrap_or(t.len()).saturating_sub(2);
+        let nets: Vec<String> = t.iter().take(end).skip(1 + args.len() + 2).map(|x| x.to_string()).collect();
+        let n = |k: usize| args.get(k).copied().unwrap_or(1);
+        let outs = match t.first().copied().unwrap_or("") {
+            "buf" | "inv" | "and" | "nand" | "or" | "nor" | "xor" | "nxor" | "buf3" | "inv3" | "and3" | "nand3" | "or3" | "nor3" | "xor3" | "nxor3" => 1,
+            "bufa" | "inva" | "xora" | "nxora" | "buf3a" | "inv3a" => n(0),
+            "anda" | "nanda" | "ora" | "nora" | "and3a" | "nand3a" | "or3a" | "nor3a" => n(1),
+            "dff" | "jkff" | "srff" | "dltch" => 2 * n(0),
+            _ => nets.len(),
+        };
+        return nets[nets.len().saturating_sub(outs)..].to_vec();
+    }
+    vec![]
 }
 
-/// The `XDUT` lines of a bench, with the pins of a digital model off node 0 ([`has_digital`]).
+/// Which pins of the subcircuit `root` a digital output is wired to, through the blocks inside it as well. A digital output on
+/// node 0 corrupts ngspice's heap (measured on ngspice 47: the run ends normally and the next load ends the process, 5404),
+/// so a grounded pin of this kind goes through 1 uOhm. Every other pin stays on node 0 itself.
+pub fn digital_output_pins(dut: &Deck, root: &str) -> Vec<bool> {
+    struct Sub {
+        pins: Vec<String>,
+        outs: std::collections::HashSet<String>,
+        calls: Vec<Vec<String>>,
+    }
+    let mut types = std::collections::HashMap::new();
+    let mut subs: std::collections::HashMap<String, Sub> = Default::default();
+    for l in &dut.lines {
+        let mut w = l.split(|c: char| c.is_whitespace() || c == '(').filter(|x| !x.is_empty());
+        if w.next().is_some_and(|k| k.eq_ignore_ascii_case(".model")) {
+            if let (Some(n), Some(t)) = (w.next(), w.next()) {
+                types.insert(n.to_ascii_lowercase(), t.to_ascii_lowercase());
+            }
+        }
+    }
+    let mut open: Vec<String> = vec![];
+    for l in &dut.lines {
+        let w: Vec<String> = l.split_whitespace().take_while(|t| !t.contains('=') && !t.eq_ignore_ascii_case("params:")).map(|t| t.to_ascii_lowercase()).collect();
+        match w.first().map(String::as_str) {
+            Some(".subckt") if w.len() > 1 => {
+                subs.entry(w[1].clone()).or_insert(Sub { pins: w[2..].to_vec(), outs: Default::default(), calls: vec![] });
+                open.push(w[1].clone());
+            }
+            Some(".ends") => {
+                open.pop();
+            }
+            Some(k) => {
+                let Some(s) = open.last().and_then(|n| subs.get_mut(n)) else { continue };
+                if k.starts_with('x') {
+                    s.calls.push(w[1..].to_vec());
+                } else {
+                    s.outs.extend(digital_outputs(l, &types));
+                }
+            }
+            None => {}
+        }
+    }
+    // a call hands its block's output pins to the nets on them, until no net is added
+    loop {
+        let mut add: Vec<(String, String)> = vec![];
+        for (n, s) in &subs {
+            for c in &s.calls {
+                let Some(inner) = c.last().and_then(|m| subs.get(m)) else { continue };
+                for (net, pin) in c.iter().zip(&inner.pins) {
+                    if inner.outs.contains(pin) && !s.outs.contains(net) {
+                        add.push((n.clone(), net.clone()));
+                    }
+                }
+            }
+        }
+        if add.is_empty() {
+            break;
+        }
+        for (n, net) in add {
+            subs.get_mut(&n).unwrap().outs.insert(net);
+        }
+    }
+    subs.get(&root.to_ascii_lowercase()).map(|s| s.pins.iter().map(|p| s.outs.contains(p)).collect()).unwrap_or_default()
+}
+
+/// The `XDUT` lines of a bench, a grounded pin with a digital output on it off node 0 ([`digital_output_pins`]).
 pub fn dut_lines(dut: &Deck, nodes: &[String], model: &str) -> Vec<String> {
-    if !nodes.iter().any(|n| n == "0") || !has_digital(dut) {
+    let out = if nodes.iter().any(|n| n == "0") { digital_output_pins(dut, model) } else { vec![] };
+    let off = |k: usize| nodes[k] == "0" && out.get(k) == Some(&true);
+    if !(0..nodes.len()).any(off) {
         return vec![format!("XDUT {} {model}", nodes.join(" "))];
     }
-    let nodes: Vec<&str> = nodes.iter().map(|n| if n == "0" { "gnd_bench" } else { n.as_str() }).collect();
+    let nodes: Vec<&str> = (0..nodes.len()).map(|k| if off(k) { "gnd_bench" } else { nodes[k].as_str() }).collect();
     vec!["RGNDBENCH gnd_bench 0 1e-6".into(), format!("XDUT {} {model}", nodes.join(" "))]
 }
 
@@ -1535,6 +1652,32 @@ impl Worker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only a pin with a digital output on it leaves node 0: a ground pin the gates never drive (UC3843) stays there.
+    #[test]
+    fn digital_output_pins_are_told_from_the_others() {
+        let deck = |t: &str| Deck { lines: t.lines().map(String::from).collect(), ..Default::default() };
+        let of = |t: &str, root: &str| digital_output_pins(&deck(t), root);
+        // a gate behind an analog output stage, its bridges read against the ground pin
+        let chip = ".subckt chip in out gnd\nbn n 0 V=v(in)-v(gnd)\na1 [n] [d] ad\na2 [d ~d] q nd\na3 [q] [m] da\nb1 out gnd I=v(m)\n.model ad adc_bridge\n.model nd d_nand(rise_delay=1n)\n.model da dac_bridge(out_low=0)\n.ends";
+        assert_eq!(of(chip, "CHIP"), [false, false, false]);
+        // the gate drives the pin, straight and through a block, also with a port written %d(net)
+        let gate = ".subckt inv A Y\na1 a y ls\n.model ls d_inverter(fall_delay=8n)\n.ends\n.subckt two a y z gnd\nx1 a y inv\nx2 y w inv PARAMS: t=1\nr1 w z 1\n.ends\n.subckt mod a y\na1 %d(a) %d(y) ls\n.model ls d_buffer\n.ends";
+        assert_eq!(of(gate, "inv"), [false, true]);
+        assert_eq!(of(gate, "two"), [false, true, false, false]);
+        assert_eq!(of(gate, "mod"), [false, true]);
+        // a flip-flop drives its last two ports, a counter its last bracket
+        let ff = ".subckt ff d c s r q qn\na1 d c s r q qn m\n.model m d_dff\n.ends\n.subckt cnt en c a b\na1 [en] c NULL [a b] m2\n.model m2 d_state(state_file=\"x\")\n.ends";
+        assert_eq!(of(ff, "ff"), [false, false, false, false, true, true]);
+        assert_eq!(of(ff, "cnt"), [false, false, true, true]);
+        // PSpice gates, one with a parameter behind its models
+        let u = ".subckt u8 a b y1 y2 vcc gnd\nu1 nanda(2,2) vcc gnd a b b a y1 y2 t0 io IO_LEVEL=0\n.ends\n.subckt uff p c k q n v g\nu1 dff(1) v g p c k a q n t0 io\n.ends";
+        assert_eq!(of(u, "u8"), [false, false, true, true, false, false]);
+        assert_eq!(of(u, "uff"), [false, false, false, true, true, false, false]);
+        let d = deck(chip);
+        assert_eq!(dut_lines(&d, &["p".into(), "q".into(), "0".into()], "chip"), ["XDUT p q 0 chip"]);
+        assert_eq!(dut_lines(&deck(gate), &["0".into(), "0".into()], "inv"), ["RGNDBENCH gnd_bench 0 1e-6", "XDUT 0 gnd_bench inv"]);
+    }
 
     #[test]
     fn mos_threshold_is_read_above_a_small_leakage() {

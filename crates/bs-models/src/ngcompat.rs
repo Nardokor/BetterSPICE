@@ -29,16 +29,20 @@
 //! - `Diotec Vz offset`: Diotec zener macros (`params: Vznom=.. Iztest=.. Rzj=..`) set `Bv={Vznom*..}` with
 //!   `Rs={Rzj}`, so V(Iztest) = Vznom + Iztest*Rzj in every simulator (MM3Z3V3: 3.73 V instead of 3.3 V at 5 mA,
 //!   datasheet 3.1-3.5 V). The breakdown becomes `Bv={(Vznom-Iztest*Rzj)*..}`.
-//! - `GND pin`: a subcircuit pin named `GND` is a net of its own, not the circuit ground (TPS7A05, BU42xx).
+//! - `GND pin`: a subcircuit pin named `GND` is a net of its own, not the circuit ground (BU42xx, NCP1351).
+//! - `switch thresholds`: a VSWITCH or ISWITCH card without one of its two thresholds corrupts ngspice's heap and ends the
+//!   process (ROHM BD48xx, BD52xx detectors), without both the run stops. The PSpice defaults are written out.
 
 use crate::deck::Deck;
 
 /// Current parameters of `.model` cards (`ik`: the SPICE2 name of IKF, a BJT alias in ngspice).
 const CURRENT_KEYS: &[&str] = &["is", "isr", "ibv", "ibvl", "ikf", "ik", "ikr", "ise", "isc", "iss", "js", "jsw", "itf", "irb"];
 
-/// A subcircuit pin named `GND` is a net of its own. ngspice 47 ties it to the circuit ground: every such pin in native
-/// mode, and in `ltpsa` mode the one a subcircuit inside the model is handed (measured: a 1 V source, 1 kOhm to the pin
-/// and 1 kOhm on to ground gave 0 V, not 0.5 V). A regulator or driver on a raised ground ran wrong. The pin becomes
+/// A subcircuit pin named `GND` is a net of its own. ngspice 47 ties it to the circuit ground (measured, 1 V behind 1 kOhm,
+/// 1 kOhm in the part, 1 kOhm from its pin to ground: 0 V on the pin, not 0.333 V): every such pin in native mode, and in
+/// `ltpsa` mode, the vendor's own text, when the part hands it to a subcircuit DEFINED INSIDE its own `.subckt` (495 parts
+/// of the catalogue have that shape, 486 of them ROHM detectors). A block defined outside is fine there. A model that names
+/// node 0 itself still needs its ground pin at 0 V. The pin becomes
 /// `gnd_loc` inside its own subcircuit; pins connect by position, so nothing outside changes.
 fn separate_gnd_pins(d: &mut Deck) -> bool {
     let mut open: Vec<bool> = vec![];
@@ -124,6 +128,10 @@ pub fn apply(deck: &mut Deck, dialect: &str) {
                 hit.push("ideal D Roff");
             }
             if dialect != "hspice" {
+                if let Some(l) = switch_thresholds(&line) {
+                    line = l;
+                    hit.push("switch thresholds");
+                }
                 if let Some(l) = amp_unit(&line) {
                     line = l;
                     hit.push("A unit letter");
@@ -270,6 +278,27 @@ fn ideal_roff(line: &str) -> Option<String> {
     Some(match line.rfind(')') {
         Some(p) => format!("{} Roff=1e12{}", line[..p].trim_end(), &line[p..]),
         None => format!("{} Roff=1e12", line.trim_end()),
+    })
+}
+
+/// A `VSWITCH` / `ISWITCH` card with the thresholds it leaves out, at the PSpice defaults (`Von=1 Voff=0`, `Ion=1m Ioff=0`).
+/// ngspice 47 (measured, ltpsa): with one of the two missing the run ends the process (heap, 0xc0000374), with both missing
+/// it stops with an error.
+fn switch_thresholds(line: &str) -> Option<String> {
+    let low = line.to_ascii_lowercase();
+    let ty = low.split(|c: char| c.is_whitespace() || c == '(').filter(|t| !t.is_empty()).nth(2)?;
+    let keys = match ty {
+        "vswitch" => [("von", "1"), ("voff", "0")],
+        "iswitch" => [("ion", "1e-3"), ("ioff", "0")],
+        _ => return None,
+    };
+    let add: String = keys.iter().filter(|(k, _)| !has_key(&low, k)).map(|(k, v)| format!(" {k}={v}")).collect();
+    if add.is_empty() {
+        return None;
+    }
+    Some(match line.rfind(')') {
+        Some(p) => format!("{}{add}{}", line[..p].trim_end(), &line[p..]),
+        None => format!("{}{add}", line.trim_end()),
     })
 }
 
@@ -802,6 +831,15 @@ mod tests {
             d.push(l, None);
         }
         d
+    }
+
+    #[test]
+    fn a_switch_card_gets_the_thresholds_it_leaves_out() {
+        assert_eq!(switch_thresholds(".model S VSWITCH roff=1000meg ron=1 von=0.001").as_deref(), Some(".model S VSWITCH roff=1000meg ron=1 von=0.001 voff=0"));
+        assert_eq!(switch_thresholds(".MODEL S VSWITCH(Roff=1meg Ron=1 Voff=0.2)").as_deref(), Some(".MODEL S VSWITCH(Roff=1meg Ron=1 Voff=0.2 von=1)"));
+        assert_eq!(switch_thresholds(".model W ISWITCH(Ron=1)").as_deref(), Some(".model W ISWITCH(Ron=1 ion=1e-3 ioff=0)"));
+        assert_eq!(switch_thresholds(".model S VSWITCH(Ron=1 Von=1 Voff=0)"), None);
+        assert_eq!(switch_thresholds(".model S SW(Ron=1 Vt=1)"), None);
     }
 
     #[test]

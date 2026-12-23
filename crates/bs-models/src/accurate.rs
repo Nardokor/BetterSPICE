@@ -864,12 +864,17 @@ fn prepare_tapped_inner(c: &Circuit, base_dir: &Path, ac_source: Option<&str>, c
                     ));
                 }
                 // a gate output drawn onto ground must not end the app
-                let nodes = if nodes.iter().any(|n| n == "0") && crate::validate::has_digital(&deck) {
-                    inst.push_str(&format!("R{id_clean}_GND {id_clean}_gnd 0 1e-6\n"));
-                    nodes.into_iter().map(|n| if n == "0" { format!("{id_clean}_gnd") } else { n }).collect()
-                } else {
-                    nodes
-                };
+                let mut nodes = nodes;
+                if nodes.iter().any(|n| n == "0") {
+                    let out = crate::validate::digital_output_pins(&deck, &model);
+                    let own = format!("{id_clean}_gnd");
+                    for (n, _) in nodes.iter_mut().zip(out).filter(|(n, d)| *d && *n == "0") {
+                        *n = own.clone();
+                    }
+                    if nodes.contains(&own) {
+                        inst.push_str(&format!("R{id_clean}_GND {own} 0 1e-6\n"));
+                    }
+                }
                 inst.push_str(&format!("X{id_clean} {} {root_name}\n", nodes.join(" ")));
                 for t in ties {
                     inst.push_str(&t);
@@ -2762,6 +2767,69 @@ R1 a b 4k
         assert_eq!((s.as_str(), parts, t), ("timestep too small at 2.158 ms near Q1", vec!["Q1".to_string()], Some(0.00215845)));
         let (s, _, _) = failure_summary(&c, &ng(&["Timestep too small; time = 1e-3, timestep = 1e-16: trouble with node \"drive\""]));
         assert_eq!(s, "timestep too small at 1 ms near node drive");
+    }
+
+    /// A detector with its comparator defined inside its own subcircuit, on a ground raised by 2 V: 3.8 V above that ground is
+    /// under its 4.2 V threshold, so the output is low. Simulate gave the full 3.8 V, as ngspice tied the GND pin to node 0.
+    #[test]
+    fn a_detector_on_a_raised_ground_switches_at_its_own_threshold() {
+        if !bs_ngspice::testing::ngspice_present("bs-models accurate.rs test") {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("bs-models-raised-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("v.lib"),
+            "* vendor\n.subckt DET OUT VDD GND\n.subckt CMP p n y GND\nE1 y GND VALUE={5*(1+tanh(1000*(V(p,GND)-V(n,GND))))}\n.ends CMP\nR1 VDD m 32meg\nR2 m GND 10meg\nVR ref GND 1\nX1 ref m g GND CMP\nM1 OUT g GND GND MN L=1u W=2m\n.model MN NMOS(LEVEL=1 VTO=1 KP=2e-5)\n.ends DET\n",
+        )
+        .unwrap();
+        // (supply above the part's ground, output above the part's ground)
+        for gnd in [0.0, 2.0, -3.0] {
+            for (vdd, high) in [(3.8, false), (4.6, true)] {
+                let json = format!(
+                    r#"{{"bsc":1,"name":"d","parts":[
+                      {{"id":"V1","type":"vdc","pins":[[0,0],[0,4]],"p":{{"v":{}}}}},
+                      {{"id":"V2","type":"vdc","pins":[[8,8],[0,4]],"p":{{"v":{gnd}}}}},
+                      {{"id":"U1","type":"subckt","pins":[[8,0],[0,0],[8,8]],"p":{{"model":"DET","lib":"v.lib","pinmap":[0,1,2]}}}},
+                      {{"id":"R1","type":"res","pins":[[0,0],[8,0]],"p":{{"r":100000}}}},
+                      {{"id":"G","type":"gnd","pins":[[0,4]]}}],"wires":[],"labels":[{{"name":"OUT","at":[8,0]}}]}}"#,
+                    vdd + gnd
+                );
+                let r = simulate_accurate(&json, "op", &serde_json::json!({}), &dir).unwrap_or_else(|e| panic!("{e:?}"));
+                let w: bs_ngspice::NgWaves = serde_json::from_value(r["waves"].clone()).unwrap();
+                let v = w.get("V(OUT)").unwrap().values[0] - gnd;
+                let want = if high { vdd } else { 0.0 };
+                assert!((v - want).abs() < 0.01, "ground at {gnd} V, supply {vdd} V above it: output {v} V, not {want} V");
+            }
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A switch card without its Voff (ROHM's detectors) ended the process. 5 V through 1 kOhm into the switch: closed (1 Ohm)
+    /// above Von = 0.5 V, open (1 GOhm) at the default Voff = 0 V.
+    #[test]
+    fn a_switch_card_without_a_threshold_runs() {
+        if !bs_ngspice::testing::ngspice_present("bs-models accurate.rs test") {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("bs-models-voff-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("v.lib"), "* vendor\n.subckt SWT a c com\n.model S VSWITCH roff=1000meg ron=1 von=0.5\nS1 a com c com S\nR1 c com 1meg\n.ends\n").unwrap();
+        for (ctl, want) in [(1.0, 5.0 / 1001.0), (0.0, 5.0)] {
+            let json = format!(
+                r#"{{"bsc":1,"name":"s","parts":[
+                  {{"id":"V1","type":"vdc","pins":[[0,0],[0,4]],"p":{{"v":5}}}},
+                  {{"id":"V2","type":"vdc","pins":[[16,0],[0,4]],"p":{{"v":{ctl}}}}},
+                  {{"id":"R1","type":"res","pins":[[0,0],[8,0]],"p":{{"r":1000}}}},
+                  {{"id":"U1","type":"subckt","pins":[[8,0],[16,0],[0,4]],"p":{{"model":"SWT","lib":"v.lib","pinmap":[0,1,2]}}}},
+                  {{"id":"G","type":"gnd","pins":[[0,4]]}}],"wires":[],"labels":[{{"name":"OUT","at":[8,0]}}]}}"#
+            );
+            let r = simulate_accurate(&json, "op", &serde_json::json!({}), &dir).unwrap_or_else(|e| panic!("{e:?}"));
+            let w: bs_ngspice::NgWaves = serde_json::from_value(r["waves"].clone()).unwrap();
+            let v = w.get("V(OUT)").unwrap().values[0];
+            assert!((v - want).abs() < 1e-3, "control {ctl} V: output {v} V, not {want} V");
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     /// A gate whose output is drawn onto ground: ngspice's heap was corrupt after the run and the next Simulate ended the app.
