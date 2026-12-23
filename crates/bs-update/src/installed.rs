@@ -173,7 +173,8 @@ mod registry {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
+#[cfg(windows)]
 pub(crate) mod tests {
     use super::registry::{wide, Key};
     use super::*;
