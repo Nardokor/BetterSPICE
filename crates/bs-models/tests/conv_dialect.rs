@@ -137,7 +137,7 @@ fn ltspice_charge_and_flux_forms() {
 fn positional_areas_numeric_model_names_and_mos_level_7() {
     let c = conv(".subckt DA a b c\nD60 a 0 DN1 1000\nQ13 b b 0 0 QN +1.60e+02 OFF\nM1 c c 0 0 NM W=10u L=1u\n.model DN1 D(is=1E-16)\n.model QN NPN(is=1e-16)\n.model NM NMOS(level=7 version=3.2)\n.ends\n", "DA");
     let t = c.deck.text();
-    assert!(t.contains("D60 a 0 DN1 area=1e3") &&t.contains("QN area=160 OFF") && t.to_ascii_lowercase().contains("level=8"), "{t}");
+    assert!(t.contains("D60 a 0 DN1 area=1e3") &&t.contains("QN area=160 OFF") && t.to_ascii_lowercase().contains("level=49"), "{t}");
     let n = conv(".model 40236 NPN(is=69.28E-18 bf=308.6)\n", "40236");
     assert_eq!(n.native_name("40236"), "m_40236");
     assert!(n.deck.text().contains(".model m_40236 NPN("), "{}", n.deck.text());

@@ -20,6 +20,7 @@ pub mod ic;
 pub mod info;
 pub mod live_cover;
 pub mod map;
+pub mod moslevel;
 pub mod namespace;
 pub mod ng;
 pub mod ngcompat;

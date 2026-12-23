@@ -598,6 +598,7 @@ pub fn closure(lib: &Library, root: DefRef) -> Deck {
     deck.subckt_defs = subckts;
     // vendor text ngspice runs but reads differently (ideal-diode Roff, `(area)`, `IS=..A`, Diotec Vz offset)
     crate::ngcompat::apply(&mut deck, lib.files[root_file].features.dialect());
+    crate::moslevel::apply(&mut deck, lib, root_file);
     deck
 }
 

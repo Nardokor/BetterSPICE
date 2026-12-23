@@ -3269,10 +3269,10 @@ fn convert_model(cx: &mut Ctx, k: usize, line: &str) {
             // ngspice 47 MOS levels (probed one by one): 1-6, 8-10, 14, 49, 54-58, 68, 73, 100-103. Levels it
             // lacks go to the ngspice level of the same model family, whatever the file's dialect vote (TI CSD
             // NexFET cards are PSpice LEVEL=7 BSIM3v3 in files the dialect vote calls generic: 253 failing decks)
+            let version = params.iter().find(|p| p.key == "version").and_then(|p| p.value.as_deref()).and_then(crate::moslevel::version_number);
             let new = match (cx.dialect, l as i64) {
-                (_, 7) => Some(8.0),   // PSpice BSIM3v3
-                (_, 53) => Some(49.0), // HSPICE BSIM3v3
-                (_, 47) => Some(8.0),  // HSPICE BSIM3v2
+                // the BSIM models: the number that means the same model in every ngspice mode
+                (_, 7 | 8 | 47 | 53) => crate::moslevel::ngspice_level(l, params.iter().map(|p| p.key.as_str()), version, cx.dialect).map(f64::from),
                 (_, 13) => Some(4.0),  // HSPICE BSIM1
                 (_, 39) => Some(5.0),  // HSPICE BSIM2
                 ("hspice", 57) => Some(10.0),

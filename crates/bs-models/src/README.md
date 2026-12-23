@@ -24,6 +24,7 @@ The modules of the `bs-models` library. `lib.rs` lists them. The flow for one ca
 | `lib.rs` | Crate root: module list and re-exports. |
 | `live_cover.rs` | The live-view cover report (`bspice models live-cover`): the class of every catalog model (exact, approx, equivalent, functional, placeholder, none, encrypted, accurate-only, non-part), counts per class and kind, the stored error against the vendor model and the number over its limit, the `auto_equiv` column, the `encrypted live` column and the non-part list (`<catalog>/non-parts.json`). `class_of` is the one definition of the classes: a non-part id is counted non-part (never live) whatever records it has. A built stand-in counts as live and an encrypted entry with one is classified by its stand-in (`encrypted live`), while `encrypted` means encrypted without a stand-in. Model-params exact/approx take precedence over a model-equiv record. A placeholder N-port is never live. |
 | `map.rs` | Maps discrete `.model` cards (D, BJT, MOSFET, JFET, VDMOS) onto the exact-class engine devices. |
+| `moslevel.rs` | The level number of a BSIM MOSFET card: 49 for BSIM3v3, 14 for BSIM4, whichever simulator the card was written for. |
 | `namespace.rs` | Gives each vendor library of one deck a private namespace so clashing helper names do not collide. |
 | `ng.rs` | In-process ngspice runs for the benches, with compat mode, timeout and line mapping of errors. |
 | `ngcompat.rs` | Fixes vendor text that ngspice runs but reads differently from LTspice or PSpice. |

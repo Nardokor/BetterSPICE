@@ -136,6 +136,7 @@ TI HSPICE netlists whose body is scrambled without a marker (`X9=pu$\/ %FdD\%8` 
 | `rg a b (.6*1077/aw)` (parenthesised value, no braces) | `{(.6*1077/aw)}` |
 | `.func f(x) (expr}` | `.func f(x) {expr}` (Panjit TVS typo) |
 | `.model` card with `lmin lmax wmin wmax` before `level=54` (SkyWater RF cells) | `level` and `version` first (ngspice reads the card in order; before that the card is level 1 and no bin matches) |
+| BSIM MOSFET card of LEVEL 7, 8, 47 or 53 (`moslevel.rs`, also in the raw deck) | LEVEL=49 for BSIM3v3, 14 for BSIM4, by the card's VERSION, then its parameters, then the dialect (in ngspice's PSpice mode LEVEL=8 is BSIM4, and the parameters before LEVEL=7 or 8 are lost) |
 | `.Model Diff d_dt` | `out_lower_limit=-1e30 out_upper_limit=1e30 limit_range=1e-6` added (no default in ngspice) |
 | `T A1 A2 B1 B2 RG6/U len=1` on a `TRN(R L G C)` model | floating TXL line: VCVS / CCCS pairs lift both ports off ground, `.model ... txl(R L G C length)` |
 | LTspice `I ... load`, `R ... T=x` | flag removed, `tc1=x` |
