@@ -32,6 +32,10 @@
 //! - `GND pin`: a subcircuit pin named `GND` is a net of its own, not the circuit ground (BU42xx, NCP1351).
 //! - `switch thresholds`: a VSWITCH or ISWITCH card without one of its two thresholds corrupts ngspice's heap and ends the
 //!   process (ROHM BD48xx, BD52xx detectors), without both the run stops. The PSpice defaults are written out.
+//! - `own VT`: in its LTspice / PSpice compatibility ngspice puts the thermal voltage for every word `vt` of an expression, also
+//!   where the model has a parameter of that name (`.param VT = .7` in TI's logic gates, `Vt=` in LTspice relays): a 5 V relay
+//!   threshold became 26 mV and SN74AUC1G126 drew 0.79 mA at mid-supply for 0.03 mA. LTspice has no `vt` of its own. The
+//!   parameter becomes `vt_own` in the subcircuits that have it.
 
 use crate::deck::Deck;
 
@@ -87,10 +91,111 @@ pub(crate) fn rename_gnd_word(l: &str) -> String {
     out
 }
 
+/// The parameter `vt` of a model as `vt_own`, in the subcircuits that declare it and those defined inside them, or everywhere when
+/// the deck declares it outside a subcircuit. An undeclared `vt` stays the simulator's thermal voltage, a node `vt` keeps its name.
+fn own_thermal_voltage(d: &mut Deck) -> bool {
+    let word = |l: &str| first_vt(l, 0).is_some();
+    if !d.lines.iter().any(|l| word(l)) {
+        return false;
+    }
+    // subcircuits whose header has the parameter (an X line sets it), and the line ranges it is known in
+    let mut header: std::collections::HashSet<String> = Default::default();
+    let mut known = vec![false; d.lines.len()];
+    let mut open: Vec<(usize, bool)> = vec![];
+    let mut everywhere = false;
+    for (k, l) in d.lines.iter().enumerate() {
+        match crate::convert::first_lower(l).as_str() {
+            ".subckt" => {
+                let own = vt_words(l).into_iter().any(|i| is_key(l, i));
+                if own {
+                    header.extend(l.split_whitespace().nth(1).map(str::to_ascii_lowercase));
+                }
+                open.push((k, own));
+            }
+            ".ends" => {
+                if let Some((from, true)) = open.pop() {
+                    known[from..=k].fill(true);
+                }
+            }
+            ".param" if vt_words(l).into_iter().any(|i| is_key(l, i)) => match open.last_mut() {
+                Some(o) => o.1 = true,
+                None => everywhere = true,
+            },
+            _ => {}
+        }
+    }
+    for (from, own) in open {
+        if own {
+            known[from..].fill(true);
+        }
+    }
+    let mut any = false;
+    for (k, l) in d.lines.iter_mut().enumerate() {
+        let here = everywhere || known[k];
+        let first = crate::convert::first_lower(l);
+        let hit: Vec<usize> = match first.as_str() {
+            w if w.starts_with('*') => vec![],
+            ".param" | ".func" if here => vt_words(l),
+            ".subckt" => vt_words(l).into_iter().filter(|&i| is_key(l, i) || (here && in_braces(l, i))).collect(),
+            w if w.starts_with('x') => {
+                let sets = crate::deck::x_subckt_name(l).is_some_and(|n| header.contains(&n.to_ascii_lowercase()));
+                vt_words(l).into_iter().filter(|&i| if in_braces(l, i) { here } else { sets && is_key(l, i) }).collect()
+            }
+            w if w.starts_with('b') && here => {
+                let eq = l.find('=').unwrap_or(l.len());
+                vt_words(l).into_iter().filter(|&i| i > eq && !is_key(l, i)).collect()
+            }
+            _ if here => vt_words(l).into_iter().filter(|&i| in_braces(l, i)).collect(),
+            _ => vec![],
+        };
+        for i in hit.into_iter().rev() {
+            l.replace_range(i..i + 2, "vt_own");
+            any = true;
+        }
+    }
+    any
+}
+
+/// The next word `vt` of `l` from byte `from`, any case.
+fn first_vt(l: &str, from: usize) -> Option<usize> {
+    let b = l.as_bytes();
+    let part = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'$' | b'#' | b'.' | b':');
+    (from..b.len().saturating_sub(1)).find(|&i| b[i..i + 2].eq_ignore_ascii_case(b"vt") && (i == 0 || !part(b[i - 1])) && !b.get(i + 2).is_some_and(|c| part(*c)))
+}
+
+/// Every word `vt` of a card that is no node in a `V(...)` or `I(...)` and no function call.
+fn vt_words(l: &str) -> Vec<usize> {
+    let probes = probe_spans(l);
+    let mut out = vec![];
+    let mut from = 0;
+    while let Some(i) = first_vt(l, from) {
+        from = i + 2;
+        if l.as_bytes().get(i + 2) != Some(&b'(') && !probes.iter().any(|p| (p.0..p.1).contains(&i)) {
+            out.push(i);
+        }
+    }
+    out
+}
+
+/// The word at `i` is the name in a `name=value` (not a comparison `==`).
+fn is_key(l: &str, i: usize) -> bool {
+    let rest = l[i + 2..].trim_start();
+    rest.starts_with('=') && !rest.starts_with("==") && !in_braces(l, i)
+}
+
+/// Byte `i` lies in a `{...}` or `'...'` expression.
+fn in_braces(l: &str, i: usize) -> bool {
+    let before = &l[..i];
+    before.matches('{').count() > before.matches('}').count() || before.matches('\'').count() % 2 == 1
+}
+
 /// Apply every rule to `deck` (dialect of the root file: "pspice", "ltspice", "hspice" or "generic").
 pub fn apply(deck: &mut Deck, dialect: &str) {
     if separate_gnd_pins(deck) {
         *deck.compat.entry("GND pin".to_string()).or_insert(0) += 1;
+    }
+    if own_thermal_voltage(deck) {
+        *deck.compat.entry("own VT".to_string()).or_insert(0) += 1;
     }
     let mut in_diotec = false;
     for i in 0..deck.lines.len() {
@@ -832,6 +937,37 @@ mod tests {
             d.push(l, None);
         }
         d
+    }
+
+    /// The words around it stay: a node `VT`, a switch card's own `Vt=`, a subcircuit that has no such parameter.
+    #[test]
+    fn a_models_own_vt_is_not_the_thermal_voltage() {
+        let text = ".subckt relay a b c params: Vt=5 Ron=1\nS1 a b c 0 sw\n.model sw SW(Vt={Vt/2} Ron={Ron})\nB1 c 0 V=V(vt)*vt+I(Vt)\nX2 a b in params: k={vt}\n.ends\n\
+                    .subckt top VT o\nX1 VT o c relay Vt={2*3}\nE1 o 0 VALUE={exp(V(VT)/VT)}\n.ends\n\
+                    .subckt gate i o\n.PARAM VT = .7 VTN={VT+1}\nEV o 0 VALUE = { VT }\n.ends";
+        let mut d = deck(text);
+        apply(&mut d, "ltspice");
+        assert_eq!(d.compat.get("own VT"), Some(&1));
+        let want = [
+            ".subckt relay a b c params: vt_own=5 Ron=1", "S1 a b c 0 sw", ".model sw SW(Vt={vt_own/2} Ron={Ron})", "B1 c 0 V=V(vt)*vt_own+I(Vt)", "X2 a b in params: k={vt_own}", ".ends",
+            ".subckt top VT o", "X1 VT o c relay vt_own={2*3}", "E1 o 0 VALUE={exp(V(VT)/VT)}", ".ends",
+            ".subckt gate i o", ".PARAM vt_own = .7 VTN={vt_own+1}", "EV o 0 VALUE = { vt_own }", ".ends",
+        ];
+        assert_eq!(d.lines, want);
+        // in ngspice's compatibility modes the source of the last one is 0.7 V, not 26 mV
+        bs_ngspice::require_ngspice!();
+        for own in [false, true] {
+            let mut d = deck(".subckt gate o\n.PARAM VT = .7\nEV o 0 VALUE = { VT }\n.ends");
+            if own {
+                apply(&mut d, "pspice");
+            }
+            let mut l = vec!["* vt".to_string()];
+            l.extend(d.lines);
+            l.extend(["x1 a gate", "r1 a 0 1k", ".op"].map(String::from));
+            let p = crate::ng::run(&l, crate::ng::Mode::Ltpsa, std::time::Duration::from_secs(20)).unwrap_or_else(|e| panic!("{}", e.message));
+            let v = p.get("v(a)").unwrap()[0];
+            assert!((v - if own { 0.7 } else { 0.025865 }).abs() < 1e-5, "{own}: {v}");
+        }
     }
 
     #[test]
