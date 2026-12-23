@@ -9,7 +9,7 @@ What makes sure a release changes every place that names the version or a figure
 | `facts.json` | The figures that change with a release, per release: models, datasheet records and their split, corrected models, unverified models, examples. The sweep reads the old release's figures from here and the new ones from the catalog. |
 | `site/` | The website's release tools: stage the version, date, sizes, model pages and online manual on a staging copy, and fill the download sizes and the update feed from the release folder. See `site/README.md`. |
 | `tracker_check.py` | Release gate: refuses while a tracker item of the version is open. Every build script and `release.py publish` run it. |
-| `lang_gate.py` | Release gate: refuses while a shipped language pack misses a text, has one the app no longer shows, or is made for another version, or en.json is stale. `update` gets the packs ready and lists the texts to translate, `merge` puts the translations in. Every build script, `release.py publish` and the web app deploy run it. |
+| `lang_gate.py` | Release gate: refuses while a shipped language pack misses a text, has one that is nowhere in the app any more, or is made for another version, or en.json is stale. `update` gets the packs ready and lists the texts to translate, `merge` puts the translations in. Every build script, `release.py publish` and the web app deploy run it. |
 | `test_lang_gate.py` | Tests of `lang_gate.py`. |
 | `CHECKLIST.md` | The checklist for any release, with `<version>` and `<previous>` where the numbers go. `version_sweep.py --checklist` copies it to `projects/audit-tracker/RELEASE-<version>.md`. |
 

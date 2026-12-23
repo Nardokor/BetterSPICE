@@ -209,6 +209,13 @@ function scanTs(file, rows) {
         seen.add(n.value);
       }
     }
+    // the menu bar's and the view switch's one-word names (MENUS = ['File', ...], MODES = [['split', 'Split'], ...])
+    if (n.type === 'VariableDeclarator' && n.id.type === 'Identifier' && /^(MENUS|MODES)$/.test(n.id.name) && unwrap(n.init)?.type === 'ArrayExpression') {
+      for (const e of unwrap(n.init).elements) {
+        const v = e?.type === 'ArrayExpression' ? e.elements[e.elements.length - 1] : e;
+        if (v?.type === 'StringLiteral' && /^[A-Z][a-z]+$/.test(v.value)) { add(v, 'menu', v.value); seen.add(v); }
+      }
+    }
     // fallback: prose in any other string literal (2+ words, sentence-like)
     if ((n.type === 'StringLiteral' || n.type === 'TemplateLiteral') && !seen.has(n)) {
       const p = parents.get(n);

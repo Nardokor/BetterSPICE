@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { isText } from './still-shown.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');
@@ -27,13 +28,13 @@ try {
   // not shown in the app: the symbol docs generator, the dev page, and the agent bridge's answers (MCP only)
   const NOT_UI = /(^|\/)(editor\/symbols\/symdoc\.ts|editor\/dev\.tsx|agent\/bridge\.ts|agent\/simSummary\.ts)$/;
   const rows = JSON.parse(fs.readFileSync(path.join(tmp, 'inventory.json'), 'utf8')).filter(r => !NOT_UI.test(r.file));
-  // not text: markup from SVG and HTML templates, symbol pin maps ("IN:l OUT:r GND:b"), JSON templates for agents and
-  // guide anchors ("drawing#Labels"), and _ keys (a pack's own fields)
-  const keep = t => /[A-Za-z]{2}/.test(t) && !t.startsWith('_') && !/^"_/.test(t) && !/^\s*</.test(t) && !/^([^\s:]+:[lrtb])( [^\s:]+:[lrtb])*$/.test(t)
-    && !/^\{ ?"/.test(t) && !/^[a-z]+#\S/.test(t) && !formula(t);
-  // formulas and code samples ('-"Vin"*"Iin"', 'Pin("PA5", Pin.OUT)'): a quoted name next to an operator, no words
-  function formula(t) { return /"[^"]+"\s*[-+*\/^]|[-+*\/^(]\s*"[^"]+"/.test(t) && !/[A-Za-z]{3,} [A-Za-z]{3,}/.test(t.replace(/"[^"]*"/g, '')); }
-  const texts = [...new Set(rows.map(r => r.text).filter(keep))].sort((a, b) => a.localeCompare(b, 'en'));
+  // the part categories (Place menu, library) come from data, not from code
+  // (chip: the short name on the library's filter buttons, chipName in ui/src/panels/library/Library.tsx)
+  const TAX = 'ui/public/catalog/taxonomy.json', chip = l => l.replace(/ and .*$/, '').split(/[,(]/)[0].trim();
+  for (const f of JSON.parse(fs.readFileSync(path.join(repo, TAX), 'utf8')).families) {
+    for (const text of [f.label, f.summary, ...f.subcategories.flatMap(c => [c.label, chip(c.label)])]) if (text) rows.push({ file: TAX, line: 0, text: text.replace(/\s+/g, ' ').trim(), shows: 'panels/library / Categories' });
+  }
+  const texts = [...new Set(rows.map(r => r.text).filter(isText))].sort((a, b) => a.localeCompare(b, 'en'));
   const pack = { _language_native: 'English', _language_english: 'English', _code: 'en', _author: 'BetterSPICE', _version: VERSION };
   for (const t of texts) pack[t] = t;
   if (args.includes('--check')) {

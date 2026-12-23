@@ -25,8 +25,14 @@ class LangGate(unittest.TestCase):
         self.assertTrue(any('1 texts missing' in p for p in run(pack(File='Plik', **{'Missing parameter {x}.': 'Brak {x}.'}))))
 
     def test_a_text_the_app_no_longer_has_fails(self):
-        p = pack(File='Plik', Open='Otwórz', Gone='Nie ma', **{'Missing parameter {x}.': 'Brak {x}.'})
+        p = pack(File='Plik', Open='Otwórz', **{'A text of no version': 'Nie ma'}, **{'Missing parameter {x}.': 'Brak {x}.'})
         self.assertTrue(any('no longer in the app' in x for x in run(p)))
+
+    def test_a_text_en_json_lacks_but_the_app_still_shows_is_kept(self):
+        # a category name, an example title, a report heading and a tooltip with its key
+        p = pack(File='Plik', Open='Otwórz', **{'Missing parameter {x}.': 'Brak {x}.', 'Latching relays': 'Przekaźniki bistabilne',
+                 'LLC half bridge at resonance': 'Półmostek LLC w rezonansie', 'Named measurements': 'Nazwane pomiary', 'Rotate (Space)': 'Obróć (Space)'})
+        self.assertEqual(run(p), [])
 
     def test_a_wrong_fill_fails(self):
         p = pack(File='Plik', Open='Otwórz', **{'Missing parameter {x}.': 'Brak parametru.'})

@@ -4,7 +4,8 @@ release is published.
 
   python tools/release/lang_gate.py check <version> [--commit C]   the gate (exit 1 with what to do)
   python tools/release/lang_gate.py update <version>               make the packs of the working tree ready:
-      writes en.json for <version> (tools/text/en-pack.mjs), drops from each pack the texts the app no longer has,
+      writes en.json for <version> (tools/text/en-pack.mjs), drops from each pack the texts the app no longer has
+      (a text en.json lacks but the app's source or data still holds stays: tools/text/still-shown.mjs),
       writes each pack's missing texts to target/lang-missing/<id>.json ({"English text": ""}) for translation, and
       sets _version to <version> on every pack with nothing missing
   python tools/release/lang_gate.py merge <id> <file>              puts the translations of <file> (same form, values
@@ -12,7 +13,7 @@ release is published.
 
 check passes when en.json is the English of the app (en-pack.mjs --check, run on the working tree, so HEAD must be the
 commit) and has _version <version>, and every pack of lang/index.json has no missing, extra, empty or wrongly filled
-text (tools/text/pack-check.mjs) and _version <version>. Called by scripts/release/lib.sh (every build script),
+text (tools/text/pack-check.mjs --app) and _version <version>. Called by scripts/release/lib.sh (every build script),
 release.py publish and scripts/web/deploy-app.sh. LANG_GATE_SKIP_EN_CHECK=<reason> skips only the en-pack check (a
 rebuild of an older commit); the reason is printed.
 """
@@ -41,7 +42,7 @@ def pack_check(pack_text, en_text):
         p, e = os.path.join(d, 'pack.json'), os.path.join(d, 'en.json')
         open(p, 'w', encoding='utf-8').write(pack_text)
         open(e, 'w', encoding='utf-8').write(en_text)
-        r = subprocess.run([NODE, os.path.join(ROOT, 'tools', 'text', 'pack-check.mjs'), p, '--en', e, '--json'],
+        r = subprocess.run([NODE, os.path.join(ROOT, 'tools', 'text', 'pack-check.mjs'), p, '--en', e, '--app', '--json'],
                            capture_output=True, text=True, encoding='utf-8', timeout=120)
         return json.loads(r.stdout)
 
@@ -123,7 +124,7 @@ def cmd_update(version):
         if not missing and not res.get('badFills'):
             pack['_version'] = version
         json.dump(pack, open(path, 'w', encoding='utf-8', newline='\n'), ensure_ascii=False, indent=1)
-        print(f'{pid}: dropped {len(drop)}, missing {len(missing)}, wrong fills {len(res.get("badFills") or [])}, '
+        print(f'{pid}: dropped {len(drop)}, kept {len(res.get("kept") or [])} that en.json lacks and the app still has, missing {len(missing)}, wrong fills {len(res.get("badFills") or [])}, '
               f'_version {pack.get("_version")}' + (f' -> translate {os.path.relpath(miss_file, ROOT)}' if missing else ''))
     return 0
 

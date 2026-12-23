@@ -1,14 +1,16 @@
 // Checks a language pack against the English baseline (ui/public/lang/en.json): which texts it is missing, which it has
 // that the app no longer shows (extra), and the texts whose {x} fills do not match the English.
 //
-//   node tools/text/pack-check.mjs <pack.json> [--en ui/public/lang/en.json] [--list missing|extra|fills] [--json]
+//   node tools/text/pack-check.mjs <pack.json> [--en ui/public/lang/en.json] [--list missing|extra|kept|fills] [--app] [--json]
 //
 // Prints the counts and the coverage. --list prints every text of that kind, one per line. --json prints the whole
-// result. Exit code 1 when a text's fills do not match, else 0. A text in {x} needs as many {x} as the English. A text in
+// result. --app looks each extra text up in the app's source and data (still-shown.mjs): one still there moves to
+// `kept`, so extra holds only the texts that are gone. Exit code 1 when a text's fills do not match, else 0. A text in {x} needs as many {x} as the English. A text in
 // {1} {2}... may put them in any order and leave out a fill ("is" or "are"), but not name one the English lacks.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stillShown } from './still-shown.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..');
@@ -51,10 +53,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const list = opt('--list', null);
   const asJson = args.includes('--json');
   const file = args.find(a => !a.startsWith('--'));
-  if (!file) { console.error('Usage: node tools/text/pack-check.mjs <pack.json> [--en en.json] [--list missing|extra|fills] [--json]'); process.exit(2); }
+  if (!file) { console.error('Usage: node tools/text/pack-check.mjs <pack.json> [--en en.json] [--list missing|extra|kept|fills] [--app] [--json]'); process.exit(2); }
   const r = checkPack(packTexts(file), packTexts(enFile));
+  if (args.includes('--app') || list === 'kept') {
+    const still = stillShown(r.extra);
+    r.kept = r.extra.filter(k => still.has(k));
+    r.extra = r.extra.filter(k => !still.has(k));
+  }
   if (asJson) console.log(JSON.stringify(r, null, 1));
-  else if (list) for (const k of { missing: r.missing, extra: r.extra, fills: r.badFills, empty: r.empty }[list] ?? []) console.log(k);
-  else console.log(`${path.basename(file)}: ${r.done} of ${r.total} texts (${r.coverage} %), missing ${r.missing.length}, empty ${r.empty.length}, extra ${r.extra.length}, wrong fills ${r.badFills.length}`);
+  else if (list) for (const k of { missing: r.missing, extra: r.extra, kept: r.kept, fills: r.badFills, empty: r.empty }[list] ?? []) console.log(k);
+  else console.log(`${path.basename(file)}: ${r.done} of ${r.total} texts (${r.coverage} %), missing ${r.missing.length}, empty ${r.empty.length}, extra ${r.extra.length}${r.kept ? `, still in the app ${r.kept.length}` : ''}, wrong fills ${r.badFills.length}`);
   process.exit(r.badFills.length ? 1 : 0);
 }
