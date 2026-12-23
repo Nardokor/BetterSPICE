@@ -1610,7 +1610,7 @@ fn fit_supervisor(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<Equi
     let vin = find_named(&up, &["VCC", "VIN", "VDD"])?;
     // a second ground pin (GND_1 / GND_2) is left open when the main GND pin is there
     let gnd = find_named(&up, &["GND", "VSS"]).or_else(|| find_named(&up, &["GND_1", "GND_2"]))?;
-    let out = find_named(&up, &["RESET_N", "RESET", "RO"])?;
+    let out = find_named(&up, &["RESET_N", "RESET", "RESET_B", "RO"])?;
     if vin == out {
         return None;
     }
@@ -1651,7 +1651,7 @@ fn fit_supervisor(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<Equi
         }
         let disp = pins.get(i).map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(n);
         let what = match n.as_str() {
-            "MR_N" | "MR" => "manual reset",
+            "MR_N" | "MR" | "MR_B" => "manual reset",
             "PFI" => "power-fail input",
             "PFO_N" | "PFO" => "power-fail output",
             "LLO_N" | "LLO" => "low-line output",
@@ -1716,7 +1716,7 @@ fn fit_supervisor(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<Equi
             continue;
         }
         let what = match n.as_str() {
-            "MR_N" | "MR" => "manual reset".to_string(),
+            "MR_N" | "MR" | "MR_B" => "manual reset".to_string(),
             "PFI" => "power-fail input".to_string(),
             "PFO_N" | "PFO" => "power-fail output".to_string(),
             "LLO_N" | "LLO" => "low-line output".to_string(),
@@ -1815,7 +1815,7 @@ mod tests {
     fn facts_file_is_numbers_with_document_page_and_line() {
         let f = facts();
         assert!(f.len() >= 40, "facts entries: {}", f.len());
-        let allowed_missing = [
+        let allowed_missing = ["ovp", 
             "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "gm", "ciss", "crss", "coss", "vsd", "ron", "t_rise", "von", "r_ilim", "hys", "delay", "open_drain", "active_high", "vset", "vdo", "psrr_db", "line_reg", "load_reg", "ven", "fsw", "ron_hs", "ron_ls", "ss_time", "l_int", "t_flt",
         ];
         let allowed_keys = [
@@ -1828,7 +1828,7 @@ mod tests {
             // converters
             "fsw", "ilim_valley", "ilim_neg", "ron_hs", "ron_ls", "ss_time", "ss_rise", "i_en", "l_int",
             // eFuses with several supply pins
-            "vin_nom", "slew", "ovp", "breaker", "ilim4", "r_ilim4", "phases",
+            "vin_nom", "slew", "ovp", "vovlo", "breaker", "ilim4", "r_ilim4", "phases",
             // test conditions (encrypted_conditions.json)
             "vto_id", "rds_id", "rds_id2", "gm_vds", "ciss_vds", "vbr_id", "vdd_test", "drv_frac", "drv_c", "tpd_off", "vth_vdd", "interlock", "cj_v", "rout_i", "lnr_head", "lnr_hi", "iz", "zz_i", "vcc_test",
             "vin_test", "ron_i", "rise_v",

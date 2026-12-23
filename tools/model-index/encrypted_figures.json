@@ -203,7 +203,10 @@
   "ti/TPSM84A22.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tpsm84a22.pdf", "sha256": "fc0324890556026be377735899512562499818ae32771230b74d102f83d25c63"},
   "ti/LMZ30606.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lmz30606.pdf", "sha256": "90ca568ec02556cf0fa7a8603e633663dce0cda17942e0407f6352649c379551"},
   "ti/LMZ10500.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lmz10500.pdf", "sha256": "dad4337634f39c2308403662a71fa742516ff304f4f41107b446615a40d7ae25"},
-  "ti/LMZ10501.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lmz10501.pdf", "sha256": "a10e7c9a40fe1c2e5408f418dd54cc7f1dd15814c97102d10d5abd999309dd4e"}
+  "ti/LMZ10501.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lmz10501.pdf", "sha256": "a10e7c9a40fe1c2e5408f418dd54cc7f1dd15814c97102d10d5abd999309dd4e"},
+  "ti/TPS25980.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps25980.pdf", "sha256": "85b25afe65eb38af26d7dccad91432c40b466ba2d2c6fa7fadef6e1be7c99c1f"},
+  "ti/TPS2596.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps2596.pdf", "sha256": "66f6bae4494f7bfe7dfdc314e508f0291d9ca1e87265cca9b6fdfeaa5cb19fe9"},
+  "ti/TPS3831.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps3831.pdf", "sha256": "a18940237afc63cf6d1a0bb5e1c8c0b2c3274e01c47fa5f27e470a005072621b"}
  },
  "groups": [
   {
@@ -4691,6 +4694,73 @@
    "parts": {
     "abb323f92b8b7ca3": {"mpn": "LMZ10501_TRANS", "pins": "EN VCON FB SGND VOUT PGND PVIN VREF", "values": {}},
     "63854cdcf3e87d9b": {"mpn": "LMZ10501_TRANS_LOAD", "pins": "EN VCON FB SGND VOUT PGND PVIN VREF", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS25980.pdf",
+   "family": "efuse",
+   "template": "efuse",
+   "missing": {"t_flt": "set by the ITIMER capacitor", "ovp": "the part number leaves the overvoltage version open"},
+   "values": {
+    "vin_nom": [12.0, "V", 11, "12V"],
+    "ron": [0.003, "Ohm", 9, "3"],
+    "von": [1.2, "V", 9, "1.2"],
+    "ven_fall": [1.1, "V", 9, "1.1"],
+    "iq": [0.0008, "A", 8, "800"],
+    "ilim": [2.0, "A", 9, "2"],
+    "r_ilim": [773.0, "Ohm", 9, "773"],
+    "ilim2": [4.98, "A", 9, "4.98"],
+    "r_ilim2": [300.0, "Ohm", 9, "300"],
+    "ilim3": [8.13, "A", 9, "8.13"],
+    "r_ilim3": [182.0, "Ohm", 9, "182"],
+    "slew": [7350.0, "V/s", 11, "7.35"],
+    "breaker": [1.0, "flag", 4, "Circuit Breaker"]
+   },
+   "parts": {
+    "79d2914375589544": {"mpn": "TPS25980XONRGE_TRANS", "pins": "dVdT EN_UVLO GND0 ILIM IMON IN0 IN1 IN2 IN3 IN4 ITIMER LDSTRT NRETRY OUT0 OUT1 OUT2 OUT3 OUT4 OUT5 OUT6 OUT7 PG RETRY_DLY GND1 GND2 GND3", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS2596.pdf",
+   "family": "efuse",
+   "template": "efuse",
+   "missing": {"t_flt": "the datasheet gives no timeout"},
+   "values": {
+    "vin_nom": [12.0, "V", 8, "12 V"],
+    "ron": [0.089, "Ohm", 7, "89"],
+    "von": [1.2, "V", 7, "1.2"],
+    "ven_fall": [1.1, "V", 7, "1.1"],
+    "iq": [0.000193, "A", 6, "193"],
+    "ilim": [0.125, "A", 6, "0.125"],
+    "r_ilim": [7870.0, "Ohm", 6, "7.87"],
+    "ilim2": [0.247, "A", 6, "0.247"],
+    "r_ilim2": [3830.0, "Ohm", 6, "3.83"],
+    "ilim3": [1.005, "A", 6, "1.005"],
+    "r_ilim3": [909.0, "Ohm", 6, "909"],
+    "ilim4": [2.004, "A", 6, "2.004"],
+    "r_ilim4": [453.0, "Ohm", 6, "453"],
+    "slew": [75100.0, "V/s", 8, "75.1"],
+    "vovlo": [1.2, "V", 7, "1.2"]
+   },
+   "parts": {
+    "fcfdc65cb182b2b2": {"mpn": "TPS259631_TRANS", "pins": "dVdT EN_UVLO FLT_N GND_1 GND_2 ILIM IN OUT OVCSEL_OVLO", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS3831.pdf",
+   "family": "supervisor",
+   "template": "supervisor",
+   "values": {
+    "vth": [1.67, "V", 7, "1.67"],
+    "hys": [0.017, "V", 7, "17"],
+    "delay": [0.2, "s", 8, "200"],
+    "open_drain": [0, "flag", 1, "Push-Pull"],
+    "active_high": [0, "flag", 1, "active-low"],
+    "vin_min": [0.9, "V", 7, "0.9"],
+    "vin_max": [6.5, "V", 7, "6.5"]
+   },
+   "parts": {
+    "009903e871424291": {"mpn": "TPS3831G18_TRANS", "pins": "GND MR_B RESET_B VDD", "values": {}}
    }
   }
  ]

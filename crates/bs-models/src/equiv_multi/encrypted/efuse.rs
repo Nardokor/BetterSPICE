@@ -19,6 +19,8 @@ struct Roles {
     gnd: Vec<usize>,
     en: usize,
     ilim: usize,
+    /// overvoltage lockout pin
+    ovlo: Option<usize>,
 }
 
 /// The pins of the eFuse; `None` for another pin set. Pins of one node carry a number: `IN0`, `OUT_7`, `GND_1`.
@@ -26,7 +28,7 @@ fn roles(up: &[String]) -> Option<Roles> {
     let base = |n: &str| n.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('_').to_string();
     let all = |name: &str| -> Vec<usize> { up.iter().enumerate().filter(|(_, n)| base(n) == name).map(|(k, _)| k).collect() };
     let one = |names: &[&str]| up.iter().position(|n| names.contains(&n.as_str()));
-    let r = Roles { n: up.len(), vin: all("IN"), out: all("OUT"), gnd: all("GND"), en: one(&["EN_UVLO", "EN_UVP", "EN"])?, ilim: one(&["ILIM"])? };
+    let r = Roles { n: up.len(), vin: all("IN"), out: all("OUT"), gnd: all("GND"), en: one(&["EN_UVLO", "EN_UVP", "EN"])?, ilim: one(&["ILIM"])?, ovlo: one(&["OVCSEL_OVLO", "OVLO"]) };
     (!r.vin.is_empty() && !r.out.is_empty() && !r.gnd.is_empty()).then_some(r)
 }
 
@@ -43,6 +45,8 @@ struct Want {
     ilim: Vec<(f64, f64)>,
     slew: Option<f64>,
     ovp: Option<f64>,
+    /// threshold of the lockout pin
+    vovlo: Option<f64>,
 }
 
 type Checks = Vec<(&'static str, f64, f64)>;
@@ -57,9 +61,12 @@ fn bench(equiv: &Value, r: &Roles, w: &Want) -> Checks {
     }
     nets[r.en] = "en".into();
     nets[r.ilim] = "ilim".into();
+    if let Some(k) = r.ovlo {
+        nets[k] = "ovl".into();
+    }
     let (r_mid, i_mid) = w.ilim[w.ilim.len() / 2];
     let dc = |id: &'static str, v: f64, net: &'static str| -> El { (id, "vdc", json!({ "v": v }), vec![net, "0"]) };
-    let stage = |vin: f64, ven: f64, rl: f64, x: El| -> Vec<El> { vec![dc("VIN", vin, "in"), dc("VEN", ven, "en"), ("RL", "res", json!({ "r": rl }), vec!["ilim", "0"]), x] };
+    let stage = |vin: f64, ven: f64, rl: f64, x: El| -> Vec<El> { vec![dc("VIN", vin, "in"), dc("VEN", ven, "en"), ("RL", "res", json!({ "r": rl }), vec!["ilim", "0"]), dc("VOL", 0.0, "ovl"), x] };
     let op = |els: &[El]| -> Option<Point> { bs_engine::analysis::op(&bench_circuit(equiv, &nets, els)?).ok().map(Point) };
     let load = |i: f64| -> El { ("IL", "idc", json!({ "i": i }), vec!["0", "out"]) };
     let von = 1.5 * w.von;
@@ -97,7 +104,7 @@ fn bench(equiv: &Value, r: &Roles, w: &Want) -> Checks {
     }
     if let Some(s) = w.slew {
         let t = w.vin / s;
-        let mut els = stage(w.vin, von, r_mid, light);
+        let mut els = stage(w.vin, von, r_mid, light.clone());
         els.retain(|e| e.0 != "VEN");
         els.push(ramp(0.0, von, 0.1 * t, 1e-6, 1.0));
         let got = wave(&els, 2.5 * t).and_then(|x| {
@@ -110,6 +117,16 @@ fn bench(equiv: &Value, r: &Roles, w: &Want) -> Checks {
     if let Some(v) = w.ovp {
         let ok = on(0.985 * v, von) == Some(true) && on(1.015 * v, von) == Some(false);
         put("overvoltage lockout", Some(if ok { 0.015 } else { 1.0 }), LIM_OVP);
+    }
+    if let Some(v) = w.vovlo {
+        let at = |x: f64| {
+            let mut els = stage(w.vin, von, r_mid, light.clone());
+            els.retain(|e| e.0 != "VOL");
+            els.push(dc("VOL", x, "ovl"));
+            op(&els).and_then(|p| p.v("out")).map(|o| o > 0.5 * w.vin)
+        };
+        let ok = at(0.985 * v) == Some(true) && at(1.015 * v) == Some(false);
+        put("lockout pin threshold", Some(if ok { 0.015 } else { 1.0 }), LIM_OVP);
     }
     c
 }
@@ -129,7 +146,7 @@ pub(super) fn fit_efuse(job: &EquivJob, pins: &[String], f: &PartFacts) -> Optio
             Some(q)
         })
         .collect();
-    let w = Want { vin: f.v("vin_nom")?, ron: f.v("ron")?, von: f.v("von")?, voff: f.v("ven_fall"), iq: f.v("iq"), ilim: rows, slew: f.v("slew"), ovp: f.v("ovp") };
+    let w = Want { vin: f.v("vin_nom")?, ron: f.v("ron")?, von: f.v("von")?, voff: f.v("ven_fall"), iq: f.v("iq"), ilim: rows, slew: f.v("slew"), ovp: f.v("ovp"), vovlo: r.ovlo.and(f.v("vovlo")) };
     let (rl, il) = *w.ilim.get(1).or(w.ilim.first())?;
     let mut p = Map::new();
     p.insert("ron".into(), json!(w.ron));
@@ -158,6 +175,15 @@ pub(super) fn fit_efuse(job: &EquivJob, pins: &[String], f: &PartFacts) -> Optio
         // the enable falls to zero within 2 mV above the lockout
         units.push(json!({ "type": "bsrc", "p": { "out": "v", "expr": format!("v(2,3)*limit(({v}-v(4,3))*1000+1,0,1)") }, "pins": [en, gnd, r.en, gnd, vin] }));
         units.push(json!({ "type": "res", "p": { "r": 1e8 }, "pins": [r.en, gnd] }));
+    }
+    if let (Some(k), Some(v)) = (r.ovlo, w.vovlo) {
+        used.push("vovlo");
+        user.push(format!("overvoltage lockout from {} V at its pin", n3(v)));
+        let e = nodes;
+        nodes += 1;
+        units.push(json!({ "type": "bsrc", "p": { "out": "v", "expr": format!("v(2,3)*limit(({v}-v(4,3))*1000+1,0,1)") }, "pins": [e, gnd, en, gnd, k] }));
+        units.push(json!({ "type": "res", "p": { "r": 1e8 }, "pins": [k, gnd] }));
+        en = e;
     }
     units.insert(0, json!({ "type": "loadsw", "variant": "efuse", "p": Value::Object(p), "pins": [vin, out, en, r.ilim, gnd] }));
     if let Some(q) = w.iq {
@@ -190,6 +216,7 @@ pub(super) fn fit_efuse(job: &EquivJob, pins: &[String], f: &PartFacts) -> Optio
             "ITIMER" => "overcurrent timer",
             "NRETRY" | "RETRY_DLY" => "retry",
             "PG" => "power good",
+            "FLT_N" => "fault flag",
             "LDSTRT" => "load handshake",
             "DVDT" => "slew setting",
             _ => continue,
@@ -222,7 +249,7 @@ mod tests {
         let pins: Vec<String> = "DVDT EN_UVLO GND ILIM IN0 IN1 OUT0 OUT1".split(' ').map(String::from).collect();
         let r = roles(&pins).unwrap();
         assert_eq!((r.vin.as_slice(), r.out.as_slice(), r.en, r.ilim), (&[4, 5][..], &[6, 7][..], 1, 3));
-        let w = Want { vin: 12.0, ron: 2.7e-3, von: 1.2, voff: Some(1.1), iq: None, ilim: vec![(300.0, 5.0)], slew: Some(7350.0), ovp: None };
+        let w = Want { vin: 12.0, ron: 2.7e-3, von: 1.2, voff: Some(1.1), iq: None, ilim: vec![(300.0, 5.0)], slew: Some(7350.0), ovp: None, vovlo: None };
         let rec = |p: Value| json!({ "type": "multi", "nodes": 0, "p": {}, "units": [{ "type": "loadsw", "variant": "efuse", "p": p, "pins": [4, 6, 1, 3, 2] }] });
         let good = json!({ "ron": 2.7e-3, "von": 1.2, "von_hys": 0.1, "k_ilim": 1500, "qod": 0, "t_rise": 12.0 / 7350.0 });
         let c = bench(&rec(good.clone()), &r, &w);
@@ -233,6 +260,18 @@ mod tests {
             let c = bench(&rec(p), &r, &w);
             assert!(c.iter().any(|x| x.0 == name && x.1 > x.2), "{name}: {c:?}");
         }
+    }
+
+    #[test]
+    fn the_bench_sees_a_wrong_lockout_pin() {
+        let pins: Vec<String> = "IN OUT EN ILIM GND OVLO".split(' ').map(String::from).collect();
+        let r = roles(&pins).unwrap();
+        let w = Want { vin: 12.0, ron: 0.09, von: 1.2, voff: None, iq: None, ilim: vec![(900.0, 1.0)], slew: None, ovp: None, vovlo: Some(1.2) };
+        let rec = |v: f64| json!({ "type": "multi", "nodes": 1, "p": {}, "units": [
+            { "type": "loadsw", "variant": "efuse", "p": { "ron": 0.09, "von": 1.2, "k_ilim": 900, "qod": 0 }, "pins": [0, 1, 6, 3, 4] },
+            { "type": "bsrc", "p": { "out": "v", "expr": format!("v(2,3)*limit(({v}-v(4,3))*1000+1,0,1)") }, "pins": [6, 4, 2, 4, 5] } ] });
+        let hit = |v: f64| bench(&rec(v), &r, &w).iter().any(|x| x.0 == "lockout pin threshold" && x.1 > x.2);
+        assert!(!hit(1.2) && hit(1.25) && hit(1.15));
     }
 
     #[test]

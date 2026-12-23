@@ -1,7 +1,7 @@
 {
  "version": 1,
  "about": "Datasheet key figures for encrypted catalog models. Numbers only; each value names its document, its page and its line (1-based, like an editor line number: of the md text, or of the page text for a PDF). A flag stored as 0 because the md gives no such row or statement cites the first line of the md electrical-characteristics section, the table searched for it. Built by tools/model-index/encrypted_facts.py from the read-only datasheet text, and by encrypted_figures.py for a .pdf document.",
- "count": 678,
+ "count": 681,
  "parts": {
   "3fc170fa1c3c50d9": {
    "mpn": "2N7002_0",
@@ -73645,6 +73645,299 @@
     "l_int",
     "ss_time"
    ]
+  },
+  "79d2914375589544": {
+   "mpn": "TPS25980XONRGE_TRANS",
+   "family": "efuse",
+   "template": "efuse",
+   "doc": "ti/TPS25980.pdf",
+   "pages": [
+    4,
+    8,
+    9,
+    11
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 12.0,
+     "unit": "V",
+     "doc": "ti/TPS25980.pdf",
+     "page": 11,
+     "line": 20
+    },
+    "ron": {
+     "v": 0.003,
+     "unit": "Ohm",
+     "doc": "ti/TPS25980.pdf",
+     "page": 9,
+     "line": 26
+    },
+    "von": {
+     "v": 1.2,
+     "unit": "V",
+     "doc": "ti/TPS25980.pdf",
+     "page": 9,
+     "line": 59
+    },
+    "ven_fall": {
+     "v": 1.1,
+     "unit": "V",
+     "doc": "ti/TPS25980.pdf",
+     "page": 9,
+     "line": 61
+    },
+    "iq": {
+     "v": 0.0008,
+     "unit": "A",
+     "doc": "ti/TPS25980.pdf",
+     "page": 8,
+     "line": 59
+    },
+    "ilim": {
+     "v": 2.0,
+     "unit": "A",
+     "doc": "ti/TPS25980.pdf",
+     "page": 9,
+     "line": 8
+    },
+    "r_ilim": {
+     "v": 773.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS25980.pdf",
+     "page": 9,
+     "line": 30
+    },
+    "ilim2": {
+     "v": 4.98,
+     "unit": "A",
+     "doc": "ti/TPS25980.pdf",
+     "page": 9,
+     "line": 34
+    },
+    "r_ilim2": {
+     "v": 300.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS25980.pdf",
+     "page": 9,
+     "line": 34
+    },
+    "ilim3": {
+     "v": 8.13,
+     "unit": "A",
+     "doc": "ti/TPS25980.pdf",
+     "page": 9,
+     "line": 38
+    },
+    "r_ilim3": {
+     "v": 182.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS25980.pdf",
+     "page": 9,
+     "line": 38
+    },
+    "slew": {
+     "v": 7350.0,
+     "unit": "V/s",
+     "doc": "ti/TPS25980.pdf",
+     "page": 11,
+     "line": 20
+    },
+    "breaker": {
+     "v": 1.0,
+     "unit": "flag",
+     "doc": "ti/TPS25980.pdf",
+     "page": 4,
+     "line": 5
+    }
+   },
+   "missing": [
+    "t_flt",
+    "ovp"
+   ]
+  },
+  "fcfdc65cb182b2b2": {
+   "mpn": "TPS259631_TRANS",
+   "family": "efuse",
+   "template": "efuse",
+   "doc": "ti/TPS2596.pdf",
+   "pages": [
+    6,
+    7,
+    8
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 12.0,
+     "unit": "V",
+     "doc": "ti/TPS2596.pdf",
+     "page": 8,
+     "line": 42
+    },
+    "ron": {
+     "v": 0.089,
+     "unit": "Ohm",
+     "doc": "ti/TPS2596.pdf",
+     "page": 7,
+     "line": 24
+    },
+    "von": {
+     "v": 1.2,
+     "unit": "V",
+     "doc": "ti/TPS2596.pdf",
+     "page": 7,
+     "line": 36
+    },
+    "ven_fall": {
+     "v": 1.1,
+     "unit": "V",
+     "doc": "ti/TPS2596.pdf",
+     "page": 7,
+     "line": 38
+    },
+    "iq": {
+     "v": 0.000193,
+     "unit": "A",
+     "doc": "ti/TPS2596.pdf",
+     "page": 6,
+     "line": 37
+    },
+    "ilim": {
+     "v": 0.125,
+     "unit": "A",
+     "doc": "ti/TPS2596.pdf",
+     "page": 6,
+     "line": 76
+    },
+    "r_ilim": {
+     "v": 7870.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS2596.pdf",
+     "page": 6,
+     "line": 77
+    },
+    "ilim2": {
+     "v": 0.247,
+     "unit": "A",
+     "doc": "ti/TPS2596.pdf",
+     "page": 6,
+     "line": 78
+    },
+    "r_ilim2": {
+     "v": 3830.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS2596.pdf",
+     "page": 6,
+     "line": 53
+    },
+    "ilim3": {
+     "v": 1.005,
+     "unit": "A",
+     "doc": "ti/TPS2596.pdf",
+     "page": 6,
+     "line": 79
+    },
+    "r_ilim3": {
+     "v": 909.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS2596.pdf",
+     "page": 6,
+     "line": 80
+    },
+    "ilim4": {
+     "v": 2.004,
+     "unit": "A",
+     "doc": "ti/TPS2596.pdf",
+     "page": 6,
+     "line": 80
+    },
+    "r_ilim4": {
+     "v": 453.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS2596.pdf",
+     "page": 6,
+     "line": 30
+    },
+    "slew": {
+     "v": 75100.0,
+     "unit": "V/s",
+     "doc": "ti/TPS2596.pdf",
+     "page": 8,
+     "line": 43
+    },
+    "vovlo": {
+     "v": 1.2,
+     "unit": "V",
+     "doc": "ti/TPS2596.pdf",
+     "page": 7,
+     "line": 36
+    }
+   },
+   "missing": [
+    "t_flt"
+   ]
+  },
+  "009903e871424291": {
+   "mpn": "TPS3831G18_TRANS",
+   "family": "supervisor",
+   "template": "supervisor",
+   "doc": "ti/TPS3831.pdf",
+   "pages": [
+    1,
+    7,
+    8
+   ],
+   "values": {
+    "vth": {
+     "v": 1.67,
+     "unit": "V",
+     "doc": "ti/TPS3831.pdf",
+     "page": 7,
+     "line": 34
+    },
+    "hys": {
+     "v": 0.017,
+     "unit": "V",
+     "doc": "ti/TPS3831.pdf",
+     "page": 7,
+     "line": 51
+    },
+    "delay": {
+     "v": 0.2,
+     "unit": "s",
+     "doc": "ti/TPS3831.pdf",
+     "page": 8,
+     "line": 11
+    },
+    "open_drain": {
+     "v": 0,
+     "unit": "flag",
+     "doc": "ti/TPS3831.pdf",
+     "page": 1,
+     "line": 15
+    },
+    "active_high": {
+     "v": 0,
+     "unit": "flag",
+     "doc": "ti/TPS3831.pdf",
+     "page": 1,
+     "line": 15
+    },
+    "vin_min": {
+     "v": 0.9,
+     "unit": "V",
+     "doc": "ti/TPS3831.pdf",
+     "page": 7,
+     "line": 7
+    },
+    "vin_max": {
+     "v": 6.5,
+     "unit": "V",
+     "doc": "ti/TPS3831.pdf",
+     "page": 7,
+     "line": 7
+    }
+   },
+   "missing": []
   }
  }
 }
