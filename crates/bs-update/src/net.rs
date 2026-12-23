@@ -234,8 +234,8 @@ fn open(url: &str, token: &str, accept: &str, start: u64, body_timeout_s: u64) -
 type Got = (u16, Vec<u8>, String, String);
 
 /// One answer's body, kept only up to [`MAX_ANSWER`].
-fn read_answer(body: &mut ureq::Body) -> Result<Vec<u8>, String> {
-    body.with_config().limit(MAX_ANSWER).read_to_vec().map_err(|e| e.to_string())
+fn read_answer(body: &mut ureq::Body) -> Result<Vec<u8>, ureq::Error> {
+    body.with_config().limit(MAX_ANSWER).read_to_vec()
 }
 
 fn get_bytes(url: &str, token: &str, accept: &str) -> Result<Got, String> {
@@ -253,7 +253,7 @@ fn get_bytes(url: &str, token: &str, accept: &str) -> Result<Got, String> {
                 match read_answer(r.body_mut()) {
                     Ok(b) if st < 500 => return Ok((st, b, exp, reset)),
                     Ok(_) => last = format!("the server answered HTTP {st}"),
-                    Err(e) => last = e,
+                    Err(e) => last = e.to_string(),
                 }
             }
             Err(e) => last = e,
@@ -692,7 +692,7 @@ mod tests {
         let mut body = ureq::Body::builder().reader(Over(seen.clone(), MAX_ANSWER + 1));
         let e = match read_answer(&mut body) {
             Ok(b) => panic!("an answer of {} bytes over the cap was read", b.len()),
-            Err(e) => e,
+            Err(e) => e.to_string(),
         };
         assert!(e.contains(&MAX_ANSWER.to_string()), "the refusal names the cap: {e}");
         assert_eq!(seen.load(Ordering::SeqCst), MAX_ANSWER, "nothing over the cap was read");

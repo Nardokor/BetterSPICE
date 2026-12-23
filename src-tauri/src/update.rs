@@ -287,7 +287,7 @@ fn apply_planned(
             if copied {
                 let _ = std::fs::remove_file(&near);
             }
-            done
+            done.map_err(String::from)
         }
     }
 }

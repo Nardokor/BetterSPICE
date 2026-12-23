@@ -59,7 +59,7 @@ pub fn recover(root: &Path, current: &str, entries: &Entries) -> Recovered {
 pub fn tell(root: &Path, a: &Applied, entries: &Entries) -> Option<String> {
     #[cfg(windows)]
     {
-        let problems: Vec<String> = entries.0.iter().filter_map(|(hive, key)| registry::update(*hive, key, root, a).err()).collect();
+        let problems: Vec<String> = entries.0.iter().filter_map(|(hive, key)| registry::update(*hive, key, root, a).err().map(String::from)).collect();
         (!problems.is_empty()).then(|| problems.join(", "))
     }
     #[cfg(not(windows))]
@@ -154,14 +154,14 @@ mod registry {
     }
 
     /// Nothing to do is Ok: no entry, another copy's entry, or the version is there already.
-    pub(super) fn update(hive: isize, key: &str, root: &Path, a: &Applied) -> Result<(), String> {
+    pub(super) fn update(hive: isize, key: &str, root: &Path, a: &Applied) -> Result<(), PatchError> {
         let Ok(k) = Key::open(hive, key, READ) else { return Ok(()) };
         let mine = k.text("UninstallString").is_some_and(|u| Path::new(u.trim().trim_matches('"')).parent().is_some_and(|d| same_dir(d, root)));
         if !mine || k.text("DisplayVersion").as_deref() == Some(&a.version) {
             return Ok(());
         }
         let size = k.number("EstimatedSize");
-        let say = |e: u32| format!("Windows' list of installed apps keeps the old version: {}", std::io::Error::from_raw_os_error(e as i32));
+        let say = |e: u32| PatchError::from(format!("Windows' list of installed apps keeps the old version: {}", std::io::Error::from_raw_os_error(e as i32)));
         let k = Key::open(hive, key, WRITE).map_err(say)?;
         k.set_text("DisplayVersion", &a.version).map_err(say)?;
         if let Some(kb) = size {

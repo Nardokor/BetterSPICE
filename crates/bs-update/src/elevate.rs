@@ -91,7 +91,7 @@ fn is_below_any(dir: &Path, parents: &[PathBuf]) -> bool {
 }
 
 /// Eight random bytes as hex: ties an answer to the step it was asked of.
-pub fn new_id() -> Result<String, String> {
+pub fn new_id() -> Result<String, PatchError> {
     let mut b = [0u8; 8];
     getrandom::getrandom(&mut b).map_err(|e| format!("no random numbers from the system: {e}"))?;
     Ok(crate::sign::hex(&b))
@@ -220,25 +220,25 @@ pub enum NotStarted {
 
 /// Apply `file` as administrator: start the step through `start` (the exe, its command line, its working folder; returns
 /// the exit code), then read its answer.
-pub fn apply(file: &Path, from: &str, root: &Path, exe: &Path, start: impl Fn(&Path, &str, &Path) -> Result<u32, NotStarted>) -> Result<Applied, String> {
+pub fn apply(file: &Path, from: &str, root: &Path, exe: &Path, start: impl Fn(&Path, &str, &Path) -> Result<u32, NotStarted>) -> Result<Applied, PatchError> {
     let id = new_id()?;
     let line = format!("--apply-patch {} --from {} --answer {id}", quote(&file.to_string_lossy())?, quote(from)?);
     let a = ask(&line, &id, root, exe, start)?;
     match (a.applied, a.error) {
         (Some(a), None) => Ok(a),
-        (_, Some(e)) => Err(e),
+        (_, Some(e)) => Err(e.into()),
         _ => Err("the update step gave no answer".into()),
     }
 }
 
 /// Put back an update that was cut off, as administrator.
-pub fn recover(root: &Path, exe: &Path, start: impl Fn(&Path, &str, &Path) -> Result<u32, NotStarted>) -> Result<patch::Recovered, String> {
+pub fn recover(root: &Path, exe: &Path, start: impl Fn(&Path, &str, &Path) -> Result<u32, NotStarted>) -> Result<patch::Recovered, PatchError> {
     let id = new_id()?;
     let a = ask(&format!("--recover-patch --answer {id}"), &id, root, exe, start)?;
-    a.recovered.ok_or_else(|| a.error.unwrap_or_else(|| "the update step gave no answer".into()))
+    a.recovered.ok_or_else(|| a.error.map_or_else(|| "the update step gave no answer".into(), PatchError::from))
 }
 
-fn ask(line: &str, id: &str, root: &Path, exe: &Path, start: impl Fn(&Path, &str, &Path) -> Result<u32, NotStarted>) -> Result<Answer, String> {
+fn ask(line: &str, id: &str, root: &Path, exe: &Path, start: impl Fn(&Path, &str, &Path) -> Result<u32, NotStarted>) -> Result<Answer, PatchError> {
     let code = start(exe, line, root).map_err(|e| match e {
         NotStarted::Refused => "Windows was not given permission. Nothing was changed".to_string(),
         NotStarted::Failed(e) => format!("the update step did not start: {e}. Nothing was changed"),
@@ -247,11 +247,11 @@ fn ask(line: &str, id: &str, root: &Path, exe: &Path, start: impl Fn(&Path, &str
         .ok()
         .and_then(|b| serde_json::from_slice::<Answer>(&b).ok())
         .filter(|a| a.id == id)
-        .ok_or_else(|| format!("the update step ended without an answer (code {code}). Start BetterSPICE again to check the update"))
+        .ok_or_else(|| format!("the update step ended without an answer (code {code}). Start BetterSPICE again to check the update").into())
 }
 
 /// One argument as Windows programs read it back (CommandLineToArgvW and the C runtime).
-fn quote(arg: &str) -> Result<String, String> {
+fn quote(arg: &str) -> Result<String, PatchError> {
     if arg.contains(['"', '\0', '\r', '\n']) {
         return Err("this file name cannot be passed on. Rename the file".into());
     }
@@ -525,7 +525,7 @@ mod tests {
         let f = fixture("refused", "1.3.0");
         let exe = f.root.join("betterspice.exe");
         let e = apply(&f.patch, "1.2.0", &f.root, &exe, |_, _, _| Err(NotStarted::Refused)).unwrap_err();
-        assert_eq!(e, "Windows was not given permission. Nothing was changed");
+        assert_eq!(&*e, "Windows was not given permission. Nothing was changed");
         assert_eq!(f.text(), "old");
         apply(&f.patch, "1.2.0", &f.root, &exe, |_, line, _| Ok(f.step(line))).unwrap();
         // this time the step dies before it answers: the good answer of the run before is not this one's
