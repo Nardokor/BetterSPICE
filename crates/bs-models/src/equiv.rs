@@ -1164,6 +1164,14 @@ pub struct EquivWorker {
     lib: Option<(PathBuf, Library)>,
     pub search: Vec<PathBuf>,
     pub timeout: Duration,
+    /// Leave the converter of a switching regulator out: its vendor run timed out twice. The part is not live then.
+    pub no_converter: bool,
+    /// Largest difference in the converter; [`crate::equiv_multi::switcher::LIMIT`] in every run, a test sets its own.
+    pub converter_limit: f64,
+    /// Try a linear regulator in its circuit before the families: the sweeps between its pins ran out of time before.
+    pub circuit_first: bool,
+    /// Leave that circuit out: the vendor model stopped or ran out of time in it.
+    pub no_circuit: bool,
     pub dead: bool,
     /// `mode: "caps"`: the stored live record of the job's part
     pub live: Option<crate::equiv_multi::caps::Live>,
@@ -1174,7 +1182,7 @@ impl EquivWorker {
         // BSPICE_EQUIV_BENCH_TIMEOUT=<seconds>: the per-bench ngspice limit (the driver sets it from `--timeout`; a
         // converted A-device shift register takes more than the 10 s fallback for its 70-slot run)
         let bench = std::env::var("BSPICE_EQUIV_BENCH_TIMEOUT").ok().and_then(|s| s.parse::<u64>().ok()).map_or(10, |n| n.clamp(5, 120));
-        EquivWorker { lib: None, search, timeout: Duration::from_secs(bench), dead: false, live: None }
+        EquivWorker { lib: None, search, timeout: Duration::from_secs(bench), no_converter: false, converter_limit: crate::equiv_multi::switcher::LIMIT, circuit_first: false, no_circuit: false, dead: false, live: None }
     }
 
     pub fn run(&mut self, job: &EquivJob) -> EquivOut {
@@ -1760,6 +1768,56 @@ impl EquivWorker {
             out.rejected = Some(EquivOut::rejected(job, "no-run", "neither the raw text nor the converted deck is usable"));
             return out;
         }
+        // a switching regulator is proven in a converter, a half-bridge driver in a half bridge and a linear regulator in
+        // its circuit; `converter` keeps what that circuit said
+        use crate::equiv_multi::proof::{circuit_of, noted, Circuit};
+        let need = circuit_of(&job.kind, &job.mpn, &pins);
+        let mut converter: Option<String> = None;
+        let alone = job.mode == "nport" || job.mode.starts_with("network");
+        if need == Some(Circuit::Converter) && !alone && !self.no_converter {
+            let conv_deck = native.then(|| (&conv.deck, conv.native_name(&name)));
+            match crate::equiv_multi::switcher::try_switcher(job, (&deck, &name), conv_deck, &pins, self.timeout, self.converter_limit, &mut self.dead, &mut converter) {
+                Ok(Some(o)) => {
+                    out.chosen = Some(o);
+                    return out;
+                }
+                Ok(None) => {}
+                Err(f) => {
+                    out.rejected = Some(EquivOut::rejected(job, "no-run", format!("converter: {}", f.message)));
+                    return out;
+                }
+            }
+        }
+        let timeout = self.timeout;
+        // a linear regulator or a half-bridge driver no family fits runs in its circuit; before the families once their
+        // sweeps ran out of time
+        let in_circuit = |dead: &mut bool, why: &mut Option<String>, out: &mut MultiRun| {
+            let conv_deck = native.then(|| (&conv.deck, conv.native_name(&name)));
+            let (r, circuit) = if crate::equiv_multi::driver::nets_of(&pins).is_some() {
+                (crate::equiv_multi::driver::try_driver(job, (&deck, &name), conv_deck, &pins, timeout, dead, why), "driver")
+            } else {
+                (crate::equiv_multi::linear::try_linear(job, (&deck, &name), conv_deck, &pins, timeout, dead, why), "regulator")
+            };
+            match r {
+                Ok(o) => out.chosen = o,
+                Err(f) => out.rejected = Some(EquivOut::rejected(job, "no-run", format!("{circuit} circuit: {}", f.message))),
+            }
+            out.chosen.is_some() || out.rejected.is_some()
+        };
+        let mut circuit = alone || self.no_circuit || need == Some(Circuit::Converter) || (need.is_some() && job.mode == "blocks");
+        // without the converter the part is not live, and the network alone is no proof of a part with a circuit
+        let nport_only = job.mode == "nport" || need == Some(Circuit::Converter) || (need.is_some() && alone);
+        // the reason a part keeps names the circuit first, then what the families said
+        let reason = |w: Option<String>, c: &Option<String>| match (w, c.clone().or_else(|| need.map(Circuit::not_compared))) {
+            (Some(w), Some(c)) => Some(format!("{c}. {w}")),
+            (w, c) => c.or(w),
+        };
+        if self.circuit_first && !circuit {
+            circuit = true;
+            if in_circuit(&mut self.dead, &mut converter, &mut out) {
+                return out;
+            }
+        }
         let mut why = String::new();
         for mode in modes {
             let (d, model) = match mode {
@@ -1769,10 +1827,12 @@ impl EquivWorker {
             let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model, nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![], gentle: false };
             // `mode: "nport"` is the N-port-only retry: no family is tried, the generic loading record is measured
             // and `mode: "blocks"` the retry of a part whose network check stopped ngspice: every family but the network
+            // and a part with a circuit of its kind is not live by the network's pin check
             let trial = match job.mode.as_str() {
-                "nport" => Ok(crate::equiv_multi::FamilyTrial::default()),
+                _ if nport_only => Ok(crate::equiv_multi::FamilyTrial::default()),
                 "blocks" => crate::equiv_multi::try_blocks(job, &mut rig, &pins, skip),
                 "network" | crate::equiv_multi::network::GROUND_MODE => crate::equiv_multi::try_network_only(job, &mut rig, &pins),
+                _ if need.is_some() => crate::equiv_multi::try_own_families(job, &mut rig, &pins, skip),
                 _ => crate::equiv_multi::try_families(job, &mut rig, &pins, skip),
             };
             self.dead |= rig.dead;
@@ -1782,7 +1842,7 @@ impl EquivWorker {
                     // XSPICE gate with the same function, delay and thresholds (74AC800, 74F37, CD4056B). The same for a raw text
                     // the network cannot read or run (an optocoupler's BV=0 card, A4N25)
                     let unread = t.why.as_deref().is_some_and(|w| w.starts_with("network-run:") || w.starts_with("network:"));
-                    if t.chosen.is_none() && mode == Mode::Ltpsa && native && !matches!(job.mode.as_str(), "nport" | "blocks") && (unread || deck.lines.iter().any(|l| u_card(l).is_some())) {
+                    if t.chosen.is_none() && need.is_none() && mode == Mode::Ltpsa && native && !matches!(job.mode.as_str(), "nport" | "blocks") && (unread || deck.lines.iter().any(|l| u_card(l).is_some())) {
                         let mut on = crate::equiv_multi::PinRig {
                             deck: &conv.deck,
                             mode: Mode::Native,
@@ -1813,11 +1873,24 @@ impl EquivWorker {
                         }
                     }
                     if let Some(o) = t.chosen {
-                        out.chosen = Some(o);
+                        // a block of the part's own family gives way to the vendor's network, once that passes the circuit
+                        if need.is_some() && !circuit && !self.dead {
+                            in_circuit(&mut self.dead, &mut converter, &mut out);
+                            out.rejected = None;
+                        }
+                        out.chosen = Some(out.chosen.take().unwrap_or_else(|| noted(&job.kind, &pins, o)));
                         out.over = t.over;
                         out.why = t.why;
                         return out;
                     }
+                    if !circuit && !self.dead {
+                        circuit = true;
+                        if in_circuit(&mut self.dead, &mut converter, &mut out) {
+                            out.over = t.over;
+                            return out;
+                        }
+                    }
+                    t.why = reason(t.why, &converter);
                     // the generic N-port is the fallback of every family
                     match crate::equiv_multi::nport_fallback(job, &mut rig, &pins, t.why.clone()) {
                         Ok(o) => {
@@ -1850,7 +1923,10 @@ impl EquivWorker {
                 }
             }
         }
-        out.rejected = Some(EquivOut::rejected(job, "no-run", why));
+        if !circuit && !self.dead && in_circuit(&mut self.dead, &mut converter, &mut out) {
+            return out;
+        }
+        out.rejected = Some(EquivOut::rejected(job, "no-run", reason(Some(why), &converter).unwrap_or_default()));
         out
     }
 }

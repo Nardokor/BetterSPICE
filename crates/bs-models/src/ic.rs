@@ -1908,10 +1908,25 @@ pub fn opamp_benches_cm(roles: &[&str], vp: f64, vn: f64, t_step: f64, over: f64
     if rf > 0.0 {
         isc.push(res("RFB", "bsout", "bsfb", rf));
     }
-    isc.push(El::Dut { nodes: bn.clone() });
-    isc.extend(bx.clone());
+    isc.push(El::Dut { nodes: bn });
+    isc.extend(bx);
+    // The deck prints a step with 12 significant digits: when that step is a hair too long for `pts` steps,
+    // ngspice's (stop - start) / step gives `pts - 1` and the sweep ends one step short of the stop. A sweep that
+    // goes past the rails has to reach them: with `pts` = 12 (a loaded machine) the OPGND op-amp's swing sweep
+    // ended at 4.583 V, below its 4.95 V output clamp, so its output swing read 4.583 V instead of the 4.925 V rail.
+    // A step of span / (pts + 0.01) keeps the point count and ends within 1 % of a step of the stop. Sweeps inside
+    // the rails (over < 0) are left alone: ending a step short there changes nothing they judge.
+    let span = 2.0 * vs + 2.0 * over;
+    let n = pts.max(4) as f64;
+    let mut step = span / n;
+    if over > 0.0 {
+        let printed: f64 = crate::text::fmt_num(step).parse().unwrap_or(step);
+        if (span / printed).floor() < n {
+            step = span / (n + 0.01);
+        }
+    }
     vec![
-        Bench { name: "swing".into(), els: swing, ana: Ana::Dc { src: "VIN".into(), start: vn - over, stop: vp + over, step: (2.0 * vs + 2.0 * over) / pts.max(4) as f64 }, reltol: 1e-4 },
+        Bench { name: "swing".into(), els: swing, ana: Ana::Dc { src: "VIN".into(), start: vn - over, stop: vp + over, step }, reltol: 1e-4 },
         Bench { name: "openloop".into(), els: olb, ana: Ana::Ac { f1: 0.1, f2: 1e9, ppd: 20 }, reltol: 1e-4 },
         Bench { name: "zout".into(), els: zo, ana: Ana::Ac { f1: 10.0, f2: 1e3, ppd: 5 }, reltol: 1e-4 },
         Bench { name: "step".into(), els: st, ana: Ana::Tran { step: t_step / 1000.0, stop: t_step * 1.2 }, reltol: 1e-4 },
@@ -5608,6 +5623,23 @@ PINATTR SpiceOrder 2
         assert!(c[2].spice_lines('X', "DUT").join("\n").contains("VHI bsvhi 0 DC 7"), "{:?}", c[2].spice_lines('X', "DUT"));
         // PSpice-validated comparators keep two benches (their result slicing counts two per pin order)
         assert_eq!(comparator_benches(&["inp", "inn", "out", "vp", "vn"]).len(), 2);
+    }
+
+    #[test]
+    fn coarse_swing_sweeps_still_reach_past_the_rails() {
+        // The deck prints the step with 12 significant digits: 11/12 = 0.916666666667 is a hair too long, so
+        // ngspice's (stop - start) / step gives 11 and the sweep ends at 4.583 V, below the 4.95 V output clamp.
+        // An OPGND swing sweep at 12 points read vout_max 4.583 V against its 4.925 V rail that way; every sweep
+        // that goes past the rails must actually pass them.
+        for pts in [12usize, 13, 14, 16, 20, 30, 100] {
+            let b = opamp_benches_cm(&["inp", "inn", "vp", "vn", "out"], 5.0, -5.0, 1e-3, 0.5, 0.0, 2.25, pts);
+            let l = b[0].spice_lines('X', "DUT");
+            let dc = l.iter().find(|s| s.starts_with(".dc VIN")).unwrap_or_else(|| panic!("no .dc line: {l:?}"));
+            let t: Vec<f64> = dc.split_whitespace().skip(2).map(|x| x.parse().unwrap()).collect();
+            let (start, stop, step) = (t[0], t[1], t[2]);
+            let last = start + ((stop - start) / step).floor() * step;
+            assert!(last >= 5.0 - 1e-9 && last <= stop + 1e-9, "pts {pts}: {dc} ends at {last}");
+        }
     }
 
     fn wave(x: Vec<f64>, series: &[(&str, Vec<f64>)]) -> Plot {

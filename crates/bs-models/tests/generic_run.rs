@@ -40,6 +40,22 @@ fn generic_driver_entry() {
     std::process::exit(generic::run(&mut cfg, false));
 }
 
+/// A worker that dies on the first job it ever takes (the marker file `GENERIC_TEST_CRASH_ONCE` is not there yet) and
+/// works after that: a crash that has nothing to do with the model.
+#[test]
+#[ignore = "worker process of the crash-and-retry test"]
+fn generic_crash_once_worker_entry() {
+    let marker = PathBuf::from(std::env::var("GENERIC_TEST_CRASH_ONCE").expect("GENERIC_TEST_CRASH_ONCE"));
+    if !marker.exists() {
+        let mut job = String::new();
+        std::io::stdin().read_line(&mut job).unwrap();
+        std::fs::write(&marker, job).unwrap();
+        println!("\n@@>");
+        std::process::exit(3);
+    }
+    std::process::exit(bs_models::generic::worker_main());
+}
+
 fn worker_command() -> (PathBuf, Vec<String>) {
     (std::env::current_exe().unwrap(), vec!["--ignored".into(), "--exact".into(), "generic_worker_entry".into(), "--nocapture".into()])
 }
@@ -376,7 +392,7 @@ fn planted_catalog_of_fifty_runs_unattended_and_resumes() {
     // the three planted faults
     let hang = full.values().find(|o| o.mpn == "HANGX").expect("HANGX");
     assert_eq!(hang.class, "placeholder", "the hanging model ends on the N-port: {:?} {:?}", hang.class, hang.reason);
-    assert_eq!(hang.retries, 5, "the hang was retried once, then the network alone, twice on the gentle benches, then the N-port: attempts {:?}", hang.attempts.iter().map(|a| (&a.stage, &a.why)).collect::<Vec<_>>());
+    assert_eq!(hang.retries, 6, "the hang was retried as it was, on the converted text, as the network alone, twice on the gentle benches, then as the N-port: attempts {:?}", hang.attempts.iter().map(|a| (&a.stage, &a.why)).collect::<Vec<_>>());
     assert!(hang.attempts.len() >= 3, "every try is recorded (one note per try at least): {:?}", hang.attempts.iter().map(|a| a.why.clone()).collect::<Vec<_>>());
     assert!(
         hang.attempts.iter().any(|a| a.why.contains("did not finish") || a.why.contains("timeout") || a.why.contains("hang")),
@@ -685,6 +701,34 @@ fn a_job_no_worker_takes_is_retried_and_left_as_no_verdict_until_resume() {
     let r = recs.values().next().unwrap();
     assert!(!r.no_verdict, "the resumed run has a verdict: {}", r.reason);
     assert_ne!(r.class, "none", "and a live class: {:?}", r.class);
+}
+
+#[test]
+fn a_crash_is_retried_with_the_same_check_and_more_time() {
+    bs_ngspice::require_ngspice!();
+    let dir = fresh_dir("crash-once");
+    // a four-pin network whose vendor text and converted text both run: the retry must measure the vendor text
+    let net = "* planted\n.SUBCKT NETX A B C D\nR1 A n1 1k\nR2 n1 B 2k\nR3 n1 C 3k\nR4 C D 4k\n.ENDS\n";
+    let cat = mini_catalog(&dir, vec![cat_entry("c-1", "NETX", "other", &["A", "B", "C", "D"], false, "net.lib", 2)], &[("net.lib", net)]);
+    let run = |out: &str, crash: bool| {
+        let out = dir.join(out);
+        let mut cfg = cfg_for(&cat, &out, 1, 5);
+        cfg.job_timeout = 60;
+        if crash {
+            cfg.worker = Some((std::env::current_exe().unwrap(), vec!["--ignored".into(), "--exact".into(), "generic_crash_once_worker_entry".into(), "--nocapture".into()]));
+        }
+        assert_eq!(generic::run(&mut cfg, false), 0);
+        read_records(&out).remove("c-1").expect("c-1")
+    };
+    std::env::set_var("GENERIC_TEST_CRASH_ONCE", dir.join("crashed"));
+    let (plain, again) = (run("out-plain", false), run("out-crash", true));
+    assert_eq!((plain.retries, again.retries), (0, 1), "{:?}", again.attempts);
+    assert!(again.attempts[0].why.starts_with("crash"), "{:?}", again.attempts);
+    // the job of the crashed attempt and the retry differ in the attempt and the time only: the record is the plain one
+    assert_eq!((&plain.class, &plain.family, plain.err, &plain.equiv, &plain.how), (&again.class, &again.family, again.err, &again.equiv, &again.how));
+    let first: GenericJob = serde_json::from_str(&std::fs::read_to_string(dir.join("crashed")).unwrap()).unwrap();
+    assert_eq!((first.attempt, first.repair.as_str(), first.timeout), (0, "", 5));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

@@ -361,9 +361,10 @@ enum El {
     /// `env`: the parameters where the diode sits (its `.model` may use the subcircuit's parameters)
     D { a: String, k: String, model: String, inst: Vec<(String, f64)>, scope: Vec<String>, env: HashMap<String, f64> },
     R { a: String, b: String, r: f64 },
-    C { a: String, b: String, c: f64 },
-    /// `name`: its full name (a K card refers to it)
-    L { name: String, a: String, b: String, l: f64 },
+    /// `ic`: the initial voltage a - b (`IC=`, or the subcircuit's `.ic v(node)`), used by a start from rest
+    C { a: String, b: String, c: f64, ic: Option<f64> },
+    /// `name`: its full name (a K card refers to it); `ic`: the initial current from a to b
+    L { name: String, a: String, b: String, l: f64, ic: Option<f64> },
     /// a K card: the full names of its inductors and their coupling
     K { of: Vec<String>, k: f64 },
     /// `name`: the source's full name (a current-controlled source refers to it)
@@ -711,6 +712,8 @@ struct Flat<'a> {
     /// the expressions of the scope's current sources (`G` VALUE, `B ... I=`), by full name: PSpice's `I(G1)` in another
     /// expression is G1's current, which is its value
     gexpr: HashMap<String, String>,
+    /// the `.ic v(node)` values of every subcircuit instance, by the node's name in the flat network
+    ics: Vec<(String, f64)>,
     /// the deck runs in ngspice's LTspice / PSpice compatibility (`ngbehavior=ltpsa`, Simulate's mode): its B sources take
     /// exp() above 14 as exp(14) (1 + x - 14) (measured on the dll), which the live part runs as `expl`
     lt: bool,
@@ -739,7 +742,8 @@ impl Flat<'_> {
             return Ok(GND_NODE.to_string());
         }
         // a `.global` node of the deck (the digital supply `$G_DPWR` the converter writes with its 5 V source), and
-        if self.globals.contains(&n) || n.starts_with("$g_") {
+        // `dlr_g_`, the converter's name of `$G_`
+        if self.globals.contains(&n) || n.starts_with("$g_") || n.starts_with("dlr_g_") {
             // PSpice's global node inside the vendor model ($G_INTGND, $G_INTVCC): the whole model is flattened into one
             // box, so it is one shared internal node of the network (ngspice reads it as a deck global; the bench holds
             // this one model)
@@ -806,7 +810,7 @@ impl Flat<'_> {
                     }
                     x = if letter == 'c' { x * m } else { x / m };
                 }
-                // ic only sets a transient start with UIC; temperature coefficients do nothing at the 27 C both run at
+                // ic is read by the caller; temperature coefficients do nothing at the 27 C both run at
                 "ic" | "tc" | "tc1" | "tc2" | "tce" | "tnom" => {}
                 k if k == key || k == "value" => {}
                 // LTspice's Rser / Rpar / Cpar on L and C, noise flags, temperatures: not translated
@@ -1140,7 +1144,14 @@ impl Flat<'_> {
             }
             if first.starts_with('.') {
                 let d = first.to_ascii_lowercase();
-                if matches!(d.as_str(), ".param" | ".ic" | ".nodeset" | ".options" | ".option" | ".temp" | ".end" | ".func" | ".title") {
+                if d == ".ic" {
+                    for (n, v) in ic_values(l) {
+                        let x = eval(&v, &env).map_err(|_| format!("the initial value `{v}` of `{}`", shorten(l)))?;
+                        self.ics.push((self.node(&n, map, prefix)?, x));
+                    }
+                    continue;
+                }
+                if matches!(d.as_str(), ".param" | ".nodeset" | ".options" | ".option" | ".temp" | ".end" | ".func" | ".title") {
                     continue;
                 }
                 return Err(format!("the `{d}` card inside the subcircuit"));
@@ -1196,10 +1207,14 @@ impl Flat<'_> {
                             continue;
                         }
                     };
+                    let ic = match split_inst(&toks[3..]).1.iter().find(|(k, _)| k == "ic") {
+                        Some((_, v)) => Some(eval(v, &env).map_err(|_| format!("the initial value `{v}` of `{}`", shorten(l)))?),
+                        None => None,
+                    };
                     self.els.push(match letter {
                         'r' => El::R { a, b, r: x },
-                        'c' => El::C { a, b, c: x },
-                        _ => El::L { name: format!("{prefix}{}", toks[0].to_ascii_lowercase()), a, b, l: x },
+                        'c' => El::C { a, b, c: x, ic },
+                        _ => El::L { name: format!("{prefix}{}", toks[0].to_ascii_lowercase()), a, b, l: x, ic },
                     });
                 }
                 'i' => {
@@ -1746,14 +1761,29 @@ fn shorten(s: &str) -> String {
     crate::parse::shorten(s, 70)
 }
 
-/// The LTspice ideal diode of a `.model D` card with Ron / Roff / Vfwd / Vrev / Rrev / Epsilon (LTspice help "Diode"; ngspice
-/// runs it as the XSPICE sidiode, the converter adds Roff = 1e12 = 1 / gmin when the card leaves it out): forward above Vfwd
-/// through Ron, off through Roff, reverse below -Vrev through Rrev, each section continuing the one before. None for a
-/// junction diode card (ngspice's sidiode, cfunc.mod: forward from v >= Vfwd, as its AC slope at a zero bias with
-/// Vfwd = 0 shows). A section with Ilimit / Revilimit bends to its limit as ngspice's sidiode does (measured):
-/// I = I0 + (Ilimit - I0) tanh((V - Vfwd) / (Ron Ilimit)), I0 the off current at the corner. Err for what is not
-/// translated: the quadratic corners of Epsilon / Revepsilon, whose current jumps in ngspice at Vfwd + Epsilon (measured:
-/// 0.251 A to 0.511 A for Ron 1, Epsilon 0.5), so there is no curve to be faithful to.
+/// The `v(node)` = value pairs of an `.ic` card (`.ic v(a)=1 v(b)={x}`, PSpice's `.IC V(QINT) {VSS}`), lower case.
+fn ic_values(l: &str) -> Vec<(String, String)> {
+    let low = l.to_ascii_lowercase();
+    let mut out = vec![];
+    for (k, _) in low.match_indices("v(") {
+        let Some(e) = low[k..].find(')').map(|e| k + e) else { continue };
+        let rest = low[e + 1..].trim_start_matches([' ', '=', '\t']);
+        let v = if rest.starts_with('{') { rest.find('}').map(|q| &rest[..=q]) } else { rest.split_whitespace().next() };
+        if let Some(v) = v {
+            out.push((low[k + 2..e].trim().to_string(), v.to_string()));
+        }
+    }
+    out
+}
+
+/// LTspice's ideal diode (`Ron` / `Roff` / `Vfwd` / `Vrev` ...) as an expression of `v(2,3)`, None for a junction diode
+/// card. ngspice runs it as the XSPICE sidiode (the converter adds Roff = 1e12 = 1 / gmin when the card leaves it out),
+/// and this is that part's curve, measured in ngspice: below Vfwd the off line v / Roff; over Epsilon the quadratic
+/// (v - Vfwd)^2 (1/Ron - 1/Roff) / (2 Epsilon) on top of it; then the on line through Ron from the off current at Vfwd,
+/// or with ILIMIT y0 + (ILIMIT - y0) tanh((v - x0) / (Ron ILIMIT)) from the end (x0, y0) of the corner. The reverse side
+/// is the same with Vrev, Rrev, RevEpsilon, RevIlimit. Without corners and limits: forward from v >= Vfwd, as its AC
+/// slope at a zero bias with Vfwd = 0 shows. Err for a corner without its current limit: there sidiode's current jumps
+/// at the end of the corner, which the converter avoids (`ltspice_ilimit_diode`).
 fn ideal_diode(params: &[Param], env: &HashMap<String, f64>) -> Option<Result<String, String>> {
     let keys = ["ron", "roff", "vfwd", "vrev", "rrev", "epsilon", "revepsilon", "ilimit", "revilimit"];
     if !params.iter().any(|p| keys.contains(&p.key.as_str())) {
@@ -1764,13 +1794,6 @@ fn ideal_diode(params: &[Param], env: &HashMap<String, f64>) -> Option<Result<St
         Err(k) => return Some(Err(format!("{k} is not a constant"))),
     };
     let g = |k: &str| nums.get(k).copied();
-    for k in ["epsilon", "revepsilon"] {
-        if g(k).is_some_and(|x| x != 0.0) {
-            return Some(Err(format!("an ideal diode with {} (quadratic corners)", k.to_ascii_uppercase())));
-        }
-    }
-    // a limit of 1e30 A and more is no limit
-    let lim = |k: &str| g(k).filter(|x| x.is_finite() && *x < 1e30);
     let ron = g("ron").unwrap_or(1.0);
     let roff = g("roff").unwrap_or(1e12);
     let vf = g("vfwd").unwrap_or(0.0);
@@ -1778,27 +1801,40 @@ fn ideal_diode(params: &[Param], env: &HashMap<String, f64>) -> Option<Result<St
     if !(ron > 0.0 && roff > 0.0 && rrev > 0.0) {
         return Some(Err("an ideal diode with Ron / Roff / Rrev of 0".into()));
     }
-    let vr = g("vrev").filter(|x| x.is_finite());
-    for (k, i0) in [("ilimit", vf / roff), ("revilimit", vr.unwrap_or(0.0) / roff)] {
-        if lim(k).is_some_and(|x| x <= i0.max(0.0)) {
-            return Some(Err(format!("an ideal diode whose {} is below its off current", k.to_ascii_uppercase())));
+    let width = |k: &str| g(k).filter(|x| *x > 0.0);
+    let limit = |k: &str| g(k).filter(|x| x.is_finite() && *x > 0.0 && *x < 1e29);
+    let (eps, reps, il, ril) = (width("epsilon"), width("revepsilon"), limit("ilimit"), limit("revilimit"));
+    for (e, l, name) in [(eps, il, "EPSILON"), (reps, ril, "REVEPSILON")] {
+        if e.is_some() && l.is_none() {
+            return Some(Err(format!("an ideal diode with {name} and no current limit")));
+        }
+    }
+    for (l, i0, name) in [(il, vf / roff, "ILIMIT"), (ril, g("vrev").filter(|x| x.is_finite()).unwrap_or(0.0) / roff, "REVILIMIT")] {
+        if l.is_some_and(|x| x <= i0.max(0.0)) {
+            return Some(Err(format!("an ideal diode whose {name} is below its off current")));
         }
     }
     let n = |x: f64| if x < 0.0 { format!("({})", spnum(x)) } else { spnum(x) };
     let v = "v(2,3)";
-    let fwd = match lim("ilimit") {
-        Some(il) => format!("{}+{}*tanh(({v}-{})/{})", n(vf / roff), n(il - vf / roff), n(vf), n(ron * il)),
-        None => format!("({v}-{})/{}+{}/{}", n(vf), n(ron), n(vf), n(roff)),
-    };
     let off = format!("{v}/{}", n(roff));
-    let e = match vr {
-        Some(vr) => {
-            let rev = match lim("revilimit") {
-                Some(il) => format!("{}+{}*tanh(({v}+{})/{})", n(-vr / roff), n(il - vr / roff), n(vr), n(rrev * il)),
-                None => format!("({v}+{})/{}-{}/{}", n(vr), n(rrev), n(vr), n(roff)),
-            };
-            format!("({v}>={})?({fwd}):(({v}<{})?({rev}):({off}))", n(vf), n(-vr))
+    // one conducting side: `u` is the voltage in its direction, `x` its threshold
+    let side = |u: &str, x: f64, r: f64, eps: Option<f64>, lim: Option<f64>| -> String {
+        let x0 = x + eps.unwrap_or(0.0);
+        let k = eps.map_or(0.0, |e| (1.0 / r - 1.0 / roff) / (2.0 * e));
+        let y0 = x0 / roff + k * (x0 - x) * (x0 - x);
+        let on = match lim {
+            Some(l) => format!("{}+{}*tanh(({u}-{})/{})", n(y0), n(l - y0), n(x0), n(r * l)),
+            None => format!("({u}-{})/{}+{}/{}", n(x), n(r), n(x), n(roff)),
+        };
+        match eps {
+            Some(_) => format!("({u}<{})?({u}/{}+{}*({u}-{})*({u}-{})):({on})", n(x0), n(roff), n(k), n(x), n(x)),
+            None => on,
         }
+    };
+    let fwd = side(v, vf, ron, eps, il);
+    let e = match g("vrev").filter(|x| x.is_finite()) {
+        Some(vr) if reps.is_none() && ril.is_none() => format!("({v}>={})?({fwd}):(({v}<{})?(({v}+{})/{}-{}/{}):({off}))", n(vf), n(-vr), n(vr), n(rrev), n(vr), n(roff)),
+        Some(vr) => format!("({v}>={})?({fwd}):(({v}<{})?(-({})):({off}))", n(vf), n(-vr), side("(-v(2,3))", vr, rrev, reps, ril)),
         None => format!("({v}>={})?({fwd}):({off})", n(vf)),
     };
     Some(bs_engine::devices::bsrc::parse(&e).map(|_| e).map_err(|m| format!("the ideal diode's expression does not read ({m})")))
@@ -1850,11 +1886,15 @@ fn couple(els: &mut Vec<El>) -> Result<(), String> {
     for set in sets {
         let mut w = vec![];
         for n in &set {
-            let e = els.iter().find_map(|e| if let El::L { name, a, b, l } = e { (name == n).then(|| (a.clone(), b.clone(), *l)) } else { None });
+            let e = els.iter().find_map(|e| if let El::L { name, a, b, l, .. } = e { (name == n).then(|| (a.clone(), b.clone(), *l)) } else { None });
             w.push(e.ok_or_else(|| format!("a K card names `{n}`, which is not an inductor of the model"))?);
         }
         if let Some(x) = w.iter().find(|x| !(x.2 > 0.0)) {
             return Err(format!("a coupled inductance of {} H", x.2));
+        }
+        // the engine's coupled inductors start at rest
+        if els.iter().any(|e| matches!(e, El::L { name, ic: Some(x), .. } if set.contains(name) && *x != 0.0)) {
+            return Err("an initial current in a coupled inductor".into());
         }
         let l: Vec<Vec<f64>> = (0..set.len())
             .map(|i| (0..set.len()).map(|j| if i == j { w[i].2 } else { ks.get(&(set[i].clone(), set[j].clone())).copied().unwrap_or(0.0) * (w[i].2 * w[j].2).sqrt() }).collect())
@@ -2038,6 +2078,9 @@ fn wave_args(s: &str) -> Vec<String> {
     out
 }
 
+/// Rise and fall time of a PULSE whose card gives none (s).
+const PULSE_EDGE: f64 = 1e-9;
+
 /// A time-varying V source after its nodes (`DC 0 PULSE(-0.68 0.02 51n ...)`, `SIN(0 1 1k)`, `PWL(0 0 1u 5)`): the engine
 /// part (`vpulse`, `vsin`, `vpwl`) with its parameters, and the text for ngspice.
 fn wave(rest: &[String], env: &HashMap<String, f64>) -> Result<(&'static str, Map<String, Value>, String), String> {
@@ -2066,13 +2109,16 @@ fn wave(rest: &[String], env: &HashMap<String, f64>) -> Result<(&'static str, Ma
     }
     let ty = match kw {
         "pulse" => {
-            // PULSE(v1 v2 td tr tf pw per): ngspice takes the analysis step for a missing or zero edge, which a live part
-            // does not have
-            if nums.len() < 5 || nums[3] <= 0.0 || nums[4] <= 0.0 {
-                return Err("a PULSE without its rise and fall times (ngspice takes the analysis step)".into());
+            // PULSE(v1 v2 td tr tf pw per): ngspice takes the analysis step for a missing or zero edge, so its length is
+            // the run's choice, not the model's; the live part takes PULSE_EDGE
+            if nums.len() < 2 {
+                return Err("a PULSE without its two values".into());
             }
-            for (k, key) in ["v1", "v2", "delay", "rise", "fall"].iter().enumerate() {
-                p.insert(key.to_string(), n(nums[k]));
+            for (k, key) in ["v1", "v2", "delay"].iter().enumerate() {
+                p.insert(key.to_string(), n(nums.get(k).copied().unwrap_or(0.0)));
+            }
+            for (k, key) in [(3, "rise"), (4, "fall")] {
+                p.insert(key.to_string(), n(nums.get(k).copied().filter(|x| *x > 0.0).unwrap_or(PULSE_EDGE)));
             }
             p.insert("width".into(), n(nums.get(5).copied().unwrap_or(1e30)));
             p.insert("period".into(), n(nums.get(6).copied().unwrap_or(1e30)));
@@ -2174,7 +2220,7 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
     let sub = lib.subs.get(&name).ok_or_else(|| format!("no .subckt {model} in the deck"))?;
     let pins: Vec<String> = sub.pins.iter().map(|p| p.to_ascii_lowercase()).collect();
     let globals: Vec<String> = lib.globals.iter().filter(|l| l.to_ascii_lowercase().starts_with(".global")).flat_map(|l| l.split_whitespace().skip(1).map(|s| s.to_ascii_lowercase()).collect::<Vec<_>>()).collect();
-    let mut f = Flat { lib: &lib, els: vec![], globals, gexpr: HashMap::new(), lt };
+    let mut f = Flat { lib: &lib, els: vec![], globals, gexpr: HashMap::new(), ics: vec![], lt };
     let mut funcs: HashMap<String, Func> = HashMap::new();
     for l in lib.globals.iter().filter(|l| l.to_ascii_lowercase().starts_with(".func")) {
         if let Some((n, fu)) = parse_func(l) {
@@ -2201,6 +2247,18 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
     if f.els.is_empty() {
         return Err("the subcircuit has no element".into());
     }
+    // `.ic v(node)`: the capacitors from that node to the circuit ground start at it
+    for (n, v) in std::mem::take(&mut f.ics) {
+        for e in f.els.iter_mut() {
+            if let El::C { a, b, ic: ic @ None, .. } = e {
+                if *a == n && b == GND_NODE {
+                    *ic = Some(v);
+                } else if *b == n && a == GND_NODE {
+                    *ic = Some(-v);
+                }
+            }
+        }
+    }
     // the digital cells: one `dnet` part on the nodes they share with the analog elements and the box pins
     let cards: Vec<digital_net::Card> = f.els.iter().filter_map(|e| if let El::A(c) = e { Some(c.clone()) } else { None }).collect();
     if !cards.is_empty() {
@@ -2217,7 +2275,7 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
     couple(&mut f.els)?;
     // an inductor of 0 H is a short for ngspice too (BSO150N03)
     for e in &mut f.els {
-        if let El::L { name, a, b, l } = e {
+        if let El::L { name, a, b, l, .. } = e {
             if *l == 0.0 {
                 *e = El::V { name: std::mem::take(name), a: std::mem::take(a), b: std::mem::take(b), v: 0.0 };
             }
@@ -2308,6 +2366,13 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                 if mtype != "D" && mtype != "SIDIODE" {
                     return Err(format!("diode {model} has a .model of type {mtype}"));
                 }
+                // the corners of an ideal diode run through the converter's sidiode card only: ngspice draws another curve
+                // from the LTspice card (`convert.rs`, ltspice_ilimit_diode)
+                if mtype == "D" {
+                    if let Some(p) = params.iter().find(|p| matches!(p.key.as_str(), "epsilon" | "revepsilon")) {
+                        return Err(format!("diode model {model}: an ideal diode with {}", p.key.to_ascii_uppercase()));
+                    }
+                }
                 // LTspice's ideal diode (Ron / Vfwd / Vrev ...; XSPICE sidiode in ngspice): its three straight sections as
                 // a behavioural source
                 let ideal = ideal_diode(&params, &env);
@@ -2372,7 +2437,7 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
             El::R { a, b, r } => {
                 (("res"), Map::from_iter([("r".to_string(), num(r))]), vec![idx(&mut uf, &a), idx(&mut uf, &b)], None)
             }
-            El::C { a, b, c } => {
+            El::C { a, b, c, ic } => {
                 if c == 0.0 {
                     continue;
                 }
@@ -2393,14 +2458,14 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                     }
                     continue;
                 }
-                ("cap", Map::from_iter([("c".to_string(), num(c))]), vec![idx(&mut uf, &a), idx(&mut uf, &b)], None)
+                ("cap", Map::from_iter([("c".to_string(), num(c))].into_iter().chain(ic.map(|x| ("ic".to_string(), num(x))))), vec![idx(&mut uf, &a), idx(&mut uf, &b)], None)
             }
             El::K { .. } => continue,
-            El::L { a, b, l, .. } => {
+            El::L { a, b, l, ic, .. } => {
                 if l <= 0.0 {
                     return Err(format!("an inductance of {l} H"));
                 }
-                ("ind", Map::from_iter([("l".to_string(), num(l))]), vec![idx(&mut uf, &a), idx(&mut uf, &b)], None)
+                ("ind", Map::from_iter([("l".to_string(), num(l))].into_iter().chain(ic.map(|x| ("ic".to_string(), num(x))))), vec![idx(&mut uf, &a), idx(&mut uf, &b)], None)
             }
             El::V { a, b, v, .. } => ("vdc", Map::from_iter([("v".to_string(), num(v))]), vec![idx(&mut uf, &a), idx(&mut uf, &b)], None),
             // the engine's idc drives its current out of its + pin: + is SPICE's n-
@@ -2712,7 +2777,12 @@ pub fn spice_subckt(net: &Network, name: &str) -> Vec<String> {
                 out.push(format!("d{j} {} {} md{j} {}", n[0], n[1], ip.join(" ")));
             }
             "res" => out.push(format!("r{j} {} {} {}", n[0], n[1], spnum(f("r").unwrap_or(1.0)))),
-            "cap" => out.push(format!("c{j} {} {} {}", n[0], n[1], spnum(f("c").unwrap_or(0.0)))),
+            "cap" | "ind" => {
+                let k = &u.ty[..1];
+                let k = if k == "i" { "l" } else { k };
+                let ic = f("ic").map(|x| format!(" ic={}", spnum(x))).unwrap_or_default();
+                out.push(format!("{k}{j} {} {} {}{ic}", n[0], n[1], spnum(f(k).unwrap_or(0.0))));
+            }
             "ind_matrix" => {
                 let l: Vec<Vec<f64>> = serde_json::from_value(u.p["l"].clone()).unwrap_or_default();
                 for (a, row) in l.iter().enumerate() {
@@ -2722,7 +2792,6 @@ pub fn spice_subckt(net: &Network, name: &str) -> Vec<String> {
                     }
                 }
             }
-            "ind" => out.push(format!("l{j} {} {} {}", n[0], n[1], spnum(f("l").unwrap_or(0.0)))),
             "vdc" => out.push(format!("v{j} {} {} dc {}", n[0], n[1], spnum(f("v").unwrap_or(0.0)))),
             "idc" => out.push(format!("i{j} {} {} dc {}", n[1], n[0], spnum(f("i").unwrap_or(0.0)))),
             "vcvs" | "vccs" => {
@@ -4298,78 +4367,95 @@ pub fn live_cost(net: &Network, names: &[String]) -> Result<LiveCost, String> {
     // gate, and a model whose live transient stops is still a faithful translation of its vendor model.
     if let Some(&(a, b)) = prs.first() {
         let doc = smoke_doc(net, &equiv, a, b, true, 0.0);
-        let reason = |d: &Vec<bs_engine::Diag>| d.first().map(|d| d.message.chars().take(120).collect::<String>()).unwrap_or_default();
-        let fail = |out: &mut LiveCost, m: String| {
-            out.steps = 0;
-            out.step_ms = 0.0;
-            out.sim = 0.0;
-            out.tran_note = Some(m);
-        };
         let c = match bs_engine::load(&doc.to_string()) {
             Ok(c) => c,
             Err(d) => {
-                fail(&mut out, format!("the live engine refuses the transient circuit: {}", d.first().map(|d| d.message.clone()).unwrap_or_default()));
+                out.tran_note = Some(format!("the live engine refuses the transient circuit: {}", d.first().map(|d| d.message.clone()).unwrap_or_default()));
                 return Ok(out);
             }
         };
-        let mut live = match bs_engine::Live::new(&c) {
-            Ok(l) => l,
-            Err(d) => {
-                fail(&mut out, format!("the live engine cannot start a transient on pins {}-{}: {}", pin(a), pin(b), reason(&d)));
-                return Ok(out);
-            }
-        };
-        // one step per budget unit: the wall time per accepted step is the live view's own step cost
-        live.set_steps_per_ms(1.0);
-        // The release engine (the WASM live view's code) warms up before the timed steps: a switching model starts at
-        // its initial adaptive step and its step cost and simulated rate settle after some 100 ms of wall time. A debug
-        // build of a large network can take seconds per step, so it takes two untimed steps and at most 300 ms of timed
-        // steps only (the live budget is judged on the release engine; a debug build only reports its timing).
-        let debug = cfg!(debug_assertions);
-        let (warm, timed, warm_ms, timed_ms) = if debug { (2usize, 8usize, 0.0f64, 300.0f64) } else { (400usize, 16usize, 100.0f64, 100.0f64) };
-        // untimed warm-up steps, at most `warm_ms` of wall time in the release engine
-        let tw = std::time::Instant::now();
-        let mut warmed = 0usize;
-        while warmed < warm {
-            let r = live.advance(1e9, 2.0);
-            if r.stopped {
-                fail(&mut out, format!("the live engine stops in a transient on pins {}-{}: {}", pin(a), pin(b), reason(&r.diags)));
-                return Ok(out);
-            }
-            if r.steps == 0 {
-                break;
-            }
-            warmed += r.steps as usize;
-            if warm_ms > 0.0 && tw.elapsed().as_secs_f64() * 1000.0 > warm_ms {
-                break;
-            }
-        }
-        // the timed steps, at most `timed_ms` of wall time
-        let t1 = std::time::Instant::now();
-        let (mut steps, mut sim) = (0usize, 0.0f64);
-        while steps < timed {
-            let r = live.advance(1e9, 2.0);
-            steps += r.steps as usize;
-            sim += r.advanced;
-            if r.stopped {
-                if steps == 0 {
-                    fail(&mut out, format!("the live engine stops in a transient on pins {}-{}: {}", pin(a), pin(b), reason(&r.diags)));
-                    return Ok(out);
-                }
-                break;
-            }
-            if r.steps == 0 || (timed_ms > 0.0 && t1.elapsed().as_secs_f64() * 1000.0 > timed_ms) {
-                break;
-            }
-        }
-        out.steps = steps;
-        out.step_ms = t1.elapsed().as_secs_f64() * 1000.0;
-        out.sim = sim;
-        if steps == 0 {
-            fail(&mut out, format!("the live engine takes no transient step on pins {}-{}", pin(a), pin(b)));
-        }
+        live_steps(&c, &format!("on pins {}-{}", pin(a), pin(b)), &mut out);
     }
     Ok(out)
+}
+
+/// The live view's own stepper on a circuit, timed into `out`; a circuit that does not run is a note in it. `place` says
+/// where it stopped.
+fn live_steps(c: &bs_engine::Circuit, place: &str, out: &mut LiveCost) {
+    let reason = |d: &Vec<bs_engine::Diag>| d.first().map(|d| d.message.chars().take(120).collect::<String>()).unwrap_or_default();
+    let fail = |out: &mut LiveCost, m: String| {
+        out.steps = 0;
+        out.step_ms = 0.0;
+        out.sim = 0.0;
+        out.tran_note = Some(m);
+    };
+    let mut live = match bs_engine::Live::new(c) {
+        Ok(l) => l,
+        Err(d) => {
+            fail(out, format!("the live engine cannot start a transient {place}: {}", reason(&d)));
+            return;
+        }
+    };
+    // one step per budget unit: the wall time per accepted step is the live view's own step cost
+    live.set_steps_per_ms(1.0);
+    // The release engine (the WASM live view's code) warms up before the timed steps: a switching model starts at
+    // its initial adaptive step and its step cost and simulated rate settle after some 100 ms of wall time. A debug
+    // build of a large network can take seconds per step, so it takes two untimed steps and at most 300 ms of timed
+    // steps only (the live budget is judged on the release engine; a debug build only reports its timing).
+    let debug = cfg!(debug_assertions);
+    let (warm, timed, warm_ms, timed_ms) = if debug { (2usize, 8usize, 0.0f64, 300.0f64) } else { (400usize, 16usize, 100.0f64, 100.0f64) };
+    // untimed warm-up steps, at most `warm_ms` of wall time in the release engine
+    let tw = std::time::Instant::now();
+    let mut warmed = 0usize;
+    while warmed < warm {
+        let r = live.advance(1e9, 2.0);
+        if r.stopped {
+            fail(out, format!("the live engine stops in a transient {place}: {}", reason(&r.diags)));
+            return;
+        }
+        if r.steps == 0 {
+            break;
+        }
+        warmed += r.steps as usize;
+        if warm_ms > 0.0 && tw.elapsed().as_secs_f64() * 1000.0 > warm_ms {
+            break;
+        }
+    }
+    // the timed steps, at most `timed_ms` of wall time
+    let t1 = std::time::Instant::now();
+    let (mut steps, mut sim) = (0usize, 0.0f64);
+    while steps < timed {
+        let r = live.advance(1e9, 2.0);
+        steps += r.steps as usize;
+        sim += r.advanced;
+        if r.stopped {
+            if steps == 0 {
+                fail(out, format!("the live engine stops in a transient {place}: {}", reason(&r.diags)));
+                return;
+            }
+            break;
+        }
+        if r.steps == 0 || (timed_ms > 0.0 && t1.elapsed().as_secs_f64() * 1000.0 > timed_ms) {
+            break;
+        }
+    }
+    out.steps = steps;
+    out.step_ms = t1.elapsed().as_secs_f64() * 1000.0;
+    out.sim = sim;
+    if steps == 0 {
+        fail(out, format!("the live engine takes no transient step {place}"));
+    }
+}
+
+/// The live view's own stepper on a whole circuit, timed. Err when the circuit does not start or stops.
+pub fn live_cost_in(doc: &Value) -> Result<LiveCost, String> {
+    let c = bs_engine::load(&doc.to_string()).map_err(|d| format!("the live engine refuses the circuit: {}", d.first().map(|d| d.message.clone()).unwrap_or_default()))?;
+    let mut out = LiveCost::default();
+    live_steps(&c, "in its circuit", &mut out);
+    match out.tran_note.take() {
+        Some(m) => Err(m),
+        None => Ok(out),
+    }
 }
 
 /// [`live_cost`] without the timing: the smoke test that the live engine runs the record.
@@ -4908,6 +4994,109 @@ pub(super) mod tests {
         let p = deck(".subckt P 1 2 3\n.param a={b*2}\n.param b=3\n.param c={IF((1>0) & (2<3), 4000, 5000)}\nR1 1 2 {a}\nR2 2 3 {c}\n.ends\n");
         let np = translate(&p, "P", "opamp").unwrap();
         assert_eq!(np.units.iter().map(|u| u.p["r"].as_f64().unwrap()).collect::<Vec<_>>(), vec![6.0, 4000.0]);
+    }
+
+    /// Worst DC and AC difference of the translated `X` of a deck from the deck itself in ngspice.
+    fn against_ngspice(text: &str, pins: usize) -> Checked {
+        let d = deck(text);
+        let n = translate(&d, "X", "other").unwrap_or_else(|e| panic!("{text}: {e}"));
+        engine_smoke(&n, &[]).unwrap_or_else(|e| panic!("{text}: {e}"));
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Native, model: "X".into(), nodes: vec!["0".into(); pins], timeout: std::time::Duration::from_secs(20), dead: false, params: vec![], gentle: false };
+        check(&mut rig, &n, 1e9, false, 5.0, None).unwrap_or_else(|e| panic!("{text}: {}", e.message))
+    }
+
+    #[test]
+    fn a_latch_keeps_its_initial_state() {
+        // TPS54202's SR latch: two halves of 5 Ohm and 1 nF, one starting at 1 and one at 0. Without the initial values both
+        // rose together, met their 0.5 V thresholds at 5 ns * ln 2 = 3.466 ns and the live view stopped there
+        let text = ".subckt X S R Q QB\nEQB 10 0 Value ={ IF( V(R) > 0.6, 1,IF (  V(R)< 0.6 & V(Q)>0.5 , 0 , 1)) }\nEQ 20 0 Value ={ IF( V(R) > 0.6, 0, IF ( V(S) < 0.4 & V(QB) > 0.5 , 0 , 1)) }\nRD1 10 QB 5\nCD1 QB 0 1E-9 IC = 1\nRD2 20 Q 5\nCD2 Q 0 1E-9 IC=0\nR1 S 0 1k\nR2 R 0 1k\nC3 K 0 1n\nR3 K 0 1meg\n.IC V(K) {VSS+2}\n.PARAM VSS=1\n.ends\n";
+        let n = translate(&deck(text), "X", "other").unwrap();
+        let ics: Vec<f64> = n.units.iter().filter(|u| u.ty == "cap").filter_map(|u| u.p.get("ic").and_then(|v| v.as_f64())).collect();
+        assert_eq!(ics, vec![1.0, 0.0, 3.0]);
+        let doc = json!({"bsc": 1, "name": "t", "wires": [], "labels": [], "probes": [], "sim": {"start": "rest"}, "parts": [
+            {"id": "G1", "type": "gnd", "pins": [[0, 0]]},
+            {"id": "R1", "type": "res", "pins": [[4, 0], [0, 0]], "p": {"r": 1e6}},
+            {"id": "R2", "type": "res", "pins": [[8, 0], [0, 0]], "p": {"r": 1e6}},
+            {"id": "U1", "type": "subckt", "pins": [[0, 0], [0, 0], [4, 0], [8, 0]], "p": {"pinout": "S:l R:l Q:r QB:r", "model": "X", "equiv": equiv_value(&n)}}]});
+        let c = bs_engine::load(&doc.to_string()).unwrap();
+        let mut l = bs_engine::Live::new(&c).unwrap();
+        l.set_steps_per_ms(1.0);
+        let mut t = 0.0;
+        for _ in 0..200 {
+            let r = l.advance(1e9, 50.0);
+            assert!(!r.stopped && r.steps > 0, "stops at {t:.3e} s: {:?}", r.diags.first().map(|d| d.message.clone()));
+            t += r.advanced;
+            if t > 100e-9 {
+                break;
+            }
+        }
+        assert!(t > 100e-9, "{t}");
+    }
+
+    #[test]
+    fn source_currents_shared_nodes_constant_values_and_bare_pulses_translate() {
+        let cases = [
+            // `I(E1)` in an expression: the current through E1 (LM5155 .. LM5158 average models)
+            ".subckt X 1 2 3\nE1 4 0 VALUE = {2*V(1,3)}\nR1 4 2 1k\nG1 3 0 VALUE = {I(E1)*(1m+V(1)*1m)*1k}\nR2 1 3 1k\nR3 2 3 1k\n.ends\n",
+            // the converter's name of a PSpice global node is one node of the whole model (NCP4303, TPS40190)
+            ".global dlr_g_dgnd\n.subckt X 1 2 3\nR1 1 dlr_g_dgnd 1k\nX1 2 3 Y\n.ends\n.subckt Y 1 2\nR1 1 dlr_g_dgnd 2k\nR2 2 dlr_g_dgnd 3k\n.ends\n",
+            // a constant expression with parentheses (LM5157, LM5158)
+            ".subckt X 1 2 3 PARAMS: SEL=1\nV1 4 3 {(3.7*(1-SEL)+1.8*(SEL))*90m}\nR1 4 1 1k\nR2 1 2 1k\n.ends\n",
+            // a pulse between equal values (LM3478, LM3481, LM3488) and a pulse of a current (LM3100)
+            ".subckt X 1 2 3\nV1 4 3 PULSE 0 0 0\nR1 4 1 1k\nR2 1 2 1k\nR3 2 3 1k\n.ends\n",
+            ".subckt X 1 2 3\nI1 3 1 PULSE 1m 0 1u 1u 1u 5u 10u\nR1 3 1 1k\nR2 1 2 1k\nR3 2 3 1k\n.ends\n",
+        ];
+        bs_ngspice::require_ngspice!();
+        for c in cases {
+            let r = against_ngspice(c, 3);
+            assert!(r.pairs > 0 && r.dc < 1e-5 && r.ac < 1e-5, "{c}: dc {} ac {} ({})", r.dc, r.ac, r.worst);
+        }
+    }
+
+    #[test]
+    fn an_ideal_diode_with_corners_and_current_limits_follows_ngspices_sidiode() {
+        // the converter's form of LTspice's ideal diodes (LT1575, UC3843, LT1086): corners, limits and a breakdown
+        let cards = [
+            "ron=2 roff=1meg vfwd=0.5",
+            "ron=2 roff=1meg vfwd=0.5 ilimit=0.1",
+            "ron=2 roff=1meg vfwd=0.5 epsilon=0.4 ilimit=0.1",
+            "ron=50k roff=1e12 vfwd=0 epsilon=0.1 ilimit=1u",
+            "ron=2 roff=1meg vfwd=0.5 vrev=1 rrev=5 revepsilon=0.3 revilimit=0.05",
+            "ron=10 roff=1g vfwd=0.7 epsilon=0.1 ilimit=0.02 vrev=2 rrev=50 revilimit=10m",
+        ];
+        let text = |c: &str| format!(".subckt SD 1 2 3\nAD1 %gd(1 2) DX\nR1 2 3 10\n.model DX sidiode({c})\n.ends\n");
+        for c in cards {
+            let n = translate(&deck(&text(c)), "SD", "other").unwrap_or_else(|e| panic!("{c}: {e}"));
+            assert_eq!(n.units.iter().map(|u| u.ty).collect::<Vec<_>>(), vec!["bsrc", "res"], "{c}");
+            engine_smoke(&n, &[]).unwrap_or_else(|e| panic!("{c}: {e}"));
+        }
+        // a corner without its current limit jumps in ngspice, and LTspice's own card has another corner there
+        assert!(translate(&deck(&text("ron=2 epsilon=0.4")), "SD", "other").unwrap_err().contains("EPSILON"));
+        assert!(translate(&deck(".subckt SD 1 2 3\nD1 1 2 DX\nR1 2 3 10\n.model DX D(ron=2 epsilon=0.4 ilimit=0.1)\n.ends\n"), "SD", "other").unwrap_err().contains("EPSILON"));
+        bs_ngspice::require_ngspice!();
+        for c in cards {
+            let d = deck(&text(c));
+            let n = translate(&d, "SD", "other").unwrap();
+            let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Native, model: "SD".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(20), dead: false, params: vec![], gentle: false };
+            let r = check(&mut rig, &n, 1e9, false, 5.0, None).unwrap_or_else(|e| panic!("{c}: {}", e.message));
+            eprintln!("{c}: dc {:.2e} ac {:.2e}", r.dc, r.ac);
+            // ngspice's own current steps by 0.07 % of the limit far inside the limited region (1 uA: 1.0000000 uA at 0.300 V,
+            // 1.0006705 uA at 0.325 V); the live part stays on the limit
+            let tol = if c.contains("ilimit") { 2e-3 } else { 1e-5 };
+            assert!(r.dc < tol && r.ac < 1e-5, "{c}: dc {} ac {} ({})", r.dc, r.ac, r.worst);
+        }
+    }
+
+    #[test]
+    fn xspices_zener_runs_as_the_engines_diode() {
+        // MC7905_Sub: the current from 0.7 V forward to 50 mA of breakdown, against ngspice's own code model
+        let d = deck(".subckt ZE 1 2 3\na1 1 2 u1\nR1 2 3 100\n.model u1 zener(v_breakdown=5.6 i_breakdown=2.0e-2 i_sat=1.0e-12 n_forward=1.0 limit_switch=FALSE)\n.ends\n");
+        let n = translate(&d, "ZE", "other").unwrap();
+        assert_eq!(n.units.iter().map(|u| u.ty).collect::<Vec<_>>(), vec!["diode", "res", "res"]);
+        bs_ngspice::require_ngspice!();
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Native, model: "ZE".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(20), dead: false, params: vec![], gentle: false };
+        let r = check(&mut rig, &n, 1e9, false, 12.0, None).unwrap_or_else(|e| panic!("{}", e.message));
+        assert!(r.dc < 1e-3, "dc {} ({})", r.dc, r.worst);
     }
 
     #[test]

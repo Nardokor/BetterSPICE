@@ -37,10 +37,13 @@ pub const GENERIC_VERSION: u32 = 1;
 pub const MIN_FREE_RAM_GB: f64 = 6.0;
 /// Default per-bench ngspice timeout (seconds); `--timeout` overrides it.
 pub const DEFAULT_TIMEOUT: u64 = 20;
-/// Attempts per model: the first run and two retries with longer limits. A `.model` card gets two more for the model
-/// families alone (`model_only_repair`), a subcircuit with a family stage gets up to two for the families alone
-/// (`family_only_repair`).
-pub const MAX_ATTEMPTS: u32 = 3;
+/// Attempts per model: the first run, the same run with twice the time, and two repairs (`driver_repair`,
+/// `next_repair`) with four times the time; an op-amp or comparator goes to its repairs at once ([`max_attempts`]). A
+/// `.model` card gets two more for the model families alone (`model_only_repair`), a subcircuit with a family stage gets
+/// up to two for the families alone (`family_only_repair`).
+pub const MAX_ATTEMPTS: u32 = 4;
+/// Tries of a job no worker takes. They say nothing about the model and use up none of its attempts.
+pub const MAX_NO_RUN: u32 = 3;
 
 // -------------------------------------------------------------------------------------------------- records
 
@@ -62,10 +65,11 @@ pub struct GenericJob {
     /// The catalog marks the vendor file encrypted: it is never opened or run; only a datasheet family may fit it.
     #[serde(default)]
     pub encrypted: bool,
-    /// 0 for the first attempt, then 1 and 2 for the retries.
+    /// 0 for the first attempt a worker takes, then 1, 2, ... for the retries.
     #[serde(default)]
     pub attempt: u32,
     /// Repair rule of this attempt: "" none, "converted" (converted text only), "relax" (coarse convergence options),
+    /// "pins" (no converter, half bridge or regulator circuit),
     /// "nport" (generic N-port fallback only), "blocks" / "blocks-converted" (every multi-pin family but the network, on
     /// the raw and then the converted text), "family" / "family-converted" (the families alone on a fresh worker,
     /// the params stage skipped: the retry ladder was used up without a live record).
@@ -434,8 +438,8 @@ impl GenericWorker {
         self.dead |= self.validate.dead;
         let relaxed = job.repair == "relax" || self.validate.used_level > 0;
         if out.retry {
-            // the raw vendor text made ngspice unusable: the retry runs the converted text only
-            return StageRes::Retry("converted".into(), format!("params: the raw text stopped ngspice; retry on the converted text ({})", short(&out.reason)));
+            // the raw vendor text made ngspice unusable: more time when it only ran out of it, else the converted text
+            return StageRes::Retry(raw_repair(job, &out.reason), format!("params: the raw text stopped ngspice ({})", short(&out.reason)));
         }
         if out.status == "encrypted" {
             return StageRes::Encrypted;
@@ -446,7 +450,7 @@ impl GenericWorker {
         if out.dead {
             match &verdict {
                 StageRes::Fit(_) | StageRes::AccurateOnly(_) => return verdict,
-                _ => return StageRes::Retry(next_repair(job, "params"), format!("params: {}", short(&out.reason))),
+                _ => return StageRes::Retry(next_repair(job, "params", &out.reason), format!("params: {}", short(&out.reason))),
             }
         }
         // A relaxed or split run (relax level 3 after a timeout: a 4x coarser sweep at reltol 3e-3; a split
@@ -477,7 +481,7 @@ impl GenericWorker {
                 if let Some(f) = &relaxed_fit {
                     keep_params_fallback(o, f);
                 }
-                return StageRes::Retry("converted".into(), format!("params: the raw text stopped ngspice; retry on the converted text ({})", short(&clean.reason)));
+                return StageRes::Retry(raw_repair(job, &clean.reason), format!("params: the raw text stopped ngspice ({})", short(&clean.reason)));
             }
             if clean.dead {
                 // it died before a verdict: the relaxed fit stands (the worker is dead after this record)
@@ -486,7 +490,7 @@ impl GenericWorker {
                     return StageRes::Fit(f.clone());
                 }
                 // the part only timed out in the clean run: the retry ladder (longer limit, fresh worker) decides
-                return StageRes::Retry(next_repair(job, "params"), format!("params: clean level-0 run after a relaxed verdict: {}", short(&clean.reason)));
+                return StageRes::Retry(next_repair(job, "params", &clean.reason), format!("params: clean level-0 run after a relaxed verdict: {}", short(&clean.reason)));
             }
             let clean_verdict = params_verdict(&clean);
             if let StageRes::None(why) = &clean_verdict {
@@ -509,7 +513,7 @@ impl GenericWorker {
         }
         let reason = o.reason.clone();
         if o.dead {
-            return StageRes::Retry(next_repair(job, "equiv"), format!("equiv: {}", short(&reason)));
+            return StageRes::Retry(next_repair(job, "equiv", &reason), format!("equiv: {}", short(&reason)));
         }
         if reason.starts_with("encrypted") {
             return StageRes::Encrypted;
@@ -520,6 +524,9 @@ impl GenericWorker {
     fn multi_stage(&mut self, job: &GenericJob, mode: &str) -> MultiStage {
         let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: converted_text(job), mode: mode.into() };
         self.equiv.timeout = Duration::from_secs(job.timeout.max(1));
+        self.equiv.circuit_first = circuit_first(job);
+        self.equiv.no_circuit = job.repair == "pins";
+        self.equiv.no_converter = !converter_runs(&job.repair, job.attempt);
         let r = self.equiv.run_multi(&ejob, &job.skip_families);
         self.dead |= r.dead;
         let mut s = MultiStage::default();
@@ -546,7 +553,7 @@ impl GenericWorker {
                     s.retry = Some((String::new(), format!("families: {why}")));
                     s.retry_skip = Some(f.into());
                 }
-                None => s.retry = Some((next_repair(job, "multi"), format!("families: {why}"))),
+                None => s.retry = Some((next_repair(job, "multi", &why), format!("families: {why}"))),
             }
             return s;
         }
@@ -602,7 +609,8 @@ impl GenericWorker {
             }
         }
         if self.dead {
-            return StageRes::Retry(next_repair(job, "accurate"), format!("model: {}", why.unwrap_or_else(|| "ngspice died".into())));
+            let why = why.unwrap_or_else(|| "ngspice died".into());
+            return StageRes::Retry(next_repair(job, "accurate", &why), format!("model: {why}"));
         }
         if let Some(o) = over.into_iter().min_by(|a, b| ratio(a).partial_cmp(&ratio(b)).unwrap_or(std::cmp::Ordering::Equal)) {
             return StageRes::Fit(o);
@@ -906,9 +914,44 @@ fn family_to_skip<'a>(job: &GenericJob, failed: Option<&'a str>) -> Option<&'a s
     (job.attempt >= 1 && !alone(&job.repair) && amplifier && !job.skip_families.iter().any(|s| s == f)).then_some(f)
 }
 
-/// The next repair rule after an ngspice death/hang in `stage`, for the attempt after `job.attempt`.
-pub fn next_repair(job: &GenericJob, stage: &str) -> String {
+/// A bench that ran into its time limit, as opposed to a text that stops ngspice.
+fn out_of_time(why: &str) -> bool {
+    why.contains("did not finish within") || why.contains("timeout")
+}
+
+/// The repair after the raw vendor text left ngspice unusable in the params stage.
+fn raw_repair(job: &GenericJob, why: &str) -> String {
+    if job.attempt == 0 && !amplifier(job) && out_of_time(why) {
+        job.repair.clone()
+    } else {
+        "converted".into()
+    }
+}
+
+/// The converter runs on every attempt that has not seen it stop: also on the first retry on the converted text, which a raw
+/// text that stops ngspice before the converter leads to.
+fn converter_runs(repair: &str, attempt: u32) -> bool {
+    repair != "pins" && (repair != "converted" || attempt == 1)
+}
+
+/// A later attempt starts with the circuit a regulator or driver is made for, so a pin sweep that hangs cannot take its
+/// turn (LT3015: its raw text stops ngspice, and the family benches of the converted text run out of time). Not after
+/// that circuit had its turn.
+fn circuit_first(job: &GenericJob) -> bool {
+    job.attempt > 0 && matches!(job.repair.as_str(), "" | "relax") || job.attempt == 1 && job.repair == "converted"
+}
+
+/// The next repair rule after an ngspice death/hang in `stage`, for the attempt after `job.attempt`. A first run that
+/// only ran out of time (`why`) goes again as it was, with more time: a repair is another check, and its verdict can
+/// be another one (TPS51362: DC 0.01 % on the vendor text, 411,254 % on the converted text). A raw text that stops
+/// ngspice does so again, so it goes on to its repair at once, and so does an op-amp or comparator: its families read
+/// the converted text faster (OPA858).
+pub fn next_repair(job: &GenericJob, stage: &str, why: &str) -> String {
     let used = job.repair.as_str();
+    if job.attempt == 0 && !amplifier(job) && out_of_time(why) {
+        return used.into();
+    }
+    let circuit = ["converter: ", "regulator circuit: ", "driver circuit: "].iter().any(|c| why.contains(c));
     match stage {
         "params" | "accurate" => {
             if used == "relax" {
@@ -927,8 +970,14 @@ pub fn next_repair(job: &GenericJob, stage: &str) -> String {
         _ => {
             if used == "blocks" {
                 "blocks-converted".into()
+            } else if used == "converted" && job.attempt == 1 && circuit {
+                // the circuit went first on the converted text: the families have not had their turn on it
+                "converted".into()
             } else if used == "converted" || alone(used) {
                 "nport".into()
+            } else if used != "pins" && circuit {
+                // the vendor model stopped or ran out of time twice in its circuit: only the blocks of the part's own family are left, on the vendor text
+                "pins".into()
             } else {
                 "converted".into()
             }
@@ -1410,34 +1459,31 @@ fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &Ge
     }
 }
 
-/// The retry ladder for a failure the driver itself saw (the worker crashed, hung or could not take the job).
-/// Attempt 1 runs the converted text only; attempt 2 runs the N-port fallback for multi-pin subckts (an amplifier's
-/// families alone: its pin search used up the time, LM386), the coarse convergence options for models, or the converted
-/// text again with a longer limit.
+/// The retry ladder for a failure the driver itself saw (the worker crashed or hung on the job). The first retry is the
+/// same check with more time: a crash or a hang on a busy machine says nothing about the model. After that the converted
+/// text, then the N-port fallback for multi-pin subckts, the coarse convergence options for models, or the plain run
+/// again for two-terminal parts. An op-amp or comparator goes to
+/// the converted text at once, then to its families alone.
 fn driver_repair(job: &GenericJob, attempt: u32, prev: &str) -> String {
+    if amplifier(job) {
+        // its own families fit on the converted text, and its pin search can use up the time (LM386)
+        return match attempt {
+            0 if prev != "converted" => "converted".into(),
+            1 if (3..=64).contains(&job.pins.len()) => "family".into(),
+            _ => String::new(),
+        };
+    }
+    if attempt == 0 {
+        return prev.into();
+    }
     let is_model = job.ty.starts_with("model:");
     let multi = !is_model && (3..=64).contains(&job.pins.len());
-    let two = !is_model && equiv::signal_pins(&job.pins).len() == 2;
-    if attempt == 0 {
-        if prev == "converted" {
-            String::new()
-        } else {
-            "converted".into()
-        }
-    } else if attempt == 1 {
-        if multi && matches!(measured_kind(job), "opamp" | "comparator") {
-            "family".into()
-        } else if multi {
-            "nport".into()
-        } else if is_model && prev != "relax" {
-            "relax".into()
-        } else if two && prev == "converted" {
-            String::new()
-        } else {
-            String::new()
-        }
-    } else {
-        String::new()
+    match prev {
+        "converted" if multi => "nport".into(),
+        "converted" if is_model => "relax".into(),
+        "converted" => String::new(),
+        "nport" => "nport".into(),
+        _ => "converted".into(),
     }
 }
 
@@ -1514,10 +1560,15 @@ fn amplifier(job: &GenericJob) -> bool {
     matches!(measured_kind(job), "opamp" | "comparator") && !job.ty.starts_with("model:")
 }
 
+/// The attempts of the ladder itself: an op-amp or comparator has no plain second run.
+fn max_attempts(job: &GenericJob) -> u32 {
+    MAX_ATTEMPTS - u32::from(amplifier(job))
+}
+
 /// The attempts a part gets: one more for the network-only retry, two for the gentle families on both texts, three when
 /// they come after a ladder that never reached the N-port.
-fn budget(network: bool, blocks: bool, late: bool) -> u32 {
-    MAX_ATTEMPTS + u32::from(network) + if late { 3 } else if blocks { 2 } else { 0 }
+fn budget(max: u32, network: bool, blocks: bool, late: bool) -> u32 {
+    max + u32::from(network) + if late { 3 } else if blocks { 2 } else { 0 }
 }
 
 /// The result of the network-only retry, when the families after it brought nothing at all.
@@ -1618,6 +1669,7 @@ fn run_ladder(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc:
 #[allow(clippy::too_many_arguments)]
 fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str), only: Option<&str>, tried: &mut Vec<String>, cpu: &mut Option<f64>) -> GenericOut {
     let mut acc: Vec<Attempt> = vec![];
+    let max = max_attempts(job);
     // the approx fallback of an over-limit `params` fit, carried over the retry ladder: a retry that finds an
     // `equivalent` fit within its limits replaces it; a retry that ends without a live record keeps it
     let mut fallback: Option<GenericOut> = None;
@@ -1625,7 +1677,9 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
     let mut skip_families: Vec<String> = vec![];
     // family-only attempts already started after the retry ladder was used up
     let mut family_only_done = if only.is_some() { 2 } else { 0 };
-    let mut attempt = if only.is_some() { MAX_ATTEMPTS - 1 } else { 0 };
+    // the attempts a worker took, and the tries no worker took
+    let mut no_run = 0u32;
+    let mut attempt = if only.is_some() { max - 1 } else { 0 };
     let mut repair = only.unwrap_or("").to_string();
     let mut network = false;
     let mut blocks = false;
@@ -1644,18 +1698,24 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
             o.attempts = acc;
             o.attempts.push(Attempt { stage: "worker".into(), family: String::new(), err: None, limit: None, over_limit: false, why: "no-run: memory under the floor".into() });
             o.no_verdict = true;
-            o.retries = attempt;
+            o.retries = attempt + no_run;
             return o;
         }
-        let timeout = cfg.timeout.max(1).saturating_mul(1u64 << attempt.min(MAX_ATTEMPTS - 1)).min(900);
+        let timeout = cfg.timeout.max(1).saturating_mul(1u64 << attempt.min(2)).min(900);
         let j = GenericJob { attempt, repair: repair.clone(), timeout, skip_families: skip_families.clone(), ..job.clone() };
-        let watchdog = if cfg.job_timeout > 0 { cfg.job_timeout } else { watchdog_secs(timeout, measured_kind(job)) };
+        // a switching regulator runs in a converter as well, which takes minutes in ngspice
+        let converter = converter_runs(&repair, attempt) && !alone(&repair) && crate::equiv_multi::switcher::plan_of(&job.kind, &job.pins).is_some();
+        let circuit = repair != "pins"
+            && !alone(&repair)
+            && (crate::equiv_multi::driver::nets_of(&job.pins).is_some() || !crate::equiv_multi::linear::plans_of(&job.kind, &job.mpn, &job.pins).is_empty());
+        let share = if converter { crate::equiv_multi::switcher::WALLS.iter().sum::<u32>() as u64 } else { 0 } + if circuit { 14 } else { 0 };
+        let watchdog = if cfg.job_timeout > 0 { cfg.job_timeout } else { watchdog_secs(timeout, measured_kind(job)).saturating_add(timeout.saturating_mul(share)) };
         let res = dispatch(proc, exe, args, &j, Duration::from_secs(watchdog), cpu);
         match res {
             AttemptRes::Out(mut o) => {
                 acc.append(&mut o.attempts);
                 o.attempts = acc.clone();
-                o.retries = attempt;
+                o.retries = attempt + no_run;
                 if o.params.is_some() && o.family == "params" && o.class == "approx" {
                     fallback = Some(o.clone());
                 }
@@ -1667,10 +1727,10 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                     }
                 }
                 if let Some(next) = o.retry.take() {
-                    let next = if attempt + 1 < MAX_ATTEMPTS { network_first(next, &mut network, &acc) } else { next };
+                    let next = if attempt + 1 < max { network_first(next, &mut network, &acc) } else { next };
                     let next = if amp { next } else { blocks_first(next, &mut blocks, &acc) };
                     // each family left out is a reading of its own; there are five of them (`family_to_skip`)
-                    if attempt + 1 < budget(network, blocks, late) || one_less {
+                    if attempt + 1 < budget(max, network, blocks, late) || one_less {
                         retire(proc);
                         repair = next;
                         attempt += 1;
@@ -1728,19 +1788,27 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                 };
                 acc.push(Attempt { stage: "worker".into(), family: String::new(), err: None, limit: None, over_limit: false, why: short(&why) });
                 retire(proc);
-                let next = match no {
-                    AttemptRes::NoRun => String::new(),
-                    _ if alone(&repair) => next_repair(&GenericJob { repair: repair.clone(), ..job.clone() }, "multi"),
-                    _ if attempt + 1 < MAX_ATTEMPTS => network_first(driver_repair(job, attempt, &repair), &mut network, &acc),
-                    _ => driver_repair(job, attempt, &repair),
-                };
-                let next = if amp { next } else { blocks_first(next, &mut blocks, &acc) };
-                if attempt + 1 < budget(network, blocks, late) {
-                    repair = next;
-                    attempt += 1;
-                    continue;
-                }
-                if !matches!(no, AttemptRes::NoRun) {
+                let not_taken = matches!(no, AttemptRes::NoRun);
+                if not_taken {
+                    // nothing was learned about the model: the same attempt goes again
+                    if no_run + 1 < MAX_NO_RUN {
+                        no_run += 1;
+                        continue;
+                    }
+                } else {
+                    let next = if alone(&repair) {
+                        next_repair(&GenericJob { attempt, repair: repair.clone(), ..job.clone() }, "multi", &why)
+                    } else if attempt + 1 < max {
+                        network_first(driver_repair(job, attempt, &repair), &mut network, &acc)
+                    } else {
+                        driver_repair(job, attempt, &repair)
+                    };
+                    let next = if amp { next } else { blocks_first(next, &mut blocks, &acc) };
+                    if attempt + 1 < budget(max, network, blocks, late) {
+                        repair = next;
+                        attempt += 1;
+                        continue;
+                    }
                     // no family took the amplifier in time: the pins' loads are left
                     if repair == "family" {
                         repair = network_first("nport".into(), &mut network, &acc);
@@ -1763,11 +1831,11 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                 }
                 let mut o = GenericOut::base(job);
                 o.class = "none".into();
-                o.reason = format!("{why} after {} attempts", attempt + 1);
+                o.reason = format!("{why} after {} attempts", attempt + no_run + 1);
                 o.attempts = acc;
-                o.retries = attempt;
+                o.retries = attempt + no_run;
                 // a job no worker ever took says nothing about the model: --resume tries it again
-                o.no_verdict = matches!(no, AttemptRes::NoRun);
+                o.no_verdict = not_taken;
                 return match fallback.as_ref() {
                     Some(f) => restore_params_fallback(o, f),
                     None => or_held(o, held),
@@ -2338,12 +2406,25 @@ mod tests {
     }
 
     #[test]
-    fn the_retry_ladder_moves_from_converted_to_nport_or_relax() {
-        let multi = GenericJob { id: "x".into(), mpn: "X".into(), kind: "other".into(), ty: "subckt".into(), path: PathBuf::new(), line: 0, pins: vec!["A".into(), "B".into(), "C".into()], hash: String::new(), encrypted: false, attempt: 0, repair: String::new(), timeout: 5, skip_families: vec![] };
-        assert_eq!(next_repair(&multi, "multi"), "converted");
-        let mut j = multi.clone();
-        j.repair = "converted".into();
-        assert_eq!(next_repair(&j, "multi"), "nport");
+    fn the_circuit_check_goes_first_on_a_later_attempt() {
+        let job = |attempt, repair: &str| GenericJob { attempt, repair: repair.into(), ..Default::default() };
+        assert!(!circuit_first(&job(0, "")));
+        assert!(circuit_first(&job(1, "")));
+        // the params bench stopped ngspice on the first attempt
+        assert!(circuit_first(&job(1, "relax")));
+        // the raw text stopped ngspice on the first attempt; its families follow when the circuit runs out of time
+        let converted = job(1, "converted");
+        assert!(circuit_first(&converted));
+        assert_eq!(next_repair(&converted, "multi", "regulator circuit: ngspice did not finish within 40 s."), "converted");
+        assert_eq!(next_repair(&converted, "multi", "network dc: ngspice did not finish within 40 s."), "nport");
+        for used in ["pins", "converted", "nport", "network"] {
+            assert!(!circuit_first(&job(2, used)), "{used}");
+        }
+    }
+
+    #[test]
+    fn the_retry_ladder_runs_the_same_check_first_then_converted_then_nport_or_relax() {
+        let multi = GenericJob { id: "x".into(), mpn: "X".into(), kind: "other".into(), ty: "subckt".into(), path: PathBuf::new(), line: 0, pins: vec!["A".into(), "B".into(), "C".into()], hash: String::new(), encrypted: false, attempt: 0, repair: String::new(), timeout: 5, ..Default::default() };
         // the network runs alone once before the N-port, unless its own bench was the one that stopped ngspice
         let at = |why: &str| Attempt { stage: "family".into(), family: "families".into(), err: None, limit: None, over_limit: false, why: why.into() };
         let mut tried = false;
@@ -2370,24 +2451,42 @@ mod tests {
         let mut j = multi.clone();
         for next in ["blocks-converted", "nport"] {
             j.repair = if next == "nport" { "blocks-converted".into() } else { "blocks".into() };
-            assert_eq!(next_repair(&j, "multi"), next);
+            assert_eq!(next_repair(&j, "multi", ""), next);
         }
         let model = GenericJob { ty: "model:D".into(), pins: vec![], ..multi.clone() };
-        assert_eq!(next_repair(&model, "params"), "relax");
-        let mut j = model.clone();
-        j.repair = "relax".into();
-        assert_eq!(next_repair(&j, "params"), "converted");
         let two = GenericJob { pins: vec!["A".into(), "B".into()], ..multi.clone() };
-        assert_eq!(next_repair(&two, "equiv"), "converted");
-        let mut j = two.clone();
-        j.repair = "converted".into();
-        assert_eq!(next_repair(&j, "equiv"), "");
-        // the driver's own ladder when it saw the crash/hang itself
-        assert_eq!(driver_repair(&multi, 0, ""), "converted");
-        assert_eq!(driver_repair(&multi, 1, "converted"), "nport");
-        assert_eq!(driver_repair(&model, 0, ""), "converted");
-        assert_eq!(driver_repair(&model, 1, "converted"), "relax");
-        assert_eq!(driver_repair(&two, 1, "converted"), "");
+        let at = |j: &GenericJob, attempt: u32, repair: &str| GenericJob { attempt, repair: repair.into(), ..j.clone() };
+        let slow = "timeout (Ltpsa): ngspice did not finish within 5 s.";
+        let died = "fatal (Ltpsa): ngspice cannot recover";
+        // a first run that ran out of time goes again as it was
+        for (j, stage) in [(&multi, "multi"), (&model, "params"), (&two, "equiv")] {
+            assert_eq!(next_repair(j, stage, slow), "", "{stage}");
+        }
+        // a text that stops ngspice, and a second timeout, go on to the repairs
+        assert_eq!(next_repair(&multi, "multi", died), "converted");
+        assert_eq!(next_repair(&at(&multi, 1, ""), "multi", slow), "converted");
+        assert_eq!(next_repair(&at(&multi, 2, "converted"), "multi", slow), "nport");
+        // out of time twice in a circuit of its own: the part's own families decide, on the vendor's text
+        for c in ["converter: ngspice did not finish within 40 s.", "regulator circuit: ngspice cannot recover", "driver circuit: ngspice cannot recover"] {
+            assert_eq!(next_repair(&at(&multi, 1, ""), "multi", c), "pins");
+            assert_eq!(next_repair(&at(&multi, 2, "pins"), "multi", c), "converted");
+        }
+        assert_eq!(next_repair(&model, "params", died), "relax");
+        assert_eq!(next_repair(&at(&model, 2, "relax"), "params", slow), "converted");
+        assert_eq!(next_repair(&two, "equiv", died), "converted");
+        assert_eq!(next_repair(&at(&two, 2, "converted"), "equiv", slow), "");
+        assert_eq!(raw_repair(&multi, "ngspice (op bench, raw text) failed fatally: ngspice did not finish within 5 s."), "");
+        assert_eq!(raw_repair(&multi, "ngspice (op bench, raw text) failed fatally: ngspice cannot recover"), "converted");
+        assert_eq!(raw_repair(&at(&multi, 1, ""), "ngspice did not finish within 10 s."), "converted");
+        // the driver's own ladder when it saw the crash or hang itself
+        for j in [&multi, &model, &two] {
+            assert_eq!(driver_repair(j, 0, ""), "", "the first retry is the same check");
+            assert_eq!(driver_repair(j, 1, ""), "converted");
+        }
+        assert_eq!(driver_repair(&multi, 2, "converted"), "nport");
+        assert_eq!(driver_repair(&multi, 3, "nport"), "nport");
+        assert_eq!(driver_repair(&model, 2, "converted"), "relax");
+        assert_eq!(driver_repair(&two, 2, "converted"), "");
     }
 
     #[test]

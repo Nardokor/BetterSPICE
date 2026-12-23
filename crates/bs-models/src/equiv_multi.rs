@@ -2421,6 +2421,7 @@ mod drive;
 mod digital_net;
 mod encrypted;
 mod family;
+pub mod hsctl;
 mod igbt;
 mod magnetics;
 mod mos_pair;
@@ -2429,6 +2430,10 @@ mod fda;
 mod gainamp;
 mod netprep;
 mod opamp;
+pub mod switcher;
+pub mod driver;
+pub mod linear;
+pub mod proof;
 mod regulators;
 mod reg;
 mod seq;
@@ -2561,6 +2566,7 @@ pub fn families() -> &'static [&'static dyn Family] {
         &compset::CompSetFamily,
         &gainamp::GainAmpFamily,
         &builtin::NetworkFamily,
+        &hsctl::HsCtlFamily,
         &builtin::IgbtFamily,
         &crate::equiv::terminals::ThermalDiodeFamily,
         &mos_pair::NumberedMosPairFamily,
@@ -2594,6 +2600,12 @@ fn only_at_rest(o: &EquivOut) -> bool {
 /// after it are tried on this text first, and its error is returned only when none of them fits.
 pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String], skip: &[String]) -> Result<FamilyTrial, NgFail> {
     try_families_but(skip, job, rig, names)
+}
+
+/// Every family but the vendor's own network and those in `skip`, for a part whose network has to pass a circuit of the
+/// part's kind ([`proof::circuit_of`]).
+pub fn try_own_families(job: &EquivJob, rig: &mut PinRig, names: &[String], skip: &[String]) -> Result<FamilyTrial, NgFail> {
+    try_families_but(&[skip, &["network".to_string()]].concat(), job, rig, names)
 }
 
 /// Every family but the vendor's own network and those in `skip`: the retry of a part whose network check stopped ngspice,

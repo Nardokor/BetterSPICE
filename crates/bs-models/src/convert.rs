@@ -170,6 +170,10 @@ const IDEAL_DIODE: &[&str] = &["ron", "roff", "vfwd", "vrev", "rrev", "ilimit", 
 /// regulator's output followed its input). Measured in LTspice 26 over nine cards: the knee behaves as a resistance `r` with
 /// `r * (r - ron) = (epsilon / (2 * ilimit))^2`; passing that `r` as `ron` reproduces the curve within 1.5 %. The reverse side
 /// uses `rrev` (default `ron`), `revepsilon`, `revilimit`. Returns true when a value was changed.
+///
+/// A knee without a current limit (LT1175 `200K`: `epsilon=.1 revepsilon=.1`) is continuous in LTspice: the on line goes on
+/// from the end of the knee. ngspice's `sidiode` jumps there to the line drawn from `vfwd`, half a knee width further, unless
+/// the card has a limit; a limit of 1 MA gives the continuous curve.
 fn ltspice_ilimit_diode(keep: &mut Vec<String>) -> bool {
     fn get(keep: &[String], key: &str) -> Option<f64> {
         keep.iter().find_map(|s| s.strip_prefix(&format!("{key}=")).and_then(spice_num))
@@ -198,7 +202,14 @@ fn ltspice_ilimit_diode(keep: &mut Vec<String>) -> bool {
     if let Some((il, e)) = fwd {
         set(keep, "ron", eff(ron, il, e));
     }
-    fwd.is_some() || rev.is_some()
+    let mut open = false;
+    for (l, e) in [("ilimit", "epsilon"), ("revilimit", "revepsilon")] {
+        if get(keep, e).is_some_and(|e| e > 0.0) && get(keep, l).is_none() {
+            set(keep, l, 1e6);
+            open = true;
+        }
+    }
+    fwd.is_some() || rev.is_some() || open
 }
 
 struct Ctx<'a> {
@@ -3406,7 +3417,7 @@ fn convert_model(cx: &mut Ctx, k: usize, line: &str) {
             .filter_map(|p| p.value.as_ref().map(|v| format!("{}={}", p.key, v)))
             .collect();
         if ltspice_ilimit_diode(&mut keep) {
-            cx.rule("LTspice ideal D ilimit+epsilon->sidiode effective ron");
+            cx.rule("LTspice ideal D epsilon->sidiode knee");
         }
         cx.rule("ideal D->sidiode");
         cx.emit(k, format!(".model {} sidiode({})", name, keep.join(" ")));
@@ -3515,6 +3526,24 @@ fn convert_model(cx: &mut Ctx, k: usize, line: &str) {
             }
         }
     }
+    // ngspice's diode junction law divides by (1 - M): a PSpice card with M = 1 (`D(... M=1)`, TI hot-swap models)
+    // stalls the transient at t = 0 ("timestep too small ... trouble with d..."). With no CJO (the usual PSpice card)
+    // M only scales a zero capacitance, so it is dropped; a card with a CJO takes 0.999, the same capacitance within 0.2 %
+    // down to -4 V. A card with M above 1 (a hyperabrupt junction) runs in ngspice and keeps its value.
+    if mtype == "D" {
+        if let Some(i) = params.iter().position(|p| p.key == "m") {
+            if params[i].value.as_deref().and_then(spice_num).is_some_and(|m| (m - 1.0).abs() < 1e-4) {
+                let cjo = params.iter().find(|p| p.key == "cjo").and_then(|p| p.value.as_deref()).and_then(spice_num).unwrap_or(0.0);
+                if cjo <= 0.0 {
+                    params.remove(i);
+                    cx.rule("diode grading M=1 dropped (no CJO)");
+                } else {
+                    params[i].value = Some("0.999".into());
+                    cx.rule("diode grading M=1->0.999");
+                }
+            }
+        }
+    }
     // ngspice reads a model card in order: `level` (and `version`) must come before the parameters of that level, or
     // the card is a level-1 MOSFET and its bin limits (`lmin lmax wmin wmax level=54`, the SkyWater RF cells) are
     // unknown ("could not find a valid modelname")
@@ -3583,8 +3612,44 @@ fn balanced(s: &str) -> bool {
     d == 0
 }
 
+/// PSpice reads `IF {a, b, c}` and `LIMIT{x, lo, hi}` as calls (UCC27200, LM5176); ngspice wants the parentheses. None when
+/// there is no such call: a braced group after a name counts when it holds a comma of its own.
+fn call_braces(e: &str) -> Option<String> {
+    let mut c: Vec<char> = e.chars().collect();
+    let mut found = false;
+    for i in 0..c.len() {
+        let word = c[..i].iter().rev().skip_while(|x| x.is_whitespace()).take_while(|x| x.is_ascii_alphanumeric() || **x == '_').last();
+        if c[i] != '{' || !word.is_some_and(|x| x.is_ascii_alphabetic()) {
+            continue;
+        }
+        let (mut d, mut comma, mut end) = (0i32, false, None);
+        for (j, x) in c.iter().enumerate().skip(i) {
+            match x {
+                '{' | '(' => d += 1,
+                '}' | ')' => d -= 1,
+                ',' if d == 1 => comma = true,
+                _ => {}
+            }
+            if d == 0 {
+                end = Some(j);
+                break;
+            }
+        }
+        if let (true, Some(j)) = (comma, end.filter(|j| c[*j] == '}')) {
+            c[i] = '(';
+            c[j] = ')';
+            found = true;
+        }
+    }
+    found.then(|| c.into_iter().collect())
+}
+
 /// Behavioural expression for a B-source: braces removed, functions mapped, TEMP -> temper.
 fn bexpr(cx: &mut Ctx, k: usize, e: &str) -> String {
+    if let Some(out) = call_braces(e) {
+        cx.rule("function arguments in braces->parentheses");
+        return bexpr(cx, k, &out);
+    }
     // LTspice's `smallsig()` (ADA4097-1 `B8 0 AC I=1m*Smallsig()`, AD8304, ADG switches), 1 in a small-signal analysis only, is a syntax error in ngspice
     // ("parsing stopped ... ) in"). ngspice has no such flag: the large-signal value 0 is the one that holds in DC and transient
     let low = e.to_ascii_lowercase();
@@ -5080,10 +5145,9 @@ fn convert_b(cx: &mut Ctx, k: usize, line: &str) {
                     }
                 }
             }
-        } else if !kind.is_empty() && lap.is_none() && extras.is_empty() {
-            ex.push(' ');
-            ex.push_str(t);
-        } else if lower == "noiseless" {
+        } else if !kind.is_empty() && matches!(lower.as_str(), "nojacob" | "noiseless") {
+            // flags of LTspice's solver, which ngspice reads as part of the expression (UCC27710)
+            cx.rule("LTspice B options removed");
         } else {
             ex.push(' ');
             ex.push_str(t);
@@ -6048,6 +6112,12 @@ fn convert_diode(cx: &mut Ctx, k: usize, line: &str) {
             cx.emit(k, format!("{} {} {} {} area={}", toks[0], toks[1], toks[2], toks[3], fmt_num(spice_num(&toks[4]).unwrap())));
             return;
         }
+        // the same with a trailing instance option (`D3 VIN SENSE _D4_MOD 0.065 IC=0`, TI hot-swap models)
+        if toks.len() >= 6 && !toks[4].contains('=') && spice_num(&toks[4]).is_some() && toks[5..].iter().all(|t| t.contains('=') || t.eq_ignore_ascii_case("off")) {
+            cx.rule("positional diode area->area=");
+            cx.emit(k, format!("{} {} {} {} area={} {}", toks[0], toks[1], toks[2], toks[3], fmt_num(spice_num(&toks[4]).unwrap()), toks[5..].join(" ")));
+            return;
+        }
         // the same with an expression (`D_DESD AN CAT model22 {area}`, TI ESD cells: 277 entries)
         if toks.len() == 5 && toks[4].starts_with('{') && toks[4].ends_with('}') && cx.models.contains_key(&toks[3].to_ascii_lowercase()) {
             cx.rule("positional diode area->area=");
@@ -6440,6 +6510,36 @@ g2 K A value = {irpwr(v(A,K))}
     }
 
     #[test]
+    fn positional_diode_area_with_an_instance_option() {
+        // TI LM25061 / LM5069 hot-swap models: `D3 VIN SENSE _D4_MOD 0.065 IC=0`; ngspice reads the bare 0.065 as
+        // the model ("could not find a valid modelname") and takes the area as area=
+        let c = conv(".subckt Q A B\nD3 A B _D4_MOD 0.065 IC=0\n.model _D4_MOD D(N=1.054)\n.ends\n", "Q");
+        let t = c.deck.text();
+        assert!(t.to_ascii_lowercase().contains("d3 a b _d4_mod area=0.065 ic=0"), "{t}");
+        // a thermal-node diode (`D n+ n- tj model`) keeps its shape: the model is the last token, not a number
+        let c = conv(".subckt Q A B\nD1 A B 27 DN\n.model DN D(IS=1e-12)\n.ends\n", "Q");
+        assert!(!c.deck.text().contains("area="), "{}", c.deck.text());
+    }
+
+    #[test]
+    fn a_diode_grading_of_exactly_one_runs_in_ngspice() {
+        // TI hot-swap models: `.MODEL _D1_MOD D TT=0.1nS VJ=0.6 M=1`; ngspice's diode junction law divides by
+        // (1 - M) and the transient stops at t = 0 ("timestep too small ... trouble with d...")
+        let c = conv(".subckt Q A B\nD1 A B DM 1\n.model DM D(TT=0.1nS VJ=0.6 M=1)\n.ends\n", "Q");
+        let t = c.deck.text().to_ascii_lowercase();
+        assert!(t.contains(".model dm d(tt=0.1ns vj=0.6)"), "{t}");
+        // a card with a junction capacitance keeps its curve, just under 1
+        let c = conv(".subckt Q A B\nD1 A B DM 1\n.model DM D(CJO=4p M=1)\n.ends\n", "Q");
+        assert!(c.deck.text().to_ascii_lowercase().contains("m=0.999"), "{}", c.deck.text());
+        // a hyperabrupt junction (M above 1) has no such division by zero and keeps its capacitance curve
+        let c = conv(".subckt Q A B\nD1 A B DM 1\n.model DM D(CJO=100p M=1.5)\n.ends\n", "Q");
+        assert!(c.deck.text().to_ascii_lowercase().contains("m=1.5"), "{}", c.deck.text());
+        // a normal card is untouched
+        let c = conv(".subckt Q A B\nD1 A B DM 1\n.model DM D(TT=0.1nS M=0.5)\n.ends\n", "Q");
+        assert!(c.deck.text().to_ascii_lowercase().contains("m=0.5"), "{}", c.deck.text());
+    }
+
+    #[test]
     fn negative_fractional_powers_are_guarded() {
         assert_eq!(guard_negative_powers("((0.01*max(V(a),0))^-0.322)*2").0, "(pow(max((0.01*max(V(a),0)), 1e-30), -0.322))*2");
         assert_eq!(guard_negative_powers("x^-2 + y^2").0, "x^-2 + y^2", "integer powers stay");
@@ -6667,6 +6767,26 @@ R1 a b RT {rd}
             let i = -p.get("i(v1)").unwrap()[0];
             assert!((i / want - 1.0).abs() < 0.03, "I({v}) = {i}, LTspice {want}");
         }
+    }
+
+    #[test]
+    fn ltspice_ideal_diode_knee_without_a_limit_is_continuous() {
+        // LT1175 `200K`: the knee ends at vfwd + epsilon with half the on line's current, and the on line goes on from there.
+        // ngspice's sidiode without a limit doubled the current at that voltage
+        bs_ngspice::require_ngspice!();
+        let c = conv(".model K200 D(Ron=100 Roff=200K Vfwd=.15 Vrev=0 epsilon=.1 revepsilon=.1)\n", "K200");
+        let at = |v: f64| {
+            let mut lines = vec!["* t".to_string()];
+            lines.extend(c.deck.lines.iter().cloned());
+            lines.extend([format!("V1 a 0 DC {v}"), "AD1 %gd(a 0) K200".into(), ".op".into(), ".end".into()]);
+            let p = crate::ng::run(&lines, crate::ng::Mode::Native, std::time::Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e:?}"));
+            -p.get("i(v1)").unwrap()[0]
+        };
+        for (lo, hi) in [(0.2499, 0.2501), (-0.1001, -0.0999)] {
+            assert!((at(hi) - at(lo)).abs() < 3e-6, "a jump between {lo} V and {hi} V: {} A and {} A", at(lo), at(hi));
+        }
+        let slope = (at(0.6) - at(0.4)) / 0.2;
+        assert!((slope * 100.0 - 1.0).abs() < 0.01, "1 / Ron after the knee, got {slope}");
     }
 
     #[test]
@@ -7083,6 +7203,29 @@ R2 a b RM 1k
         assert_eq!((card("d5 n p "), card("d3 g sw ")), ("d(is=1e-8 bv=5)", "d(is=1e-8 bv=5)"), "{t}");
         assert_eq!((card("d2 n p "), card("d4 a sw ")), ("d(is=1e-7)", "d(is=1e-7)"), "{t}");
         assert_eq!(card("d6 sw b "), "d(is=1e-6)", "{t}");
+    }
+
+    #[test]
+    fn solver_flags_of_a_b_source_are_not_part_of_its_expression() {
+        // UCC27710: ngspice stopped on the word after the expression
+        let t = conv(".subckt T a y\nB1 0 y i=IF(V(a)>0.5,1,0) Rpar=1 Cpar=1n tripdv=50m tripdt=5n NoJacob\nB2 0 y I=1m*V(a) noiseless\n.ends\n", "T").deck.text();
+        assert!(!t.to_ascii_lowercase().contains("nojacob") && !t.to_ascii_lowercase().contains("noiseless"), "{t}");
+        assert!(t.contains("RB1_rpar 0 y 1") && t.contains("V(a)"), "{t}");
+    }
+
+    #[test]
+    fn function_arguments_in_braces_are_a_call() {
+        assert_eq!(call_braces("if {V(a) > 0.5, 5, -5}").unwrap(), "if (V(a) > 0.5, 5, -5)");
+        assert_eq!(call_braces("2*LIMIT{(V(a)-V(b))+1,0,{k}}").unwrap(), "2*LIMIT((V(a)-V(b))+1,0,{k})");
+        assert_eq!(call_braces("V(a)*{k}/{2*(a-b)}"), None);
+        // UCC27200: the card stopped ngspice with an undefined parameter `if`
+        bs_ngspice::require_ngspice!();
+        let c = conv(".subckt T a o\nE1 o 0 VALUE { if {V(a) > 0.5, 5, -5} }\nR1 a 0 1k\n.ends\n", "T");
+        let mut lines = vec!["* t".to_string()];
+        lines.extend(c.deck.lines.iter().cloned());
+        lines.extend(["VA a 0 DC 1", "XT a o T", "RL o 0 1k", ".op", ".end"].iter().map(|s| s.to_string()));
+        let p = crate::ng::run(&lines, crate::ng::Mode::Native, std::time::Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!((p.get("v(o)").unwrap()[0] - 5.0).abs() < 1e-6);
     }
 
     #[test]
