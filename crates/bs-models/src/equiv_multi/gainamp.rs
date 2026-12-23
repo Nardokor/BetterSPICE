@@ -232,7 +232,12 @@ const DVS: [f64; 4] = [0.2, 0.02, 2e-3, 2e-4];
 /// The gain from the two inputs (non-inverting, inverting, output at the centre, the sweep used), read on the widest
 /// sweep that stays straight.
 fn gains(dut: &mut Dut, st: &Stage, d: &Drive) -> Result<Option<(f64, f64, f64, f64)>, NgFail> {
-    for dv in DVS {
+    gains_at(dut, st, d, 0.0)
+}
+
+/// [`gains`] of a stage whose gain is about `g`: no sweep that takes the output past the supply (INA828 with 1 kohm stops ngspice there).
+fn gains_at(dut: &mut Dut, st: &Stage, d: &Drive, g: f64) -> Result<Option<(f64, f64, f64, f64)>, NgFail> {
+    for dv in DVS.into_iter().filter(|dv| dv * g < 0.5 * (st.vp - st.vn)) {
         let Some((gp, c, _)) = small(dut, st, d, Sweep::InP, dv)? else { continue };
         if gp.abs() < MIN_GAIN {
             return Ok(None);
@@ -609,7 +614,9 @@ fn read(dut: &mut Dut, st: &Stage, like: Option<&Read>) -> Result<Option<Read>, 
         for rg in RGS {
             let mut e = d.clone();
             e.rg = Some(rg);
-            let Some((gp, gn, _, _)) = gains(dut, st, &e)? else { break };
+            // the first gain says about what the next one is
+            let about = r.rg.last().map_or(0.0, |x| g + (x.0 - g).max(0.0) * RGS[0] / rg);
+            let Some((gp, gn, _, _)) = gains_at(dut, st, &e, about)? else { break };
             let f = bandwidth(dut, st, Some(rg))?;
             r.rg.push((0.5 * (gp - gn), f));
         }
@@ -1179,6 +1186,17 @@ mod tests {
         let o = back(&st, &m, &Knobs { f: 400e3, slew: 2e6, f_in: None, f2: None, fz: None, hi: 0.1, lo: 0.1 });
         assert!((o.g / 20.0 - 1.0).abs() < 1e-3 && (o.refs[0] - 0.5).abs() < 1e-3 && (o.refs[1] - 0.5).abs() < 1e-3, "{o:?}");
         assert!((o.out0 - 0.02).abs() < 1e-3, "{o:?}");
+    }
+
+    #[test]
+    fn a_known_gain_is_not_read_past_the_supply() {
+        // 51 V/V on 5/-5 V: 0.2 V at the input is 10 V at the output
+        let st = Stage { vp: 5.0, vn: -5.0, ..stage(&["inp", "inn", "rg", "rg", "ref", "out", "vp", "vn"]) };
+        let m = Read { g: 51.0, gp: 51.0, gn: -51.0, refs: vec![1.0], f3: Some(1e5), slew: Some(1e6), iq: Some(1e-3), ..Default::default() };
+        let eq = record(&st, &m, &Knobs { f: 1e5, slew: 1e6, f_in: None, f2: None, fz: None, hi: 0.1, lo: 0.1 }).unwrap();
+        let (gp, _, _, dv) = gains_at(&mut Dut::Record(&eq), &st, &st.drive(), 51.0).unwrap().unwrap();
+        assert!((gp - 51.0).abs() < 0.1 && dv == 0.02, "{gp} {dv}");
+        assert!(gains_at(&mut Dut::Record(&eq), &st, &st.drive(), 1e6).unwrap().is_none());
     }
 
     #[test]
