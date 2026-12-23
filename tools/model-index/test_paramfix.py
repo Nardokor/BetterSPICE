@@ -109,6 +109,31 @@ class Repair(unittest.TestCase):
             self.assertEqual(fh.read(), PARTS)
 
 
+class Repoint(unittest.TestCase):
+    """dsfix_apply.py points the catalogue at the corrected copies this script writes."""
+
+    def test_the_source_counts_follow_every_entry(self):
+        spec = importlib.util.spec_from_file_location("dsfix_apply", os.path.join(HERE, "dsfix_apply.py"))
+        da = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(da)
+        with tempfile.TemporaryDirectory() as t:
+            fixed, cat = os.path.join(t, "lib", "raw-fix", "dsfix", "acme"), os.path.join(t, "cat")
+            os.makedirs(fixed)
+            os.makedirs(cat)
+            rows = []
+            for i, src in enumerate(("raw", "kicad", "kicad")):
+                name = f"P{i}"
+                pf.write(os.path.join(fixed, name + ".lib"), f"* fixed\n.SUBCKT {name} a k\n.ENDS\n")
+                pf.write(os.path.join(fixed, name + ".change.json"), json.dumps({"mpn": name, "model": {"id": name}, "changes": {}}))
+                rows.append({"id": name, "mpn": name, "source": src, "file": "x.lib", "line": 1})
+            pf.write(os.path.join(cat, "models-other.json"), json.dumps(rows))
+            pf.write(os.path.join(cat, "categories.json"), json.dumps({"sources": {"raw": {"count": 5}, "kicad": {"count": 5}, "rawfix": {"count": 1}}}))
+            for _ in range(2):  # a second run moves nothing
+                da.main(["--lib", os.path.join(t, "lib"), "--catalog", cat])
+                with open(os.path.join(cat, "categories.json"), encoding="utf-8") as fh:
+                    self.assertEqual({k: v["count"] for k, v in json.load(fh)["sources"].items()}, {"raw": 4, "kicad": 3, "rawfix": 4})
+
+
 class Table(unittest.TestCase):
     table = pf.read_table()
 

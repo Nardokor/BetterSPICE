@@ -17,6 +17,7 @@ catalog (index.py re-creates the vendor entry), then `bspice models validate --i
                                                [--ids-out FILE]
 """
 import argparse
+import collections
 import glob
 import json
 import os
@@ -40,13 +41,13 @@ def model_line(path):
     return None, None
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--lib", default=os.environ.get("BSPICE_LIB", "D:/BetterSPICETest/models/library"))
     ap.add_argument("--catalog", action="append")
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--ids-out")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     cats = a.catalog or [os.path.join(REPO, "ui", "public", "catalog")]
     fixes = []
     for cj in sorted(glob.glob(os.path.join(a.lib, "raw-fix", "dsfix", "*", "*.change.json"))):
@@ -66,7 +67,7 @@ def main():
     byid = {f["id"]: f for f in fixes if f["id"]}
     ids_done, warn, reverted = [], [], []
     for cat in cats:
-        moved = {"raw": 0}
+        moved = collections.Counter()  # source -> entries that left it for rawfix
         for sf in sorted(glob.glob(os.path.join(cat, "models-*.json"))):
             txt = open(sf, encoding="utf-8").read()
             arr = json.loads(txt)
@@ -80,7 +81,7 @@ def main():
                         del e["dsfix"]
                         changed = True
                         reverted.append(e["id"])
-                        if o["source"] in moved:
+                        if o["source"] != "rawfix":
                             moved[o["source"]] -= 1
                     continue
                 if norm(f["name"]) != norm(e["mpn"]):
@@ -88,7 +89,7 @@ def main():
                     continue
                 if "original" not in e:
                     e["original"] = {"id": e["id"], "source": e["source"], "file": e["file"], "line": e["line"]}
-                    if e["source"] in moved:
+                    if e["source"] != "rawfix":
                         moved[e["source"]] += 1
                 e["source"], e["file"], e["line"] = "rawfix", f["rel"], f["line"]
                 e["dsfix"] = f["dsfix"]
@@ -97,15 +98,16 @@ def main():
             if changed and not a.dry:
                 open(sf, "w", encoding="utf-8", newline="").write(json.dumps(arr, ensure_ascii=False, separators=(",", ":")))
         cj_path = os.path.join(cat, "categories.json")
-        if os.path.exists(cj_path) and moved["raw"] and not a.dry:
+        if os.path.exists(cj_path) and any(moved.values()) and not a.dry:
             cd = json.load(open(cj_path, encoding="utf-8"))
-            cd["sources"]["raw"]["count"] -= moved["raw"]
-            cd["sources"]["rawfix"]["count"] += moved["raw"]
+            for s, n in moved.items():
+                cd["sources"][s]["count"] -= n
+                cd["sources"]["rawfix"]["count"] += n
             old = open(cj_path, encoding="utf-8").read()
             nl = chr(10) if old.endswith(chr(10)) else ""
             open(cj_path, "w", encoding="utf-8", newline="").write(json.dumps(cd, ensure_ascii=False, indent=1) + nl)
         print(f"{cat}: {len(reverted)} withdrawn corrections put back on the vendor model")
-        print(f"{cat}: {len(set(ids_done))} entries pointed at their corrected copy ({moved['raw']} moved from raw to rawfix)")
+        print(f"{cat}: {len(set(ids_done))} entries pointed at their corrected copy ({sum(moved.values())} moved to rawfix)")
         ids_done_cat = ids_done
         ids_done = []
         reverted = []
