@@ -125,12 +125,13 @@ fn mutated_examples_never_panic() {
     // watchdog: an analysis (op, tran or live) of a case that does not finish in 30 s is a hang
     let progress = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let last = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    // it ends with this test: left running, it saw no progress and ended the whole test program 30 to 60 s later
+    let (_running, over) = std::sync::mpsc::channel::<()>();
     {
         let (p, l) = (progress.clone(), last.clone());
         std::thread::spawn(move || {
             let mut seen = usize::MAX;
-            loop {
-                std::thread::sleep(std::time::Duration::from_secs(30));
+            while over.recv_timeout(std::time::Duration::from_secs(30)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
                 let now = p.load(std::sync::atomic::Ordering::SeqCst);
                 if now == seen {
                     eprintln!("HANG in {}", l.lock().unwrap());
