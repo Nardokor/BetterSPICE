@@ -338,3 +338,31 @@ fn a_slope_above_the_whole_drop_is_refused() {
     let d = load(&leg("igbt", &format!("{LEG},{:?}:0.1", "lm_rd"), 20.0, 0.1)).unwrap_err();
     assert!(d.iter().any(|d| d.code == "E_PARAM" && d.parts == ["HI"] && d.fix.contains("lm_rd")), "{d:?}");
 }
+
+/// The figures of each class against tests/fixtures/parity-loss.json, which ui/tests/loss-model.test.mjs reads for the UI copy.
+#[test]
+fn the_figures_of_a_class_are_the_shared_vectors() {
+    let path = format!("{}/../../tests/fixtures/parity-loss.json", env!("CARGO_MANIFEST_DIR"));
+    let f: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let cases = f["cases"].as_array().unwrap();
+    assert!(cases.len() >= 14, "{} cases", cases.len());
+    for c in cases {
+        let (kind, variant) = (c["type"].as_str().unwrap(), c["variant"].as_str().unwrap());
+        let part = bs_engine::circuit::Part {
+            id: "X".into(),
+            kind: kind.into(),
+            variant: Some(variant.into()),
+            pins: vec![],
+            nets: vec![],
+            p: Default::default(),
+        };
+        let got = bs_engine::devices::loss::figures(&part);
+        for (k, v) in [
+            ("ron", got.ron), ("vce", got.vce), ("vf", got.vf), ("eon", got.eon),
+            ("eoff", got.eoff), ("err", got.err), ("itest", got.itest), ("vtest", got.vtest),
+        ] {
+            let want = c["figures"][k].as_f64().unwrap();
+            assert!((v - want).abs() <= 1e-12 + 1e-9 * want.abs(), "{kind} {variant} {k}: {v} against {want}");
+        }
+    }
+}

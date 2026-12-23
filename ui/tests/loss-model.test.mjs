@@ -114,18 +114,12 @@ test('a slope above the whole drop is refused', () => {
   assert.ok(d.some(x => x.code === 'E_PARAM' && x.fix.includes('lm_rd of HI')), JSON.stringify(d));
 });
 
-test('the figures and their defaults are the Rust table', () => {
-  const rs = fs.readFileSync(path.join(here, '../../crates/bs-engine/src/devices/loss.rs'), 'utf8');
-  const body = rs.slice(rs.indexOf('fn typical('), rs.indexOf('/// The figures of a part'));
-  const rows = [...body.matchAll(/^\s*(?:\((?:"(\w+)"), (_|"[^)]*")\)|_) => \[([^\]]+)\]/gm)];
-  assert.ok(rows.length >= 11, `${rows.length} rows`);
-  const keys = ['lm_ron', 'lm_vce', 'lm_vf', 'lm_eon', 'lm_eoff', 'lm_err', 'lm_itest', 'lm_vtest'];
-  for (const [, kind = 'diode', variant = '_', nums] of rows) {
-    const want = nums.split(',').map(Number);
-    for (const v of variant === '_' ? ['none_such'] : [...variant.matchAll(/"([^"]+)"/g)].map(m => m[1])) {
-      const f = LM.lossFigures({ id: 'X', type: kind, variant: v, pins: [], p: {} });
-      const got = keys.map(k => f[k.slice(3)]);
-      got.forEach((x, k) => assert.ok(Math.abs(x - want[k]) <= 1e-12 + 1e-9 * Math.abs(want[k]), `${kind} ${v} ${keys[k]}: ${x} against ${want[k]}`));
-    }
+// the same vectors are read by crates/bs-engine/tests/it/loss_model.rs for the Rust table
+test('the figures of a class are the shared vectors', () => {
+  const { cases } = JSON.parse(fs.readFileSync(path.join(here, '../../tests/fixtures/parity-loss.json'), 'utf8'));
+  assert.ok(cases.length >= 14, `${cases.length} cases`);
+  for (const { type, variant, figures } of cases) {
+    const f = LM.lossFigures({ id: 'X', type, variant, pins: [], p: {} });
+    for (const [k, want] of Object.entries(figures)) assert.ok(Math.abs(f[k] - want) <= 1e-12 + 1e-9 * Math.abs(want), `${type} ${variant} ${k}: ${f[k]} against ${want}`);
   }
 });

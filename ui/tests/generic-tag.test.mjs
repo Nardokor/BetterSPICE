@@ -4,7 +4,6 @@
 // no percentage, and a part whose values were changed loses the figure of the fit.
 // Run: node --test ui/tests/generic-tag.test.mjs
 import { test, after } from 'node:test';
-import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -102,9 +101,15 @@ test('the pinned live card carries the tag', async () => {
 test('the web app never says that its Simulate runs the vendor model', async () => {
   const { webGenericNotice } = await import('../src/panels/library/noticeText.ts');
   const d = (message, fix) => ({ severity: 'warning', code: 'W_LIVE_GENERIC', message, fix, parts: ['C1'], at: [], time: null, source: 'wasm' });
-  // the sentences are read from the engine's source, so a reworded notice fails here instead of slipping through
-  const rust = readFileSync(new URL('../../crates/bs-engine/src/devices/subckt.rs', import.meta.url), 'utf8');
-  const said = [...rust.matchAll(/format!\("(\{\} \(vendor model \{m\}\) runs [^"]*)"/g)].map(m => m[1]);
+  // the sentences come from the live engine (j6 holds them equal to the WASM engine's), so a reworded notice fails here
+  const { JsEngine } = await vite.ssrLoadModule('/src/engine/js/JsEngine.ts');
+  const box = (n, p) => ({ id: 'C1', type: 'subckt', pins: Array.from({ length: n }, (_, i) => [0, 2 * i]), p });
+  const saidOf = part => new JsEngine().load({ bsc: 1, name: 'n', parts: [part, { id: 'G', type: 'gnd', pins: [[0, 0]] }], wires: [], labels: [], probes: [] })
+    .filter(x => x.code === 'W_LIVE_GENERIC').map(x => x.message);
+  const said = [
+    ...saidOf(box(2, { model: 'CAPX', equiv: { type: 'cap', p: { c: 1e-7 }, approx: true, how: 'capacitor 0.1 uF' } })),
+    ...saidOf(box(8, { model: 'UCC27211', pinout: 'HB:t HI:l HO:r HS:r LI:l LO:r VDD:t VSS:b' })),
+  ];
   assert.equal(said.length, 2);
   for (const t of said) {
     const w = webGenericNotice(d(t, "Press Simulate for the vendor model. The live view's cap is only a fit to it."));

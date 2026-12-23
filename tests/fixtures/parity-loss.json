@@ -1,0 +1,19 @@
+{
+ "about": "Loss model: the datasheet figures a class starts from when the part gives none. ron in ohm, vce and vf in V, energies in J, itest in A, vtest in V.",
+ "cases": [
+  {"type": "nmos", "variant": "sic", "figures": {"ron": 0.06, "vce": 0, "vf": 4.8, "eon": 6e-05, "eoff": 2e-05, "err": 1.2e-05, "itest": 13.2, "vtest": 400}},
+  {"type": "nmos", "variant": "gan", "figures": {"ron": 0.007, "vce": 0, "vf": 1.7, "eon": 1.5e-06, "eoff": 6e-07, "err": 0, "itest": 16, "vtest": 50}},
+  {"type": "nmos", "variant": "power", "figures": {"ron": 0.025, "vce": 0, "vf": 1.3, "eon": 2.9e-05, "eoff": 5.3e-06, "err": 2.9e-06, "itest": 25, "vtest": 28}},
+  {"type": "pmos", "variant": "power", "figures": {"ron": 0.06, "vce": 0, "vf": 1.3, "eon": 1.5e-05, "eoff": 1.4e-05, "err": 2.4e-06, "itest": 16, "vtest": 28}},
+  {"type": "pmos", "variant": "gan", "figures": {"ron": 0.06, "vce": 0, "vf": 1.3, "eon": 1.5e-05, "eoff": 1.4e-05, "err": 2.4e-06, "itest": 16, "vtest": 28}},
+  {"type": "pmos", "variant": "sic", "figures": {"ron": 0.06, "vce": 0, "vf": 1.3, "eon": 1.5e-05, "eoff": 1.4e-05, "err": 2.4e-06, "itest": 16, "vtest": 28}},
+  {"type": "nmos", "variant": "none_such", "figures": {"ron": 2, "vce": 0, "vf": 0.9, "eon": 3e-08, "eoff": 3e-08, "err": 3e-08, "itest": 0.2, "vtest": 30}},
+  {"type": "pmos", "variant": "none_such", "figures": {"ron": 5, "vce": 0, "vf": 0.9, "eon": 2e-08, "eoff": 2e-08, "err": 2e-08, "itest": 0.13, "vtest": 30}},
+  {"type": "igbt", "variant": "none_such", "figures": {"ron": 0, "vce": 1.5, "vf": 1.65, "eon": 0.00031, "eoff": 0.00046, "err": 6e-05, "itest": 20, "vtest": 400}},
+  {"type": "diode", "variant": "schottky", "figures": {"ron": 0, "vce": 0, "vf": 0.45, "eon": 0, "eoff": 0, "err": 0, "itest": 1, "vtest": 20}},
+  {"type": "diode", "variant": "signal", "figures": {"ron": 0, "vce": 0, "vf": 1, "eon": 0, "eoff": 0, "err": 2e-10, "itest": 0.01, "vtest": 20}},
+  {"type": "diode", "variant": "switching", "figures": {"ron": 0, "vce": 0, "vf": 1, "eon": 0, "eoff": 0, "err": 2e-10, "itest": 0.01, "vtest": 20}},
+  {"type": "diode", "variant": "fast", "figures": {"ron": 0, "vce": 0, "vf": 1.2, "eon": 0, "eoff": 0, "err": 1e-05, "itest": 1, "vtest": 400}},
+  {"type": "diode", "variant": "none_such", "figures": {"ron": 0, "vce": 0, "vf": 1, "eon": 0, "eoff": 0, "err": 0.0002, "itest": 1, "vtest": 400}}
+ ]
+}
