@@ -1195,6 +1195,20 @@ impl Flat<'_> {
                     // a value written with the subcircuit's `.func`s (`rs 401 403 {rsm()}`)
                     let vals: Result<Vec<String>, String> = toks[3..].iter().map(|t| if t.contains('(') { inline_funcs(t, funcs, 0) } else { Ok(t.clone()) }).collect();
                     let vals = vals?;
+                    // a capacitor given by its charge, `C a b Q=law` (EPC's GaN transistors): the law as the voltage on 1 nF, whose
+                    // current is the charge's rate of change, sensed and driven through the pins
+                    let law = vals.join(" ");
+                    if let Some(q) = (letter == 'c').then(|| law.trim_start()).and_then(|l| l.strip_prefix(['q', 'Q'])).and_then(|l| l.trim_start().strip_prefix('=')) {
+                        let name = format!("{prefix}{}", toks[0].to_ascii_lowercase());
+                        let (x, y, gnd) = (format!("{name}.q"), format!("{name}.i"), GND_NODE.to_string());
+                        let q = strip_outer(q.trim(), '{', '}');
+                        let el = self.b_el("v", x.clone(), gnd.clone(), &format!("1e9*({q})"), &env, map, prefix, funcs)?;
+                        self.els.push(el);
+                        self.els.push(El::C { a: x, b: y.clone(), c: 1e-9, ic: None });
+                        self.els.push(El::V { name: name.clone(), a: y, b: gnd, v: 0.0 });
+                        self.els.push(El::Cc { ty: "cccs", a, b, vname: name, poly: vec![0.0, 1.0] });
+                        continue;
+                    }
                     let x = match self.rcl(letter, &vals, &env, &scope) {
                         Ok(x) => x,
                         // a resistor whose value reads the circuit (a thermistor on its temperature pin, a supply current):
@@ -1471,6 +1485,27 @@ impl Flat<'_> {
                     if own_sub {
                         inst.extend([("cjs".to_string(), 0.0), ("iss".to_string(), 0.0)]);
                     }
+                    // the collector's epitaxial region of a card with RCO, between RC and the inner collector
+                    if letter == 'q' {
+                        let (mtype, params) = self.model_params(&model, &scope, 0)?;
+                        let of = |k: &str| inst.iter().rfind(|(n, _)| n == k).map(|x| x.1);
+                        let split = no_r == Some("rc");
+                        if let Some(q) = epi_region(&params, &env, mtype == "NPN", of("area").unwrap_or(1.0) * of("mult").unwrap_or(1.0), split) {
+                            let name = format!("{prefix}{}", toks[0].to_ascii_lowercase());
+                            for (k, r, end) in [(1, q.rb, "bi"), (0, q.rc, "cx")] {
+                                if r > 0.0 {
+                                    let inner = format!("{name}.{end}");
+                                    self.els.push(El::R { a: nodes[k].clone(), b: inner.clone(), r });
+                                    nodes[k] = inner;
+                                }
+                            }
+                            let ci = format!("{name}.ci");
+                            let p = Map::from_iter([("out".to_string(), json!("i")), ("expr".to_string(), json!(q.expr)), ("ns".to_string(), json!(0))]);
+                            self.els.push(El::Unit { ty: "bsrc", variant: None, p, nodes: vec![nodes[0].clone(), ci.clone(), nodes[1].clone()] });
+                            nodes[0] = ci;
+                            inst.extend(["rb", "rc", "rco"].map(|k| (k.to_string(), 0.0)));
+                        }
+                    }
                     self.els.push(El::Semi { nodes, model, inst, scope: scope.clone(), env: env.clone() });
                 }
                 'm' => {
@@ -1730,7 +1765,8 @@ impl Flat<'_> {
 
     fn global_env(&self) -> HashMap<String, f64> {
         let mut env = HashMap::new();
-        env.insert("temp".into(), 27.0);
+        // PSpice's TEMP and ngspice's `temper`, which the converter writes for it
+        env.extend(["temp", "temper"].map(|k| (k.to_string(), 27.0)));
         let mut funcs: HashMap<String, Func> = HashMap::new();
         for l in self.lib.globals.iter().filter(|l| l.to_ascii_lowercase().starts_with(".func")) {
             if let Some((n, f)) = parse_func(l) {
@@ -1945,6 +1981,48 @@ fn substrate(params: &[Param], env: &HashMap<String, f64>, npn: bool, area: f64)
         ("fc", 0.0),
     ];
     Ok(Some((p.map(|(k, v)| (k.to_string(), json!(v))).into_iter().collect(), lateral, r / area)))
+}
+
+/// The keys of a transistor's quasi-saturation on its card.
+const EPI_KEYS: [&str; 5] = ["rco", "vo", "gamma", "qco", "quasimod"];
+
+/// A transistor card's epitaxial collector region as parts of the network: the base and collector resistances that come
+/// before it and the law of its current.
+struct Epi {
+    rb: f64,
+    rc: f64,
+    expr: String,
+}
+
+/// The epitaxial region (RCO, VO, GAMMA: Kull's quasi-saturation, as PSpice and ngspice have it) between the collector
+/// resistance and the inner collector: `I = VO (Vt (K(ci) - K(cx) - ln((1 + K(ci)) / (1 + K(cx)))) + V(cx,ci)) / (RCO (VO +
+/// |V(cx,ci)|))`, `K(n) = sqrt(1 + GAMMA exp(V(b,n) / Vt))`, and plain RCO for a current the other way (measured on ngspice 47). The source's pins are cx, ci and the inner base. None: the card has no
+/// such region, or one with a charge (QCO), or the inner base cannot be a node (RB follows the current, XCJC splits CJC over
+/// it). `split`: RC is already a part of its own.
+fn epi_region(params: &[Param], env: &HashMap<String, f64>, npn: bool, area: f64, split: bool) -> Option<Epi> {
+    let get = |k: &str, d: f64| -> Option<f64> {
+        let own: Vec<Param> = params.iter().filter(|p| p.key == k).cloned().collect();
+        crate::map::numeric(&own, env).ok().map(|m| m.get(k).copied().unwrap_or(d))
+    };
+    let (rco, vo, gamma, rb, rc) = (get("rco", 0.0)?, get("vo", 10.0)?, get("gamma", 1e-11)?, get("rb", 0.0)?, get("rc", 0.0)?);
+    if !(rco > 0.0 && vo > 0.0 && gamma >= 0.0) || get("qco", 0.0)? != 0.0 {
+        return None;
+    }
+    // PSpice divides RCO by the area, ngspice 47 does not (measured): no reference to compare with
+    if area != 1.0 {
+        return None;
+    }
+    if rb > 0.0 && (get("irb", 0.0)? != 0.0 || get("rbm", rb)? != rb || get("xcjc", 1.0)? != 1.0) {
+        return None;
+    }
+    let vt = bs_engine::num::VT;
+    let v = |a: u8, b: u8| if npn { format!("v({a},{b})") } else { format!("v({b},{a})") };
+    // exp(x) as the cube of exp(x/3): ngspice's PSpice mode straightens exp() above 14
+    let k = |n: u8| format!("sqrt(1+{}*pow(exp({}/{}),3))", spnum(gamma), v(2, n), spnum(3.0 * vt));
+    let (ki, kx, d) = (k(1), k(0), v(0, 1));
+    let sign = if npn { "" } else { "-" };
+    let expr = format!("{sign}if({d}>0,{}*({}*({ki}-{kx}-ln((1+{ki})/(1+{kx})))+{d})/({}+abs({d})),{d}/{})", spnum(vo / rco), spnum(vt), spnum(vo), spnum(rco));
+    Some(Epi { rb, rc: if split { 0.0 } else { rc }, expr })
 }
 
 /// PSpice's temperatures on a device card, as ngspice reads them in its PSpice mode (measured on D, NPN, NMOS and NJF
@@ -2526,7 +2604,11 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                 (ty, p, n, None)
             }
             El::Semi { nodes, model, inst, scope, env } => {
-                let (mtype, params) = f.model_params(&model, &scope, 0)?;
+                let (mtype, mut params) = f.model_params(&model, &scope, 0)?;
+                // the epitaxial region runs as a source of its own
+                if inst.iter().any(|(k, _)| k == "rco") {
+                    params.retain(|p| !EPI_KEYS.contains(&p.key.as_str()));
+                }
                 if !matches!(mtype.as_str(), "NPN" | "PNP" | "LPNP" | "NJF" | "PJF") {
                     return Err(format!("transistor {model} has a .model of type {mtype}"));
                 }
@@ -2544,8 +2626,8 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                 for (k, v) in inst {
                     p.insert(k, num(v));
                 }
-                // (0 is the default of both)
-                for k in ["cjs", "iss"] {
+                // (0 is the default)
+                for k in ["cjs", "iss", "rco"] {
                     if p.get(k).and_then(|v| v.as_f64()) == Some(0.0) {
                         p.remove(k);
                     }
@@ -4800,6 +4882,44 @@ pub(super) mod tests {
         let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "T".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(20), dead: false, params: vec![], gentle: false };
         let r = check(&mut rig, &n, 1e9, false, 12.0, None).unwrap_or_else(|e| panic!("{}", e.message));
         assert!(r.dc < 1e-3 && r.ac < 1e-3, "dc {} ac {} ({})", r.dc, r.ac, r.worst);
+    }
+
+    /// Zetex FMMT918 and FZT657: the collector's epitaxial region (RCO, GAMMA) runs as a source of its own.
+    #[test]
+    fn a_transistor_with_an_epitaxial_region_follows_ngspice() {
+        bs_ngspice::require_ngspice!();
+        let card = "IS=0.55E-15 BF=215 VAF=90 IKF=20E-3 ISE=2e-15 NE=1.701 BR=3.75 VAR=9.7 NR=.9705 IKR=11e-3 ISC=1E-15 NC=1.112 RB=1.5 RE=2 RC=1 CJE=2.27E-12 TF=5E-11 CJC=1.2E-12 TR=1E-9 VJC=.415 MJC=.145 QUASIMOD=1 RCO=100 GAMMA=4E-9 XTB=1.4";
+        for ty in ["NPN", "PNP"] {
+            let d = deck(&format!(".subckt T 1 2 3\nQ1 1 2 3 QM\n.model QM {ty}({card})\n.ends\n"));
+            let n = translate(&d, "T", "npn").unwrap();
+            assert!(n.units.iter().any(|u| u.ty == "bsrc") && n.notes.is_empty(), "{:?}", n.notes);
+            let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "T".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(20), dead: false, params: vec![], gentle: false };
+            let r = check(&mut rig, &n, 1e9, false, 12.0, None).unwrap_or_else(|e| panic!("{}", e.message));
+            assert!(r.dc < 2e-3 && r.ac < 5e-3, "{ty}: dc {} ac {} ({})", r.dc, r.ac, r.worst);
+            // the output curve at 100 uA of base current, where the region holds the transistor back
+            let s = if ty == "NPN" { "" } else { "-" };
+            rig.nodes = vec!["pc".into(), "pb".into(), "0".into()];
+            let mut src = spice_subckt(&n, "md1_equiv_net");
+            src.extend(["xeq qc qb 0 md1_equiv_net".into(), format!("ip 0 pb {s}100u"), format!("iq 0 qb {s}100u"), "vc c 0 0".into(), "vmp c pc 0".into(), "vmq c qc 0".into()]);
+            let p = rig.run("output", &src, &format!(".dc vc 0 {s}5 {s}0.1")).unwrap_or_else(|e| panic!("{}", e.message));
+            let (ip, iq) = (p.get("i(vmp)").unwrap(), p.get("i(vmq)").unwrap());
+            let worst = ip.iter().zip(iq).map(|(x, y)| (y - x).abs() / (x.abs() + 1e-6)).fold(0.0, f64::max);
+            assert!(ip.last().unwrap().abs() > 1e-3 && worst < 5e-3, "{ty}: output curve {worst}: {:?} {:?}", ip.last(), iq.last());
+            engine_smoke(&n, &["c".into(), "b".into(), "e".into()]).unwrap();
+        }
+    }
+
+    /// EPC2219: a GaN transistor with resistors that follow the temperature and capacitors given by their charge.
+    #[test]
+    fn a_capacitor_given_by_its_charge_and_a_resistor_that_follows_the_temperature_run() {
+        let d = deck(".subckt G g d s\n.param rp=1.4 tc=-7m qa=1e-9\nRd d d1 {rp*(1-tc*(temper-25))}\nRs s s1 0.2\nRi g s1 1meg\nRl d1 s1 1k\nC1 g s1 Q=(0.5*qa*0.15*log(1+exp((v(g,s1)-1.2)/0.15))+1e-10*v(g,s1))\n.ends\n");
+        let n = translate(&d, "G", "nmos").unwrap();
+        assert!(n.units.iter().any(|u| u.ty == "res" && (u.p["r"].as_f64().unwrap() - 1.4 * 1.014).abs() < 1e-12), "{:?}", n.units);
+        bs_ngspice::require_ngspice!();
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Native, model: "G".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(20), dead: false, params: vec![], gentle: false };
+        let r = check(&mut rig, &n, 1e9, false, 12.0, None).unwrap_or_else(|e| panic!("{}", e.message));
+        assert!(r.dc < 1e-3 && r.ac < 1e-3, "dc {} ac {} ({})", r.dc, r.ac, r.worst);
+        engine_smoke(&n, &["g".into(), "d".into(), "s".into()]).unwrap();
     }
 
     /// An RF transistor in its package (BFP640, BFU610F): the substrate junction of the inner transistor counts once.
