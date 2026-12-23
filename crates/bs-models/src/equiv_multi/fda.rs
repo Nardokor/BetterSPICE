@@ -37,7 +37,7 @@ impl Family for FdaFamily {
     }
 
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
-        (job.kind == "opamp" || job.mode == "opamp") && !ic::fda_pin_roles(&job.mpn, pins).is_empty()
+        (job.kind == "opamp" || job.mode == "opamp") && !ic::fda_pin_roles_at(&job.mpn, pins, &job.path, job.line).is_empty()
     }
 
     fn fit(&self, job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
@@ -238,6 +238,31 @@ struct Knobs {
     slew: f64,
     hi: f64,
     lo: f64,
+    /// second pole and right-half-plane zero of the loop (Hz) in place of the pole of `pm`
+    pz: Option<(f64, f64)>,
+}
+
+/// Loop `a / jf (1 - jf / z) / (1 + jf / p)` with the crossover `fc`, the phase margin `pm` (degrees) and the closed-loop bandwidth `f3`:
+/// (a, p, z). A pole alone takes gain with the phase and leaves the THS4531A 34 MHz of its 51.
+fn loop_with(fc: f64, pm: f64, f3: f64) -> (f64, f64, f64) {
+    let th = (90.0 - pm).clamp(0.5, 89.0).to_radians();
+    let low = fc / th.tan();
+    let at = |k: usize| {
+        let p = low * 1e3f64.powf(k as f64 / 300.0);
+        let z = fc / (th - (fc / p).atan()).max(1e-9).tan();
+        (fc * (1.0 + (fc / p).powi(2)).sqrt() / (1.0 + (fc / z).powi(2)).sqrt(), p, z)
+    };
+    // closed loop 1 / (1 + 1 / L), 1 / L = jf (1 + jf / p) / (a (1 - jf / z))
+    let width = |(a, p, z): (f64, f64, f64)| {
+        (0..500).map(|i| 0.05 * fc * 1.02f64.powi(i)).find(|f| {
+            let (nr, ni) = (-f * f / p, *f);
+            let d = a * (1.0 + (f / z).powi(2));
+            let (x, y) = ((nr - ni * f / z) / d, (ni + nr * f / z) / d);
+            (1.0 + x).powi(2) + y * y > 2.0
+        })
+    };
+    let off = |k: &usize| width(at(*k)).map_or(f64::INFINITY, |w| (w / f3).ln().abs());
+    at((0..=300).min_by(|a, b| off(a).total_cmp(&off(b))).unwrap_or(0))
 }
 
 /// Headroom of a part whose gain is too low to drive its outputs to the rails: with none at all the live engine finds no operating point
@@ -265,6 +290,10 @@ fn record(a: &Amp, m: &Read, k: &Knobs) -> Option<Value> {
     let vos = m.off / (1.0 + m.g);
     // two loops, one inside the other: more gain, or faster output stages, and the live engine misses operating points (THS4531A)
     let mut core = json!({ "gain": 1e4, "gbw": sig(k.gbw), "slew": sig(k.slew), "pm": sig(k.pm), "rout": 1.0, "vos": sig(vos) });
+    if let Some((p, z)) = k.pz {
+        core["fp2"] = json!(sig(p));
+        core["fz2"] = json!(sig(-z));
+    }
     if let Some(i) = m.iq {
         core["iq"] = json!(sig(i));
     }
@@ -280,6 +309,11 @@ fn record(a: &Amp, m: &Read, k: &Knobs) -> Option<Value> {
             o["isc"] = json!(sig(i));
         }
         units.push(json!({ "type": "opamp", "variant": "5pin", "p": o, "pins": [node, out, out, vp, vn] }));
+    }
+    for (k, r) in a.roles.iter().enumerate() {
+        if let Some(o) = [("fbp", op), ("fbn", on)].iter().find(|x| x.0 == *r) {
+            units.push(json!({ "type": "res", "p": { "r": 0.1 }, "pins": [k, o.1] }));
+        }
     }
     if m.ycm > 1e-9 {
         units.push(json!({ "type": "res", "p": { "r": sig6(1.0 / m.ycm) }, "pins": [cm, half] }));
@@ -313,10 +347,88 @@ fn norms(a: &Amp, o: &Read, m: &Read) -> BTreeMap<String, f64> {
     e
 }
 
+/// Pins without a role that are an output's own feedback terminal (LMH6554 `fbp`, `fbm`): their voltage is that output's.
+fn feedback_pins(a: &mut Amp, rig: &mut PinRig) -> Result<(), NgFail> {
+    let mut d = a.drive();
+    d.p = Src::Dc(a.mid() + 0.05 * (a.vp - a.vn));
+    let Ok(p) = super::opamp::run_bench(rig, &a.bench("fda", &d, Ana::Dc { src: "VIN".into(), start: a.mid(), stop: a.mid() + 0.05 * (a.vp - a.vn), step: 0.025 * (a.vp - a.vn) })) else { return Ok(()) };
+    let same = |x: &str, y: &str| p.get(x).zip(p.get(y)).is_some_and(|(x, y)| x.len() == y.len() && x[0] != x[x.len() - 1] && x.iter().zip(y).all(|(a, b)| (a - b).abs() < 1e-3));
+    for i in 0..a.roles.len() {
+        if a.roles[i] == "x" {
+            let node = format!("v(bsx{i})");
+            a.roles[i] = if same(&node, "v(bsout)") { "fbp" } else if same(&node, "v(bsoutn)") { "fbn" } else { "x" };
+        }
+    }
+    Ok(())
+}
+
+type Fit = (f64, BTreeMap<String, f64>, Value);
+
+/// The record whose figures come closest to the vendor's: score, error of each figure over its limit, record.
+fn adjusted(a: &Amp, m: &Read, mpn: &str) -> Result<Option<Fit>, NgFail> {
+    let (fc, pm) = (m.fc.unwrap_or(1e6), m.pm.unwrap_or(60.0));
+    // loop gain = 2 K A / (1 + g): the op-amp's product for the crossover read
+    let mut k = Knobs {
+        gbw: fc * (1.0 + m.g) / (2.0 * K),
+        pm: pm.clamp(1.0, 90.0),
+        slew: m.slew.unwrap_or(fc * 6.0 * (a.vp - a.vn)) / (2.0 * K),
+        hi: m.hi.map_or(unread(a), |v| (a.vp - v).max(0.0)),
+        lo: m.lo.map_or(unread(a), |v| (v - a.vn).max(0.0)),
+        pz: None,
+    };
+    let mut best: Option<Fit> = None;
+    // crossover, phase margin and bandwidth asked of the loop, moved by what the record reads
+    let mut aim = m.f3.map(|f3| (fc, pm, f3));
+    for poles in [false, true] {
+        if best.as_ref().is_some_and(|b| b.1.values().all(|x| *x < 1.0)) {
+            break;
+        }
+        for _ in 0..if poles { 9 } else { 6 } {
+            if let Some((fc, pm, f3)) = aim.filter(|_| poles) {
+                let (a, p, z) = loop_with(fc, pm, f3);
+                k.gbw = a * (1.0 + m.g) / (2.0 * K);
+                k.pz = Some((p, z));
+            }
+            let Some(eq) = record(a, m, &k) else { break };
+            let Some(o) = read(&mut Dut::Record(&eq), a, Some(m))? else { break };
+            let e = norms(a, &o, m);
+            let score: f64 = e.values().map(|x| x * x).sum();
+            ic::opamp_debug(&format!("fda {}: {k:?} score {score:.3} {e:?}", mpn));
+            if best.as_ref().map_or(true, |b| score < b.0) {
+                best = Some((score, e.clone(), eq));
+            }
+            if e.values().all(|x| *x < 0.2) {
+                break;
+            }
+            if poles {
+                if let (Some(a), Some(x), Some(p), Some(w)) = (&mut aim, o.fc, o.pm, o.f3) {
+                    *a = (a.0 * (fc / x).clamp(0.5, 2.0), a.1 + 0.8 * (pm - p), a.2 * (m.f3.unwrap_or(w) / w).clamp(0.5, 2.0));
+                }
+            }
+            if let (Some(x), Some(y), false) = (o.fc, m.fc, poles) {
+                k.gbw *= (y / x).clamp(0.3, 3.0);
+            }
+            if let (Some(x), Some(y), false) = (o.pm, m.pm, poles) {
+                k.pm = (k.pm + 0.8 * (y - x)).clamp(1.0, 90.0);
+            }
+            if let (Some(x), Some(y)) = (o.slew, m.slew) {
+                k.slew *= (y / x).clamp(0.3, 3.0);
+            }
+            if let (Some(x), Some(y)) = (o.hi, m.hi) {
+                k.hi = (k.hi + x - y).max(0.0);
+            }
+            if let (Some(x), Some(y)) = (o.lo, m.lo) {
+                k.lo = (k.lo + y - x).max(0.0);
+            }
+        }
+    }
+    Ok(best)
+}
+
 fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
     let mut found: Option<(Amp, Read)> = None;
     'find: for (vp, vn) in [(5.0, -5.0), (2.5, -2.5), (5.0, 0.0), (1.65, -1.65), (3.3, 0.0)] {
-        for roles in ic::fda_pin_roles(&job.mpn, pins) {
+        for roles in ic::fda_pin_roles_at(&job.mpn, pins, &job.path, job.line) {
             for inside in [false, true] {
                 let a = Amp { roles: roles.clone(), vp, vn, inside };
                 let Some(m) = read(&mut Dut::Vendor(rig), &a, None)? else { continue };
@@ -330,48 +442,13 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
             }
         }
     }
-    let Some((a, m)) = found else {
+    let Some((mut a, m)) = found else {
         *why = Some("fda-pins: the outputs do not follow the inputs with 1 kohm resistors on any supply; no differential stand-in".into());
         return Ok(None);
     };
+    feedback_pins(&mut a, rig)?;
     let (fc, pm) = (m.fc.unwrap_or(1e6), m.pm.unwrap_or(60.0));
-    // loop gain = 2 K A / (1 + g): the op-amp's product for the crossover read
-    let mut k = Knobs {
-        gbw: fc * (1.0 + m.g) / (2.0 * K),
-        pm: pm.clamp(1.0, 90.0),
-        slew: m.slew.unwrap_or(fc * 6.0 * (a.vp - a.vn)) / (2.0 * K),
-        hi: m.hi.map_or(unread(&a), |v| (a.vp - v).max(0.0)),
-        lo: m.lo.map_or(unread(&a), |v| (v - a.vn).max(0.0)),
-    };
-    let mut best: Option<(f64, BTreeMap<String, f64>, Value)> = None;
-    for _ in 0..6 {
-        let Some(eq) = record(&a, &m, &k) else { return Ok(None) };
-        let Some(o) = read(&mut Dut::Record(&eq), &a, Some(&m))? else { break };
-        let e = norms(&a, &o, &m);
-        let score: f64 = e.values().map(|x| x * x).sum();
-        ic::opamp_debug(&format!("fda {}: {k:?} score {score:.3} {e:?}", job.mpn));
-        if best.as_ref().map_or(true, |b| score < b.0) {
-            best = Some((score, e.clone(), eq));
-        }
-        if e.values().all(|x| *x < 0.2) {
-            break;
-        }
-        if let (Some(x), Some(y)) = (o.fc, m.fc) {
-            k.gbw *= (y / x).clamp(0.3, 3.0);
-        }
-        if let (Some(x), Some(y)) = (o.pm, m.pm) {
-            k.pm = (k.pm + 0.8 * (y - x)).clamp(1.0, 90.0);
-        }
-        if let (Some(x), Some(y)) = (o.slew, m.slew) {
-            k.slew *= (y / x).clamp(0.3, 3.0);
-        }
-        if let (Some(x), Some(y)) = (o.hi, m.hi) {
-            k.hi = (k.hi + x - y).max(0.0);
-        }
-        if let (Some(x), Some(y)) = (o.lo, m.lo) {
-            k.lo = (k.lo + y - x).max(0.0);
-        }
-    }
+    let best = adjusted(&a, &m, &job.mpn)?;
     let Some((_, e, eq)) = best else {
         *why = Some("fda-live: the live engine does not run the record".into());
         return Ok(None);
@@ -418,7 +495,7 @@ mod tests {
     #[test]
     fn both_outputs_carry_half_the_difference_around_the_common_mode_pin() {
         let m = Read { g: 1.0, kcm: 1.0, ocm: 2e-3, hi: Some(4.0), lo: Some(-3.9), isc: Some(50e-3), iq: Some(5e-3), slew: Some(100e6), ..Default::default() };
-        let k = Knobs { gbw: 20e6 * 2.0 / 4.0, pm: 60.0, slew: 25e6, hi: 1.0, lo: 1.1 };
+        let k = Knobs { gbw: 20e6 * 2.0 / 4.0, pm: 60.0, slew: 25e6, hi: 1.0, lo: 1.1, pz: None };
         let eq = record(&amp(false), &m, &k).unwrap();
         let o = read(&mut Dut::Record(&eq), &amp(false), Some(&m)).unwrap().unwrap_or_else(|| panic!("does not run: {eq}"));
         assert!((o.g - 1.0).abs() < 1e-3 && (o.kcm - 1.0).abs() < 1e-3 && (o.ocm - 2e-3).abs() < 1e-3, "{o:?}");
@@ -432,7 +509,7 @@ mod tests {
         // gain 2 with 500 ohm in: the driven input sees Rg / (1 - g / (2 (1 + g)))
         let yin = (1.0 - 2.0 / 6.0) / 500.0;
         let m = Read { g: 2.0, kcm: 1.0, yin, ..Default::default() };
-        let k = Knobs { gbw: 50e6, pm: 70.0, slew: 100e6, hi: 0.0, lo: 0.0 };
+        let k = Knobs { gbw: 50e6, pm: 70.0, slew: 100e6, hi: 0.0, lo: 0.0, pz: None };
         let eq = record(&amp(true), &m, &k).unwrap();
         let o = read(&mut Dut::Record(&eq), &amp(true), Some(&m)).unwrap().unwrap_or_else(|| panic!("does not run: {eq}"));
         assert!((o.g - 2.0).abs() < 2e-3 && (o.yin / yin - 1.0).abs() < 0.01, "{o:?}");
@@ -443,16 +520,21 @@ mod tests {
         // LTC6363-.5: no swing is read, the bandwidth of the record was not either
         let a = Amp { roles: vec!["inn", "vocm", "vp", "out", "outn", "vn", "en", "inp"], vp: 5.0, vn: -5.0, inside: true };
         let m = Read { g: 0.5, kcm: 0.999991, ycm: 5.5756e-7, yin: 5.95235e-4, iq: Some(1.8617e-3), fc: Some(20.538e6), pm: Some(56.57), f3: Some(34.49e6), slew: Some(43.9e6), ..Default::default() };
-        let k = Knobs { gbw: 7.7e6, pm: 56.57, slew: 11.08e6, hi: unread(&a), lo: unread(&a) };
+        let k = Knobs { gbw: 7.7e6, pm: 56.57, slew: 11.08e6, hi: unread(&a), lo: unread(&a), pz: None };
         let o = read(&mut Dut::Record(&record(&a, &m, &k).unwrap()), &a, Some(&m)).unwrap().unwrap();
         assert!((o.g - 0.5).abs() < 1e-3 && o.fc.is_some() && o.f3.is_some(), "{o:?}");
         // THS4531A: the bandwidth was missing at every other step of its fit
         let a = Amp { roles: vec!["outn", "out", "vocm", "inn", "inp", "vn", "vp", "en"], inside: false, ..a };
         let m = Read { g: 1.0, off: 1.96e-4, ocm: 3e-3, kcm: 1.012, ycm: 1.54e-5, yin: 7.5e-4, iq: Some(2.54e-4), fc: Some(18.99e6), pm: Some(54.46), f3: Some(51.05e6), slew: Some(2.76e8), hi: Some(4.803), lo: Some(-4.913), isc: Some(0.0435) };
         for (gbw, pm, slew, hi, lo) in [(9.4958e6, 54.46, 6.9005e7, 0.19684, 0.08709), (9.4958e6, 54.46, 9.7403e7, 0.13746, 0.02714), (1.22656e7, 65.17, 1.07776e8, 0.14084, 0.03044)] {
-            let o = read(&mut Dut::Record(&record(&a, &m, &Knobs { gbw, pm, slew, hi, lo }).unwrap()), &a, Some(&m)).unwrap().unwrap();
+            let o = read(&mut Dut::Record(&record(&a, &m, &Knobs { gbw, pm, slew, hi, lo, pz: None }).unwrap()), &a, Some(&m)).unwrap().unwrap();
             assert!(o.fc.is_some() && o.f3.is_some() && (o.g - 1.0).abs() < 1e-3, "{gbw}: {o:?}");
         }
+        let (a1, p1, z1) = loop_with(19e6, 54.0, 51e6);
+        assert!(a1 > 10e6 && p1 > 26e6 && z1 > 26e6, "{a1} {p1} {z1}");
+        // 51 MHz of bandwidth over a crossover at 19 MHz with 54 degrees: a second pole alone gives 34 MHz
+        let (_, e, _) = adjusted(&a, &m, "THS4531A").unwrap().unwrap();
+        assert!(e.values().all(|x| *x < 1.0), "{e:?}");
     }
 
     #[test]

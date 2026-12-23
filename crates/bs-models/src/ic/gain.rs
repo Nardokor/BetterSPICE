@@ -672,13 +672,57 @@ pub(super) fn fda_roles(names: &[String]) -> Option<Vec<&'static str>> {
         .iter()
         .map(|n| match norm(n).as_str() {
             "voutp" | "outp" | "out+" | "+out" | "vout+" | "vop" | "vo+" | "+vout" => "out",
-            "voutm" | "voutn" | "outm" | "outn" | "out-" | "-out" | "vout-" | "von" | "vo-" | "-vout" => "outn",
+            "voutm" | "voutn" | "vom" | "outm" | "outn" | "out-" | "-out" | "vout-" | "von" | "vo-" | "-vout" => "outn",
             "vocm" | "vcm" | "ocm" | "vo,cm" => "vocm",
-            "pd" | "pdn" | "shdn" | "en" | "enable" | "shdnb" | "pdb" => "en",
+            "pd" | "pdn" | "shdn" | "en" | "enable" | "shdnb" | "pdb" | "ven" => "en",
+            // two pins of one supply (LMH6554)
+            "vcc1" | "vcc2" => "vp",
+            "vee1" | "vee2" => "vn",
             _ => name_role(n, Class::Opamp).filter(|r| matches!(*r, "inp" | "inn" | "vp" | "vn" | "gnd")).unwrap_or("x"),
         })
         .collect();
+    let count = |r: &str| roles.iter().filter(|x| **x == r).count();
+    (["inp", "inn", "out", "outn", "vocm"].iter().all(|r| count(r) == 1) && ["vp", "vn"].iter().all(|r| (1..=2).contains(&count(r)))).then_some(roles)
+}
+
+/// The same from the ladder in a model's header, one line for each pin in their order (THS4503: `non-inverting input`, `| inverting input` ...
+/// `| | | | outputn`, `| | | | | outputp`, `| | | | | | Vocm`).
+pub(super) fn fda_ladder(header: &[String], npins: usize) -> Option<Vec<&'static str>> {
+    let mut roles = vec!["x"; npins];
+    let mut first = None;
+    let mut any = false;
+    for c in header {
+        let body = c.trim_start_matches('*');
+        let bars = body.matches('|').count();
+        let text = body.rsplit('|').next().unwrap_or("").rsplit(':').next().unwrap_or("").trim().to_ascii_lowercase();
+        if bars == 0 {
+            first = Some(text);
+            continue;
+        }
+        if !any {
+            any = true;
+            roles[0] = first.take().map_or("x", |t| fda_label(&t));
+        }
+        if !text.is_empty() && bars < npins {
+            roles[bars] = fda_label(&text);
+        }
+    }
     ["inp", "inn", "out", "outn", "vocm", "vp", "vn"].iter().all(|r| roles.iter().filter(|x| *x == r).count() == 1).then_some(roles)
+}
+
+fn fda_label(t: &str) -> &'static str {
+    let has = |k: &str| t.contains(k);
+    if has("vocm") || has("common mode") || has("common-mode") {
+        "vocm"
+    } else if has("output") {
+        if has("outputn") || has("negative") || has("inverting") && !has("non") || has("output-") { "outn" } else { "out" }
+    } else if has("supply") || has("power") {
+        if has("negative") { "vn" } else { "vp" }
+    } else if has("input") && (has("inverting") || has("positive") || has("negative")) {
+        if has("non") || has("positive") { "inp" } else { "inn" }
+    } else {
+        "x"
+    }
 }
 
 /// Fully differential amplifiers whose models and symbols number their pins (ADI ADA4930-1 / ADA4940 macro-models). The roles come from how the netlist uses

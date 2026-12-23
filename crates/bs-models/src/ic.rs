@@ -74,8 +74,8 @@ pub fn name_role(name: &str, class: Class) -> Option<&'static str> {
         Class::Opamp if n == "d1fb" => "inn",
         Class::Opamp if n == "d1out" => "out",
         Class::Opamp | Class::Comparator => match n.as_str() {
-            "in+" | "+in" | "inp" | "inplus" | "vin+" | "vinp" | "vip" | "ip" | "noninv" | "noninverting" | "ni" | "+" | "pos" | "in1+" | "inpos" | "v+in" | "nin" | "plus" | "ninv" | "posin" | "inputp" | "+input" | "noninvinput" | "plusin" => "inp",
-            "in-" | "-in" | "inn" | "inm" | "inminus" | "vin-" | "vinn" | "vinm" | "vim" | "im" | "inv" | "inverting" | "-" | "neg" | "in1-" | "inneg" | "v-in" | "minus" | "iin" | "negin" | "inputn" | "-input" | "invinput" | "minusin" => "inn",
+            "in+" | "+in" | "inp" | "inplus" | "vin+" | "vinp" | "vip" | "ip" | "noninv" | "noninverting" | "ni" | "+" | "pos" | "in1+" | "inpos" | "v+in" | "nin" | "plus" | "ninv" | "posin" | "inputp" | "rs+" | "+input" | "noninvinput" | "plusin" => "inp",
+            "in-" | "-in" | "inn" | "inm" | "inminus" | "vin-" | "vinn" | "vinm" | "vim" | "im" | "inv" | "inverting" | "-" | "neg" | "in1-" | "inneg" | "v-in" | "minus" | "iin" | "negin" | "inputn" | "rs-" | "-input" | "invinput" | "minusin" => "inn",
             "v+" | "vcc" | "vdd" | "vs+" | "vpos" | "vp" | "+v" | "+vs" | "vsp" | "avdd" | "vcc+" | "vplus" | "+vcc" | "vc+" | "v++" | "vsupply" | "vs" | "posrail" | "vcci" | "vcco" | "vccio" | "vddi" | "vddo" => "vp",
             "v-" | "vee" | "vss" | "vs-" | "vneg" | "vn" | "-v" | "-vs" | "vsn" | "gnd" | "agnd" | "vminus" | "vee-" | "vc-" | "-vee" | "-vcc" | "com" | "0" | "negrail" | "vcc-" | "veei" | "veeo" | "vssi" | "vsso" => "vn",
             // a ground reference next to separate supplies (audio power amplifiers: `Vpos Vneg GndPin`)
@@ -84,7 +84,7 @@ pub fn name_role(name: &str, class: Class) -> Option<&'static str> {
             "out" | "vout" | "vo" | "output" | "o" | "op" | "out+" | "q" | "colout" | "collector" | "coll" | "outcol" => "out",
             "emitout" | "emitter" | "emit" | "outemit" => "gnd",
             // strobe: normal operation with the pin open or high
-            "en" | "enable" | "shdn" | "sd" | "shutdown" | "pd" | "pdbar" | "es" | "ena" | "on" | "onoff" | "ce" | "shdnb" | "enb" | "strobe" | "strob" | "stb" => "en",
+            "en" | "enable" | "shdn" | "sd" | "shutdown" | "pd" | "pdbar" | "es" | "ena" | "on" | "onoff" | "ce" | "shdnb" | "enb" | "strobe" | "strob" | "stb" | "encal" => "en",
             _ => return None,
         },
         Class::Regulator => return regulator_role(&n),
@@ -582,6 +582,9 @@ pub fn bar_ladder_roles(comments: &[String], npins: usize, class: Class) -> Opti
                 "gnd"
             } else if low == "sense" {
                 "fb"
+            } else if low.contains("negative output") || low == "outputn" {
+                // the second output of a differential amplifier (THS7530)
+                "x"
             } else if low.starts_with("enable") || low.starts_with("shutdown") || low.starts_with("powerdown") || low.starts_with("power down") {
                 "en"
             } else if low.starts_with("current limit") {
@@ -1204,6 +1207,20 @@ pub(crate) fn pinout_order_names_continued(comments: &[String], npins: usize) ->
     (out.len() == npins).then_some(out)
 }
 
+/// [`pinout_order_names_continued`] in the order of the `.SUBCKT` pins. A second row that numbers the names counts when the pins are those
+/// numbers in another order (INA327: `PINOUT R1_1 IN- IN+ V- EN R2 VO V+ R1_2` over `PINOUT 1 2 3 4 6 7 8 9 10`, `.SUBCKT INA327 3 2 9 4 8 6 1 10 7`).
+fn pinout_names(comments: &[String], pins: &[String]) -> Option<Vec<String>> {
+    let names = pinout_order_names_continued(comments, pins.len())?;
+    let numbers = comments.iter().find_map(|c| {
+        let t = c.trim_start_matches('*').trim();
+        let rest = t.get(6..).filter(|_| t.is_char_boundary(6) && t[..6].eq_ignore_ascii_case("pinout"))?;
+        let n: Vec<&str> = rest.split_whitespace().filter(|x| x.chars().all(|c| c.is_ascii_digit())).collect();
+        (n.len() == pins.len() && pins.iter().all(|p| n.contains(&p.as_str()))).then_some(n)
+    });
+    let Some(numbers) = numbers else { return Some(names) };
+    pins.iter().map(|p| Some(names[numbers.iter().position(|n| n == p)?].clone())).collect()
+}
+
 /// A natural role order from `PINOUT ORDER` pin names: the first in+, in- and out; every +V / -V name is a supply
 /// (Apex power op-amps list both boost pins `+VB -VB` and main rails `+VS -VS`, and both sit on the rails in the
 /// standard connection); current-limit sense pins and compensation pins stay on 1 MOhm like the other spare pins.
@@ -1252,6 +1269,45 @@ fn connection_rows(comments: &[String], npins: usize) -> impl Iterator<Item = Ve
         let labels: Vec<String> = t[head.len()..].replace("(+)", " + ").replace("(-)", " - ").split_whitespace().map(String::from).collect();
         (labels.len() == npins).then_some(labels)
     })
+}
+
+/// The names of a model's pins: its own, those of `1 = IN+` lines in the header, or those of a pinout row. Empty for a pin without one.
+pub fn pin_labels(header: &[String], pins: &[String]) -> Vec<String> {
+    if pins.iter().any(|p| p.chars().any(|c| !c.is_ascii_digit())) {
+        return pins.to_vec();
+    }
+    let mut out = vec![String::new(); pins.len()];
+    for c in header {
+        let Some((n, name)) = c.trim_start_matches('*').split_once('=') else { continue };
+        let (Some(k), Some(name)) = (pins.iter().position(|p| p == n.trim()), name.split_whitespace().next()) else { continue };
+        out[k] = name.to_string();
+    }
+    if out.iter().filter(|l| !l.is_empty()).count() >= 5 {
+        return out;
+    }
+    pinout_names(header, pins).unwrap_or_else(|| vec![String::new(); pins.len()])
+}
+
+/// The resistors an amplifier of this kind is never used without, by its pin names: a feedback pin on the output's divider to the reference
+/// (MAX9918 `FB`, `REFIN`, MCP6N11 `VFG`, `VREF`), the gain resistor of the INA326 (`R1` twice, with `R2`).
+pub fn application_links(labels: &[String]) -> Vec<(usize, usize, f64)> {
+    let l: Vec<String> = labels.iter().map(|x| norm(x)).collect();
+    let at = |names: &[&str]| l.iter().position(|x| names.contains(&x.as_str()));
+    if let (Some(f), Some(r), Some(o)) = (at(&["fb", "vfg"]), at(&["ref", "refin", "vref"]), at(&["out", "vout", "vo"])) {
+        return vec![(o, f, 10e3), (f, r, 1e3)];
+    }
+    let r1: Vec<usize> = (0..l.len()).filter(|&k| l[k] == "r1" || l[k] == "r11" || l[k] == "r12").collect();
+    match (r1.as_slice(), at(&["r2"])) {
+        (&[a, b], Some(_)) => vec![(a, b, 2e3)],
+        _ => vec![],
+    }
+}
+
+/// A feedback resistor for every amplifier of a model by its pin names (MAX4362 `T1IN-` with `T1OUT`, `T2IN-` with `T2OUT`).
+pub fn feedback_links(labels: &[String]) -> Vec<(usize, usize, f64)> {
+    let l: Vec<String> = labels.iter().map(|x| norm(x)).collect();
+    let out = |channel: &str| l.iter().position(|x| x.strip_suffix("out").is_some_and(|c| c == channel));
+    (0..l.len()).filter_map(|k| Some((out(l[k].strip_suffix("in-")?)?, k, 10e3))).collect()
 }
 
 /// The pins such a row names after a gain, `G10a` and `G10b` of the LT1101: tied to the output and the reference they set another gain.
@@ -1357,7 +1413,7 @@ pub fn role_candidates_from_text(name: &str, class: Class, pins: &[String], head
     // numbered pins whose header names every pin (`* PINOUT ORDER +IN -IN OUT ...`): a natural order from the names,
     // first, since the generic orders put the output last (PA05 has it third and its supplies on pins 10 / 11)
     if pins.iter().all(|p| p.chars().all(|c| c.is_ascii_digit())) {
-        if let Some(names) = pinout_order_names_continued(&c, pins.len()) {
+        if let Some(names) = pinout_names(&c, pins) {
             if let Some(l) = pinout_ladder(&names, class) {
                 cands.insert(0, l);
             }
@@ -2124,6 +2180,12 @@ pub fn fda_pin_roles(name: &str, pins: &[String]) -> Vec<Vec<&'static str>> {
         Some(r) => vec![r],
         None => gain::fda_numbered(name, pins.len()),
     }
+}
+
+/// [`fda_pin_roles`], else the ladder in the model's header.
+pub fn fda_pin_roles_at(name: &str, pins: &[String], path: &std::path::Path, line: usize) -> Vec<Vec<&'static str>> {
+    let v = fda_pin_roles(name, pins);
+    if v.is_empty() { gain::fda_ladder(&header_comments_at(path, line), pins.len()).into_iter().collect() } else { v }
 }
 
 /// Pin roles of a closed-loop buffer (one input, no inverting input) read from the header rows, for the live-view
@@ -5459,10 +5521,14 @@ PINATTR SpiceOrder 2
 
     #[test]
     fn a_pinout_row_without_the_word_order_names_the_pins() {
-        // INA327: the nodes of the .SUBCKT line are no pin numbers
+        // INA327: the nodes of the .SUBCKT line are the numbers under the names
         let c: Vec<String> = ["* BEGIN MODEL INA327", "* PINOUT R1_1 IN- IN+ V- EN R2 VO V+ R1_2", "* PINOUT 1    2   3   4  6  7  8  9  10"].iter().map(|s| s.to_string()).collect();
         let pins = pin_names(&["3", "2", "9", "4", "8", "6", "1", "10", "7"]);
-        assert_eq!(role_candidates_from_text("INA327", Class::Opamp, &pins, &c, &[])[0], vec!["x", "inn", "inp", "vn", "en", "x", "out", "vp", "x"]);
+        assert_eq!(role_candidates_from_text("INA327", Class::Opamp, &pins, &c, &[])[0], vec!["inp", "inn", "vp", "vn", "out", "en", "x", "x", "x"]);
+        assert_eq!(application_links(&pin_labels(&c, &pins)), vec![(6, 7, 2e3)]);
+        // nodes of their own: the order of the names
+        let own: Vec<String> = (1..=9).map(|k| k.to_string()).collect();
+        assert_eq!(role_candidates_from_text("INA327", Class::Opamp, &own, &c, &[])[0], vec!["x", "inn", "inp", "vn", "en", "x", "out", "vp", "x"]);
     }
 
     #[test]
@@ -5929,6 +5995,42 @@ IQ 3 4 1m
         for n in ["LM4041_N_ADJC1P233", "AD584", "TL431", "LT1009", "LP3470A263", "REF7025"] {
             assert!(reference_nominal(n).is_none(), "{n}: {:?}", reference_nominal(n));
         }
+    }
+
+    #[test]
+    fn the_header_of_a_differential_amplifier_names_both_outputs() {
+        let h = |rows: &[&str]| rows.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let ths4503 = h(&["* connections:   non-inverting input", "*                | inverting input", "*                | | positive power supply", "*                | | | negative power supply", "*                | | | | outputn", "*                | | | | | outputp", "*                | | | | | | Vocm", "*                | | | | | | |"]);
+        assert_eq!(gain::fda_ladder(&ths4503, 7), Some(vec!["inp", "inn", "vp", "vn", "outn", "out", "vocm"]));
+        assert_eq!(bar_ladder_roles(&ths4503, 7, Class::Opamp), Some(vec!["inp", "inn", "vp", "vn", "x", "out", "x"]));
+        let ths7530 = h(&["* CONNECTIONS:      NON-INVERTING INPUT", "*  | INVERTING INPUT", "*  |  | POSITIVE POWER SUPPLY", "*  |  |  | NEGATIVE POWER SUPPLY", "*  |  |  |  | NEGATIVE OUTPUT", "* |  |  |  |  |  POSITIVE OUTPUT", "* |  |  |  |  |  |  VOCM INPUT", "* |  |  |  |  |  |  |  GAIN INPUT", "* |  |  |  |  |  |  |  | "]);
+        assert_eq!(bar_ladder_roles(&ths7530, 8, Class::Opamp), Some(vec!["inp", "inn", "vp", "vn", "x", "out", "x", "x"]));
+        let lmh6554 = pin_names(&["vcc1", "vcc2", "vee1", "vee2", "vip", "vim", "vop", "vom", "fbp", "fbm", "vcm", "ven"]);
+        assert_eq!(gain::fda_roles(&lmh6554), Some(vec!["vp", "vp", "vn", "vn", "inp", "inn", "out", "outn", "x", "x", "vocm", "en"]));
+        // an op-amp's ladder has one output
+        assert_eq!(gain::fda_ladder(&h(&["* non-inverting input", "* | inverting input", "* | | positive supply", "* | | | negative supply", "* | | | | output"]), 5), None);
+    }
+
+    #[test]
+    fn an_amplifier_names_the_resistors_it_needs() {
+        let header = |rows: &[&str]| rows.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let h = header(&["*      1  = RS+", "*      2  = RS-", "*      3  = SHDN", "*      4  = GND", "*      5  = OUT", "*      6  = FB", "*      7  = REFIN", "*      8  = VCC"]);
+        let pins: Vec<String> = (1..=8).map(|k| k.to_string()).collect();
+        let l = pin_labels(&h, &pins);
+        assert_eq!((l[2].as_str(), l[5].as_str()), ("SHDN", "FB"));
+        assert_eq!(stated_pin_roles(&h, &pins, Class::Opamp), Some(vec!["inp", "inn", "en", "vn", "out", "x", "x", "vp"]));
+        assert_eq!(application_links(&l), vec![(4, 5, 10e3), (5, 6, 1e3)]);
+        let own = pin_names(&["EN/CAL", "VDD", "VFG", "VIM", "VIP", "VOUT", "VREF", "VSS"]);
+        assert_eq!(application_links(&pin_labels(&[], &own)), vec![(5, 2, 10e3), (2, 6, 1e3)]);
+        assert_eq!(name_role("EN/CAL", Class::Opamp), Some("en"));
+        for row in ["* PINOUT R1 IN- IN+ V- R2 VO V+ R1", "* PINOUT R1_1 IN- IN+ V- R2 VO V+ R1_2"] {
+            assert_eq!(application_links(&pin_labels(&header(&[row]), &pins)), vec![(0, 7, 2e3)], "{row}");
+        }
+        // two line drivers, each with its own feedback
+        let two = pin_names(&["T1IN+", "T1IN-", "SHDN", "T2IN-", "T2IN+", "GND", "T2OUT", "V+", "T1OUT", "GND"]);
+        assert_eq!(feedback_links(&two), vec![(8, 1, 10e3), (6, 3, 10e3)]);
+        // an op-amp needs none
+        assert!(application_links(&pin_names(&["IN+", "IN-", "VCC", "VEE", "OUT"])).is_empty());
     }
 
     #[test]
