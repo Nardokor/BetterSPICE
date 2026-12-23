@@ -248,6 +248,14 @@ pub(super) fn live(net: &Network, s: &Supplied) -> Result<LiveCost, String> {
         }
     }
     out.ms = t0.elapsed().as_secs_f64() * 1000.0;
+    // the part as it stands in a drawing before its supplies are wired
+    let equiv = equiv_value(net);
+    let mut found = 0;
+    for v in [2.0, -2.0] {
+        let doc = smoke_doc(net, &equiv, s.rails.driven[0], s.rails.driven[1], false, v).to_string();
+        found += bs_engine::load(&doc).is_ok_and(|c| bs_engine::analysis::op(&c).is_ok()) as usize;
+    }
+    out.open = Some((found, 2));
     match bs_engine::load(&live_doc(net, &s.rails, s.looped, s.rails.mid(), Some(0.1 * s.rails.span())).to_string()) {
         Ok(c) => live_steps(&c, "on its supplies", &mut out),
         Err(d) => out.tran_note = Some(format!("the live engine refuses the transient circuit: {}", first(&d))),
@@ -308,6 +316,7 @@ RO o OUT 50
         assert!(!o.over_limit && o.err < 0.5, "{} {}", o.err, o.detail);
         assert!(o.detail.contains("on its supplies at 5.0, -5.0 V, and as a follower: with them open the vendor model alone has two states"), "{}", o.detail);
         assert!(o.detail.contains("live engine: 5 operating points"), "{}", o.detail);
+        assert!(o.detail.contains("with its supplies open the live engine finds 2 of 2 operating points"), "{}", o.detail);
         // one wrong value anywhere is over the limit: the output resistor, the gain, the supply current, the bandwidth
         let plants: [(&str, fn(&mut Network)); 4] = [
             ("output resistor", |n| res(n, 50.0, 500.0)),

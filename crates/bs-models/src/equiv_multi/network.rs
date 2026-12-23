@@ -4152,6 +4152,9 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
         0 => format!("; live engine: {} operating points, no transient ({})", live.ops, live.tran_note.as_deref().unwrap_or("no step ran")),
         n => format!("; live engine: {} operating points, {n} transient steps", live.ops),
     };
+    if let Some((found, tried)) = live.open {
+        detail += &format!("; with its supplies open the live engine finds {found} of {tried} operating points");
+    }
     // the operating point needed the engine's rshunt-like gmin-shunt: say so, so a floating node is never hidden
     if live.shunt {
         detail += "; the live engine needed 1 nS from every node to ground (like ngspice rshunt) for the operating point: a node of the network has no DC path";
@@ -4282,6 +4285,8 @@ pub struct LiveCost {
     /// the operating-point smoke needed the engine's gmin-shunt (W_GMIN_SHUNT): a node has no DC path (a floating
     /// internal node of the translated network, or a floating net)
     pub shunt: bool,
+    /// for a network compared on its supplies: operating points found and tried with the supplies open
+    pub open: Option<(usize, usize)>,
 }
 
 impl LiveCost {
@@ -5743,7 +5748,7 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
     /// budget is the one constant [`MAX_LIVE_MS`] (0 = report only) and the debug engine is not judged.
     #[test]
     fn the_live_budget_names_too_slow_live_and_the_reasons_cover_each_bench() {
-        let live = LiveCost { ops: 4, ms: 40.0, steps: 10, step_ms: 500.0, sim: 1e-5, tran_note: None, shunt: false };
+        let live = LiveCost { ops: 4, ms: 40.0, steps: 10, step_ms: 500.0, sim: 1e-5, tran_note: None, shunt: false, open: None };
         assert_eq!((live.ms_per_op(), live.ms_per_step()), (10.0, 50.0));
         assert!((live.rate() - 2e-5).abs() < 1e-12, "rate {}", live.rate());
         assert!(over_live_budget(50.0, 16.7), "50 ms/step is over a 16.7 ms budget");
