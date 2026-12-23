@@ -69,7 +69,7 @@ The modules of the one `it` test binary of the engine. `crates/bs-engine/tests/i
 | `ext_thermal.rs` | fuse, pptc, ntc, ptc, rtd, tcouple (DEVICES_EXT A8-A13) against hand calculations. |
 | `ext_usb_uart.rs` | `chip:usb_uart` (CH340C-class USB-UART bridge): UART frames on TXD / RXD, the Console as the USB side, |
 | `f13_uc384x_latch.rs` | beta F13: the `uc384x` PWM latch is set by the oscillator pulse (the discharge) whenever the current comparator |
-| `f15_hsctl.rs` | The `hsctl` block: hot-swap turn-on, current limit and power-good; the fault timer; the ideal-diode forward drop and reverse block; and the operating point of the live start. |
+| `f15_hsctl.rs` | The `hsctl` block: hot-swap turn-on, current limit and power-good, the fault timer, the ideal-diode forward drop and reverse block, and the operating point of the live start. |
 | `f5_live_fixes.rs` | Beta fixes of the live engine (Phase 3, F5): D44 the first step from setDt's exact max step, D46 the step after a |
 | `f9_uc384x.rs` | beta D15: the `uc384x` controller, the live view's stand-in for vendor UC3842 / UC3843 subcircuits. |
 | `failure.rs` | Failure analysis, stage 1 (item E2, plan 3.2 and 3.6 B, E, F): the tests-first contract for the failure-mode |

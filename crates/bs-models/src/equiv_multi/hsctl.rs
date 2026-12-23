@@ -1197,7 +1197,7 @@ fn combine(kind: Kind, mpn: &str, pins: &[String], plan: &Plan, map: &[usize; 11
                 v.ig_on * 1e6, (v.drop + v.ig_on / 0.050) * 1e3, v.drop * 1e3, v.v_off, v.iq * 1e6
             ));
             d.push_str(&format!(
-                "The vendor model is run as raw PSpice text in ngspice's PSpice compatibility mode: its comparators use PSpice VSWITCH VT/VH (OFF closes at 1.47 + 0.16 V, releases at 1.47 - 0.16 V; reverse at 27 +/- 10 mV; nFGD at 302.5 +/- 95 mV), which the converted deck does not carry on this base. Templates from the vendor model (not exercised by this bench): gate clamp 18 V above IN, reverse threshold 37 mV (release 17 mV), OFF hysteresis 0.32 V (release at v_en - 0.32 V), forward-drop loop gain 50 mS and cap 50 uA, supply POR 4.8 V, nFGD threshold 397.5 mV (release 207.5 mV), gate pull-down 1.5 Ohm.\n"
+                "The vendor model is run as raw PSpice text in ngspice's PSpice compatibility mode: its comparators use PSpice VSWITCH VT/VH (OFF closes at 1.63 V, releases at 1.31 V; reverse at 27 +/- 10 mV; nFGD at 302.5 +/- 95 mV), which the converted deck does not carry on this base. Templates from the vendor model (not exercised by this bench): gate clamp 18 V above IN, reverse threshold 37 mV (release 17 mV), OFF hysteresis 0.32 V (release at v_en - 0.32 V), forward-drop loop gain 50 mS and cap 50 uA, supply POR 4.8 V, nFGD threshold 397.5 mV (release 207.5 mV), gate pull-down 1.5 Ohm.\n"
             ));
             if plan.v_fgd > 0.0 {
                 d.push_str("nFGD flag: measured low while OFF is high and the body diode conducts, high when the FET is enhanced; the state agrees between the vendor model and the block.\n");
@@ -1207,7 +1207,7 @@ fn combine(kind: Kind, mpn: &str, pins: &[String], plan: &Plan, map: &[usize; 11
         }
         _ => {
             d.push_str(&format!(
-                "Fitted from the vendor run: gate charge current {:.1} uA (gate ramp 0.4-1.4 V x 1 nF); gate clamp {:.2} V above OUT; enable threshold {:.3} V at the gate onset; supply current {:.1} uA on / {:.1} uA off (VIN pin current through a 0 V source in series); power-good threshold {:.3} V on {} at the edge; timer charge current {:.2} uA and discharge current {:.2} uA from the TIMER slopes.\n",
+                "Fitted from the vendor run: gate charge current {:.1} uA (gate ramp between 0.4 and 1.4 V x 1 nF); gate clamp {:.2} V above OUT; enable threshold {:.3} V at the gate onset; supply current {:.1} uA on / {:.1} uA off (VIN pin current through a 0 V source in series); power-good threshold {:.3} V on {} at the edge; timer charge current {:.2} uA and discharge current {:.2} uA from the TIMER slopes.\n",
                 v.ig_on * 1e6, v.vgs, v.v_en, v.iq * 1e6, v.iq_off * 1e6, v.x_pgd,
                 if plan.pgd_src == 0 { "FB" } else { "SENSE - OUT" },
                 v.it_chg * 1e6, v.it_dis * 1e6
