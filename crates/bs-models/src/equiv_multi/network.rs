@@ -4202,7 +4202,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
             }
         }
     };
-    let live = match if let Some(s) = &on_supplies { supplied::live(&net, s) } else { live_cost(&net, names) } {
+    let live = match if let Some(s) = &on_supplies { supplied::live(&net, s).map_err(String::from) } else { live_cost(&net, names) } {
         Ok(l) => l,
         Err(m) => {
             if dbg {

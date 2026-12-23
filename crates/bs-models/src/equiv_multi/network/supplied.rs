@@ -6,6 +6,7 @@
 //! limits of the pair sweep, on supplies at which the vendor model answers its inputs.
 
 use super::*;
+use crate::fit_error::FitError;
 
 /// The job mode of this bench, after a pair sweep of an amplifier that did not pass.
 pub const SUPPLIED_MODE: &str = "network-supplied";
@@ -40,7 +41,7 @@ pub(super) fn is_mode(mode: &str) -> bool {
 }
 
 /// The bench on the first supplies at which the vendor model answers its inputs. The inner Err says why it does not run.
-pub(super) fn bench(job: &EquivJob, rig: &mut PinRig, net: &Network, names: &[String]) -> Result<Result<(Checked, Supplied), String>, NgFail> {
+pub(super) fn bench(job: &EquivJob, rig: &mut PinRig, net: &Network, names: &[String]) -> Result<Result<(Checked, Supplied), FitError>, NgFail> {
     // the output answers, else anything of the part: MAX4362 stopped by its shut-down pin still moves a supply current
     let mut rails = None;
     for r in more_amplifier_rails(job, names) {
@@ -60,7 +61,7 @@ pub(super) fn bench(job: &EquivJob, rig: &mut PinRig, net: &Network, names: &[St
     match check(rig, net, names, &rails, open, job.kind != "comparator") {
         Ok(r) => Ok(Ok(r)),
         Err(e) if e.fatal || rig.dead => Err(e),
-        Err(e) => Ok(Err(e.message.chars().take(160).collect())),
+        Err(e) => Ok(Err(e.message.chars().take(160).collect::<String>().into())),
     }
 }
 
@@ -231,7 +232,7 @@ fn live_doc(net: &Network, rails: &Rails, looped: bool, v: f64, amp: Option<f64>
 
 /// [`live_cost`] on the supplies: the live engine's pin voltages at the operating points of the vendor model, within the 2 % of the powered
 /// check, then a 1 kHz sine timed.
-pub(super) fn live(net: &Network, s: &Supplied) -> Result<LiveCost, String> {
+pub(super) fn live(net: &Network, s: &Supplied) -> Result<LiveCost, FitError> {
     let t0 = std::time::Instant::now();
     let mut out = LiveCost::default();
     let first = |d: &[bs_engine::Diag]| d.first().map(|d| d.message.chars().take(120).collect::<String>()).unwrap_or_default();
@@ -245,7 +246,7 @@ pub(super) fn live(net: &Network, s: &Supplied) -> Result<LiveCost, String> {
             let y = op.net_names.iter().position(|n| n == &format!("P{k}")).map(|i| op.node_v[i]).unwrap_or(f64::NAN);
             let e = (y - x).abs() / (x.abs() + 0.01 * s.rails.span());
             if !(e <= MAX_POWERED_ERR) {
-                return Err(format!("the live engine has {y:.4} V on pin {} {at}, the vendor model {x:.4} V", k + 1));
+                return Err(format!("the live engine has {y:.4} V on pin {} {at}, the vendor model {x:.4} V", k + 1).into());
             }
         }
     }
