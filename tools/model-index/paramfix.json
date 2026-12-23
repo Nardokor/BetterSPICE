@@ -1219,6 +1219,28 @@
      "id": "4e0706e557488a2e"
     }
    }
+  },
+  {
+   "name": "TI UCC27201 gate driver",
+   "vendor": "ti",
+   "from": {
+    "source": "raw",
+    "file": "ti-pspice/SLUM502/UCC27201_TRANS.LIB",
+    "sha256": "1a7ceb4314aa329b88b8633902062306227cb55042fb2f23e1f1765bf76e6ba0"
+   },
+   "why": "the input threshold table has 1.1.75 V at a 14 V supply, which is no number, so ngspice refuses the model; the change list of TI's next version, 1.11, names the value 1.75",
+   "fix": {
+    "kind": "text",
+    "where": "input threshold at 14 V",
+    "old": "1.1.75",
+    "new": "1.75",
+    "count": 2
+   },
+   "parts": {
+    "UCC27201_TRANS": {
+     "id": "107c6e126edd659e"
+    }
+   }
   }
  ]
 }

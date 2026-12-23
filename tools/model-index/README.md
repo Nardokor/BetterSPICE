@@ -44,7 +44,7 @@ These scripts build and maintain the model catalog that the library panel reads 
 | `encrypted_conditions.json` | Test conditions and corrected readings that go over what `encrypted_facts.py` reads by rule: value, unit, line and the printed text on that line, per datasheet text. A text that is not on its line stops the tool. |
 | `encrypted_figures.py` | Figures of encrypted regulators, converters and voltage detectors read by hand from the PDF tables: checks each printed value on its page of the same PDF revision, then writes the facts the live stand-ins are built from. |
 | `encrypted_figures.json` | The hand-read figures: value, unit, page and printed text, per datasheet and pin family, with the address and checksum of each PDF. |
-| `paramfix.py` | Repairs parts whose parameters never reach the helper they call: writes a corrected copy and its change record to `library/raw-fix/dsfix/<vendor>/`. `dsfix_apply.py` then points the catalog at it. `--bench` measures each part in ngspice before and after. |
+| `paramfix.py` | Repairs parts whose parameters never reach the helper they call, or with a number that does not read: writes a corrected copy and its change record to `library/raw-fix/dsfix/<vendor>/`. `dsfix_apply.py` then points the catalog at it. `--bench` measures each part in ngspice before and after. |
 | `paramfix.json` | The parts `paramfix.py` repairs: source file and hash, reason, repair, datasheet figures with page, measured values. |
 | `fetch_vendor.py` | Fetches vendor replacement models into the repair library folder with their source, date, licence link and SHA-256. |
 | `figures.py` | Compacts the stored bench figures per kind into `ui/public/catalog/model-figures/<kind>.json` for the Key figures section. |

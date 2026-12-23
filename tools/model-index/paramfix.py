@@ -3,7 +3,7 @@
 
 Some vendor files call a helper subcircuit with a parameter name the helper does not know, so the value is dropped and the
 part runs on the helper's own default. paramfix.json lists the files where that changes what the part does, with the reason,
-the repair and the datasheet figures it was checked against. For every listed part this script writes
+the repair and the datasheet figures it was checked against. It also lists files with a number that does not read. For every listed part this script writes
 
     <lib>/raw-fix/dsfix/<vendor>/<MPN>.lib            the part, then the helpers it calls, with the call repaired
     <lib>/raw-fix/dsfix/<vendor>/<MPN>.change.json    what changed, why, the source file with its hash, the figures
@@ -13,6 +13,7 @@ The vendor file is only read: a source whose hash is not the listed one is refus
 Repairs (`fix` of a group):
     rename   {"helper": NAME, "names": {passed: declared}}      the call uses the name the helper declares
     helper   {"helper": NAME, "use": NAME, "from": SOURCE}      the call uses the maker's own helper with matching names
+    text     {"old": TEXT, "new": TEXT, "count": N}             a number that does not read, found exactly N times in the part
     set      {PARAMETER: [listed value, corrected value]}       with either of the two: a slip the model's own figures prove
 
     python -I tools/model-index/paramfix.py [--lib DIR] [--out DIR] [--check]
@@ -143,6 +144,18 @@ def set_value(lines, name, old, new):
     return out, n
 
 
+def replace_text(lines, old, new):
+    """(lines, count): `old` as a whole number or word becomes `new`; comment lines stay."""
+    pat = re.compile(r"(?<![\w.])" + re.escape(old) + r"(?![\w.])")
+    out, n = [], 0
+    for ln in lines:
+        if not ln.lstrip().startswith("*"):
+            ln, k = pat.subn(lambda _: new, ln)
+            n += k
+        out.append(ln)
+    return out, n
+
+
 def closure(subs, name):
     """The subcircuits `name` calls, directly or through another one, in calling order."""
     seen, todo = [], [name.upper()]
@@ -178,6 +191,10 @@ def repair(lib, group, mpn, cache):
         part, n = swap_helper(part, fix["helper"], fix["use"], subs)
         for h in closure(other, fix["use"]):
             subs[h] = other[h]
+    elif fix["kind"] == "text":
+        part, n = replace_text(part, fix["old"], fix["new"])
+        if n != fix["count"]:
+            raise SystemExit(f"{mpn}: {fix['old']} found {n} times, expected {fix['count']}")
     else:
         raise SystemExit(f"unknown repair {fix['kind']}")
     if not n:
@@ -196,6 +213,8 @@ def repair(lib, group, mpn, cache):
 def changes_of(fix):
     if fix["kind"] == "rename":
         ch = {f"{fix['helper']} parameter": [", ".join(fix["names"]), ", ".join(fix["names"].values())]}
+    elif fix["kind"] == "text":
+        ch = {fix.get("where", "text"): [fix["old"], fix["new"]]}
     else:
         ch = {"helper subcircuit": [fix["helper"], fix["use"]]}
     return {**ch, **{k: [float(a), float(b)] for k, (a, b) in fix.get("set", {}).items()}}
@@ -207,7 +226,7 @@ def record(group, mpn, part):
     rec = {
         "part": f"{group['vendor']}/{mpn}", "mpn": mpn, "model": {"id": part["id"], "mpn": mpn},
         "doc": {k: fig[k] for k in ("url", "sha256") if k in fig} if fig else {},
-        "basis": "parameter repair", "why": group["why"], "changes": changes_of(group["fix"]),
+        "basis": "text repair" if group["fix"]["kind"] == "text" else "parameter repair", "why": group["why"], "changes": changes_of(group["fix"]),
         "specs_used": [{"spec": s["spec"], "min": s.get("min"), "typ": s.get("typ"), "max": s.get("max"), "pages": fig["pages"]}
                        for s in fig["specs"]] if fig else [],
         "checks": [s for s in fig["specs"] if "after" in s] if fig else [],
@@ -220,7 +239,8 @@ def record(group, mpn, part):
 
 
 def header(rec):
-    out = [f"* {rec['mpn']}: parameters repaired by BetterSPICE", f"* Original: {rec['original_file']}; the vendor file is not changed"]
+    what = "text" if rec["basis"] == "text repair" else "parameters"
+    out = [f"* {rec['mpn']}: {what} repaired by BetterSPICE", f"* Original: {rec['original_file']}; the vendor file is not changed"]
     if "helper_file" in rec:
         out.append(f"* Helper: {rec['helper_file']}")
     out.append("* Changed: " + ", ".join(f"{k} {a} -> {b}" for k, (a, b) in rec["changes"].items()))

@@ -75,6 +75,17 @@ class Repair(unittest.TestCase):
         self.assertIn(".SUBCKT DEEP", t)
         self.assertNotIn(".SUBCKT HELP", t)
 
+    def test_a_number_that_does_not_read(self):
+        table = "* 1.1.75\n.SUBCKT T a b\nE1 a b TABLE {V(a)}\n+ ( (12,1.65)(14,1.1.75)(16,11.1.75) )\n.ENDS\n"
+        pf.write(os.path.join(self.lib, "raw", "t.lib"), table)
+        g = group({"kind": "text", "where": "threshold", "old": "1.1.75", "new": "1.75", "count": 1}, ("T",))
+        g["from"] = {"source": "raw", "file": "t.lib", "sha256": hashlib.sha256(table.encode()).hexdigest()}
+        self.assertIn("(12,1.65)(14,1.75)(16,11.1.75)", "\n".join(pf.repair(self.lib, g, "T", {})))
+        self.assertEqual(pf.record(g, "T", {"id": "t"})["changes"], {"threshold": ["1.1.75", "1.75"]})
+        g["fix"]["count"] = 2
+        with self.assertRaises(SystemExit):
+            pf.repair(self.lib, g, "T", {})
+
     def test_a_repair_that_finds_nothing_is_refused(self):
         with self.assertRaises(SystemExit):
             self.text({"kind": "rename", "helper": "HELP", "names": {"ZZ": "A_dio"}})
