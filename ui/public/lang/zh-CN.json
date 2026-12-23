@@ -437,7 +437,7 @@
  "Schematic, Measurements and Inspector show this run at": "原理图、测量和检查器显示此运行于",
  "Back to live": "返回实时",
  "Running": "运行中",
- "No": "无",
+ "No": "否",
  "result yet": "结果",
  "Nothing is plotted": "未绘制任何内容",
  "Click signals in the list to plot them.": "点击列表中的信号即可绘制。",
@@ -16434,5 +16434,7 @@
  "Total loss": "总损耗",
  "Turn-off energy": "关断能量",
  "Turn-on energy": "开通能量",
- "Where the datasheet gives the energies.": "数据手册给出能量值时的电压。"
+ "Where the datasheet gives the energies.": "数据手册给出能量值时的电压。",
+ "No {x} regulator matches the filters.": "没有符合筛选条件的{x}稳压器。",
+ "No {x} result yet": "尚无{x}结果"
 }

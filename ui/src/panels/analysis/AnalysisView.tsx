@@ -909,7 +909,7 @@ function AnalysisBody({ popout }: { popout?: number }) {
                 <div class={'an-run-bar big' + (st.frac == null ? ' indet' : '')}><i style={{ width: st.frac == null ? '30%' : `${(st.frac * 100).toFixed(1)}%` }} /></div>
                 <span><button class="btn2 sm" onClick={cancelAnalysis}>Cancel</button></span></div>;
             })()
-          : <div class="an-empty"><b>No {kindInText(analysisKind.value)} result yet</b><span><button class="btn2 sm pri" disabled={circuitEmpty.value} title={circuitEmpty.value ? EMPTY_RUN : undefined} onClick={runCurrentAnalysis}><Icon name="simgo" size={16} />{runWords()}</button></span></div>)}
+          : <div class="an-empty"><b>{`No ${kindInText(analysisKind.value)} result yet`}</b><span><button class="btn2 sm pri" disabled={circuitEmpty.value} title={circuitEmpty.value ? EMPTY_RUN : undefined} onClick={runCurrentAnalysis}><Icon name="simgo" size={16} />{runWords()}</button></span></div>)}
         {r?.kind === 'op' && <OpTable rows={r.op.rows} note={r.note} />}
         {r?.kind === 'tol' && <TolView r={r} />}
         {r?.kind === 'fail' && <FailView rep={r.fmea} circuit={docTitle.value.replace(/\.bsc$/i, '')} signals={Object.fromEntries((((root.value as { measurements?: { name: string; signal: string }[] }).measurements) ?? []).map(m => [m.name, m.signal]))} editRates={() => openDialog('simsetup')} first={analysisParams.value.fail?.prop} />}

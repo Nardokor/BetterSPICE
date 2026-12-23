@@ -6960,7 +6960,7 @@
  "ngspice's trapezoidal integration rang at {x}, reversing at every time step, {x} steps in a row. That is numerical, not the circuit. Simulate ran it again with Gear. The result is from that run.": "ngspiceの台形積分が{x}でリンギングを起こし、{x}ステップ連続で時間ステップごとに反転しました。これは数値的なもので、回路の動作ではありません。Gear法で再実行しました。結果は再実行のものです。",
  "NiMH 1.2 V": "NiMH 1.2 V",
  "Nisshinbo (JRC)": "Nisshinbo (JRC)",
- "No": "未実行：",
+ "No": "いいえ",
  "No \"time value\" lines found": "「時刻 値」の行が見つかりません",
  "No (DC operating point)": "いいえ（DC動作点）",
  "No {x}etch in the tline geometry: {x} Ω": "tlineの形状に{x}エッチングの指定はありません：{x} Ω",
@@ -14077,5 +14077,7 @@
  "Varistors": "バリスタ",
  "Vendor parts in the browser": "ブラウザーでベンダー部品",
  "Where the datasheet gives the energies.": "データシートがエネルギー値を示す電圧。",
- "Windows asks for permission.": "Windowsが許可を求めます。"
+ "Windows asks for permission.": "Windowsが許可を求めます。",
+ "No {x} regulator matches the filters.": "条件に一致する{x}レギュレーターはありません。",
+ "No {x} result yet": "{x}の結果はまだありません"
 }

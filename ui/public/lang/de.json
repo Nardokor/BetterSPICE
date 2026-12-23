@@ -14355,5 +14355,7 @@
  "Total loss": "Gesamtverlust",
  "Turn-off energy": "Ausschaltenergie",
  "Turn-on energy": "Einschaltenergie",
- "Where the datasheet gives the energies.": "Bei der das Datenblatt die Energien angibt."
+ "Where the datasheet gives the energies.": "Bei der das Datenblatt die Energien angibt.",
+ "No {x} regulator matches the filters.": "Kein {x}-Regler passt zu den Filtern.",
+ "No {x} result yet": "Noch kein Ergebnis: {x}"
 }

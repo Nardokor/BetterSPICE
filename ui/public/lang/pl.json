@@ -13272,5 +13272,7 @@
  "Total loss": "Straty łączne",
  "Turn-off energy": "Energia wyłączania",
  "Turn-on energy": "Energia załączania",
- "Where the datasheet gives the energies.": "Przy którym karta katalogowa podaje energie."
+ "Where the datasheet gives the energies.": "Przy którym karta katalogowa podaje energie.",
+ "No {x} regulator matches the filters.": "Żaden stabilizator {x} nie pasuje do filtrów.",
+ "No {x} result yet": "Brak jeszcze wyniku: {x}"
 }

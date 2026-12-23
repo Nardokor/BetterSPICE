@@ -5660,7 +5660,7 @@
  "Next:": "Sonraki:",
  "NiMH 1.2 V": "NiMH 1.2 V",
  "Nisshinbo (JRC)": "Nisshinbo (JRC)",
- "No": "Henüz",
+ "No": "Hayır",
  "No \"time value\" lines found": "\"zaman değer\" satırı bulunamadı",
  "No (DC operating point)": "Hayır (DC çalışma noktası)",
  "No .bsc files found in {x}.": "{x} içinde hiç .bsc dosyası bulunamadı.",
@@ -14184,5 +14184,7 @@
  "Total loss": "Toplam kayıp",
  "Turn-off energy": "Kesim enerjisi",
  "Turn-on energy": "İletime geçme enerjisi",
- "Where the datasheet gives the energies.": "Datasheet'in enerjileri verdiği gerilim."
+ "Where the datasheet gives the energies.": "Datasheet'in enerjileri verdiği gerilim.",
+ "No {x} regulator matches the filters.": "Filtrelere uyan {x} regülatör yok.",
+ "No {x} result yet": "Henüz {x} sonucu yok"
 }

@@ -177,7 +177,7 @@ export function RegPicker({ d, r, a, set, full, libs, onClose, place }: { d: Des
   });
   const table = <Card title="Ranked regulators" right={<span class="ok">{nPass} of {rows.length} pass</span>} scroll>
     {libs ? <Table head={head} rows={body} left={[1]} onRow={i => set({ 'rp.sel': list[i].q.id })} rowCls={i => [list[i].fail ? 'fail' : '', list[i] === sel ? 'sel' : ''].join(' ')} title={i => list[i].why.join('. ')} /> : <Note>Loading the library.</Note>}
-    {libs && !rows.length ? <Note>No {B ? 'boost' : 'buck'} regulator matches the filters.</Note> : null}
+    {libs && !rows.length ? <Note>{`No ${B ? 'boost' : 'buck'} regulator matches the filters.`}</Note> : null}
   </Card>;
   const q = sel?.q;
   const use = () => { if (!sel) return; const d2 = sel.d; set({ p: d2.p, sw: d2.sw, rect: d2.rect, ctl: d2.ctl, reg: sel.q, picker: '' }); onClose(); };

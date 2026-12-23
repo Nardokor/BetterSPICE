@@ -14,9 +14,9 @@ type Method = 'auto' | 'sos' | 'dk' | 'wdf';
 const RATES = [44_100, 48_000, 88_200, 96_000, 192_000];
 const DEFAULT_RATES = [44_100, 48_000, 88_200, 96_000];
 
-function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+function Seg<T extends string>({ value, options, onChange, label, cls }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string; cls?: string }) {
   return (
-    <div class="seg" role="group" aria-label={label}>
+    <div class={cls ? 'seg ' + cls : 'seg'} role="group" aria-label={label}>
       {options.map(([v, l]) => <button key={v} aria-pressed={value === v} onClick={() => onChange(v)}>{l}</button>)}
     </div>
   );
@@ -175,7 +175,7 @@ export function ExportFaust() {
         <div class="dlg-h"><h2>Export Faust</h2><span class="x">Esc to close</span></div>
         <div class="exp-b">
           <div class="exp-opts">
-            <label class="exp-row" title="Linear: the small-signal response. Nonlinear: keeps diodes, transistors and pots. Wave digital: a wdmodels.lib tree for series-parallel circuits with one diode port"><span>Method</span><Seg label="Method" value={method} onChange={setMethod} options={[['auto', `Auto (${iface?.method ?? '…'})`], ['sos', 'Linear (sos)'], ['dk', 'Nonlinear (dk)'], ['wdf', 'Wave digital (wdf)']]} /></label>
+            <label class="exp-row" title="Linear: the small-signal response. Nonlinear: keeps diodes, transistors and pots. Wave digital: a wdmodels.lib tree for series-parallel circuits with one diode port"><span>Method</span><Seg cls="methods" label="Method" value={method} onChange={setMethod} options={[['auto', `Auto (${iface?.method ?? '…'})`], ['sos', 'Linear (sos)'], ['dk', 'Nonlinear (dk)'], ['wdf', 'Wave digital (wdf)']]} /></label>
             {iface && iface.inputs.length > 0 && <div class="exp-row"><span>Inputs</span><Checks label="Inputs" names={iface.inputs.map(p => p.name)} on={inputs} set={setInputs} title={why(iface.inputs)} /></div>}
             {iface && iface.outputs.length > 0 && <div class="exp-row"><span>Outputs</span><Checks label="Outputs" names={iface.outputs.map(p => p.name)} on={outputs} set={setOutputs} title={why(iface.outputs)} /></div>}
             {(effective === 'dk' || effective === 'wdf') && liveable.length > 0 && <div class="exp-row"><span>Sliders (live controls)</span><Checks label="Live controls" names={liveable} on={live} set={setLive} title={ctl} /></div>}
