@@ -46,11 +46,11 @@ impl D {
         let r = self.v.max(0.0).sqrt();
         self.map(r, if r > 0.0 { 0.5 / r } else { 0.0 })
     }
-    fn exp(self) -> D {
+    fn cr_exp(self) -> D {
         let e = self.v.cr_exp();
         self.map(e, e)
     }
-    fn ln(self) -> D {
+    fn cr_ln(self) -> D {
         self.map(self.v.cr_ln(), 1.0 / self.v)
     }
     fn sq(self) -> D {
@@ -615,7 +615,7 @@ impl Sz {
         let lt1 = s.factor1 * t3 * above(s.dvt2 * vbse);
         let ltw = s.factor1 * t3 * above(s.dvt2w * vbse);
         let two = |a: D| {
-            let e = if a.v > -EXP_T { a.exp() } else { c(MIN_EXP) };
+            let e = if a.v > -EXP_T { a.cr_exp() } else { c(MIN_EXP) };
             e * (1.0 + 2.0 * e)
         };
         let theta0 = two(-0.5 * s.dvt1 * leff / lt1);
@@ -647,9 +647,9 @@ impl Sz {
         let vgste = if nvt.v > EXP_T {
             vgst
         } else if ea.v > EXP_T {
-            s.vtm * s.cdep0 / s.cox * ((vgst - s.voff) / (n * s.vtm)).exp()
+            s.vtm * s.cdep0 / s.cox * ((vgst - s.voff) / (n * s.vtm)).cr_exp()
         } else {
-            t10 * (1.0 + nvt.exp()).ln() / (1.0 + t10 * (s.cox / (s.vtm * s.cdep0)) * ea.exp())
+            t10 * (1.0 + nvt.cr_exp()).cr_ln() / (1.0 + t10 * (s.cox / (s.vtm * s.cdep0)) * ea.cr_exp())
         };
         // width and Rds
         let mut weff = s.weff - 2.0 * (s.dwg * vgste + s.dwb * (sqrt_phis - s.sqrt_phi));
@@ -731,7 +731,7 @@ impl Sz {
         let va = vasat + t0 * (vaclm * vadibl / (vaclm + vadibl));
         let ivascbe = if s.pscbe2 > 0.0 {
             if diff.v > s.pscbe1 * s.litl / EXP_T {
-                s.pscbe2 / leff * (-s.pscbe1 * s.litl / diff).exp()
+                s.pscbe2 / leff * (-s.pscbe1 * s.litl / diff).cr_exp()
             } else {
                 c(s.pscbe2 / leff / MAX_EXP)
             }
@@ -748,7 +748,7 @@ impl Sz {
         let isub = if a <= 0.0 || s.beta0 <= 0.0 {
             c(0.0)
         } else if diff.v > s.beta0 / EXP_T {
-            a / leff * diff * (-s.beta0 / diff).exp() * idsa
+            a / leff * diff * (-s.beta0 / diff).cr_exp() * idsa
         } else {
             a / leff * MIN_EXP * diff * idsa
         };
@@ -771,7 +771,7 @@ impl Sz {
         } else if r.v < -EXP_T {
             t0 * (1.0 + MIN_EXP).cr_ln()
         } else {
-            t0 * (1.0 + r.exp()).ln()
+            t0 * (1.0 + r.cr_exp()).cr_ln()
         };
         let vfb = if s.v31 { vth - s.phi - s.k1ox * sqrt_phis } else { c(s.vfbzb) };
         let v3 = vfb - vgse + vb - 0.02;
@@ -780,7 +780,7 @@ impl Sz {
         if s.capmod == 3 {
             // the thickness of the accumulation and depletion charge
             let t = (vgse - vb - vfb) / (1e8 * s.tox) * s.acde;
-            let tcen = s.ldeb * if t.v >= EXP_T { c(MAX_EXP) } else if t.v <= -EXP_T { c(MIN_EXP) } else { t.exp() };
+            let tcen = s.ldeb * if t.v >= EXP_T { c(MAX_EXP) } else if t.v <= -EXP_T { c(MIN_EXP) } else { t.cr_exp() };
             let link = 1e-3 * s.tox;
             let v3 = s.ldeb - tcen - link;
             let tcen = s.ldeb - 0.5 * (v3 + (v3.sq() + 4.0 * link * s.ldeb).sqrt());
@@ -802,10 +802,10 @@ impl Sz {
         // capmod 3: the surface potential above 2 phi_B and the thickness of the inversion charge
         let (vgi, cinv) = if s.capmod == 3 {
             let (den, t0) = if s.k1ox <= 0.0 { (0.25 * s.moin * s.vtm, 0.5 * s.sqrt_phi) } else { (s.moin * s.vtm * s.k1ox * s.k1ox, s.k1ox * s.sqrt_phi) };
-            let dphi = s.vtm * (1.0 + (2.0 * t0 + vg) * vg / den).ln();
+            let dphi = s.vtm * (1.0 + (2.0 * t0 + vg) * vg / den).cr_ln();
             let t3 = 4.0 * (vth - vfb - s.phi);
             let t = if t3.v >= 0.0 { vg + t3 } else { vg + 1e-20 } / (2e8 * s.tox);
-            let tcen = 1.9e-9 / (1.0 + (0.7 * t.ln()).exp());
+            let tcen = 1.9e-9 / (1.0 + (0.7 * t.cr_ln()).cr_exp());
             let ccen = EPSSI / tcen;
             (vg - dphi, cwl * ccen / (s.cox + ccen))
         } else {
