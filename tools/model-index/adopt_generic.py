@@ -23,6 +23,10 @@ What is NOT adopted:
   * records that are not live (placeholder, none, accurate-only, encrypted, non-part) or are `over_limit`;
   * a record whose class would not be the class `live_cover` reads from it (counted as `class_mismatch`).
 
+Stored records known to be wrong (`--wrong FILE`, ids of fits a later measurement disproved): the new live record
+replaces the stored one. When the new record is not live, the stored one is taken out, so the part is no longer live.
+Without a new record the stored one stays and is counted as `wrong_no_new_record`, its ids are in the report.
+
 Limits: the generic run stores its own verdict in the record and live-cover must repeat it. `limit` is carried as
 stored. For the vendor-network family the generic run stores a normalised error (`err` = worst figure / its limit,
 `limit: 1.0`) and the raw AC figure in `max`; live-cover then judges `err <= limit` and `max <= 0.02` (its
@@ -38,7 +42,7 @@ recomputed (kinds -> shard count, count -> records). `model-equiv/_stats.json` a
 
 Usage:
     python -I tools/model-index/adopt_generic.py [--catalog DIR] [--from PATH ...] [--ids FILE] [--exclude FILE]
-                                                 [--live-cover FILE] [--kind K] [--apply] [--report FILE]
+                                                 [--live-cover FILE] [--wrong FILE] [--kind K] [--apply] [--report FILE]
 
 `--from` takes a generic-run folder (its `records.jsonl`, else `records.json`) or a records file; default
 `<catalog>/model-generic`. Repeat it to merge several runs (later ones win, e.g. an alone rerun over the first
@@ -263,15 +267,43 @@ def write_index(ed, stamp):
 
 # -------------------------------------------------------------------------------------------------- plan
 
-def plan(records, ids, eq_old, pa_old, nonparts, exclude=(), live_ids=None):
+def plan(records, ids, eq_old, pa_old, nonparts, exclude=(), live_ids=None, wrong=(), detail=None):
     """Work out the upserts and removals. Returns (params upserts, equiv upserts, equiv removals, counters).
 
     `exclude`: ids never adopted. `live_ids`: the ids live-cover counts as live and within their limit;
-    a stored record of any other id may be replaced. Without it every stored fit or equivalent counts as live."""
+    a stored record of any other id may be replaced. Without it every stored fit or equivalent counts as live.
+    `wrong`: ids whose stored record is known to be wrong. `detail`: a dict that gets `params_removals`
+    (kind -> ids), and the ids adopted, withdrawn and `wrong_no_new_record`."""
+    detail = {} if detail is None else detail
+    detail.update({"params_removals": collections.defaultdict(set), "adopted": [], "withdrawn": [], "wrong_no_new_record": []})
+    p_del = detail["params_removals"]
+    wrong = set(wrong)
+    stored = {i: k for d in (pa_old, eq_old) for k, m in d.items() for i in m if i in wrong}
+
+    def withdraw(i):
+        k = stored.get(i)
+        if k is None:
+            return
+        hit = False
+        if pa_old.get(k, {}).get(i, {}).get("class") in ("exact", "approx"):
+            p_del[k].add(i)
+            hit = True
+        e = eq_old.get(k, {}).get(i)
+        if e is not None and e.get("equiv", {}).get("type") != "nport":
+            e_del[k].add(i)
+            hit = True
+        if hit:
+            st["withdrawn"] += 1
+            detail["withdrawn"].append(i)
+
     p_up = collections.defaultdict(dict)
     e_up = collections.defaultdict(dict)
     e_del = collections.defaultdict(set)
     st = collections.Counter()
+    for i in sorted(wrong - set(records)):
+        if i in stored:
+            st["wrong_no_new_record"] += 1
+            detail["wrong_no_new_record"].append(i)
     for i in ids:
         r = records.get(i)
         if r is None:
@@ -279,9 +311,13 @@ def plan(records, ids, eq_old, pa_old, nonparts, exclude=(), live_ids=None):
             continue
         if r.get("class") not in LIVE:
             st["skip_not_live"] += 1
+            if i in wrong:
+                withdraw(i)
             continue
         if r.get("over_limit"):
             st["skip_over_limit"] += 1
+            if i in wrong:
+                withdraw(i)
             continue
         if i in nonparts:
             st["skip_non_part"] += 1
@@ -299,12 +335,14 @@ def plan(records, ids, eq_old, pa_old, nonparts, exclude=(), live_ids=None):
         # never replace a live record: 0 lost
         ex_p = pa_old.get(kind, {}).get(i)
         ex_e = eq_old.get(kind, {}).get(i)
-        over = live_ids is not None and i not in live_ids
+        over = i in wrong or (live_ids is not None and i not in live_ids)
         if ex_p is not None and ex_p.get("class") in ("exact", "approx"):
             if not over:
                 st["skip_already_live_params"] += 1
                 continue
-            if r.get("params") is None:  # live-cover reads the stored params first: the equivalent would never be seen
+            if r.get("params") is None and i in wrong:  # the wrong fit goes, the equivalent comes in its place
+                p_del[kind].add(i)
+            elif r.get("params") is None:  # live-cover reads the stored params first: the equivalent would never be seen
                 st["skip_behind_params"] += 1
                 continue
         if not over and ex_e is not None and (ex_e.get("equiv", {}).get("type") != "nport" or ex_e.get("built_from_datasheet")):
@@ -312,29 +350,36 @@ def plan(records, ids, eq_old, pa_old, nonparts, exclude=(), live_ids=None):
             continue
         if r.get("params") is not None:
             p_up[kind][i] = r["params"]
+            detail["adopted"].append(i)
             st["adopt_params"] += 1
             if ex_e is not None and ex_e.get("equiv", {}).get("type") == "nport":  # stale N-port placeholder under a now-fitted id
                 e_del[kind].add(i)
                 st["drop_stale_nport"] += 1
         elif r.get("equiv") is not None:
             e_up[kind][i] = equiv_record(r)
+            detail["adopted"].append(i)
             st["adopt_equiv"] += 1
         else:
             st["skip_no_payload"] += 1
     return p_up, e_up, e_del, st
 
 
-def apply(cat, p_up, e_up, e_del, stamp):
+def apply(cat, p_up, e_up, e_del, stamp, p_del=None, wrong=()):
     """Write the planned changes under `cat`. Returns counters."""
     out = collections.Counter()
-    if not p_up and not e_up and not e_del:
+    p_del = p_del or {}
+    if not p_up and not e_up and not e_del and not p_del:
         return out
     pd = os.path.join(cat, "model-params")
     ed = os.path.join(cat, "model-equiv")
     pa_old, pa_hdr = load_dir(pd)
     eq_old, eq_hdr = load_dir(ed)
-    for kind, ups in sorted(p_up.items()):
+    for kind in sorted(set(p_up) | set(p_del)):
+        ups = p_up.get(kind, {})
         models = dict(pa_old.get(kind, {}))
+        for i in p_del.get(kind, ()):
+            if models.pop(i, None) is not None:
+                out["wrong_params_removed"] += 1
         models.update(ups)
         base = dict(pa_hdr.get(kind) or {"about": PARAMS_ABOUT})
         for k in ("part", "parts", "generated", "kind", "count", "classes"):
@@ -345,12 +390,13 @@ def apply(cat, p_up, e_up, e_del, stamp):
     # one write per kind: the stale N-port records go out and the new ones come in together
     for kind in sorted(set(e_up) | set(e_del)):
         models = dict(eq_old.get(kind, {}))
-        # only a stale N-port placeholder is dropped; a live equivalent is never removed
+        # only a stale N-port placeholder and an equivalent known to be wrong are dropped
         drop = [i for i in e_del.get(kind, ()) if models.get(i, {}).get("equiv", {}).get("type") == "nport"]
-        for i in drop:
+        bad = [i for i in e_del.get(kind, ()) if i in models and i not in drop and i in wrong]
+        for i in drop + bad:
             del models[i]
         ups = e_up.get(kind, {})
-        if not drop and not ups:
+        if not drop and not bad and not ups:
             continue
         models.update(ups)
         base = dict(eq_hdr.get(kind) or {"about": EQUIV_ABOUT})
@@ -360,6 +406,7 @@ def apply(cat, p_up, e_up, e_del, stamp):
         out["model_equiv_files"] += len(names)
         out["model_equiv_records"] += len(ups)
         out["stale_nport_removed"] += len(drop)
+        out["wrong_equiv_removed"] += len(bad)
     idx = write_index(ed, stamp)
     out["index_count"] = idx["count"]
     out["index_kinds"] = idx["kinds"]
@@ -377,6 +424,8 @@ def main(argv=None):
     ap.add_argument("--exclude", metavar="FILE", help="file of catalog ids never to adopt, one per line")
     ap.add_argument("--live-cover", metavar="FILE",
                     help="a `bspice models live-cover` report: a stored record it counts as over its limit may be replaced")
+    ap.add_argument("--wrong", metavar="FILE",
+                    help="ids whose stored record is known to be wrong: replaced by the new live record, taken out when the new record is not live")
     ap.add_argument("--kind", help="only adopt records of this catalog kind")
     ap.add_argument("--apply", action="store_true", help="write the shards (default: dry run, report only)")
     ap.add_argument("--report", help="write the report JSON here")
@@ -407,19 +456,27 @@ def main(argv=None):
     if a.live_cover:
         with open(a.live_cover, encoding="utf-8") as fh:
             live_ids = {i for i, v in json.load(fh)["models"].items() if v.get("live") and not v.get("over_limit")}
-    p_up, e_up, e_del, st = plan(records, ids, eq_old, pa_old, nonparts, exclude, live_ids)
+    wrong = set()
+    if a.wrong:
+        with open(a.wrong, encoding="utf-8") as fh:
+            wrong = {l.strip() for l in fh if l.strip()}
+    detail = {}
+    p_up, e_up, e_del, st = plan(records, ids, eq_old, pa_old, nonparts, exclude, live_ids, wrong, detail)
+    p_del = detail["params_removals"]
     rep = {
         "tool": "adopt_generic", "catalog": cat, "from": src, "records": len(records), "ids": len(ids),
         "counters": dict(sorted(st.items())),
         "params_kinds": {k: len(v) for k, v in sorted(p_up.items())},
         "equiv_kinds": {k: len(v) for k, v in sorted(e_up.items())},
         "equiv_removals": {k: len(v) for k, v in sorted(e_del.items())},
+        "params_removals": {k: len(v) for k, v in sorted(p_del.items())},
     }
     stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     if a.apply:
-        rep["applied"] = dict(apply(cat, p_up, e_up, e_del, stamp))
+        rep["applied"] = dict(apply(cat, p_up, e_up, e_del, stamp, p_del, wrong))
     print(json.dumps(rep, indent=1))
     if a.report:
+        rep["ids_by_result"] = {k: sorted(detail[k]) for k in ("adopted", "withdrawn", "wrong_no_new_record")}
         with open(a.report, "w", encoding="utf-8") as fh:
             json.dump(rep, fh, indent=1)
 

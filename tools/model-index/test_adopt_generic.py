@@ -291,6 +291,32 @@ class Adopt(unittest.TestCase):
         self.assertEqual(sorted(p_up["npn"]), ["fit"])
         self.assertEqual((st["skip_already_live_equiv"], st["skip_behind_params"]), (1, 1))
 
+    def test_a_record_known_to_be_wrong_is_replaced_or_taken_out(self):
+        cat = os.path.join(self.t, "cat4")
+        fit = param_fit("nmos")["params"]
+        cap = {"equiv": {"type": "cap", "p": {"c": 1e-9}}, "err": 0.0, "max": 0.0, "how": "capacitor"}
+        w(os.path.join(cat, "model-params", "nmos.json"), {"kind": "nmos", "models": {i: fit for i in ("new_fit", "new_net", "gone", "wait", "good")}})
+        w(os.path.join(cat, "model-equiv", "nmos.json"), {"kind": "nmos", "count": 1, "models": {"gone_eq": cap}})
+        src = os.path.join(self.t, "run4")
+        better = param_fit("nmos")
+        better["params"] = dict(better["params"], params={"bf": 1.0})
+        none = {"class": "none", "kind": "nmos"}
+        wl(os.path.join(src, "records.jsonl"), [
+            dict(id="new_fit", kind="nmos", **better), dict(id="new_net", kind="nmos", **net()),
+            dict(id="gone", **none), dict(id="gone_eq", **none), dict(id="good", **none)])
+        wrong = os.path.join(self.t, "wrong.txt")
+        with open(wrong, "w", encoding="utf-8") as fh:
+            fh.write("new_fit\nnew_net\ngone\ngone_eq\nwait\n")
+        rep = os.path.join(self.t, "rep4.json")
+        a.main(["--catalog", cat, "--from", src, "--wrong", wrong, "--report", rep, "--apply"])
+        pa = r(os.path.join(cat, "model-params", "nmos.json"))["models"]
+        eq = r(os.path.join(cat, "model-equiv", "nmos.json"))["models"]
+        # not live and not on the list: the live record stays. No new record: the stored one stays, and is reported
+        self.assertEqual(sorted(pa), ["good", "new_fit", "wait"])
+        self.assertEqual(pa["new_fit"]["params"], {"bf": 1.0})
+        self.assertEqual(sorted(eq), ["new_net"])
+        self.assertEqual(r(rep)["ids_by_result"], {"adopted": ["new_fit", "new_net"], "withdrawn": ["gone", "gone_eq"], "wrong_no_new_record": ["wait"]})
+
     def test_sharding_and_old_shard_removal(self):
         cat = os.path.join(self.t, "cat2")
         src = os.path.join(self.t, "rest2")
