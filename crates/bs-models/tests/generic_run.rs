@@ -80,11 +80,12 @@ fn read_records(out: &Path) -> BTreeMap<String, GenericOut> {
     m
 }
 
-/// The record without the wall-clock time, for comparing two runs.
+/// The record without its wall-clock and processor time, for comparing two runs.
 fn semantic(o: &GenericOut) -> Value {
     let mut v = serde_json::to_value(o).unwrap();
     if let Some(m) = v.as_object_mut() {
         m.remove("ms");
+        m.remove("cpu_s");
     }
     v
 }
@@ -458,7 +459,7 @@ fn planted_catalog_of_fifty_runs_unattended_and_resumes() {
             differences.push(format!("{id}: {:?} != {:?}", semantic(a), semantic(b)));
         }
     }
-    assert!(differences.is_empty(), "resume gives the same records (ignoring ms):\n{}", differences.join("\n"));
+    assert!(differences.is_empty(), "resume gives the same records (ignoring ms and cpu_s):\n{}", differences.join("\n"));
 }
 
 #[test]

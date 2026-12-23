@@ -3219,17 +3219,35 @@ impl Powered {
 /// alternating on unsigned inputs) through 1 kOhm, every output on 10 kOhm to ground, every other pin at mid-supply
 /// through 10 kOhm. One operating point compares every pin voltage and the supply currents; one AC point (1 kHz, the
 /// inputs excited) compares them too. Rails with driven inputs run the comparison with those inputs all low, all high and
-/// alternating both ways. Err when ngspice produced no result.
+/// alternating both ways; when nothing answers, again with the other pins apart from mid-supply, so that an analog switch or
+/// a multiplexer has a voltage to switch. Err when ngspice produced no result.
 pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rails) -> Result<Powered, NgFail> {
     if rails.driven.is_empty() {
-        return powered_state(rig, net, names, rails, &[]).map(|r| r.0);
+        return powered_state(rig, net, names, rails, &[], None).map(|r| r.0);
     }
+    let mut out = powered_driven(rig, net, names, rails, None)?;
+    // any two of 16 pins are at different voltages in one of these rounds; every round counts, the worst is the result
+    for bit in 0..4 {
+        if !out.idle() {
+            break;
+        }
+        let q = powered_driven(rig, net, names, rails, Some(bit))?;
+        let moved = q.moved.clone();
+        let worse = if q.worst_raw() > out.worst_raw() { q } else { out };
+        out = Powered { moved, ..worse };
+    }
+    Ok(out)
+}
+
+/// The runs of [`powered_check`] with driven inputs. `apart`: the other pins sit a quarter of the supply above or below
+/// mid-supply, by this bit of their number.
+fn powered_driven(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rails, apart: Option<usize>) -> Result<Powered, NgFail> {
     let (lo, hi) = rails.levels();
     let mut runs: Vec<(Powered, Vec<f64>, Vec<f64>)> = vec![];
     for state in 0..if rails.driven.len() > 1 { 4 } else { 2 } {
         let level = |n: usize| if [false, true, n % 2 == 0, n % 2 == 1][state] { hi } else { lo };
         let at: Vec<(usize, f64)> = rails.driven.iter().enumerate().map(|(n, k)| (*k, level(n))).collect();
-        runs.push(powered_state(rig, net, names, rails, &at)?);
+        runs.push(powered_state(rig, net, names, rails, &at, apart)?);
     }
     let most = |f: fn(&Powered) -> f64| runs.iter().map(|r| f(&r.0)).fold(0.0, f64::max);
     let worst = runs.iter().map(|r| &r.0).max_by(|a, b| a.worst_raw().total_cmp(&b.worst_raw())).unwrap();
@@ -3251,12 +3269,16 @@ pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], rails: &
 
 /// One run of [`powered_check`] with the driven inputs at `levels`. Also gives the vendor model's pin voltages (0 for a
 /// ground pin) and supply currents.
-fn powered_state(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rails, levels: &[(usize, f64)]) -> Result<(Powered, Vec<f64>, Vec<f64>), NgFail> {
+fn powered_state(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rails, levels: &[(usize, f64)], apart: Option<usize>) -> Result<(Powered, Vec<f64>, Vec<f64>), NgFail> {
     let sub = spice_subckt(net, "md1_equiv_net");
     let vs = rails.span();
     let mid = rails.mid();
     let ground = |k: usize| rails.grounds.contains(&k);
     let mut src: Vec<String> = vec![format!("vmid m 0 DC {}", spnum(mid))];
+    let off = if apart.is_some() { 0.25 * vs } else { 0.0 };
+    src.push(format!("vhi hi m DC {}", spnum(off)));
+    src.push(format!("vlo lo m DC {}", spnum(-off)));
+    let mut n_bias = 0usize;
     for (k, v) in &rails.rails {
         src.push(format!("vsp{k} p{k} 0 DC {}", spnum(*v)));
         src.push(format!("vsq{k} q{k} 0 DC {}", spnum(*v)));
@@ -3297,8 +3319,10 @@ fn powered_state(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rail
                 src.push(format!("rlq{k} q{k} 0 {}", spnum(POWERED_LOAD_R)));
             }
             PinRole::Bias => {
-                src.push(format!("rbo{k} p{k} m {}", spnum(POWERED_BIAS_R)));
-                src.push(format!("rbq{k} q{k} m {}", spnum(POWERED_BIAS_R)));
+                let m = if (n_bias >> apart.unwrap_or(0)) % 2 == 0 { "hi" } else { "lo" };
+                n_bias += 1;
+                src.push(format!("rbo{k} p{k} {m} {}", spnum(POWERED_BIAS_R)));
+                src.push(format!("rbq{k} q{k} {m} {}", spnum(POWERED_BIAS_R)));
             }
         }
     }
@@ -5119,6 +5143,13 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
         let names: Vec<String> = ["A", "VCC", "GND"].map(String::from).to_vec();
         let p = powered_check(&mut rig, &net, &names, &Rails { driven: vec![0], ..Rails::plain(1, 2, 5.0) }).unwrap();
         assert!(p.worst_raw() <= MAX_POWERED_ERR && p.idle(), "{p:?}");
+        // an analog switch between two pins at the same voltage shows nothing: they are taken apart
+        let d = deck(".subckt ASW A B IN VCC GND\nR1 VCC GND 10k\nR2 IN GND 1meg\nB1 A B I=V(A,B)*(1e-9+1e-2*V(IN,GND)/5)\n.ends\n");
+        let net = translate(&d, "ASW", "other").unwrap();
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "ASW".into(), nodes: vec!["0".into(); 5], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![] };
+        let names: Vec<String> = ["1", "2", "IN", "VCC", "GND"].map(String::from).to_vec();
+        let p = powered_check(&mut rig, &net, &names, &Rails { driven: vec![2], ..Rails::plain(3, 4, 5.0) }).unwrap();
+        assert!(p.worst_raw() <= MAX_POWERED_ERR && !p.idle(), "{p:?}");
     }
 
     /// The five planted wrong networks are red with the powered comparison, and the pair sweep alone misses every one of
