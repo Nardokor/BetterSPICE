@@ -1185,7 +1185,7 @@ pub(crate) fn pinout_order_names_continued(comments: &[String], npins: usize) ->
     for c in comments {
         let t = c.trim_start_matches('*').trim();
         let l = t.to_ascii_lowercase();
-        let Some(rest) = l.strip_prefix("pinout order").or_else(|| l.strip_prefix("pin order")).or_else(|| l.strip_prefix("pinout is")).or_else(|| l.strip_prefix("pinout:")) else { continue };
+        let Some(rest) = l.strip_prefix("pinout order").or_else(|| l.strip_prefix("pin order")).or_else(|| l.strip_prefix("pinout is")).or_else(|| l.strip_prefix("pinout:")).or_else(|| l.strip_prefix("pinout ")) else { continue };
         let skip = t.len() - rest.len();
         let toks: Vec<String> = t[skip..]
             .split_whitespace()
@@ -1242,7 +1242,34 @@ fn pinout_ladder(names: &[String], class: Class) -> Option<Vec<&'static str>> {
 /// (`* CONNECTIONS:` block). None when the header gives no role text: there the pin names and the bench search
 /// decide, and a fit on a guessed order is not a fit.
 pub fn stated_pin_roles(header: &[String], pins: &[String], class: Class) -> Option<Vec<&'static str>> {
-    explicit_roles(header, pins, class).or_else(|| bar_ladder_roles(header, pins.len(), class))
+    explicit_roles(header, pins, class).or_else(|| bar_ladder_roles(header, pins.len(), class)).or_else(|| connection_row_roles(header, pins.len(), class))
+}
+
+/// Op-amp pins from a row of names in pin order behind `Connections:` (LT1101: `* Connections: Gnd G10a(-) V- V+ (+) G10b Out`). A
+/// sign in brackets is a pin of its own. A ground beside a negative supply is the reference of the output.
+pub fn connection_row_roles(comments: &[String], npins: usize, class: Class) -> Option<Vec<&'static str>> {
+    if class != Class::Opamp {
+        return None;
+    }
+    comments.iter().find_map(|c| {
+        let t = c.trim_start_matches('*').trim();
+        let head = t.get(..12).filter(|h| h.eq_ignore_ascii_case("connections:"))?;
+        let row = t[head.len()..].replace("(+)", " + ").replace("(-)", " - ");
+        let labels: Vec<&str> = row.split_whitespace().collect();
+        if labels.len() != npins {
+            return None;
+        }
+        let roles: Vec<&'static str> = labels
+            .iter()
+            .map(|l| match l.to_ascii_lowercase().as_str() {
+                "+" => "inp",
+                "-" => "inn",
+                "gnd" | "ground" => "gnd",
+                n => name_role(n, class).filter(|r| *r != "en").unwrap_or("x"),
+            })
+            .collect();
+        ["inp", "inn", "vp", "vn", "out"].iter().all(|r| roles.iter().filter(|x| *x == r).count() == 1).then_some(roles)
+    })
 }
 
 /// True when the roles a follower bench used agree with the roles the header states: a header that names the pins
@@ -1306,7 +1333,8 @@ pub fn role_candidates_from_text(name: &str, class: Class, pins: &[String], head
         .or_else(|| two_row_roles(&c, pins, class))
         .or_else(|| bar_ladder_roles(header, pins.len(), class))
         .or_else(|| ladder_roles(header, pins.len()))
-        .or_else(|| short_ladder_roles(header, pins.len(), class));
+        .or_else(|| short_ladder_roles(header, pins.len(), class))
+        .or_else(|| connection_row_roles(header, pins.len(), class));
     // the LTspice symbol says which number is which, unless the model's own header names the same pins otherwise
     let sym_pins = effective_pin_names(name, pins, class);
     let sym_pins = match (sym_pins, &ladder) {
@@ -5422,6 +5450,14 @@ PINATTR SpiceOrder 2
     }
 
     #[test]
+    fn a_pinout_row_without_the_word_order_names_the_pins() {
+        // INA327: the nodes of the .SUBCKT line are no pin numbers
+        let c: Vec<String> = ["* BEGIN MODEL INA327", "* PINOUT R1_1 IN- IN+ V- EN R2 VO V+ R1_2", "* PINOUT 1    2   3   4  6  7  8  9  10"].iter().map(|s| s.to_string()).collect();
+        let pins = pin_names(&["3", "2", "9", "4", "8", "6", "1", "10", "7"]);
+        assert_eq!(role_candidates_from_text("INA327", Class::Opamp, &pins, &c, &[])[0], vec!["x", "inn", "inp", "vn", "en", "x", "out", "vp", "x"]);
+    }
+
+    #[test]
     fn pinout_order_line_names_numbered_pins() {
         let c: Vec<String> = ["* PINOUT ORDER GNDF GNDS EN IN OUTS OUTF", "* PINOUT ORDER   1    2   3  4   5    6"].iter().map(|x| x.to_string()).collect();
         let n = pinout_order_names(&c, 6).unwrap();
@@ -5884,6 +5920,19 @@ IQ 3 4 1m
         // adjustable, selectable and unnumbered parts say nothing
         for n in ["LM4041_N_ADJC1P233", "AD584", "TL431", "LT1009", "LP3470A263", "REF7025"] {
             assert!(reference_nominal(n).is_none(), "{n}: {:?}", reference_nominal(n));
+        }
+    }
+
+    #[test]
+    fn a_connections_row_names_the_pins_of_an_instrumentation_amplifier() {
+        let c = vec!["* Ref. LT1101 data sheet".to_string(), "* Connections:    Gnd G10a(-)  V-  V+ (+) G10b Out".to_string()];
+        let pins: Vec<String> = (1..=8).map(|k| k.to_string()).collect();
+        let want = vec!["gnd", "x", "inn", "vn", "vp", "inp", "x", "out"];
+        assert_eq!(stated_pin_roles(&c, &pins, Class::Opamp), Some(want.clone()));
+        assert!(role_candidates_from_text("LT1101/LT", Class::Opamp, &pins, &c, &[]).contains(&want));
+        // a row of other names, or of another length, states nothing
+        for row in ["* Connections: + - V+V-O", "* Connections: Gnd a b c d e f g", "* Connections:"] {
+            assert_eq!(connection_row_roles(&[row.to_string()], 8, Class::Opamp), None, "{row}");
         }
     }
 
