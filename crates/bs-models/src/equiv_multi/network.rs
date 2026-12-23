@@ -3226,8 +3226,8 @@ pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], rails: &
         return powered_state(rig, net, names, rails, &[], None).map(|r| r.0);
     }
     let mut out = powered_driven(rig, net, names, rails, None)?;
-    // any two of 16 pins are at different voltages in one of these rounds; every round counts, the worst is the result
-    for bit in 0..4 {
+    // any two of 32 pins are at different voltages in one of these rounds; every round counts, the worst is the result
+    for bit in 0..5 {
         if !out.idle() {
             break;
         }
