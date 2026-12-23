@@ -441,7 +441,9 @@ fn verdict(class: LiveClass, params: Option<&Value>, equiv: Option<&Value>) -> V
             // unless the record stores its own limit; the structural types use their family limits.
             let (rule_l, rule_lm) = if class == LiveClass::Functional { (Some(0.0), None) } else { family_limits(t, multi_func) };
             let limit = stored_limit.filter(|l| *l >= 0.0).or(rule_l);
-            let limit_max = stored_limit_max.or(rule_lm);
+            // The second limit of `multi` is the AC limit of a translated network. A record with its own `limit` is judged
+            // by that: its `err` is the worst figure over its limit, and `max` is no AC error of a network.
+            let limit_max = stored_limit_max.or(if t == "multi" && stored_limit.is_some() { None } else { rule_lm });
             // A stored over_limit is the family's verdict (it can include a figure the record does not keep, e.g. the
             // Rds(on) error of a power-MOSFET fit); the error comparison covers records that only store err / limit.
             let over = over_flag.unwrap_or(false) || exceeds(limit, limit_max, e, em);
@@ -936,7 +938,7 @@ const ABOUT: &str = "Live-view cover of the model catalog: class of every model 
 const LIMIT_RULES: &[&str] = &[
     "exact and direct-mapped approx: error = dev.worst in verification-tolerance units, limit 1.0, over limit when dev.pass is false",
     "fitted approx: with a normalised map norm, error = worst ratio (error / its limit), limit 1.0 (or the stored limit), over when over_limit or err > limit; else error = largest fit_err, judged only when the record stores limit (and over_limit); a fit without a numeric limit is shown but not judged",
-    "cap / ind / res: err <= 0.30 and max <= 1.5; diode: err <= 0.40; mov: err <= 0.15; power MOSFET: err <= 0.35; IGBT: err <= 0.50; translated network: err <= 0.01 and max <= 0.02; functional block: err = max = 0 (exact)",
+    "cap / ind / res: err <= 0.30 and max <= 1.5; diode: err <= 0.40; mov: err <= 0.15; power MOSFET: err <= 0.35; IGBT: err <= 0.50; translated network without its own limit: err <= 0.01 and max <= 0.02; functional block: err = max = 0 (exact)",
     "a model-equiv record that stores limit / over_limit is judged by those; over_limit is trusted (it can include a figure the record does not keep, e.g. a power MOSFET's Rds(on) error)",
     "placeholder, accurate-only, none, encrypted and non-part: no live error, never judged, never live; a placeholder's stored err 0 is not a fit error",
     "non-part: ids in the catalog's non-parts.json (helper / fragment / imported-netlist subcircuits and MOSFET thermal networks, thermal pins 50 40 100) are counted non-part instead of placeholder / none / another class; a stored N-port or equivalent on a listed id is ignored; nobody removes the entry",
@@ -1828,6 +1830,33 @@ mod tests {
         assert_eq!(cov.encrypted_live, 0, "not a datasheet-built stand-in");
         assert_eq!(cov.from_datasheet, 0, "not a datasheet-built stand-in");
         assert!(!find(&cov, "ind1").encrypted_live);
+    }
+
+    /// The AC limit of a translated network is not laid on a `multi` record of another family, which has its own limit.
+    #[test]
+    fn the_network_ac_limit_judges_networks_only() {
+        let units = json!({ "type": "multi", "units": [{ "type": "res", "p": { "r": 1.0 }, "pins": [0, 1] }] });
+        let rec = |err: f64, max: f64, limit: Option<f64>, family: &str| {
+            let mut v = json!({ "equiv": units.clone(), "err": err, "max": max, "how": "x", "family": family });
+            if let Some(l) = limit {
+                v["limit"] = json!(l);
+            }
+            v
+        };
+        let ids = ["sup", "sup_over", "net", "net_over"];
+        let dir = plant(
+            &ids.map(|i| entry(i, i, false, &["1", "2", "3"])),
+            &[],
+            &[],
+            &[
+                ("sup", rec(0.6, 0.6, Some(1.0), "datasheet-supervisor")),
+                ("sup_over", rec(1.2, 0.01, Some(1.0), "datasheet-supervisor")),
+                ("net", rec(0.005, 0.01, None, "network")),
+                ("net_over", rec(0.005, 0.03, None, "network")),
+            ],
+        );
+        let cov = cover(&open(&dir), &["other".to_string()]).expect("cover");
+        assert_eq!(ids.map(|i| find(&cov, i).over_limit), [false, true, false, true]);
     }
 
     /// The auto_equiv column: a mapped model with no stored fit or equivalent is caught at run time; a stored fit
