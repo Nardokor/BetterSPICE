@@ -1778,7 +1778,7 @@ Details: [IMPORT.md](IMPORT.md).
 
 ## 9. Examples
 
-Press **E** (or use the Examples menu) to browse 1,002 circuits in 40 categories: basics, filters, op-amp circuits,
+Press **E** (or use the Examples menu) to browse 1,007 circuits in 40 categories: basics, filters, op-amp circuits,
 switching converters, regulators, oscillators, digital, digital control, sensors, batteries, transmission lines,
 logic families, data converters, PLLs, motors and more. Among them are 8 regulators built on vendor chips and 50 commonly
 botched circuits, each with a note on the usual mistake. Each opens running, with probes on the signals worth watching.

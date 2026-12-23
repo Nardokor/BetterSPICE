@@ -316,9 +316,19 @@ const SCENES = [
     clip: page => page.evaluate(() => { const r = document.querySelector('.fxp').closest(':has(> .rsz-top)').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }) },
   // the Generic tag with its error in the library list (1.3.0)
   { name: 'generic-tag', steps: [pause, key('/'), async page => { await page.keyboard.type('tlv90'); await sleep(3500); }], clip: page => page.evaluate(() => { const r = document.querySelector('.lib, aside.left, .library')?.getBoundingClientRect(); return r && { x: r.left, y: r.top, width: r.width, height: Math.min(r.height, 610) }; }) },
+  // the notes of the version the manual is for, also before the app's own version is raised
+  { name: 'whatsnew', steps: [async page => {
+      const v = /export const VERSION = '([^']+)'/.exec(readFileSync(path.join(here, 'content', 'index.mjs'), 'utf8'))[1];
+      await page.goto(page.url() + '&whatsnew=' + v, { waitUntil: 'load', timeout: 60000 });
+      await page.waitForFunction(v => document.querySelector('.whatsnew .wn-ver')?.textContent === v, { timeout: 60000 }, v); await sleep(900);
+    }], clip: page => page.evaluate(() => { const r = document.querySelector('[role=dialog]').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }) },
   // ---- languages
-  { name: 'menu-languages', steps: [pause, ...menu('Languages')] },
-  { name: 'lang-dialog', steps: [pause, ...menu('Languages'), clickText('^Manage language packs'), wait(900)] },
+  { name: 'menu-languages', steps: [pause, wait(1500), ...menu('Languages'), page => page.waitForFunction(() => document.body.innerText.includes('日本語'), { timeout: 15000 })] },
+  // the list is scrolled to its end, so the newest pack shows
+  { name: 'lang-dialog', steps: [pause, ...menu('Languages'), clickText('^Manage language packs'), wait(900), async page => {
+    await page.evaluate(() => { for (const el of document.querySelectorAll('[role=dialog] *')) if (el.scrollHeight > el.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(el).overflowY)) el.scrollTop = el.scrollHeight; });
+    await sleep(300);
+  }] },
   { name: 'lang-edit', steps: [pause, ...menu('Languages'), clickText('^Manage language packs'), wait(900), clickText('^Edit texts$'), wait(1200)] },
   { name: 'lang-new', steps: [pause, ...menu('Languages'), clickText('^Manage language packs'), wait(900), clickText('^New pack$'), wait(400),
     async page => { for (const [l, v] of [['Language name in its own script', 'Français'], ['Name in English', 'French'], ['Language code', 'fr'], ['Author', 'Marie Dupont']]) { await page.click(`input[aria-label="${l}"]`); await page.keyboard.type(v); } await page.evaluate(() => document.activeElement?.blur()); await sleep(300); }] },

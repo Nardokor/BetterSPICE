@@ -256,8 +256,8 @@ ${dev({ name: 'Bipolar transistor (NPN, PNP)', type: 'npn, pnp', key: 'Q / Shift
    ['Temperature model', 'eg, xti, xtb, tlev, tlevc and the t… coefficients', '', 'eg 1.11 eV, xti 3, others 0', '', SRC.card, '']],
   '<p>Not implemented: excess phase (ptf) and self-heating. Typical values shown for a new NPN: is 6.7 fA, bf 200, vaf 74 V, cje 4.5 pF, cjc 3.6 pF. PNP: is 1.4 fA, bf 180, vaf 18.7 V.</p>')}
 ${dev({ name: 'MOSFET (N, P)', type: 'nmos, pmos', key: 'M / Shift+M', pins: 'd, g, s, and optionally b', prefix: 'M', variants: 'enh, dep, 4pin, power, gan, sic' },
-  `<p>The ngspice MOSFET levels 1, 2 and 3, and the VDMOS model for power devices. With three pins the bulk is tied to the source. From 1.3.0 a MOSFET can also run as an ideal switch with the losses of its datasheet (${ref('live#Loss model')}). Variants that change the behaviour:</p>
-${bullets(['<b>dep</b>: depletion mode, the threshold sign is flipped.', '<b>power</b>, <b>gan</b>, <b>sic</b>: a body diode from source to drain. A new part of these variants runs the VDMOS model with the values of a real part of its class (below), a part saved before with level 1 and bodyDiode on.', '<b>4pin</b>: the symbol with the bulk pin.', '<b>vdmos</b> (from a vendor card or the file): the VDMOS model instead of level 1 to 3.'])}
+  `<p>The ngspice MOSFET levels 1, 2 and 3, the BSIM3 model for chip processes, and the VDMOS model for power devices. With three pins the bulk is tied to the source. From 1.3.0 a MOSFET can also run as an ideal switch with the losses of its datasheet (${ref('live#Loss model')}). Variants that change the behaviour:</p>
+${bullets(['<b>dep</b>: depletion mode, the threshold sign is flipped.', '<b>power</b>, <b>gan</b>, <b>sic</b>: a body diode from source to drain. A new part of these variants runs the VDMOS model with the values of a real part of its class (below), a part saved before with level 1 and bodyDiode on.', '<b>4pin</b>: the symbol with the bulk pin.', '<b>vdmos</b> (from a vendor card or the file): the VDMOS model.'])}
 <p><b>Where the engine deliberately differs from ngspice.</b> A level 2 card with <code>vmax</code> (velocity saturation) and no <code>nfs</code>: between the flat-band voltage <code>vbin</code> and the threshold voltage ngspice solves a quartic for the saturation voltage whose root goes negative, and the channel then conducts a falling current although there is no inversion charge. A card with vto 0.72 V and gamma 0.94 V<sup>½</sup> (vbin is then slightly below 0) conducts 47 µA at Vgs = 0 in ngspice. BetterSPICE holds the saturation voltage at zero there, so the device is off below its threshold, as the equations and the physics require (a CMOS output with its n-channel off reaches the supply rail: 5.000 V where ngspice shows 4.964 V). Above the threshold both give the same current to five digits. A level 2 part run in ngspice itself (a vendor-model Simulate, <code>bspice ngspice</code>) still shows ngspice's own sub-threshold current. The check is the known-difference entry of <code>verification/circuits/semi/mos_cmos_l2_tran</code> (<code>PASS!</code> in the verify list, ${ref('verify')}).</p>
 <p>A plain MOSFET with no card uses level 1 with vto = ±2 V, kp = 0.1 A/V² and lambda = 0.01 /V. If <code>rds_on</code> is set and kp isn’t, kp = 1 / (rds_on · (10 - |vto|)), so rds_on is the on-resistance at 10 V of gate drive.</p>
 <p><b>Default capacitances.</b> Without gate capacitance a gate switches at once: no Miller plateau, no gate charge to drive. So a new generic MOSFET is placed with the capacitances of a real part of its class, taken from its datasheet and checked with a gate-charge test (constant gate current, clamped drain current, as the datasheets measure it). They are written into the part, so circuits saved before keep their results.</p>
@@ -275,9 +275,11 @@ ${fig('mosfet-hint', 'The inspector of a generic MOSFET: the quiet line under th
    ['Channel-length modulation', 'lambda', '1/V', '0.01', '≥ 0', SRC.q + ', card', 'Output conductance in saturation.'],
    ['Gate-source capacitance', 'cgs', 'F', '0 (placed with 20 pF, P 50 pF)', '≥ 0', SRC.q, 'A fixed capacitor (BetterSPICE, not ngspice). Quick model: C_iss - C_rss.'],
    ['Gate-drain capacitance', 'cgd', 'F', '0 (placed with 6 pF, P 10 pF)', '≥ 0', SRC.q, 'A fixed capacitor. Quick model: C_rss.'],
+   ['Gate resistance', 'rg', 'Ω', '0', '≥ 0', SRC.insp + ', card', ''],
+   ['Gate-drain capacitance curve', 'cgdmax, cgdmin, a', 'F, F, -', '0, 0, 1', '≥ 0', SRC.insp, 'Level 1. A gate-drain capacitance that falls with the drain voltage, used instead of cgd.'],
    ['On-resistance', 'rds_on', 'Ω', '', '> 0', SRC.insp, 'Sets kp as above.'],
    ['Body diode', 'bodyDiode', '0 / 1', '1 for power, gan, sic', '', SRC.insp, 'IS 1 pA, N 1.'],
-   ['Level', 'level', '', '1', '1 to 3', SRC.card, ''],
+   ['Level', 'level', '', '1', '1 to 3, and 7, 8 or 49 for BSIM3', SRC.card, 'BSIM3v3.1 and 3.2 cards run live with their own parameters.'],
    ['Bulk effect', 'gamma, phi', '√V, V', '0, 0.6', '≥ 0, > 0', SRC.card, ''],
    ['Resistances', 'rd, rs, rsh, nrd, nrs', 'Ω', '0', '≥ 0', SRC.card, ''],
    ['Junctions', 'is, js, pb, cbd, cbs, cj, mj, cjsw, mjsw, fc', '', 'is 10 fA, pb 0.8 V, others 0 or 0.5', '', SRC.card, ''],
@@ -309,6 +311,9 @@ ${dev({ name: 'Op-amp', type: 'opamp', key: 'U', pins: 'in+, in-, out (3-pin), v
   [['Gain-bandwidth', 'gbw', 'Hz', '1 MHz', '> 0. Slider 1 kHz to 1 GHz.', SRC.q + ', vendor fit', 'Unity-gain frequency.'],
    ['Slew rate', 'slew', 'V/s', '1 V/µs', '> 0', SRC.q + ', vendor fit', 'Type 0.5 V/µs as <code>500k</code>.'],
    ['Rail headroom', 'rail', 'V', '0 (rail to rail)', '≥ 0', SRC.q + ', vendor fit', 'The output reaches each supply minus this.'],
+   ['Phase margin', 'pm', '°', '90', '1 to 90', SRC.insp + ', vendor fit', 'At unity gain, no load.'],
+   ['Second pole', 'fp2', 'Hz', 'from the phase margin', '> 0', SRC.insp + ', vendor fit', 'Used instead of the phase margin.'],
+   ['Zero beside the second pole', 'fz2', 'Hz', 'none', '', SRC.insp + ', vendor fit', 'Negative: takes phase, not gain.'],
    ['Offset', 'vos', 'V', '0', 'any', SRC.q + ', vendor fit', 'Input offset voltage.'],
    ['Open-loop gain', 'gain', 'V/V', '10<sup>5</sup>', '> 0', SRC.q + ' (avol_db)', 'Not in dB.'],
    ['Supply current', 'iq', 'A', '1 mA', '≥ 0', SRC.q, '5-pin and shutdown variants.'],
@@ -316,7 +321,7 @@ ${dev({ name: 'Op-amp', type: 'opamp', key: 'U', pins: 'in+, in-, out (3-pin), v
   '<p>Typical values shown for an ideal op-amp: gain 10<sup>6</sup>, gbw 10 MHz, slew 10 V/µs, rout 1 Ω. General purpose: gbw 1 MHz, slew 0.5 V/µs, vos 2 mV, rail 1.5 V. Rail to rail: gbw 5 MHz, slew 3 V/µs, rail 20 mV. A vendor op-amp placed from the library uses parameters fitted by running its model, while Simulate runs the model itself.</p>')}
 ${dev({ name: 'Comparator', type: 'comparator', pins: 'in+, in-, out, v+, v-', prefix: 'U', cls: 'approximate' },
   '<p>The output switches when V(in+) - V(in-) crosses +hyst/2 going up or -hyst/2 going down, and moves between the supplies in <b>tpd</b> behind 10 Ω. With <b>opendrain</b> it only pulls low.</p>',
-  [['Hysteresis', 'hyst', 'V', '0', '≥ 0. Slider 0 to 1 V.', SRC.q, 'Total band.'], ['Propagation delay', 'tpd', 's', '100 ns', '≥ 0', SRC.q, 'Output transition time.'], ['Open drain', 'opendrain', 'No / Yes', 'No', '', SRC.q, '']])}
+  [['Hysteresis', 'hyst', 'V', '0', '≥ 0. Slider 0 to 1 V.', SRC.q, 'Total band.'], ['Propagation delay', 'tpd', 's', '100 ns', '≥ 0', SRC.q, 'Output transition time.'], ['Open drain', 'opendrain', 'No / Yes', 'No', '', SRC.q, ''], ['High level below the supply', 'voh_drop', 'V', '0', '≥ 0', SRC.insp + ', vendor fit', 'Push-pull output only.'], ['Low level', 'vol', 'V', '0', '≥ 0', SRC.insp + ', vendor fit', 'Push-pull output only.']])}
 ${dev({ name: 'Voltage reference', type: 'vref', pins: 'out, gnd (series), cathode, anode, ref (shunt)', prefix: 'U', cls: 'approximate', variants: 'default (series reference), shunt (TL431 style)' },
   '<p>The series reference is an ideal voltage behind rout. The shunt variant regulates V(ref) - V(anode) to v by sinking current from cathode to anode, like a TL431, and needs about 1 V of headroom.</p>',
   [['Voltage', 'v', 'V', '2.5', 'any. Slider 0.5 to 10 V.', SRC.insp + ', vendor fit', 'TL431: 2.495 V.'], ['Output resistance', 'rout', 'Ω', '0.1', '> 0', SRC.insp, 'Series reference only.']])}

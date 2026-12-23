@@ -33,16 +33,20 @@ ${tbl(['Tag', 'Means', 'Where it shows'], [
 <h3>What runs in the live view</h3>
 <p>Simulate runs the vendor model. The live view runs the closest model BetterSPICE has for the part, made from the vendor model or the datasheet. From 1.3.0 most kinds have one:</p>
 ${tbl(['Kind of part', 'What runs live', 'What was compared with the vendor model'], [
-  ['Diodes, transistors, MOSFETs, JFETs', 'The vendor\'s own parameters. A card only ngspice can read gets a fit on its measured curves.', 'The curves at the working points'],
+  ['Diodes, transistors, MOSFETs, JFETs', 'The vendor\'s own parameters. BSIM3 cards included. A card only ngspice can read gets a fit on its measured curves.', 'The curves at the working points'],
   ['Capacitors, inductors, ferrites, varistors', 'A capacitor with ESR and ESL, an inductor with DCR and saturation, or a varistor measured from a current drive', 'Impedance over frequency, or voltage against current'],
   ['Transformers and coupled inductors', 'The vendor\'s own network with its full inductance matrix', 'DC and AC at every pin'],
   ['Coax and transmission lines', 'A line with its impedance, delay and loss', 'DC and AC at every pin'],
   ['Op-amps and comparators', 'An op-amp with gain-bandwidth, phase margin, slew rate, offset, bias current, swing and supply current, or a comparator with its output levels and delay', 'Each of these figures'],
+  ['Instrumentation, difference and fully differential amplifiers', 'Op-amps with the gain, reference and gain resistor pins of the part', 'Gain, bandwidth, slew rate, swing and supply current'],
   ['Linear regulators and references', 'The vendor\'s network where it converts, else a regulator with dropout, current limit, line and load regulation, PSRR and enable', 'Each of these figures'],
-  ['Switching regulators', 'A controller that switches cycle by cycle, with its error amplifier, compensation, current limit, soft start, enable and undervoltage lockout', 'Start-up, line and load steps, frequency and ripple'],
+  ['Switching regulators', 'The vendor\'s network where it converts, else a controller that switches cycle by cycle, with its error amplifier, compensation, current limit, soft start, enable and undervoltage lockout', 'Output voltage, ripple, frequency and a load step'],
   ['Load switches and eFuses', 'A switch with on resistance, enable threshold, hysteresis, rise time and current limit', 'Each of these figures'],
+  ['Hot-swap and ideal-diode controllers', 'A controller that drives the gate of your MOSFET, with its current limit, enable and power good', 'The gate, the limit and the thresholds'],
+  ['Half-bridge gate drivers', 'The vendor\'s network, run in a half bridge', 'Every edge and level of both gates'],
   ['Voltage detectors and supervisors', 'A supervisor with detection and release threshold, delay and output type', 'The thresholds and the delay'],
   ['Current-sense amplifiers (TI)', 'A current-sense amplifier with the gain of the part number', 'The gain'],
+  ['Analog switches, triacs and dual MOSFETs', 'A switch, a triac or two MOSFETs on the pins of the part', 'On state, thresholds and trigger currents'],
   ['Logic, registers, counters and timers', 'A gate, a register, a counter, a timer or a measured truth table', 'Every row of the table, the delay and the edges'],
   ['Encrypted models', 'A model built from the figures of the datasheet. The encrypted file is never opened.', 'The datasheet figures'],
   ['Anything else', 'A load on every pin. The tag reads <b>Loads pins only</b>.', 'The resistance and the supply current'],

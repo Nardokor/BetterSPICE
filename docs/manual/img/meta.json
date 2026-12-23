@@ -773,7 +773,7 @@
   },
   "whatsnew": {
    "w": 560,
-   "h": 887,
+   "h": 968,
    "errors": []
   },
   "live-quality": {
@@ -3673,6 +3673,7 @@
     "h-bridge-motor.bsc",
     "half-bridge-dead-time-shoot-through.bsc",
     "high-side-pmos-switch-level-shifter.bsc",
+    "igbt-inverter-leg-losses.bsc",
     "igbt-pwm-chopper-dc-motor-48v.bsc",
     "inductive-load-flyback.bsc",
     "inductive-load-without-clamp-avalanche-energy.bsc",
@@ -3924,6 +3925,7 @@
     "boost-output-ripple-electrolytic-esr-vs-ceramic-capacitor.bsc",
     "buck-12v-to-5v.bsc",
     "buck-constant-on-time.bsc",
+    "buck-converter-losses.bsc",
     "buck-discontinuous-mode.bsc",
     "buck-hysteretic-control.bsc",
     "buck-module-block.bsc",

@@ -328,7 +328,7 @@ ${tbl(['', 'BetterSPICE (rescue off)', 'BetterSPICE (default)', 'ngspice', 'LTsp
 <h3>The numbers</h3>
 ${tbl(['What', 'Number'], [
   ['Vendor models in the catalog (1.2.0, 12 December 2026)', `<span class="n">${Number(N.catalog).toLocaleString('en-US').replace(/,/g, ' ')}</span>`],
-  ['Example circuits (1.2.0)', `<span class="n">${N.examples}</span> in ${N.exCats} categories`],
+  ['Example circuits (1.3.0)', `<span class="n">${N.examples}</span> in ${N.exCats} categories`],
   ['Part Wizard templates', `<span class="n">${N.templates}</span>`],
   ['Engine verification circuits', `<span class="n">${N.verify}</span>`],
 ])}

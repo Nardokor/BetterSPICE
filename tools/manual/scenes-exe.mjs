@@ -56,7 +56,6 @@ export function DS(h) {
     { name: 'scope-suggest', steps: [...noProbes('switching-converters/buck-12v-to-5v.bsc'), dock('scope'), run('view.scope'), wait(2500)], clip: dsDockClip },
     { name: 'setup-auto', steps: [...ex('oscillators/opamp-relaxation.bsc'), pause, e(() => { window.__bs.A.setParam('tran', 'maxStep', ''); window.__bs.A.setParam('tran', 'stop', '20m'); window.__bs.setup('tran'); }), wait(1000)], clip: clipSel('.dlg', 0) },
     { name: 'statusbar', steps: [...ex('filters/rc-low-pass.bsc'), warm(0.05), e(() => window.__bs.runAnalysis('tran')), idle, wait(1500)], clip: p => p.evaluate(() => ({ x: 0, y: innerHeight - 30, width: innerWidth, height: 30 })) },
-    { name: 'whatsnew', steps: [pause, run('help.whatsnew'), wait(900)], clip: clipSel('[role=dialog], .whatsnew, .wn', 0) },
     { name: 'logic', steps: [openOnly('Passives'), ...ex('digital-and-mixed/binary-counter-leds.bsc'), warm(0.02), dock('logic'), wait(2000), p => p.mouse.move(1000, 300)] },
     { name: 'kick-offer', steps: [...ex('oscillators/opamp-relaxation.bsc'), pause, e(() => { window.__bs.A.setParam('tran', 'maxStep', ''); window.__bs.A.setParam('tran', 'stop', '20m'); window.__bs.run('view.analysis'); }), wait(500), e(() => window.__bs.runAnalysis('tran')), idle, wait(2500)], clip: box(280, 84, 1000, 560) },
     { name: 'window', regions: true, steps: [openOnly('Passives'), e(() => { document.querySelectorAll('aside.lib *').forEach(el => { if (el.scrollTop) el.scrollTop = 0; }); }), dock('scope'), warm(0.12), select(['U1']), wait(1500)] },
