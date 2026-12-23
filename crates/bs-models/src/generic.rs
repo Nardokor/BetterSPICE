@@ -1409,8 +1409,9 @@ fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &Ge
 }
 
 /// The retry ladder for a failure the driver itself saw (the worker crashed, hung or could not take the job).
-/// Attempt 1 runs the converted text only; attempt 2 runs the N-port fallback for multi-pin subckts, the coarse
-/// convergence options for models, or the converted text again with a longer limit.
+/// Attempt 1 runs the converted text only; attempt 2 runs the N-port fallback for multi-pin subckts (an amplifier's
+/// families alone: its pin search used up the time, LM386), the coarse convergence options for models, or the converted
+/// text again with a longer limit.
 fn driver_repair(job: &GenericJob, attempt: u32, prev: &str) -> String {
     let is_model = job.ty.starts_with("model:");
     let multi = !is_model && (3..=64).contains(&job.pins.len());
@@ -1422,7 +1423,9 @@ fn driver_repair(job: &GenericJob, attempt: u32, prev: &str) -> String {
             "converted".into()
         }
     } else if attempt == 1 {
-        if multi {
+        if multi && matches!(measured_kind(job), "opamp" | "comparator") {
+            "family".into()
+        } else if multi {
             "nport".into()
         } else if is_model && prev != "relax" {
             "relax".into()
@@ -1506,7 +1509,7 @@ fn families_left(job: &GenericJob, tried: &mut bool, acc: &[Attempt]) -> Option<
 }
 
 fn amplifier(job: &GenericJob) -> bool {
-    matches!(job.kind.as_str(), "opamp" | "comparator") && !job.ty.starts_with("model:")
+    matches!(measured_kind(job), "opamp" | "comparator") && !job.ty.starts_with("model:")
 }
 
 /// The attempts a part gets: one more for the network-only retry, two for the gentle families on both texts, three when
@@ -1567,6 +1570,12 @@ fn measured_kind(job: &GenericJob) -> &str {
     crate::ic::gain::series_kind(&job.mpn).unwrap_or("other")
 }
 
+/// An op-amp or comparator whose ladder went to its families before the coarse convergence options were tried gets one
+/// reading with them: the device-class benches of OPA141 and OPA549 finish only there. `tried`: every repair so far.
+fn relax_left(job: &GenericJob, tried: &[String]) -> bool {
+    amplifier(job) && !tried.iter().any(|r| r == "relax")
+}
+
 /// Seconds one attempt may take: six benches at their limit. An amplifier has two more families before the network, with
 /// 45 s and 60 s of their own (LM386: killed before the network's turn).
 fn watchdog_secs(timeout: u64, kind: &str) -> u64 {
@@ -1574,16 +1583,38 @@ fn watchdog_secs(timeout: u64, kind: &str) -> u64 {
     timeout.saturating_mul(6).saturating_add(30 + families)
 }
 
-/// Run one model with its retry ladder on this thread's worker process. The RAM gate is checked before every
-/// attempt. Returns the final record, with the attempts of every try merged.
+/// Run one model with its retry ladder on this thread's worker process. An amplifier that needed retries and is not live
+/// gets one more reading with the coarse options (`relax_left`); its record stays unless that reading makes it live.
 fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str)) -> GenericOut {
     let mut cpu = None;
-    let mut o = run_attempts(job, cfg, exe, args, proc, say, &mut cpu);
+    let (o, tried) = run_ladder(job, cfg, exe, args, proc, say, None, &mut cpu);
+    let mut o = o;
+    // the last readings of an amplifier: the coarse options, then the gentle benches when a bench had stopped ngspice
+    for last in ["relax", "blocks"] {
+        let left = if last == "relax" { relax_left(job, &tried) } else { amplifier(job) && o.attempts.iter().any(|a| stopped(&a.why)) };
+        if o.no_verdict || o.retries == 0 || (live_class(&o.class) && !o.over_limit) || !left {
+            continue;
+        }
+        let (mut r, _) = run_ladder(job, cfg, exe, args, proc, say, Some(last), &mut cpu);
+        let attempts = [o.attempts.clone(), std::mem::take(&mut r.attempts)].concat();
+        let better = live_class(&r.class) && !r.over_limit;
+        o = GenericOut { attempts, retries: o.retries + 1, ms: o.ms + r.ms, ..if better { r } else { o } };
+    }
     o.cpu_s = cpu.map(|s| (s * 100.0).round() / 100.0);
     o
 }
 
-fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str), cpu: &mut Option<f64>) -> GenericOut {
+/// The retry ladder itself, or the one attempt `only`. The RAM gate is checked before every attempt. Returns the final
+/// record, with the attempts of every try merged, and the repairs tried.
+#[allow(clippy::too_many_arguments)]
+fn run_ladder(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str), only: Option<&str>, cpu: &mut Option<f64>) -> (GenericOut, Vec<String>) {
+    let mut tried: Vec<String> = vec![];
+    let o = run_attempts(job, cfg, exe, args, proc, say, only, &mut tried, cpu);
+    (o, tried)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str), only: Option<&str>, tried: &mut Vec<String>, cpu: &mut Option<f64>) -> GenericOut {
     let mut acc: Vec<Attempt> = vec![];
     // the approx fallback of an over-limit `params` fit, carried over the retry ladder: a retry that finds an
     // `equivalent` fit within its limits replaces it; a retry that ends without a live record keeps it
@@ -1591,9 +1622,9 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
     // families a retry leaves out of the multi-pin stage (a family whose own bench left ngspice dead)
     let mut skip_families: Vec<String> = vec![];
     // family-only attempts already started after the retry ladder was used up
-    let mut family_only_done = 0u32;
-    let mut attempt = 0u32;
-    let mut repair = String::new();
+    let mut family_only_done = if only.is_some() { 2 } else { 0 };
+    let mut attempt = if only.is_some() { MAX_ATTEMPTS - 1 } else { 0 };
+    let mut repair = only.unwrap_or("").to_string();
     let mut network = false;
     let mut blocks = false;
     let mut late = false;
@@ -1601,6 +1632,7 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
     let amp = amplifier(job);
     let mut held: Option<GenericOut> = None;
     loop {
+        tried.push(repair.clone());
         let ready = wait_for_ram(cfg.min_free_ram, &job.id, cfg.max_wait_secs, available_memory, |d| std::thread::sleep(d), say);
         if !ready {
             // the wait limit ran out with the machine under the memory floor: start no job, no verdict
@@ -1707,6 +1739,12 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                     continue;
                 }
                 if !matches!(no, AttemptRes::NoRun) {
+                    // no family took the amplifier in time: the pins' loads are left
+                    if repair == "family" {
+                        repair = network_first("nport".into(), &mut network, &acc);
+                        attempt += 1;
+                        continue;
+                    }
                     if let Some(next) = Some(()).filter(|_| !amp).and_then(|_| families_left(job, &mut blocks, &acc)).inspect(|_| late = true).or_else(|| model_only_repair(job, &repair)) {
                         repair = next;
                         attempt += 1;
@@ -2161,6 +2199,19 @@ mod tests {
         let (busy, _) = run("for /l %i in (1,1,400000) do @rem");
         assert!(clock > 0.5 && idle < 0.5 * clock, "idle {idle} s of {clock} s");
         assert!(busy > idle && busy > 0.05, "busy {busy} s, idle {idle} s");
+    }
+
+    #[test]
+    fn an_amplifier_gets_the_coarse_options_once() {
+        let job = GenericJob { mpn: "OPA141".into(), kind: "opamp".into(), ty: "subckt".into(), ..Default::default() };
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(relax_left(&job, &s(&["", "converted", "nport"])));
+        assert!(!relax_left(&job, &s(&["", "converted", "relax"])));
+        assert!(!relax_left(&GenericJob { kind: "ldo".into(), ..job.clone() }, &s(&["", "converted"])));
+        // LM386: the pin search used up two attempts, its families never ran
+        let job = GenericJob { pins: s(&["G1", "INN", "INP", "DGND", "OUT", "VS", "BYPASS", "G8"]), ..job };
+        assert_eq!(driver_repair(&job, 1, "converted"), "family");
+        assert_eq!(driver_repair(&GenericJob { kind: "ldo".into(), ..job }, 1, "converted"), "nport");
     }
 
     #[test]

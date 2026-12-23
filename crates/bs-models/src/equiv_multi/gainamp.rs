@@ -965,7 +965,7 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
         hi: m.hi.map_or(0.0, |v| (st.vp - v).max(0.0)),
         lo: m.lo.map_or(0.0, |v| (v - st.vn).max(0.0)),
     };
-    if k.f_in.is_some_and(|f| f < 1.05 * f3) {
+    if m.rg0.is_none() && k.f_in.is_some_and(|f| f < 1.05 * f3) {
         // AD8235: 84 kHz of product, 21 kHz at a gain of 5. The input loop rings a little there, the output stage is out
         // of the way
         k.f2 = Some(5.0 * f3);
