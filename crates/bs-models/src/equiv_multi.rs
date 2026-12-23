@@ -2301,6 +2301,7 @@ mod family;
 mod igbt;
 mod magnetics;
 pub mod network;
+mod netprep;
 mod regulators;
 mod reg;
 mod seq;

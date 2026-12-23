@@ -26,6 +26,8 @@ use super::drive;
 use crate::parse::{parse_model_card, parse_subckt_header, Param};
 use std::collections::HashMap;
 
+mod held;
+
 /// Worst relative DC current deviation of the network from the vendor model (floor 1 nA + 1e-6 of the sweep's largest
 /// current) for the record to be kept. The two run the same equations in ngspice: this only catches a wrong translation.
 pub const MAX_DC_ERR: f64 = 0.01;
@@ -93,6 +95,8 @@ pub struct Network {
     pub dmodel: Vec<Option<String>>,
     /// case and ambient pins of an electro-thermal model ([`heat_pins`]): every bench holds them at 25 degrees
     pub heat: Vec<usize>,
+    /// the reference pin of the held bench ([`held`]), when the pair sweep has no operating point
+    pub held: Option<usize>,
 }
 
 /// The case and ambient pins of an electro-thermal model (volts = degrees C): Infineon's `Tcase`, `TREF`, `Tamb`. The vendor
@@ -166,7 +170,7 @@ struct Lib {
 fn read_deck(deck: &Deck) -> Lib {
     let mut lib = Lib { subs: HashMap::new(), models: HashMap::new(), globals: vec![] };
     let mut stack: Vec<String> = vec![];
-    for l in logical(deck) {
+    for l in super::netprep::apply(logical(deck)) {
         let low = l.to_ascii_lowercase();
         if low.starts_with(".subckt") {
             if let Some((name, pins, _opt, params)) = parse_subckt_header(&l) {
@@ -1254,7 +1258,7 @@ impl Flat<'_> {
                             k += 1;
                             continue;
                         }
-                        if t.contains('(') {
+                        if t.contains('(') && !t.starts_with('{') {
                             return Err(format!("a time-varying source `{l}`"));
                         }
                         v = eval(rest[k].trim_start_matches("dc=").trim_start_matches("DC="), &env).map_err(|_| format!("source value `{}`", rest[k]))?;
@@ -2250,6 +2254,7 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
         let short = match &e {
             El::V { name, a, b, v } if *v == 0.0 && !sensed.contains(name) => Some((a.clone(), b.clone())),
             El::R { a, b, r } if *r == 0.0 => Some((a.clone(), b.clone())),
+            El::L { a, b, l } if *l == 0.0 => Some((a.clone(), b.clone())),
             El::V { name, .. } if sensed.contains(name) => continue,
             El::Wave { name, .. } if sensed.contains(name) => continue,
             _ => None,
@@ -2865,16 +2870,36 @@ fn pairs(net: &Network, cap: usize) -> (Vec<(usize, usize)>, usize) {
     (out, all)
 }
 
+/// The pins that ideal voltage outputs hold against the circuit ground, through one source or a chain of them (`B1 pw n`, `H n 0`).
+fn driven_pins(net: &Network) -> HashSet<usize> {
+    let mut on: HashSet<usize> = HashSet::from([net.npins + net.nodes]);
+    // a digital output bridge drives its pin against the circuit ground
+    for u in net.units.iter().filter(|u| u.ty == "dnet") {
+        if let Some(n) = u.p.get("net").and_then(|v| v.as_str()).and_then(|s| bs_engine::devices::dnet::Net::parse(s, u.pins.len()).ok()) {
+            on.extend(n.dac.iter().map(|d| u.pins[d.pin]));
+        }
+    }
+    loop {
+        let n = on.len();
+        for u in &net.units {
+            let v_out = matches!(u.ty, "vcvs" | "ccvs" | "vdc" | "vpulse" | "vsin" | "vpwl") || (u.ty == "bsrc" && u.p.get("out").and_then(|v| v.as_str()) == Some("v"));
+            if v_out && (on.contains(&u.pins[0]) || on.contains(&u.pins[1])) {
+                on.extend([u.pins[0], u.pins[1]]);
+            }
+        }
+        if on.len() == n {
+            on.retain(|&k| k < net.npins);
+            return on;
+        }
+    }
+}
+
 /// The pairs a bench can drive: a pin an ideal voltage output holds against the circuit ground (a B / E source
 /// `V(PF) = ...`, a laser's light output) cannot be the grounded pin of a pair (the bench would short the source, in the
 /// vendor model as well): the pair is driven from that pin instead, or left out when both are held.
 fn bench_pairs(net: &Network, prs: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
-    let gnd = net.npins + net.nodes;
-    let held = |k: usize| net.units.iter().any(|u| {
-        let v_out = matches!(u.ty, "vcvs" | "ccvs" | "vdc" | "vpulse" | "vsin" | "vpwl") || (u.ty == "bsrc" && u.p.get("out").and_then(|v| v.as_str()) == Some("v"));
-        let bridge = u.ty == "dnet" && u.p.get("net").and_then(|v| v.as_str()).and_then(|s| bs_engine::devices::dnet::Net::parse(s, u.pins.len()).ok()).is_some_and(|n| n.dac.iter().any(|d| u.pins[d.pin] == k));
-        bridge || v_out && ((u.pins[0] == k && u.pins[1] == gnd) || (u.pins[1] == k && u.pins[0] == gnd))
-    });
+    let driven = driven_pins(net);
+    let held = |k: usize| driven.contains(&k);
     // a temperature is swept against a grounded electrical pin, never the other way round
     let heat = |k: usize| net.heat.contains(&k);
     prs.into_iter().map(|(a, b)| if (held(b) && !held(a)) || (heat(b) && !heat(a) && !held(a)) { (b, a) } else { (a, b) }).filter(|&(_, b)| !held(b)).collect()
@@ -3594,6 +3619,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     // the other resistance (a lower one holds the pins stiffer, a higher one draws less current). A part that ran and
     // missed its limit is never retried at another resistance: the check stays as it is and the part is over the limit.
     let mut convergence_r = false;
+    let mut held_bench: Option<held::Held> = None;
     // (the pair without a solution of the vendor model alone, the ground pin) when the pins were swept against ground only
     let mut grounded: Option<(Option<(usize, usize)>, usize)> = None;
     // the retry after a bench with the ground pin open that ngspice never finished
@@ -3643,16 +3669,23 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
                             }
                         }
                     }
-                    let Some(c3) = from_ground else {
-                        *why = Some(format!(
-                            "network-run: {} (and through {} Ohm: {})",
-                            e.message.chars().take(110).collect::<String>(),
-                            spnum(other),
-                            e2.message.chars().take(110).collect::<String>()
-                        ));
-                        return Ok(None);
-                    };
-                    c3
+                    if let Some(c3) = from_ground {
+                        c3
+                    } else {
+                        let (msg, msg2) = (e.message.chars().take(110).collect::<String>(), e2.message.chars().take(110).collect::<String>());
+                        match if diode_like || grounded.is_some() { Ok(None) } else { held::check(rig, &net, names, 5.0, r_first) } {
+                            Ok(Some((c3, h))) => {
+                                net.held = Some(h.ground);
+                                held_bench = Some(h);
+                                c3
+                            }
+                            Err(e3) if e3.fatal || rig.dead => return Err(e3),
+                            _ => {
+                                *why = Some(format!("network-run: {msg} (and through {} Ohm: {msg2})", spnum(other)));
+                                return Ok(None);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -3660,7 +3693,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     // a node held only by junctions of tiny IS (Wurth's RGB LEDs, IS 1e-20 A) and 1 GOhm is all but floating: ngspice's
     // two copies then stop at points that differ by 1e-7 A. The same comparison with the open pins on 1 MOhm says whether
     // the networks differ
-    if c.dc > MAX_DC_ERR || c.ac > MAX_AC_ERR {
+    if held_bench.is_none() && (c.dc > MAX_DC_ERR || c.ac > MAX_AC_ERR) {
         let r_used = Some(c.bench_r);
         if let Ok(c2) = check(rig, &net, 1e6, diode_like, vmax_cap, r_used) {
             if c2.dc <= MAX_DC_ERR && c2.ac <= MAX_AC_ERR {
@@ -3816,6 +3849,9 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     }
     if c.corners > 0 {
         detail += &format!("; {} pin pair{} compared at +-50 mV, beside a corner at 0 V", c.corners, if c.corners == 1 { "" } else { "s" });
+    }
+    if let Some(h) = &held_bench {
+        detail += &format!("; {}", h.text(names));
     }
     if net.units.len() > 200 {
         detail += "; a large network is checked on 6 pin pairs with one 101-step sweep";
@@ -4069,7 +4105,11 @@ fn smoke_doc(net: &Network, equiv: &Value, a: usize, b: usize, sine: bool, dc: f
         place(&format!("VH{k}"), "vdc", vec![format!("Q{k}"), "0".into()], json!({"v": 25.0}), &mut parts, &mut labels);
     }
     for k in (0..net.npins).filter(|&k| k != a && k != b) {
-        place(&format!("RL{k}"), "res", vec![format!("Q{k}"), "0".into()], json!({"r": 1e6}), &mut parts, &mut labels);
+        let (to, r) = if net.held.is_some() { ("HOLD", 1e3) } else { ("0", 1e6) };
+        place(&format!("RL{k}"), "res", vec![format!("Q{k}"), to.into()], json!({"r": r}), &mut parts, &mut labels);
+    }
+    if net.held.is_some() {
+        place("VHOLD", "vdc", vec!["HOLD".into(), "0".into()], json!({"v": 5.0}), &mut parts, &mut labels);
     }
     json!({"bsc": 1, "name": "network smoke", "parts": parts, "wires": [], "labels": labels, "sim": {"dt": 1e-6, "speed": 1e-3}})
 }
@@ -4083,7 +4123,7 @@ pub fn live_cost(net: &Network, names: &[String]) -> Result<LiveCost, String> {
     let equiv = equiv_value(net);
     let pin = |k: usize| names.get(k).cloned().unwrap_or_else(|| (k + 1).to_string());
     let (prs, _) = pairs(net, 6);
-    let prs = bench_pairs(net, prs);
+    let prs = net.held.map_or_else(|| bench_pairs(net, prs), |g| (0..net.npins).filter(|&k| k != g).map(|k| (k, g)).collect());
     let mut shunt = false;
     for &(a, b) in prs.iter().take(6) {
         for v in [2.0, -2.0] {
