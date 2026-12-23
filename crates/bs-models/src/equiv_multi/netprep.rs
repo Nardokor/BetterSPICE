@@ -1,8 +1,7 @@
 //! Cards the network translator has no part for, written as cards it has. Each rule is an identity of the circuit, so the bench beside the vendor model stays
 //! the judge:
 //! - `I(E1)`, `I(L2)`, `I(D1)`: a 0 V source in series with that element carries its current; the expression reads the source.
-//! - `W a b Vc model` (switch on a current): `H` turns the current into a voltage on a node of its own, `S` with the same thresholds reads it.
-//! - `K L1 L2 k`: each winding gets the other's voltage M di/dt in series, from the other's current through a grounded inductor M = k sqrt(L1 L2).
+//! - `W a b Vc model` on a PSpice `ISWITCH` card: `H` turns the current into a voltage on a node of its own, `S` with the same thresholds reads it.
 //! - `I a b PULSE(..)`, `SIN`, `PWL`, `EXP`: the same time function as a V source, and a transconductance of 1.
 //! - `R a b 1 TC 840U 2.7U`: temperature coefficients without `=`; they do nothing at the 27 C the bench runs at.
 //! - `E a b VOL='..'`, `G a b CUR='..'`: HSPICE's names for `VALUE=`.
@@ -52,19 +51,15 @@ fn switch_models(lines: &[String]) -> HashMap<String, String> {
         let (Some(_), Some(name), Some(rest)) = (it.next(), it.next(), it.next()) else { continue };
         let rest = rest.trim();
         let low = rest.to_ascii_lowercase();
-        let (ty, on, names): (&str, usize, &[(&str, &str)]) = if low.starts_with("iswitch") {
-            ("VSWITCH", 7, &[("ion", "von"), ("ioff", "voff")])
-        } else if low.starts_with("csw") {
-            ("SW", 3, &[("it", "vt"), ("ih", "vh")])
-        } else {
+        if !low.starts_with("iswitch") {
             continue;
-        };
-        let mut body = rename_keys(&rest[on..], names);
+        }
+        let mut body = rename_keys(&rest[7..], &[("ion", "von"), ("ioff", "voff")]);
         // PSpice's defaults differ between the two switches: ION is 1 mA, VON is 1 V
-        if ty == "VSWITCH" && !has_key(&body, "von") {
+        if !has_key(&body, "von") {
             body = format!(" (von=1m {})", body.trim().trim_start_matches('(').trim_end_matches(')'));
         }
-        out.insert(name.to_ascii_lowercase(), format!("{ty}{}{body}", if body.starts_with([' ', '(']) { "" } else { " " }));
+        out.insert(name.to_ascii_lowercase(), format!("VSWITCH{}{body}", if body.starts_with([' ', '(']) { "" } else { " " }));
     }
     out
 }
@@ -126,7 +121,6 @@ fn body(b: Vec<String>, models: &HashMap<String, String>) -> Vec<String> {
             })
         })
         .collect();
-    let (coupled, extra) = couplings(&b, &elements);
     let mut used: Vec<String> = vec![];
     let mut out: Vec<String> = Vec::with_capacity(b.len() + 8);
     for (k, l) in b.into_iter().enumerate() {
@@ -144,15 +138,9 @@ fn body(b: Vec<String>, models: &HashMap<String, String>) -> Vec<String> {
             continue;
         }
         let Some(mut t) = card(&l).filter(|t| t.len() > 3) else {
-            if w.starts_with('k') && coupled.1.contains(&w) {
-                continue;
-            }
             out.push(l);
             continue;
         };
-        if w.starts_with('k') && coupled.1.contains(&w) {
-            continue;
-        }
         let mut changed = false;
         match w.as_bytes()[0] {
             b'r' => {
@@ -200,13 +188,8 @@ fn body(b: Vec<String>, models: &HashMap<String, String>) -> Vec<String> {
             }
             _ => {}
         }
-        if let Some(n) = coupled.0.get(&w) {
-            // the winding ends at the sources of its mutual voltages
-            t[2] = n.clone();
-            changed = true;
-        }
         let name = w.clone();
-        if sensed.contains(&name) || coupled.0.contains_key(&name) {
+        if sensed.contains(&name) {
             out.push(format!("Vsns_{name} {} sns_{name} 0", t[1]));
             t[1] = format!("sns_{name}");
             changed = true;
@@ -217,7 +200,6 @@ fn body(b: Vec<String>, models: &HashMap<String, String>) -> Vec<String> {
         }
         out.push(l);
     }
-    out.extend(extra);
     used.sort_unstable();
     used.dedup();
     for m in used {
@@ -245,18 +227,13 @@ fn read_sources(l: &str, sensed: &HashSet<&String>) -> String {
     out
 }
 
-/// A current source with a time function: (its V source, the transconductance). `AC 0` and `DC` go where they do nothing.
+/// A current source with a time function: (its V source, the transconductance).
 fn current_source(t: &[String]) -> Option<(String, String)> {
-    let mut rest: Vec<String> = t[3..].to_vec();
     let fun = |x: &String| ["pulse", "sin", "sine", "pwl", "exp"].contains(&x.to_ascii_lowercase().split('(').next().unwrap_or(""));
-    if !rest.iter().any(fun) {
-        // `DC 8e-005 AC 0 0`: the AC part is not a bias
-        let k = rest.iter().position(|x| x.eq_ignore_ascii_case("ac"))?;
-        rest.truncate(k);
-        let v = rest.join(" ");
-        return (!rest.is_empty()).then(|| (format!("Viac_{0} iac_{0} 0 {v}", t[0]), format!("{} {} {} iac_{} 0 1", gname(&t[0]), t[1], t[2], t[0])));
+    if !t[3..].iter().any(fun) {
+        return None;
     }
-    let rest: Vec<String> = rest.into_iter().map(|x| if x.len() >= 4 && x[..4].eq_ignore_ascii_case("sine") { format!("sin{}", &x[4..]) } else { x }).collect();
+    let rest: Vec<String> = t[3..].iter().map(|x| if x.len() >= 4 && x[..4].eq_ignore_ascii_case("sine") { format!("sin{}", &x[4..]) } else { x.clone() }).collect();
     Some((format!("Vfun_{0} fun_{0} 0 {1}", t[0], rest.join(" ")), format!("{} {} {} fun_{} 0 1", gname(&t[0]), t[1], t[2], t[0])))
 }
 
@@ -272,52 +249,6 @@ fn line_delay(t: &[String]) -> Option<Vec<String>> {
     out.push(format!("Z0={}", kv("z0").or_else(|| kv("zo")).map(|z| format!("{{{z}}}"))?));
     out.push(format!("TD={{({})/({f})}}", kv("nl").unwrap_or("0.25".into())));
     Some(out)
-}
-
-type Coupled = (HashMap<String, String>, HashSet<String>);
-
-/// The windings that K cards couple (name to the node their mutual voltages start at), the K cards written out, and the new cards.
-fn couplings(b: &[String], el: &HashMap<String, Vec<String>>) -> (Coupled, Vec<String>) {
-    let mut end: HashMap<String, String> = HashMap::new();
-    let mut last: HashMap<String, String> = HashMap::new();
-    let mut done = HashSet::new();
-    let mut extra: Vec<String> = vec![];
-    for l in b.iter().skip(1).filter(|l| l.starts_with(['k', 'K'])) {
-        let t = inst_tokens(l);
-        let name = t[0].to_ascii_lowercase();
-        // K L1 L2 [L3 ..] k; a core model after the coefficient is another device
-        let ls: Vec<String> = t[1..].iter().map(|x| x.to_ascii_lowercase()).take_while(|x| x.starts_with('l') && el.contains_key(x)).collect();
-        let value = |x: &String| -> Option<String> {
-            let c = &el[x];
-            (c.len() == 4 && !c[3].contains('=')).then(|| c[3].trim_matches(['{', '}']).to_string())
-        };
-        if ls.len() < 2 || t.len() != ls.len() + 2 || ls.iter().any(|x| value(x).is_none()) {
-            continue;
-        }
-        let k = t[t.len() - 1].trim_matches(['{', '}']).to_string();
-        for i in 0..ls.len() {
-            for j in i + 1..ls.len() {
-                let m = format!("{{({k})*sqrt(({})*({}))}}", value(&ls[i]).unwrap(), value(&ls[j]).unwrap());
-                for (x, y) in [(&ls[i], &ls[j]), (&ls[j], &ls[i])] {
-                    let n = format!("mut_{name}_{x}_{y}");
-                    end.entry(x.clone()).or_insert_with(|| n.clone());
-                    // the chain of this winding: its last node so far goes on to this source
-                    if let Some(p) = last.insert(x.clone(), n.clone()) {
-                        extra.push(format!("E{p} {p} {n} v{p} 0 1"));
-                    }
-                    extra.push(format!("Fv{n} 0 v{n} Vsns_{y} 1"));
-                    extra.push(format!("Lv{n} v{n} 0 {m}"));
-                }
-            }
-        }
-        done.insert(name);
-    }
-    let mut tails: Vec<(String, String)> = last.into_iter().collect();
-    tails.sort_unstable();
-    for (x, p) in tails {
-        extra.push(format!("E{p} {p} {} v{p} 0 1", el[&x][2]));
-    }
-    ((end, done), extra)
 }
 
 #[cfg(test)]
@@ -339,21 +270,10 @@ mod tests {
 
     #[test]
     fn a_current_switch_is_a_voltage_switch_on_the_sources_current() {
-        let o = run(".subckt a 1 2\nW1 1 2 Vs SSR\nVs 1 0 0\n.model SSR CSW(Ron=18 It=0.5m Ih=0.1m)\n.ends");
+        let o = run(".subckt a 1 2\nW1 1 2 Vs SSR\nVs 1 0 0\n.model SSR ISWITCH(Ron=18 Ion=0.6m Ioff=0.4m)\n.ends");
         assert!(o.contains(&"Hw1_ctl w1_ctl 0 Vs 1".to_string()) && o.contains(&"Sw1 1 2 w1_ctl 0 ssr_volt".to_string()), "{o:?}");
-        assert!(o.contains(&".model ssr_volt SW(Ron=18 vt=0.5m vh=0.1m)".to_string()), "{o:?}");
+        assert!(o.contains(&".model ssr_volt VSWITCH(Ron=18 von=0.6m voff=0.4m)".to_string()), "{o:?}");
         assert!(run(".subckt a 1 2\nW1 1 2 Vs m\n.model m ISWITCH (RON=1 IOFF=0)\n.ends").iter().any(|l| l.contains("VSWITCH (von=1m RON=1 voff=0)")));
-    }
-
-    #[test]
-    fn two_coupled_inductors_get_each_others_voltage() {
-        let o = run(".subckt t 1 2 3 4 params: k=0.9\nL1 1 2 1m\nL2 3 4 {4*lp}\nK1 L1 L2 {k}\n.ends");
-        for l in ["Vsns_l1 1 sns_l1 0", "L1 sns_l1 mut_k1_l1_l2 1m", "Emut_k1_l1_l2 mut_k1_l1_l2 2 vmut_k1_l1_l2 0 1", "Fvmut_k1_l1_l2 0 vmut_k1_l1_l2 Vsns_l2 1", "Lvmut_k1_l1_l2 vmut_k1_l1_l2 0 {(k)*sqrt((1m)*(4*lp))}"] {
-            assert!(o.contains(&l.to_string()), "{l}: {o:?}");
-        }
-        assert!(!o.iter().any(|l| l.starts_with("K1")));
-        // three windings on one card: every pair
-        assert_eq!(run(".subckt t 1 2\nL1 1 0 1\nL2 2 0 1\nL3 3 0 1\nK1 L1 L2 L3 1\n.ends").iter().filter(|l| l.starts_with("Fv")).count(), 6);
     }
 
     #[test]
@@ -365,8 +285,7 @@ mod tests {
                 ".subckt a 1 2",
                 "Vfun_I1 fun_I1 0 PULSE(0 1 0 1n 1n 1u 2u)",
                 "Gsrc_I1 1 2 fun_I1 0 1",
-                "Viac_I2 iac_I2 0 dc 8e-5",
-                "Gsrc_I2 1 2 iac_I2 0 1",
+                "I2 1 2 dc 8e-5 ac 0 0",
                 "R1 1 2 1",
                 "E1 1 0 VALUE={2*V(1,2)}",
                 "G5 1 2 POLY(2) (1,2) (2,1) 1 2 3",

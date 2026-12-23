@@ -27,6 +27,7 @@ use crate::parse::{parse_model_card, parse_subckt_header, Param};
 use std::collections::HashMap;
 
 mod held;
+mod islands;
 
 /// Worst relative DC current deviation of the network from the vendor model (floor 1 nA + 1e-6 of the sweep's largest
 /// current) for the record to be kept. The two run the same equations in ngspice: this only catches a wrong translation.
@@ -2254,7 +2255,6 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
         let short = match &e {
             El::V { name, a, b, v } if *v == 0.0 && !sensed.contains(name) => Some((a.clone(), b.clone())),
             El::R { a, b, r } if *r == 0.0 => Some((a.clone(), b.clone())),
-            El::L { a, b, l } if *l == 0.0 => Some((a.clone(), b.clone())),
             El::V { name, .. } if sensed.contains(name) => continue,
             El::Wave { name, .. } if sensed.contains(name) => continue,
             _ => None,
@@ -2534,6 +2534,7 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
         }
     }
     net.nodes = internal.len();
+    islands::drop_islands(&mut net);
     if net.units.is_empty() {
         return Err("the subcircuit has no live element".into());
     }
@@ -2921,6 +2922,8 @@ pub struct Checked {
     pub bench_r: f64,
     /// pin pairs whose slope was compared 50 mV on both sides of a corner at 0 V
     pub corners: usize,
+    /// pin pairs swept from rest at 0 V outwards, because the vendor model alone has two states ([`two_states`])
+    pub from_rest: usize,
 }
 
 /// Run the vendor model and the network side by side in ngspice: for each pin pair a DC sweep of +-`vmax` through the
@@ -3013,25 +3016,54 @@ fn check_from(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vma
             s.push(format!("rbq tq q{a} {bench_r}"));
             s
         };
-        for &(lo, hi, step) in &sweeps {
-            let p = rig.run("network dc", &ac_src(false), &format!(".dc v1 {} {} {}", spnum(lo), spnum(hi), spnum(step)))?;
-            let (Some(ip), Some(iq)) = (p.get("i(vmp)"), p.get("i(vmq)")) else { return Err(nofail("no i(vmp) / i(vmq) in the network DC sweep")) };
-            let imax = ip.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
-            for (k, (x, y)) in ip.iter().zip(iq).enumerate() {
-                let e = (y - x).abs() / (x.abs() + 1e-9 + 1e-6 * imax);
-                if e > out.dc {
-                    out.dc = e;
-                    out.worst = format!("pins {}-{} at {:.3} V", a + 1, b + 1, p.x.get(k).copied().unwrap_or(0.0));
-                    if dbg {
-                        eprintln!("  dc worst {e:.4} pins {}-{} at {:.3} V: vendor={x:.6e} network={y:.6e} imax={imax:.3e}", a + 1, b + 1, p.x.get(k).copied().unwrap_or(0.0));
+        // the worst deviation over the sweeps, and where it is
+        let dc_over = |rig: &mut PinRig, sweeps: &[(f64, f64, f64)]| -> Result<(f64, String), NgFail> {
+            let (mut dc, mut worst) = (0.0_f64, String::new());
+            for &(lo, hi, step) in sweeps {
+                let p = rig.run("network dc", &ac_src(false), &format!(".dc v1 {} {} {}", spnum(lo), spnum(hi), spnum(step)))?;
+                let (Some(ip), Some(iq)) = (p.get("i(vmp)"), p.get("i(vmq)")) else { return Err(nofail("no i(vmp) / i(vmq) in the network DC sweep")) };
+                let imax = ip.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+                for (k, (x, y)) in ip.iter().zip(iq).enumerate() {
+                    let e = (y - x).abs() / (x.abs() + 1e-9 + 1e-6 * imax);
+                    if e > dc {
+                        dc = e;
+                        worst = format!("pins {}-{} at {:.3} V", a + 1, b + 1, p.x.get(k).copied().unwrap_or(0.0));
+                        if dbg {
+                            eprintln!("  dc worst {e:.4} pins {}-{} at {:.3} V: vendor={x:.6e} network={y:.6e} imax={imax:.3e}", a + 1, b + 1, p.x.get(k).copied().unwrap_or(0.0));
+                        }
                     }
                 }
             }
+            Ok((dc, worst))
+        };
+        let (mut dc, mut worst) = dc_over(rig, &sweeps)?;
+        if dc > MAX_DC_ERR && two_states(rig, net, a, b, vmax, bench_r, shunt)? {
+            // a triac or a latch has two currents at one voltage, and each copy may start the sweep in another state. From rest
+            // at 0 V both start in the same one, and up to the ends they must agree
+            let rest = [(0.0, vmax, vmax / 200.0), (0.0, -vmax, -vmax / 200.0)];
+            match dc_over(rig, &rest) {
+                Ok((d, w)) if d <= MAX_DC_ERR => {
+                    (dc, worst) = (d, w);
+                    out.from_rest += 1;
+                }
+                Err(e) if e.fatal || rig.dead => return Err(e),
+                _ => {}
+            }
         }
-        let ac_at = |rig: &mut PinRig, bias: f64| -> Result<f64, NgFail> {
+        if dc > out.dc {
+            (out.dc, out.worst) = (dc, worst);
+        }
+        // `open`: the open pins' 1 GOhm goes to the same bias, not to ground
+        let ac_at = |rig: &mut PinRig, bias: f64, open: bool| -> Result<f64, NgFail> {
             let mut s = ac_src(true);
             let k = s.len() - 6;
             s[k] = format!("v1 s 0 dc {} ac 1", spnum(bias));
+            if open {
+                for l in s.iter_mut().filter(|l| l.starts_with("rlp") || l.starts_with("rlq")) {
+                    *l = l.replacen(" 0 ", " vopen ", 1);
+                }
+                s.insert(0, format!("vopen vopen 0 {}", spnum(bias)));
+            }
             let p = rig.run("network ac", &s, ".ac dec 2 1k 100meg")?;
             let (Some(ip), Some(iq)) = (p.cget("i(vmp)"), p.cget("i(vmq)")) else { return Err(nofail("no i(vmp) / i(vmq) in the network AC sweep")) };
             let mag = |c: &(f64, f64)| (c.0 * c.0 + c.1 * c.1).sqrt();
@@ -3049,11 +3081,15 @@ fn check_from(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vma
             }
             Ok(worst)
         };
-        let mut ac = ac_at(rig, 0.0)?;
+        let mut ac = ac_at(rig, 0.0, false)?;
         if ac > MAX_AC_ERR {
             // a law with a corner at 0 V (`if(v>0, ..)`, `max(v, 0)`) has two slopes there and no right one: the two copies
             // may take one each. On both sides of the corner there is one slope, and there they must agree
-            let sides = ac_at(rig, CORNER_V)?.max(ac_at(rig, -CORNER_V)?);
+            let mut sides = ac_at(rig, CORNER_V, false)?.max(ac_at(rig, -CORNER_V, false)?);
+            if sides > MAX_AC_ERR && net.npins > 2 {
+                // an open pin stays at 0 V, on a corner of its own (the plate of X12AX7A while its grid is driven)
+                sides = ac_at(rig, CORNER_V, true)?.max(ac_at(rig, -CORNER_V, true)?);
+            }
             if sides <= MAX_AC_ERR {
                 ac = sides;
                 out.corners += 1;
@@ -3085,6 +3121,28 @@ fn check_from(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vma
     }
     rig.nodes = vec!["0".into(); net.npins];
     Ok(out)
+}
+
+/// The vendor model alone, swept up and then down over the pair: true when the two currents differ by more than the limit, so the model has two
+/// states at one voltage.
+fn two_states(rig: &mut PinRig, net: &Network, a: usize, b: usize, vmax: f64, r: f64, shunt: f64) -> Result<bool, NgFail> {
+    let nodes = rig.nodes.clone();
+    rig.nodes = (0..net.npins).map(|k| if k == b { "0".to_string() } else { format!("p{k}") }).collect();
+    let mut src: Vec<String> = net.heat.iter().filter(|&&k| k != a && k != b).map(|k| format!("vhp{k} p{k} 0 25")).collect();
+    src.extend((0..net.npins).filter(|&k| k != b).map(|k| format!("rlp{k} p{k} 0 {}", spnum(shunt))));
+    src.extend(["v1 s 0 dc 0".to_string(), "vmp s sp 0".into(), format!("rbp sp p{a} {r}")]);
+    let mut runs = vec![];
+    for (lo, hi) in [(-vmax, vmax), (vmax, -vmax)] {
+        match rig.run("vendor dc", &src, &format!(".dc v1 {} {} {}", spnum(lo), spnum(hi), spnum((hi - lo) / 400.0))) {
+            Ok(p) => runs.push(p.get("i(vmp)").map(|i| i.to_vec()).unwrap_or_default()),
+            Err(e) if e.fatal || rig.dead => return Err(e),
+            Err(_) => break,
+        }
+    }
+    rig.nodes = nodes;
+    let [up, down] = &runs[..] else { return Ok(false) };
+    let m = up.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+    Ok(up.len() == down.len() && up.iter().zip(down.iter().rev()).any(|(x, y)| (y - x).abs() / (x.abs() + 1e-9 + 1e-6 * m) > MAX_DC_ERR))
 }
 
 /// The transient span of a network with a time function: five periods of its slowest source (a PWL: its last point and as
@@ -3673,7 +3731,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
                         c3
                     } else {
                         let (msg, msg2) = (e.message.chars().take(110).collect::<String>(), e2.message.chars().take(110).collect::<String>());
-                        match if diode_like || grounded.is_some() { Ok(None) } else { held::check(rig, &net, names, 5.0, r_first) } {
+                        match if diode_bench(&net) || grounded.is_some() { Ok(None) } else { held::check(rig, &net, names, 5.0, r_first) } {
                             Ok(Some((c3, h))) => {
                                 net.held = Some(h.ground);
                                 held_bench = Some(h);
@@ -3846,6 +3904,9 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
             Some((a, b)) => format!("; every pin against {g} only: with {g} open the vendor model alone has no operating point in ngspice (pins {} and {})", names[a], names[b]),
             None => format!("; every pin against {g} only: with {g} open the vendor model did not finish in ngspice"),
         };
+    }
+    if c.from_rest > 0 {
+        detail += &format!("; {} pin pair{} swept from 0 V outwards: the vendor model alone has two states there", c.from_rest, if c.from_rest == 1 { "" } else { "s" });
     }
     if c.corners > 0 {
         detail += &format!("; {} pin pair{} compared at +-50 mV, beside a corner at 0 V", c.corners, if c.corners == 1 { "" } else { "s" });

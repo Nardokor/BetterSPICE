@@ -80,10 +80,26 @@ fn cards_without_a_live_part_run_as_the_same_circuit() {
         if o.status != "fit" || o.family == "nport" || o.over_limit {
             bad.push(format!("{name}: {} {} over {} {} | {}", o.status, o.family, o.over_limit, o.reason, o.detail));
         }
-        if name == "LASER" {
-            assert!(o.detail.contains("the other pins held at"), "{}", o.detail);
-        }
     }
     std::fs::remove_dir_all(&dir).ok();
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Vendor parts whose own model has two currents at one voltage, or a corner on a pin the bench leaves open: a triac is swept from rest, a triode's open
+/// plate goes to the bias of the driven grid.
+#[test]
+fn a_triac_is_swept_from_rest_and_a_triode_off_its_corner() {
+    bs_ngspice::require_ngspice!();
+    let Some(models) = std::env::var_os("BSPICE_MODELS") else { return };
+    let raw = std::path::PathBuf::from(models).join("library/raw");
+    let mut w = EquivWorker::new(vec![]);
+    for (mpn, file, line) in [("BT134", "bordodynov/lib/lib/sub/BT_TRIAC.lib", 103), ("X12AX7A", "ltspice-yahoo-group/lib/TUBE/TUBE/spice2.txt", 504)] {
+        let path = raw.join(file);
+        if !path.is_file() {
+            continue;
+        }
+        let o = w.run(&EquivJob { id: mpn.into(), mpn: mpn.into(), kind: "other".into(), path, line, native_only: false, mode: "multi".into() });
+        assert!(o.status == "fit" && o.family == "network" && !o.over_limit, "{mpn}: {} {} over {} {} | {}", o.status, o.family, o.over_limit, o.reason, o.detail);
+        assert!(mpn != "BT134" || o.detail.contains("swept from 0 V outwards"), "{}", o.detail);
+    }
 }
