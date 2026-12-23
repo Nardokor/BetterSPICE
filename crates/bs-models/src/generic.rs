@@ -1667,6 +1667,8 @@ fn family_only_repair(job: &GenericJob, prev: &str, done: u32) -> Option<String>
 fn measured_kind(job: &GenericJob) -> &str {
     match job.kind.as_str() {
         "other" => crate::ic::gain::series_kind(&job.mpn).unwrap_or("other"),
+        // TSX339, TSX393: ST numbers its comparators so
+        "opamp" if job.mpn.to_ascii_uppercase().starts_with("TSX3") => "comparator",
         "opamp" if !job.encrypted && has_regulator_pins(&crate::ic::header_comments_at(&job.path, job.line), job.pins.len()) => "regulator",
         kind => kind,
     }
@@ -1687,7 +1689,7 @@ fn relax_left(job: &GenericJob, tried: &[String]) -> bool {
 /// ([`crate::equiv_multi::network::SUPPLIED_MODE`]).
 fn on_supplies(o: &GenericOut) -> Option<&'static str> {
     use crate::equiv_multi::network::{HUNG_MODE, SUPPLIED_MODE};
-    let sweep = |w: &str| ["network dc", "network ac", "vendor dc"].iter().any(|b| w.contains(b));
+    let sweep = |w: &str| ["network dc", "network ac", "network tran", "network held", "vendor dc"].iter().any(|b| w.contains(b));
     let any = |f: &dyn Fn(&str) -> bool| o.attempts.iter().map(|a| a.why.as_str()).chain([o.reason.as_str()]).any(f);
     if any(&|w| sweep(w) && (w.contains("timeout") || w.contains("did not finish") || w.contains(" died in "))) {
         return Some(HUNG_MODE);
@@ -2518,6 +2520,7 @@ mod tests {
         std::fs::write(&path, "* OUT ADJ GND SDN IN\n.SUBCKT LDO 1 2 3 4 5\nR1 1 5 1\n.ENDS\n").unwrap();
         let job = GenericJob { mpn: "LDO".into(), kind: "opamp".into(), path, line: 2, pins: (1..=5).map(|k| k.to_string()).collect(), ..Default::default() };
         assert_eq!((measured_kind(&job), measured_kind(&GenericJob { kind: "comparator".into(), ..job.clone() })), ("regulator", "comparator"));
+        assert_eq!(measured_kind(&GenericJob { mpn: "TSX3XX".into(), ..job.clone() }), "comparator");
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -2528,6 +2531,8 @@ mod tests {
         let o = |a: Vec<Attempt>| GenericOut { attempts: a, ..Default::default() };
         // CLC501, NJU7011: the sweep never finished. TSX3XX: no operating point. LT1101: a network over the limit
         assert_eq!(on_supplies(&o(vec![at("", false, "families: no-run: timeout (Ltpsa): network: network dc: > 80 s.")])), Some(HUNG_MODE));
+        // LTC2053: its switches run on a clock
+        assert_eq!(on_supplies(&o(vec![at("", false, "families: no-run: timeout (Ltpsa): network: network tran: ngspice did not finish within 20 s.")])), Some(HUNG_MODE));
         assert_eq!(on_supplies(&o(vec![at("", false, "network-run: network dc: Transient op failed, timestep too small")])), Some(SUPPLIED_MODE));
         assert_eq!(on_supplies(&o(vec![at("network", true, "over the limit: Measured on the vendor model.")])), Some(SUPPLIED_MODE));
         assert_eq!(on_supplies(&GenericOut { family: "network".into(), over_limit: true, ..Default::default() }), Some(SUPPLIED_MODE));
