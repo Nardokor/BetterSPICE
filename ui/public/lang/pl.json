@@ -12457,7 +12457,7 @@
  "WASM package not found in ui/src/engine/wasm/pkg": "Nie znaleziono pakietu WASM w ui/src/engine/wasm/pkg",
  "Watch a long run": "Obserwuj długą symulację",
  "Watts and dBm depend on the impedance. Voltage levels do not.": "Waty i dBm zależą od impedancji. Poziomy napięcia nie.",
- "Wave digital (wdf)": "Model falowo-cyfrowy (wdf)",
+ "Wave digital (wdf)": "Falowo-cyfrowy (wdf)",
  "Waveform": "Przebieg",
  "Waveform (crest factor)": "Przebieg (współczynnik szczytu)",
  "Waveform math": "Matematyka przebiegów",
