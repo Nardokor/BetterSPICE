@@ -331,13 +331,13 @@ ${bullets(['Click a menu title to open it. While one is open, moving the pointer
   'Long menus use two or three columns. A menu that would run off the right edge of the window moves left to fit. Submenus such as ' + m('Place', 'Transmission line') + ' and ' + m('View', 'Scope tools') + ' open to the side. From the keyboard, ' + k('F10') + ' and the arrow keys walk the menus, ' + k('Right') + ' or ' + k('Enter') + ' on a row with a ▸ opens its submenu and ' + k('Left') + ' comes back.'])}
 ${Object.entries(MENUS).map(([mn, rows]) => `<h3>${mn}</h3>${has0('menu-' + mn.toLowerCase()) ? `<div class="menurow"><div class="mshot">${fig('menu-' + mn.toLowerCase(), `The ${mn} menu.`, 'menu')}</div><div class="mtable">${menuTbl(rows)}</div></div>` : menuTbl(rows)}`).join('')}
 <h3>Languages</h3>
-${fig('menu-languages', 'The Languages menu.', '', { crop: [590, 0, 280, 150] })}
+${fig('menu-languages', 'The Languages menu.', '', { crop: [590, 0, 280, 240] })}
 <p>${m('Languages')} lists the installed language packs. Pick one and the app switches at once, no restart. The choice is kept for the next start.</p>
 <p>Texts a pack lacks show in English. The user manual stays in English. BetterSPICE ships with 简体中文 (Chinese, Simplified), Polski (Polish), Deutsch (German) and Türkçe (Turkish).</p>
 ${fig('lang-switched', 'The app in Chinese.', '', { crop: [0, 0, 1280, 760] })}
 <h4>Language packs</h4>
 <p>${m('Languages', 'Manage language packs…')} lists each pack, how many texts it has and the one in use.</p>
-${fig('lang-dialog', 'The Language packs dialog.', '', { crop: [480, 95, 640, 265] })}
+${fig('lang-dialog', 'The Language packs dialog.', '', { crop: [480, 95, 640, 346] })}
 ${bullets([
   '<b>Edit texts</b> shows English beside the pack. <b>Missing only</b> keeps the texts still to do. <b>Save</b> writes the pack.',
   '<b>New pack</b> asks for the language name, its English name, a code and the author. <b>Save pack…</b> writes a copy of every text, all empty, and <b>How to translate.txt</b> next to it.',
