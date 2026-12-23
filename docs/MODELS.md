@@ -508,6 +508,21 @@ kind, and one record per catalog model (`class`, `live`, `family`, `error`, `err
   has no live error and is never judged; a placeholder's stored `err` 0 is a loading-model deviation, not a fit
   error.
 
+## Capacitances of the fitted MOSFETs (`bspice models caps`)
+
+A subcircuit MOSFET fitted for DC (`class` `approx`: `vto`, `kp`, `lambda`) has no capacitance in its record.
+`bspice models caps --ids FILE --out DIR` measures the vendor model in ngspice and adds `cgs`, the gate-drain curve
+(`cgdmin`, `cgdmax`, `a`), the drain junction (`cbd`, `pb`, `mj`) and `rg` to the level 1 part. The DC parameters and
+`fit_err` stay. Bench: Ciss, Coss and Crss at Vgs = 0 at a tenth, half and all of the bench voltage (half the breakdown
+voltage, at most 400 V, or 30 V for a model without a breakdown), and the gate charge to 10 V, or 5 V for a threshold
+below 2 V, with a resistive load.
+
+| Group | Rule |
+|---|---|
+| `within` | Ciss 15 %, Coss 35 %, Crss 40 % at the three voltages and gate charge 15 %: added |
+| `better` | over a limit, no figure worse than with the values a placed part gets today, one better: added, `caps.over` names the figures |
+| `kept` | otherwise: the record keeps its parameters, `caps.why` gives the reason |
+
 ## Adopting the generic records (`tools/model-index/adopt_generic.py`)
 
 `bspice models generic` writes its verdict per catalog model to `<out>/records.jsonl` (default

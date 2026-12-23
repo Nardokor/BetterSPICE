@@ -1272,14 +1272,14 @@ mod sys {
 }
 
 /// One worker process and the lines it answers.
-struct WorkerProc {
-    child: Child,
-    stdin: ChildStdin,
-    rx: Receiver<Option<String>>,
-    done: usize,
+pub(crate) struct WorkerProc {
+    pub(crate) child: Child,
+    pub(crate) stdin: ChildStdin,
+    pub(crate) rx: Receiver<Option<String>>,
+    pub(crate) done: usize,
 }
 
-fn spawn_worker(exe: &Path, args: &[String]) -> Option<WorkerProc> {
+pub(crate) fn spawn_worker(exe: &Path, args: &[String]) -> Option<WorkerProc> {
     let mut cmd = Command::new(exe);
     cmd.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
     match std::env::var_os("BSPICE_GENERIC_STDERR").and_then(|f| std::fs::OpenOptions::new().create(true).append(true).open(f).ok()) {
@@ -1331,7 +1331,7 @@ fn cpu_seconds(_child: &Child) -> Option<f64> {
     None
 }
 
-fn retire(proc: &mut Option<WorkerProc>) {
+pub(crate) fn retire(proc: &mut Option<WorkerProc>) {
     if let Some(mut p) = proc.take() {
         let _ = p.child.kill();
         let _ = p.child.wait();

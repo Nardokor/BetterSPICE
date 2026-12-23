@@ -499,6 +499,36 @@ fn sweep(rig: &mut PinRig, title: &str, src: &[String], var: &str, a: f64, b: f6
     rig.run(title, src, &format!(".dc {var} {a} {b} {step}"))
 }
 
+/// The breakdown voltage below 60 V: Vds at which the off device (Vgs = 0) passes 1 mA. A model that hangs or fails higher up
+/// is not worth the wait, so the sweep stops at 60 V; a part with no breakdown there is a high-voltage part. The nodes in
+/// `open` get 1 GOhm to ground.
+fn breakdown(rig: &mut PinRig, sgn: f64, thermal: bool, open: &[String]) -> Result<Option<f64>, NgFail> {
+    let mut src = mos_src(0.0, 0.0, thermal, false, false);
+    if rig.gentle {
+        // 1 kOhm between the source and the drain: past the breakdown the current stays below 60 mA
+        src[0] = "VD vb 0 DC 0".into();
+        src.push("RB vb d 1k".into());
+    }
+    src.extend(open.iter().map(|x| format!("R{x} {x} 0 1e9")));
+    match sweep(rig, "mos breakdown", &src, "VD", 0.0, sgn * 60.0, sgn * 1.0) {
+        Ok(p) => {
+            let vd = if rig.gentle { p.get("v(d)").cloned() } else { None };
+            Ok(p.get("i(vd)").and_then(|id| {
+                let pts: Vec<(f64, f64)> = vd.as_ref().unwrap_or(&p.x).iter().zip(id).map(|(&x, &i)| (sgn * x, -sgn * i)).collect();
+                x_at_level(&pts, 1e-3)
+            }))
+        }
+        Err(f) if f.fatal => Err(f),
+        Err(_) => Ok(None),
+    }
+}
+
+/// The drain voltage of the capacitance benches: 40 % of the breakdown voltage; 30 V for a part that does not break down
+/// below 60 V.
+fn bench_voltage(bv: Option<f64>) -> f64 {
+    bv.map_or(30.0, |b| (0.4 * b).clamp(4.0, 30.0))
+}
+
 pub fn measure_mos(rig: &mut PinRig, thermal: bool) -> Result<MosData, NgFail> {
     let mut data = MosData::default();
     let vg_max = 20.0;
@@ -530,28 +560,8 @@ pub fn measure_mos(rig: &mut PinRig, thermal: bool) -> Result<MosData, NgFail> {
         let pts: Vec<(f64, f64)> = p.x.iter().zip(id).map(|(&x, &i)| (sgn * x, -sgn * i)).filter(|q| q.0 >= 0.0).collect();
         data.curves.push(Curve { fixed: vg, transfer: false, pts, weight: 0.7 });
     }
-    // breakdown below 60 V: Vds at which the off device (Vgs = 0) passes 1 mA (a model that hangs or fails higher up is not
-    // worth the wait, so the sweep stops at 60 V; a part with no breakdown there is a high-voltage part)
-    let mut src = mos_src(0.0, 0.0, thermal, false, false);
-    if rig.gentle {
-        // 1 kOhm between the source and the drain: past the breakdown the current stays below 60 mA
-        src[0] = "VD vb 0 DC 0".into();
-        src.push("RB vb d 1k".into());
-    }
-    let bvr = sweep(rig, "mos breakdown", &src, "VD", 0.0, sgn * 60.0, sgn * 1.0);
-    match bvr {
-        Ok(p) => {
-            let vd = if rig.gentle { p.get("v(d)").cloned() } else { None };
-            if let Some(id) = p.get("i(vd)") {
-                let pts: Vec<(f64, f64)> = vd.as_ref().unwrap_or(&p.x).iter().zip(id).map(|(&x, &i)| (sgn * x, -sgn * i)).collect();
-                data.bv = x_at_level(&pts, 1e-3);
-            }
-        }
-        Err(f) if f.fatal => return Err(f),
-        Err(_) => {}
-    }
-    // capacitances at 40 % of the breakdown voltage; 30 V for a part that does not break down below 60 V
-    data.vds_cap = data.bv.map_or(30.0, |b| (0.4 * b).clamp(4.0, 30.0));
+    data.bv = breakdown(rig, sgn, thermal, &[])?;
+    data.vds_cap = bench_voltage(data.bv);
     // capacitances at Vds = vds_cap, Vgs = 0, 1 MHz
     let w = 2.0 * std::f64::consts::PI * 1e6;
     let ac = format!(".ac lin 1 1e6 1e6");
@@ -2402,6 +2412,7 @@ pub fn how_problems(how: &str) -> Vec<String> {
 
 mod accurate;
 mod builtin;
+pub mod caps;
 mod comb;
 mod compset;
 mod detector;

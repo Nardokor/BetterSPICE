@@ -54,6 +54,10 @@ pub const USAGE: &str = "bspice models: vendor SPICE model pipeline (docs/MODELS
         or changed ids (content hash per record); new jobs are not started while the machine has under 6 GB free
         RAM (--min-free-gb). --all selects every catalog entry, else only entries with no live record yet. Writes
         <out>/records.json and _stats.json (default <catalog>/model-generic)
+  bspice models caps --ids FILE --out DIR [--catalog DIR] [--jobs 2] [--resume] [--job-timeout 120]
+        capacitances of the MOSFETs with a fitted model-params record: measures Ciss, Coss, Crss, the gate resistance
+        and the gate charge of the vendor model, fits the live part, measures it on the same benches. One line per
+        part in <out>/records.jsonl.
   bspice models equiv [--kind K|all] [--family two|multi] [--ids FILE] [--mpn NAME] [--limit N] [--jobs 8] [--force]
                       [--timeout 120] [--catalog DIR] [--out DIR] [--merge DIR]
         live-view equivalents of the two-terminal vendor subcircuits: measure each in ngspice (AC impedance sweep,
@@ -105,6 +109,8 @@ pub fn run(pos: &[String], opts: &[(String, String)], flags: &[String]) -> i32 {
         "generic-worker" => crate::generic::worker_main(),
         "equiv" => crate::equiv::cmd(opts, flags),
         "equiv-worker" => crate::equiv::worker_cmd(),
+        "caps" => crate::equiv_multi::caps::cmd(opts, flags),
+        "caps-worker" => crate::equiv_multi::caps::worker_main(),
         "reshard" => reshard(opts),
         "smoke" => smoke_cmd(opts),
         "smoke-one" => match pos.get(1) {

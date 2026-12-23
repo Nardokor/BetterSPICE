@@ -861,7 +861,7 @@ fn is_zero_f64(x: &f64) -> bool {
 }
 
 impl EquivOut {
-    fn rejected(job: &EquivJob, class: &str, reason: impl Into<String>) -> EquivOut {
+    pub(crate) fn rejected(job: &EquivJob, class: &str, reason: impl Into<String>) -> EquivOut {
         EquivOut { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), status: "rejected".into(), reason: format!("{class}: {}", reason.into()), ..Default::default() }
     }
     fn not_run(job: &EquivJob, reason: impl Into<String>) -> EquivOut {
@@ -1165,6 +1165,8 @@ pub struct EquivWorker {
     pub search: Vec<PathBuf>,
     pub timeout: Duration,
     pub dead: bool,
+    /// `mode: "caps"`: the stored live record of the job's part
+    pub live: Option<crate::equiv_multi::caps::Live>,
 }
 
 impl EquivWorker {
@@ -1172,7 +1174,7 @@ impl EquivWorker {
         // BSPICE_EQUIV_BENCH_TIMEOUT=<seconds>: the per-bench ngspice limit (the driver sets it from `--timeout`; a
         // converted A-device shift register takes more than the 10 s fallback for its 70-slot run)
         let bench = std::env::var("BSPICE_EQUIV_BENCH_TIMEOUT").ok().and_then(|s| s.parse::<u64>().ok()).map_or(10, |n| n.clamp(5, 120));
-        EquivWorker { lib: None, search, timeout: Duration::from_secs(bench), dead: false }
+        EquivWorker { lib: None, search, timeout: Duration::from_secs(bench), dead: false, live: None }
     }
 
     pub fn run(&mut self, job: &EquivJob) -> EquivOut {
@@ -1289,7 +1291,9 @@ impl EquivWorker {
                 let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model: model.clone(), nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![], gentle: false };
                 // `mode: "nport"` is the N-port-only retry after a family killed the worker: the generic loading model
                 // is measured on the fresh worker instead of running the same families again (they would fail again).
-                let r = if job.mode == "nport" {
+                let r = if let (Some(live), "caps") = (&self.live, job.mode.as_str()) {
+                    crate::equiv_multi::caps::measure_caps(job, &mut rig, &pins, live)
+                } else if job.mode == "nport" {
                     crate::equiv_multi::nport_fallback(job, &mut rig, &pins, Some("the family benches failed on this model; the generic N-port is measured instead".into()))
                 } else {
                     crate::equiv_multi::measure(job, &mut rig, &pins)
