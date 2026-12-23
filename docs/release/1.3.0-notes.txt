@@ -3,7 +3,7 @@
 - Play a Faust program in the app: File > Export Faust program has Compile and Listen. The Faust tab in the bottom dock plays the circuit with a sine, a sweep, noise, impulses, an audio file, the circuit's own sources or a microphone. Move a pot in the schematic and the sound follows. Render compares the program with the transient analysis, and Save WAV keeps the sound.
 - Install for everyone: the Windows setup asks Just me or Everyone on this PC. `/S /AllUsers` does it without questions. Updates from inside the app work for both.
 - Languages: the app also speaks German, Polish and Turkish, next to Chinese (Simplified).
-- Browser app: every model of the catalog can be placed and simulated, on BetterSPICE's own generic models. The desktop app simulates the vendor's model.
+- Browser app: the library lists the whole model catalog. A part with the Generic tag runs there on BetterSPICE's own model, live and in Simulate. The desktop app simulates the vendor's model.
 - Generic tag: a part on a generic model carries a tag in the parts list, the Inspector and its live card, with its error against the vendor model.
 - Live view equals Simulate: the live view uses the integration method of the Simulation setup, Gear included. At the same step it gives the same numbers as Simulate on every example.
 - Report a problem from the command line: `bspice report-problem` and the MCP tool report_problem send the same report as Help > Report a problem. You see every field before anything is sent.

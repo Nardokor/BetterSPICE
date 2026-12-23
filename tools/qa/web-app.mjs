@@ -38,10 +38,14 @@ console.log('search input:', sel);
 const openSource = await ev(() => { const m = window.__bsLib.models.peek().find(x => x.id && x.origin && /FOSSEE|sky130|skywater|DDD|eduardobehr/i.test(x.origin) && x.kind === 'nmos'); return m ? { mpn: m.mpn, origin: m.origin, id: m.id } : null; });
 console.log('open-source model:', JSON.stringify(openSource));
 if (openSource) { await search(openSource.mpn); await shot('02-library-open-source-part'); check(await ev(q => window.__bsLib.filterModels ? window.__bsLib.filterModels(q, null, ['All']).length > 0 : true, openSource.mpn), `search finds ${openSource.mpn}`); }
+// 1.3.0: the web app lists the whole catalog, so a vendor part is found, and only a name nobody has shows the note
 await search('TPS54160');
-const note = await ev(() => document.querySelector('[data-web-vendor-note]')?.textContent ?? null);
-check(!!note, 'a vendor part search (TPS54160) shows the web-app note with the Part Wizard button');
+check(await ev(() => /TPS54160/i.test([...document.querySelectorAll('.lib-empty')].length ? '' : document.querySelector('aside')?.innerText ?? '')), 'a vendor part search (TPS54160) finds the part');
 await shot('03-library-vendor-part');
+await search('ZZ99999QQ');
+const note = await ev(() => document.querySelector('[data-web-vendor-note]')?.textContent ?? null);
+check(!!note, 'a search without a match shows the note with the Part Wizard button');
+await shot('03b-library-no-match');
 if (note) { await page.click('[data-web-wizard]'); await sleep(800); check(await ev(() => !!document.querySelector('[role=dialog]')), 'the Part Wizard opens from the note'); await shot('04-part-wizard'); await page.keyboard.press('Escape'); await sleep(300); }
 
 // ---- example that needs a vendor model

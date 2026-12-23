@@ -15,7 +15,7 @@ export const WHATS_NEW: Release[] = [
       { title: "German, Polish and Turkish", text: "The Languages menu has three more languages, next to Chinese (Simplified)." },
       { title: "Install for everyone", text: "The Windows setup asks Just me or Everyone on this PC. The app updates both." },
       { title: "Generic tag", text: "A part on a generic model shows a tag with its error against the vendor model." },
-      { title: "Every model in the browser", text: "The web app places and simulates every model of the catalog, on generic models of its own." },
+      { title: "Vendor parts in the browser", text: "The web app lists the whole catalog. A part with a Generic tag runs there, live and in Simulate." },
       { title: "Live view equals Simulate", text: "The live view uses the integration method of the Simulation setup, Gear included." },
       { title: "Report from the command line", text: "bspice report-problem and the MCP tool report_problem send a problem report. You see it before it is sent." },
       { title: "Probe names in Math", text: "V(V3 PIN 1) reads a probe name with spaces. A probe named INP answers to INP and V(INP)." },

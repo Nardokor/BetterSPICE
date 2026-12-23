@@ -37,7 +37,7 @@ async function hasFit(type: string, id: string, aliases: Record<string, string>)
 
 /** The notices of `parts` (pure of the document: fits and retired.json come from the catalog). */
 export async function noticesFor(parts: Part[]): Promise<Diag[]> {
-  // the web app holds only open-licensed models: a part whose vendor model is not there says so (web/vendorModels.ts)
+  // the web app runs our generic models: a part that has none there gets a notice (web/vendorModels.ts)
   const web = IS_WEB_APP ? [...await webModelNotices(parts, loadAliases, resolveAlias), ...userModelNotices(parts)] : [];
   const skip = new Set(web.flatMap(d => d.parts));
   const cand = parts.filter(p => typeof p.p?.modelId === 'string' && p.p.modelId && !skip.has(p.id));

@@ -2242,7 +2242,7 @@ outside fonts, scripts or analytics.
 **https://app.bspicesim.com** is the whole editor in a browser tab, free, with nothing to install: the library, the
 Inspector, the live view, Simulate and the analyses on the built-in engine (WebAssembly), the calculators, the examples,
 import, export, reports, share links and Help > Report a problem. What needs the desktop app: ngspice and PSpice for
-vendor subcircuits (the web app lists every model and runs it on a generic model, with the error on its tag), the native live engine for heavy boards, native
+vendor subcircuits (the web app lists every model and runs the parts that carry a Generic tag on our own models), the native live engine for heavy boards, native
 Open and Save (the web app uses the browser's file picker and downloads), recent files, file associations, reloading a
 file changed on disk, the agent connection on port 47800 (the web app has **Help > Connect Claude…** instead) and
 updates (a tab says when a newer build is published and reloads without losing unsaved work).

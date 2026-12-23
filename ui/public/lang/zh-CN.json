@@ -1185,7 +1185,6 @@
  "A live circuit simulator with a real MNA engine, accurate SPICE runs through ngspice, a part standard you can fill from a datasheet, and an AI agent that works in the same view you do.": "实时电路仿真器：内置真正的 MNA 引擎，通过 ngspice 进行精确 SPICE 运行，可按数据手册填充的元件标准，以及在你同一视图中工作的 AI 智能体。",
  "Website:": "网站：",
  ", with the live demo, the online manual and the calculators.": "，包含在线演示、在线手册和计算器。",
- "This is the web app: it holds only the open-licensed part of the model library and no encrypted models.": "这是 Web 应用：它只包含模型库中开源许可的部分，不含加密模型。",
  "Licences and notices": "许可证与声明",
  "Settings and parts": "设置与元件",
  "Report a problem… sends the version and log with your note.": "报告问题… 会随你的说明发送版本和日志。",
@@ -4647,7 +4646,6 @@
  "Clear filters": "清除筛选",
  "Nearest search with results:": "有结果时最近搜索",
  "Nothing close either. Check the part number, search by function (\"ldo 3.3\", \"opamp rail\") or by maker, or build a Quick model from datasheet values (Assign model > Quick model).": "也没有相近的。请检查型号、按功能（\"ldo 3.3\"、\"opamp rail\"）或厂商搜索，或用数据手册值创建快速模型（指定模型 > 快速模型）。",
- "The web app lists only the open-licensed part of the model library: the makers' own models (TI, Murata, Infineon and others) are not included. Make the part from its datasheet or from the model file you have with the Part Wizard, or use the desktop app, which has the full library.": "网页版只列出模型库中开源许可的部分：厂商自有模型（TI、Murata、Infineon 等）不在其中。请用数据手册或手头的模型文件通过元件向导创建元件，或使用带完整库的桌面应用。",
  "Open the Part Wizard": "打开元件向导",
  "Clear search": "清除搜索",
  "Place {x}{x}{x}": "放置 {x}{x}{x}",
@@ -16383,7 +16381,6 @@
  "A MOSFET, IGBT or diode adds up its own losses. Set Loss model to Yes and copy the energies from the datasheet.": "MOSFET、IGBT 或二极管会累计自身的损耗。将损耗模型设为“是”，并从数据手册抄入能量值。",
  "A part on a generic model shows a tag with its error against the vendor model.": "在通用模型上运行的器件会显示标签，标明其与厂商模型的误差。",
  "bspice report-problem and the MCP tool report_problem send a problem report. You see it before it is sent.": "bspice report-problem 和 MCP 工具 report_problem 可发送问题报告。发送前您会看到报告内容。",
- "Every model in the browser": "浏览器中可用全部模型",
  "File > Export Faust program > Listen plays your audio circuit. Move a pot in the schematic and the sound follows.": "文件 > 导出 Faust 程序 > 试听会播放您的音频电路。在原理图中转动电位器，声音随之变化。",
  "Generic tag": "通用标签",
  "German, Polish and Turkish": "德语、波兰语和土耳其语",
@@ -16400,7 +16397,10 @@
  "Switches in Simulate": "仿真中的开关",
  "The Languages menu has three more languages, next to Chinese (Simplified).": "语言菜单在简体中文之外新增了三种语言。",
  "The live view uses the integration method of the Simulation setup, Gear included.": "实时视图使用仿真设置中的积分方法，包括 Gear。",
- "The web app places and simulates every model of the catalog, on generic models of its own.": "Web 应用可放置并仿真库中的每个模型，使用其自有的通用模型。",
  "The Windows setup asks Just me or Everyone on this PC. The app updates both.": "Windows 安装程序会询问 Just me 或 Everyone on this PC。应用可更新这两种安装。",
- "V(V3 PIN 1) reads a probe name with spaces. A probe named INP answers to INP and V(INP).": "V(V3 PIN 1) 可读取带空格的探针名称。名为 INP 的探针可用 INP 和 V(INP) 读取。"
+ "V(V3 PIN 1) reads a probe name with spaces. A probe named INP answers to INP and V(INP).": "V(V3 PIN 1) 可读取带空格的探针名称。名为 INP 的探针可用 INP 和 V(INP) 读取。",
+ "Make the part from its datasheet or from a model file.": "根据数据手册或模型文件创建该器件。",
+ "The web app lists the whole catalog. A part with a Generic tag runs there, live and in Simulate.": "Web 应用列出整个器件库。带“通用”标签的器件可在其中运行，包括实时视图和仿真。",
+ "This is the web app. The makers' model files are in the desktop app.": "这是 Web 应用。厂商的模型文件在桌面应用中。",
+ "Vendor parts in the browser": "浏览器中的厂商器件"
 }

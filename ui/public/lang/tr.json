@@ -10206,7 +10206,6 @@
  "The voltage the feedback pin is regulated to (2.5 V default for the PFC variant).": "Geri besleme pininin regüle edildiği gerilim (PFC varyantı için varsayılan 2.5 V).",
  "The wanted current, or the current the resistor gives when solved.": "İstenen akım veya direnç çözüldüğünde elde edilen akım.",
  "The wdf program takes no sample rates and no iterations.": "wdf programı örnekleme hızı ve iterasyon sayısı almaz.",
- "The web app lists only the open-licensed part of the model library: the makers' own models (TI, Murata, Infineon and others) are not included. Make the part from its datasheet or from the model file you have with the Part Wizard, or use the desktop app, which has the full library.": "Web uygulaması yalnızca model kütüphanesinin açık lisanslı bölümünü listeler: üreticilerin kendi modelleri (TI, Murata, Infineon ve diğerleri) dahil değildir. Bileşeni datasheet'inden veya elinizdeki model dosyasından Bileşen Sihirbazı ile oluşturun ya da tam kütüphaneye sahip masaüstü uygulamasını kullanın.",
  "The web app reads only names and nodes from this file. The desktop app runs the vendor model.": "Web uygulaması bu dosyadan yalnızca adları ve düğümleri okur. Masaüstü uygulaması üretici modelini çalıştırır.",
  "The whole .bsc text goes with the suggestion, so the developer sees the circuit you mean.": "Geliştiricinin kastettiğiniz devreyi görebilmesi için .bsc metninin tamamı öneriyle birlikte gönderilir.",
  "The window": "Pencere",
@@ -10345,7 +10344,6 @@
  "This is a web page, not a BetterSPICE circuit (a saved or downloaded page instead of the .bsc file).": "Bu bir BetterSPICE devresi değil, bir web sayfası (.bsc dosyası yerine kaydedilmiş veya indirilmiş bir sayfa).",
  "This is an encrypted PSpice model. It only runs in the desktop app.": "Bu şifreli bir PSpice modelidir. Yalnızca masaüstü uygulamasında çalışır.",
  "This is not a valid BetterSPICE circuit: the file is not readable JSON.{x}": "Bu geçerli bir BetterSPICE devresi değil: dosya okunabilir bir JSON değil.{x}",
- "This is the web app: it holds only the open-licensed part of the model library and no encrypted models.": "Bu web uygulamasıdır: model kütüphanesinin yalnızca açık lisanslı bölümünü içerir ve şifrelenmiş model barındırmaz.",
  "This is what will be sent": "Gönderilecek içerik budur",
  "This language": "Bu dil",
  "This link is longer than": "Bu bağlantı",
@@ -14133,7 +14131,6 @@
  "A MOSFET, IGBT or diode adds up its own losses. Set Loss model to Yes and copy the energies from the datasheet.": "Bir MOSFET, IGBT veya diyot kendi kayıplarını toplar. Kayıp modelini Evet yapın ve enerjileri veri sayfasından alın.",
  "A part on a generic model shows a tag with its error against the vendor model.": "Genel modelde çalışan bir bileşen, üretici modeline göre hatasını gösteren bir etiket taşır.",
  "bspice report-problem and the MCP tool report_problem send a problem report. You see it before it is sent.": "bspice report-problem ve MCP aracı report_problem sorun raporu gönderir. Raporu gönderilmeden önce görürsünüz.",
- "Every model in the browser": "Tarayıcıda tüm modeller",
  "File > Export Faust program > Listen plays your audio circuit. Move a pot in the schematic and the sound follows.": "Dosya > Faust programı dışa aktar > Dinle, ses devrenizi çalar. Şemada bir potansiyometreyi çevirin, ses de değişir.",
  "Generic tag": "Genel etiketi",
  "German, Polish and Turkish": "Almanca, Lehçe ve Türkçe",
@@ -14150,7 +14147,10 @@
  "Switches in Simulate": "Simüle Et içinde anahtarlar",
  "The Languages menu has three more languages, next to Chinese (Simplified).": "Diller menüsünde Basitleştirilmiş Çincenin yanında üç dil daha var.",
  "The live view uses the integration method of the Simulation setup, Gear included.": "Canlı görünüm, Simülasyon kurulumundaki integrasyon yöntemini kullanır, Gear dahil.",
- "The web app places and simulates every model of the catalog, on generic models of its own.": "Web uygulaması, katalogdaki her modeli kendi genel modelleriyle yerleştirir ve simüle eder.",
  "The Windows setup asks Just me or Everyone on this PC. The app updates both.": "Windows kurulumu Just me veya Everyone on this PC diye sorar. Uygulama ikisini de günceller.",
- "V(V3 PIN 1) reads a probe name with spaces. A probe named INP answers to INP and V(INP).": "V(V3 PIN 1), boşluklu bir prob adını okur. INP adlı prob, INP ve V(INP) ile okunur."
+ "V(V3 PIN 1) reads a probe name with spaces. A probe named INP answers to INP and V(INP).": "V(V3 PIN 1), boşluklu bir prob adını okur. INP adlı prob, INP ve V(INP) ile okunur.",
+ "Make the part from its datasheet or from a model file.": "Bileşeni veri sayfasından veya bir model dosyasından oluşturun.",
+ "The web app lists the whole catalog. A part with a Generic tag runs there, live and in Simulate.": "Web uygulaması tüm kataloğu listeler. Genel etiketli bir bileşen orada canlı ve Simüle Et içinde çalışır.",
+ "This is the web app. The makers' model files are in the desktop app.": "Bu, web uygulamasıdır. Üreticilerin model dosyaları masaüstü uygulamasındadır.",
+ "Vendor parts in the browser": "Tarayıcıda üretici bileşenleri"
 }

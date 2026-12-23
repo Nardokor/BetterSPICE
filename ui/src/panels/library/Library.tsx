@@ -154,7 +154,7 @@ function EmptyModels({ r }: { r: Extract<Row, { k: 'z' }> }) {
       {r.filtered && r.withoutFilters > 0 && <span>{r.withoutFilters.toLocaleString('en-US')} match without filters{r.near.length ? `: ${r.near.join(', ')}` : ''}. <button class="more" onClick={() => toggleChip('All')}>Clear filters</button></span>}
       {r.shorter && <span>Nearest search with results: <button class="more" onClick={() => set(r.shorter!)}>{r.shorter}</button></span>}
       {!r.withoutFilters && !r.shorter && <span>Nothing close either. Check the part number, search by function ("ldo 3.3", "opamp rail") or by maker, or build a Quick model from datasheet values (Assign model &gt; Quick model).</span>}
-      {IS_WEB_APP && <span data-web-vendor-note>The web app lists only the open-licensed part of the model library: the makers' own models (TI, Murata, Infineon and others) are not included. Make the part from its datasheet or from the model file you have with the Part Wizard, or use the desktop app, which has the full library. <button class="more" data-web-wizard onClick={() => newPartInWizard()}>Open the Part Wizard</button></span>}
+      {IS_WEB_APP && <span data-web-vendor-note>Make the part from its datasheet or from a model file. <button class="more" data-web-wizard onClick={() => newPartInWizard()}>Open the Part Wizard</button></span>}
       <button class="more" onClick={() => set('')}>Clear search</button>
     </div>
   );

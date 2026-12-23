@@ -11494,7 +11494,6 @@
  "the WASM engine did not load": "die WASM-Engine wurde nicht geladen",
  "The WASM engine is not loaded.": "Die WASM-Engine ist nicht geladen.",
  "The wdf program takes no sample rates and no iterations.": "Das wdf-Programm nimmt keine Abtastraten und keine Iterationen.",
- "The web app lists only the open-licensed part of the model library: the makers' own models (TI, Murata, Infineon and others) are not included. Make the part from its datasheet or from the model file you have with the Part Wizard, or use the desktop app, which has the full library.": "Die Web-App listet nur den offen lizenzierten Teil der Modellbibliothek: Die eigenen Modelle der Hersteller (TI, Murata, Infineon und andere) fehlen. Das Bauteil mit dem Bauteil-Assistenten aus dem Datenblatt oder einer vorhandenen Modelldatei erstellen oder die Desktop-App mit der vollen Bibliothek nutzen.",
  "The web app reads only names and nodes from this file. The desktop app runs the vendor model.": "Die Web-App liest aus dieser Datei nur Namen und Knoten. Die Desktop-App führt das Herstellermodell aus.",
  "The whole .bsc text goes with the suggestion, so the developer sees the circuit you mean.": "Der ganze .bsc-Text geht mit dem Vorschlag mit, damit der Entwickler die gemeinte Schaltung sieht.",
  "The window": "Das Fenster",
@@ -11595,7 +11594,6 @@
  "This is an encrypted PSpice model. It only runs in the desktop app.": "Dies ist ein verschlüsseltes PSpice-Modell. Es läuft nur in der Desktop-App.",
  "This is BetterSPICE in a browser tab: close the tab to leave.": "Dies ist BetterSPICE in einem Browser-Tab: Zum Verlassen den Tab schließen.",
  "This is not a valid BetterSPICE circuit: the file is not readable JSON.{x}": "Dies ist keine gültige BetterSPICE-Schaltung: Die Datei ist kein lesbares JSON.{x}",
- "This is the web app: it holds only the open-licensed part of the model library and no encrypted models.": "Dies ist die Web-App: Sie enthält nur den offen lizenzierten Teil der Modellbibliothek und keine verschlüsselten Modelle.",
  "This is what will be sent": "Dies wird gesendet",
  "This language": "Diese Sprache",
  "This link is longer than": "Dieser Link ist länger als",
@@ -14304,7 +14302,6 @@
  "A MOSFET, IGBT or diode adds up its own losses. Set Loss model to Yes and copy the energies from the datasheet.": "Ein MOSFET, IGBT oder eine Diode summiert die eigenen Verluste. Setzen Sie Verlustmodell auf Ja und übernehmen Sie die Energien aus dem Datenblatt.",
  "A part on a generic model shows a tag with its error against the vendor model.": "Ein Bauteil auf einem generischen Modell trägt ein Etikett mit seinem Fehler gegenüber dem Herstellermodell.",
  "bspice report-problem and the MCP tool report_problem send a problem report. You see it before it is sent.": "bspice report-problem und das MCP-Werkzeug report_problem senden eine Problemmeldung. Sie sehen sie vor dem Senden.",
- "Every model in the browser": "Jedes Modell im Browser",
  "File > Export Faust program > Listen plays your audio circuit. Move a pot in the schematic and the sound follows.": "Datei > Faust-Programm exportieren > Anhören spielt Ihre Audioschaltung. Drehen Sie ein Poti im Schaltplan, und der Klang folgt.",
  "Generic tag": "Etikett Allgemein",
  "German, Polish and Turkish": "Deutsch, Polnisch und Türkisch",
@@ -14321,7 +14318,10 @@
  "Switches in Simulate": "Schalter in Simulieren",
  "The Languages menu has three more languages, next to Chinese (Simplified).": "Das Menü Sprachen hat drei weitere Sprachen neben Chinesisch (vereinfacht).",
  "The live view uses the integration method of the Simulation setup, Gear included.": "Die Live-Ansicht nutzt das Integrationsverfahren des Simulations-Setups, auch Gear.",
- "The web app places and simulates every model of the catalog, on generic models of its own.": "Die Web-App platziert und simuliert jedes Modell des Katalogs auf eigenen generischen Modellen.",
  "The Windows setup asks Just me or Everyone on this PC. The app updates both.": "Das Windows-Setup fragt: Just me oder Everyone on this PC. Die App aktualisiert beide.",
- "V(V3 PIN 1) reads a probe name with spaces. A probe named INP answers to INP and V(INP).": "V(V3 PIN 1) liest einen Messpunktnamen mit Leerzeichen. Ein Messpunkt namens INP reagiert auf INP und V(INP)."
+ "V(V3 PIN 1) reads a probe name with spaces. A probe named INP answers to INP and V(INP).": "V(V3 PIN 1) liest einen Messpunktnamen mit Leerzeichen. Ein Messpunkt namens INP reagiert auf INP und V(INP).",
+ "Make the part from its datasheet or from a model file.": "Erstellen Sie das Bauteil aus seinem Datenblatt oder aus einer Modelldatei.",
+ "The web app lists the whole catalog. A part with a Generic tag runs there, live and in Simulate.": "Die Web-App listet den ganzen Katalog. Ein Bauteil mit dem Etikett Allgemein läuft dort live und in Simulieren.",
+ "This is the web app. The makers' model files are in the desktop app.": "Das ist die Web-App. Die Modelldateien der Hersteller sind in der Desktop-App.",
+ "Vendor parts in the browser": "Herstellerteile im Browser"
 }
