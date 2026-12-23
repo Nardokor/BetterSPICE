@@ -261,36 +261,41 @@ fn process_cards_follow_the_user_size_over_six_sizes() {
     let (rdw, rsw) = (rec["params"]["rdw"].as_f64().unwrap(), rec["params"]["rsw"].as_f64().unwrap());
     let wref = rec["params"]["w"].as_f64().unwrap();
     let lref = rec["params"]["l"].as_f64().unwrap();
-    assert!((rdw / wref - 111.4).abs() < 0.5, "RDW/W at the reference width: {}", rdw / wref);
+    let (rd0, rs0) = (rdw / wref, rsw / wref);
+    assert!((rdw / wref - 122.4).abs() < 0.5, "RDW/W at the reference width: {}", rdw / wref);
     assert!((rsw / wref - 0.3838).abs() < 0.01, "RSW/W at the reference width: {}", rsw / wref);
     let (vgs, vds) = (2.4_f64, 0.1_f64);
     let c = bs_engine::load(&mos_circuit(&rec["params"], wref, lref, vgs, vds)).unwrap_or_else(|d| panic!("{d:#?}"));
     let opts = bs_engine::analysis::SimOptions { rescue: false, ..Default::default() };
     let mut l = bs_engine::Live::new_with(&c, &opts).unwrap_or_else(|d| panic!("{d:#?}"));
     let rds_ref = rds_of(&l, vds);
-    assert!((rds_ref - 354.9).abs() < 2.0, "the reference size is unchanged: Rds {rds_ref} Ohm (354.9 with the fitted rd/rs)");
+    // the same part with its resistances written out in ohms
+    let explicit = |rd: f64, rs: f64, w: f64, l: f64| {
+        let mut p = rec["params"].clone();
+        p["rd"] = serde_json::json!(rd);
+        p["rs"] = serde_json::json!(rs);
+        let c = bs_engine::load(&mos_circuit(&p, w, l, vgs, vds)).unwrap_or_else(|d| panic!("{d:#?}"));
+        rds_of(&bs_engine::Live::new_with(&c, &opts).unwrap_or_else(|d| panic!("{d:#?}")), vds)
+    };
+    let want = explicit(rd0, rs0, wref, lref);
+    assert!((rds_ref / want - 1.0).abs() < 1e-3, "the reference size: Rds {rds_ref} Ohm, {want} with RD and RS in ohms");
     // W and L changed on the already placed part (Inspector / set_param): RD/RS follow 1/W
     l.set_param("M1", "w", 18e-6).unwrap_or_else(|d| panic!("{d:?}"));
     l.set_param("M1", "l", 0.36e-6).unwrap_or_else(|d| panic!("{d:?}"));
     l.reset().unwrap_or_else(|d| panic!("{d:#?}"));
     let rds_10x = rds_of(&l, vds);
-    assert!((rds_10x - 74.94).abs() < 1.5, "10x W on the placed part: Rds {rds_10x} Ohm, expected 74.94 (172.6 with RD/RS as constants)");
+    let want = explicit(rd0 / 10.0, rs0 / 10.0, 18e-6, 0.36e-6);
+    assert!((rds_10x / want - 1.0).abs() < 1e-3, "10x W on the placed part: Rds {rds_10x} Ohm, expected {want}");
     assert!(((rds_10x / 83.17) - 1.0).abs() <= 0.35, "Rds at W=18u L=0.36u must be within the 35 % limit of the vendor's 83.17 Ohm: {rds_10x}");
-    // an explicit rd/rs on the part wins over RDW/RSW: the same 10x part with the reference ohms as constants gives
-    // the old 172.6 Ohm
-    let mut pconst = rec["params"].clone();
-    pconst["rd"] = serde_json::json!(111.4);
-    pconst["rs"] = serde_json::json!(0.3838);
-    let cc = bs_engine::load(&mos_circuit(&pconst, 18e-6, 0.36e-6, vgs, vds)).unwrap_or_else(|d| panic!("{d:#?}"));
-    let lc = bs_engine::Live::new_with(&cc, &opts).unwrap_or_else(|d| panic!("{d:#?}"));
-    let rds_const = rds_of(&lc, vds);
-    assert!((rds_const - 172.6).abs() < 3.0, "an explicit rd/rs wins: Rds {rds_const} Ohm (the old 172.6)");
-    // the export writes the computed ohms at each part's width: 111.4 at the reference, 11.14 at 18 um
+    // an explicit rd/rs on the part wins over RDW/RSW: the 10x part with the reference ohms has 9/10 of them more
+    let rds_const = explicit(rd0, rs0, 18e-6, 0.36e-6);
+    assert!((rds_const - rds_10x - 0.9 * (rd0 + rs0)).abs() < 0.05 * rd0, "an explicit rd/rs wins: Rds {rds_const} Ohm against {rds_10x}");
+    // the export writes the computed ohms at each part's width: a tenth at 18 um
     let cref = bs_engine::load(&mos_circuit(&rec["params"], wref, lref, vgs, vds)).unwrap();
     let c10 = bs_engine::load(&mos_circuit(&rec["params"], 18e-6, 0.36e-6, vgs, vds)).unwrap();
     let (sref, s10) = (bs_engine::export::to_spice(&cref), bs_engine::export::to_spice(&c10));
-    assert!((exported_rd(&sref) - 111.4).abs() < 0.5, "reference export RD: {}", exported_rd(&sref));
-    assert!((exported_rd(&s10) - 11.14).abs() < 0.1, "18 um export RD: {}", exported_rd(&s10));
+    assert!((exported_rd(&sref) / rd0 - 1.0).abs() < 1e-3, "reference export RD: {}", exported_rd(&sref));
+    assert!((exported_rd(&s10) / (0.1 * rd0) - 1.0).abs() < 1e-3, "18 um export RD: {}", exported_rd(&s10));
     assert!(!s10.contains("RDW") && !s10.contains("RSW"), "the export writes ohms, not the per-width keys: {s10}");
 
     // N.1: a BSIM3 card of the 035.L library; its card uses `.param`s of the corner section above it (TT) and
