@@ -63,13 +63,17 @@ B1 out 0 V = V(in) > 2.5 ? 0 : 5
 ";
 
 fn run(name: &str, kind: &str) -> GenericOut {
-    let dir = std::env::temp_dir().join(format!("bs-odd-{}-{name}", std::process::id()));
+    run_repair(name, kind, "")
+}
+
+fn run_repair(name: &str, kind: &str, repair: &str) -> GenericOut {
+    let dir = std::env::temp_dir().join(format!("bs-odd-{}-{name}{repair}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("odd.lib");
     std::fs::write(&path, LIB).unwrap();
     let (line, head) = LIB.lines().enumerate().find(|(_, l)| l.starts_with(".subckt") && l.split_whitespace().nth(1) == Some(name)).unwrap();
     let pins = head.split_whitespace().skip(2).map(String::from).collect();
-    let o = GenericWorker::new(vec![]).run(&GenericJob { id: name.into(), mpn: name.into(), kind: kind.into(), ty: "subckt".into(), path, line: line + 1, pins, timeout: 20, ..Default::default() });
+    let o = GenericWorker::new(vec![]).run(&GenericJob { id: name.into(), mpn: name.into(), kind: kind.into(), ty: "subckt".into(), path, line: line + 1, pins, timeout: 20, repair: repair.into(), ..Default::default() });
     let _ = std::fs::remove_dir_all(&dir);
     o
 }
@@ -148,7 +152,8 @@ fn a_grounded_digital_output_does_not_end_the_process() {
 
 #[test]
 fn a_dual_mosfet_with_numbered_pins_is_two_mosfets() {
-    let o = run("QDUAL8", "other");
+    // the retry without the network, whose own copy of these level 1 cards comes first
+    let o = run_repair("QDUAL8", "other", "blocks");
     assert_eq!(o.family, "mos-pair", "{o:?}");
     let u = o.equiv.as_ref().unwrap()["units"].as_array().unwrap().iter().filter(|u| u["type"] == "nmos").map(|u| u["pins"].clone()).collect::<Vec<_>>();
     assert_eq!(u, [serde_json::json!([7, 1, 0]), serde_json::json!([5, 3, 2])]);
