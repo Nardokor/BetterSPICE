@@ -586,6 +586,7 @@ impl Live {
             ne.uic_start();
         } else {
             ne.opts.from_rest = self.eng.opts.from_rest;
+            ne.opts.past_singular = self.eng.opts.past_singular;
             ne.op_in(&c).map_err(|_| ())?;
         }
         ne.start_tran(self.kept_max_step(&c));

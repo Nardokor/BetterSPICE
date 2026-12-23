@@ -59,7 +59,7 @@ fn the_ladder_has_its_rungs_in_order() {
     let o = SimOptions::default();
     let r = doctor::rungs(&o, 1e-6, true);
     let w: Vec<&str> = r.iter().map(|x| x.words.as_str()).collect();
-    assert_eq!(w.len(), 9, "{w:?}");
+    assert_eq!(w.len(), 10, "{w:?}");
     assert!(w[0].contains("slower, finer DC solve") && r[0].opts.patient && r[0].opts.itl_dc >= 400 && r[0].apply.is_null());
     assert!(w[1].contains("gmin of 1 nS") && r[1].opts.gmin == 1e-9, "{}", w[1]);
     assert!(w[2].contains("100 nS") && r[2].opts.gmin == 1e-7, "{}", w[2]);
@@ -70,8 +70,9 @@ fn the_ladder_has_its_rungs_in_order() {
     // the last resort of the integration is backward Euler, and its words say it also damps real ringing
     assert!(w[7].starts_with("backward Euler") && w[7].contains("damps real ringing") && r[7].opts.method == Method::Euler && r[7].apply["method"] == "be");
     assert!(w[8].contains("short transient from rest") && r[8].opts.from_rest && r[8].apply.is_null() && r[..8].iter().all(|x| !x.opts.from_rest));
+    assert!(w[9].contains("after a singular matrix") && r[9].opts.past_singular && r[9].apply.is_null() && r[..9].iter().all(|x| !x.opts.past_singular));
     // an operating point has no step or integration method to change
-    assert_eq!(doctor::rungs(&o, 0.0, false).len(), 4);
+    assert_eq!(doctor::rungs(&o, 0.0, false).len(), 5);
     // Gear is not offered when it is already set, and a gmin already above a rung is skipped
     let g = SimOptions { method: Method::Gear, gmin: 1e-8, ..SimOptions::default() };
     let w: Vec<String> = doctor::rungs(&g, 1e-6, true).into_iter().map(|x| x.words).collect();
@@ -190,4 +191,18 @@ fn a_loop_that_is_singular_at_rest_has_an_operating_point_by_a_short_transient()
     assert!((l.frame().node_v[k] - v).abs() < 1e-9, "{:?}", l.frame().node_v);
     let rep = l.advance(1e-5, 1e4);
     assert!(!rep.stopped && (l.frame().node_v[k] - v).abs() < 1e-6, "{:?}", rep.diags);
+}
+
+/// The same loop without the capacitor: a transient from rest stays at the singular point, the solution is not singular.
+#[test]
+fn a_matrix_that_is_singular_at_the_first_iterate_only_has_an_operating_point() {
+    let doc = r#"{"bsc":1,"parts":[
+        {"id":"B1","type":"bsrc","pins":[[0,0],[2,0],[4,0]],"p":{"expr":"tanh(v(2))+0.1","ns":0,"out":"v"}},
+        {"id":"R1","type":"res","pins":[[6,0],[8,0]],"p":{"r":1e-9}},{"id":"G1","type":"gnd","pins":[[2,0]]}],
+        "wires":[],"labels":[{"name":"a","at":[0,0]},{"name":"b","at":[4,0]},{"name":"a","at":[6,0]},{"name":"b","at":[8,0]}],"sim":{"dt":1e-6}}"#;
+    let c = load(doc).unwrap_or_else(|d| panic!("{d:#?}"));
+    let r = analysis::op(&c).unwrap_or_else(|d| panic!("{d:#?}"));
+    let v = r.node_v[r.net_names.iter().position(|n| n == "a").unwrap()];
+    assert!((v - v.tanh() - 0.1).abs() < 1e-9 && v > 0.0, "{v}");
+    assert!(r.diags.len() == 1 && r.diags[0].message.contains("goes on after a singular matrix"), "{:?}", r.diags);
 }

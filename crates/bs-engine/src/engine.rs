@@ -237,6 +237,9 @@ pub struct Opts {
     pub patient: bool,
     /// The convergence doctor's last start: the operating point from a short transient from rest (`op_in`).
     pub from_rest: bool,
+    /// The doctor's last DC solve: gmin and source stepping go on after a singular matrix, as ngspice's do. A matrix can be singular at
+    /// one iterate only: a node between two switches that are both off there, a feedback whose gain is just 1.
+    pub past_singular: bool,
 }
 
 impl Default for Opts {
@@ -253,6 +256,7 @@ impl Default for Opts {
             hmin: 1e-15,
             patient: false,
             from_rest: false,
+            past_singular: false,
         }
     }
 }
@@ -1231,11 +1235,20 @@ impl Engine {
         let itl = self.opts.itl_dc;
         let patient = self.opts.patient;
         let mut method = "";
+        // with `past_singular` the ladder goes on after a singular matrix; the first one is the message when no point is found
+        let past = self.opts.past_singular;
+        let mut singular: Option<Diag> = None;
         // 1. plain Newton
         self.xg.copy_from_slice(&start);
         match self.newton(Mode::Dc, 0.0, 0.0, false, 1.0, 0.0, itl, !warm) {
             Ok(_) => method = "newton",
-            Err(NewtonFail::Singular(s)) => return Err(self.singular_diag(s, None)),
+            Err(NewtonFail::Singular(s)) => {
+                let d = self.singular_diag(s, None);
+                if !past {
+                    return Err(d);
+                }
+                singular = Some(d);
+            }
             Err(NewtonFail::NoConv) => {}
         }
         // 2. gmin stepping
@@ -1261,7 +1274,11 @@ impl Engine {
                         if gmin <= g0 {
                             // final solve without the stepping conductance; if that fails keep the
                             // solution with gmin (1e-12 S) from every net to ground (ngspice rshunt)
-                            if self.newton(Mode::Dc, 0.0, 0.0, false, 1.0, 0.0, itl, false).is_err() {
+                            if let Err(e) = self.newton(Mode::Dc, 0.0, 0.0, false, 1.0, 0.0, itl, false) {
+                                // singular from the start and singular here: the net has no DC path at all
+                                if let (NewtonFail::Singular(_), Some(d)) = (e, &singular) {
+                                    return Err(d.clone());
+                                }
                                 self.xg.copy_from_slice(&good);
                                 shunt = true;
                             }
@@ -1270,8 +1287,14 @@ impl Engine {
                         gmin /= factor;
                         factor = (factor * 1.5).min(10.0);
                     }
-                    Err(NewtonFail::Singular(s)) => return Err(self.singular_diag(s, None)),
-                    Err(NewtonFail::NoConv) => {
+                    Err(e) => {
+                        if let NewtonFail::Singular(s) = e {
+                            let d = self.singular_diag(s, None);
+                            if !past {
+                                return Err(d);
+                            }
+                            singular.get_or_insert(d);
+                        }
                         if first {
                             gmin *= 10.0;
                             if gmin > 1.0 {
@@ -1329,8 +1352,14 @@ impl Engine {
                             }
                             df *= 1.5;
                         }
-                        Err(NewtonFail::Singular(s)) => return Err(self.singular_diag(s, None)),
-                        Err(NewtonFail::NoConv) => {
+                        Err(e) => {
+                            if let NewtonFail::Singular(s) = e {
+                                let d = self.singular_diag(s, None);
+                                if !past {
+                                    return Err(d);
+                                }
+                                singular.get_or_insert(d);
+                            }
                             self.xg.copy_from_slice(&good);
                             df *= 0.25;
                         }
@@ -1377,7 +1406,7 @@ impl Engine {
             self.ptran_ref = None;
         }
         if method.is_empty() {
-            return Err(self.newton_diag(None, None));
+            return Err(singular.unwrap_or_else(|| self.newton_diag(None, None)));
         }
         Ok(method)
     }

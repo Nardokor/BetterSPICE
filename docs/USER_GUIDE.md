@@ -527,8 +527,8 @@ An agent's run on an empty circuit gets the same answer instead of a missing-gro
   `E_TIMESTEP`), the engine tries again by itself and stops at the first setting that works. In order: a slower, finer
   DC solve with more Newton iterations (gmin stepping, source stepping and pseudo-transient continuation with
   finer increments), a larger gmin (1 nS, then 100 nS), Gear integration, a maximum step ten times smaller, and the
-  last two together with gmin, and last an operating point found by a short transient from rest. For an operating point
-  only the first three and the last apply. The result is the run that worked,
+  last two together with gmin, then an operating point found by a short transient from rest, and last a DC solve that
+  goes on after a singular matrix. For an operating point only the first three and the last two apply. The result is the run that worked,
   and a `W_CONVERGENCE_AIDS` row says in plain words which setting worked, names the part at fault where it can, and
   gives a one-sentence fix (a switch that flips in no voltage range, a source edge of zero time, an ideal source on a
   gate). When the setting can be saved, the row has a **Fix convergence** button: it writes the method, the maximum

@@ -508,6 +508,8 @@ pub struct SimOptions {
     pub patient: bool,
     /// The operating point from a short transient (see `Opts::from_rest`); set by the doctor.
     pub from_rest: bool,
+    /// The DC solve goes on after a singular matrix (see `Opts::past_singular`); set by the doctor.
+    pub past_singular: bool,
     /// The trapezoidal ringing guard (`Engine::ring_guard`): a few Gear-2 steps where the trapezoidal rule rings. On by
     /// default; off only for a comparison with the plain trapezoidal rule.
     pub trap_guard: bool,
@@ -534,6 +536,7 @@ impl Default for SimOptions {
             rescue: true,
             patient: false,
             from_rest: false,
+            past_singular: false,
             trap_guard: true,
             predictor: false,
         }
@@ -567,6 +570,7 @@ impl SimOptions {
             hmin: self.hmin,
             patient: self.patient,
             from_rest: self.from_rest,
+            past_singular: self.past_singular,
         };
         e.force_be = self.method == Method::Euler;
         e.gear2 = self.method == Method::Gear;

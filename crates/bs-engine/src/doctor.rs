@@ -11,9 +11,10 @@
 //! 3. Gear-2 (second order, damps ringing),
 //! 4. a maximum step ten times smaller,
 //! 5. Gear with the smaller step, then that with gmin 1e-9 S and the patient solve,
-//! 6. the operating point from a short transient from rest (`Engine::op_in`), not in a DC sweep.
+//! 6. the operating point from a short transient from rest (`Engine::op_in`), not in a DC sweep,
+//! 7. a DC solve that goes on after a singular matrix (`Opts::past_singular`).
 //!
-//! The first two rungs and the last act on the operating point, the first two on Newton too; the rest on the transient only.
+//! The first two rungs and the last two act on the operating point, the first two on Newton too; the rest on the transient only.
 
 use crate::analysis::{Method, SimOptions};
 use crate::circuit::Circuit;
@@ -199,6 +200,12 @@ pub fn rungs(o: &SimOptions, ms: f64, tran: bool) -> Vec<Rung> {
     v.push(Rung {
         words: "an operating point found by a short transient from rest".into(),
         opts: SimOptions { from_rest: true, ..o.clone() },
+        max_step: ms,
+        apply: Value::Null,
+    });
+    v.push(Rung {
+        words: "a DC solve that goes on after a singular matrix".into(),
+        opts: SimOptions { past_singular: true, ..o.clone() },
         max_step: ms,
         apply: Value::Null,
     });
