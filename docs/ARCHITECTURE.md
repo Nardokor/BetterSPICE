@@ -87,7 +87,7 @@ pub mod analysis {                                                // used by Sim
 ```
 
 `Frame` = `{ t, node_v: Vec<f64> (index = net id), pin_i: Vec<Vec<f64>> (per part, per pin, current INTO the part), net_of_point: map grid point -> net }`.
-The UI computes wire currents from pin currents with the tree method (`wireCurrents`).
+The UI computes wire currents from pin currents with the tree method (`wireCurrents`). A power flag with a voltage, a ground, a net label and a sheet port bring or take what the parts on their net do not balance.
 
 ## Diagnostics: no vague errors, ever
 

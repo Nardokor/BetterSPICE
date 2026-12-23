@@ -22,7 +22,7 @@ How the UI talks to the simulation engines. `types.ts` defines the `.bsc` docume
 | `probepair.ts` | A voltage and current probe pair stored as two probes that share a `pair` id. |
 | `sourcewave.ts` | The time function of every independent source for previews and symbols. Mirrors `Wave::from_part`. |
 | `spiceNames.ts` | ngspice names of source parameters and the BetterSPICE keys they map to. |
-| `topology.ts` | Geometric netlist shared by the JS engine and the renderer: nets from pins, wire ends and labels. |
+| `topology.ts` | Geometric netlist shared by the JS engine and the renderer: nets from pins, wire ends and labels, and each wire's current from the pin currents (`wireCurrents`), through net names, power flags and grounds too. |
 | `types.ts` | Shared types: the `.bsc` document, diagnostics, frames and the `LiveEngine` contract. |
 | `wasm.ts` | `WasmEngine`: adapter over the Rust engine compiled with wasm-bindgen, plus `wasmAvailable` and `loadWasmModule`. |
 | `wiregeom.ts` | Resistance and self-inductance of a plain wire from length, size, material and temperature. |

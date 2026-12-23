@@ -177,11 +177,54 @@ export function buildTopology(doc: BscDoc): Topology {
  *  (engine/powerSource.ts) and a main-ground pin is where those sources' return enters, so neither current ever
  *  appears in a frame's pinI. The plain tree pass then leaves the wires between such an anchor and the parts it
  *  feeds at zero (the Energy view's flow bands and the flag-adjacent current dots vanish there). wireCurrents closes
- *  each island's Kirchhoff imbalance at its anchors before the pass; islands without anchors balance of themselves.
+ *  each island's Kirchhoff imbalance at its anchors before the pass. An island without anchors is fed through a name (a net
+ *  label, a flag without a voltage, a global label, a port): joinIslands carries its current there.
  *  Islands never cross nets (the tree edges join only copper), so summing the island is summing one node. */
 interface AnchorGroup { pts: number[]; anchors: number[] }
 interface WirePlan { doc: BscDoc; nPts: number; ptIndex: Map<string, number>; pinPt: Int32Array; partStart: Int32Array; child: Int32Array; parent: Int32Array; wire: Int32Array; sign: Float64Array; inj: Float64Array; groups: AnchorGroup[] }
 const plans = new WeakMap<Topology, WirePlan>();
+/** The tree edges of every wire island plus one edge per join that no wire draws: two islands of one net meet at a name
+ *  (a point of its own here) or at a tied pin of a custom symbol. Without these edges the wire from a net label to its part
+ *  read 0 or the current, whichever way it was drawn. Leaves first, each net's tree hung on the point where its current
+ *  enters or leaves the sheet: a source flag or a ground, else a port, a global label or a plain power flag. */
+function joinIslands(doc: BscDoc, topo: Topology, idx: (k: string) => number) {
+  const a: number[] = [], b: number[] = [], w: number[] = []; // an edge's points, `a` at the wire's end a
+  const up: number[] = [];
+  const find = (i: number): number => { while (up.length <= i) up.push(up.length); while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  const link = (p: number, q: number, wire: number) => { const x = find(p), y = find(q); if (x === y) return; up[x] = y; a.push(p); b.push(q); w.push(wire); };
+  for (const e of topo.tree) { const c = idx(e.child), p = idx(e.parent); link(e.aIsParent ? p : c, e.aIsParent ? c : p, e.wire); }
+  const at = (q: Pt) => idx(pkey(q[0], q[1]));
+  // (no grid point's key holds a colon)
+  const name = (n: string, q: Pt) => { const i = at(q); link(i, idx(/^(gnd|0)$/i.test(n.trim()) ? 'name:0' : 'name:' + n), -1); return i; };
+  for (const l of doc.labels) if (!isBusName(l.name)) name(l.name, l.at);
+  const globals = (doc.globals || []).map(g => name(g.name, g.at));
+  const ports = (doc.ports || []).map(p => name(p.name, p.at));
+  const flags: number[] = [], sources: number[] = [];
+  for (const pw of doc.power || []) (isGroundPower(pw) || powerFlagVoltage(pw) !== null ? sources : flags).push(name(isGroundPower(pw) ? '0' : pw.net, pw.at));
+  for (const p of doc.parts) {
+    if (p.type === 'gnd' && p.pins.length) { const d = gndDomain(p.p), i = name(d || '0', p.pins[0]); if (!d) sources.push(i); }
+    if (typeof (p as any).symbol === 'string') for (const [q, k] of auxPinPoints(p as any)) if (p.pins[k]) link(at(q), at(p.pins[k]), -1);
+  }
+  const n = up.length, m = a.length;
+  const adj: number[][] = Array.from({ length: n }, () => []);
+  for (let e = 0; e < m; e++) { adj[a[e]].push(e); adj[b[e]].push(e); }
+  const seen = new Uint8Array(n), child = new Int32Array(m), parent = new Int32Array(m), wire = new Int32Array(m), sign = new Float64Array(m);
+  let k = m; // filled from the back: leaves first
+  const walk = (start: number) => {
+    if (start >= n || seen[start]) return;
+    seen[start] = 1;
+    const q = [start];
+    for (let i = 0; i < q.length; i++) for (const e of adj[q[i]]) {
+      const o = a[e] === q[i] ? b[e] : a[e];
+      if (seen[o]) continue;
+      seen[o] = 1; q.push(o); k--;
+      child[k] = o; parent[k] = q[i]; wire[k] = w[e]; sign[k] = a[e] === o ? 1 : -1;
+    }
+  };
+  for (const r of [sources, ports, globals, flags]) r.forEach(walk);
+  for (let i = 0; i < n; i++) walk(i);
+  return { child, parent, wire, sign };
+}
 function wirePlan(doc: BscDoc, topo: Topology): WirePlan {
   const c = plans.get(topo);
   if (c && c.doc === doc) return c;
@@ -192,18 +235,18 @@ function wirePlan(doc: BscDoc, topo: Topology): WirePlan {
   const pinPt = new Int32Array(partStart[doc.parts.length]);
   doc.parts.forEach((p, i) => p.pins.forEach((pin, j) => { pinPt[partStart[i] + j] = idx(pkey(pin[0], pin[1])); }));
   const n = topo.tree.length;
-  const child = new Int32Array(n), parent = new Int32Array(n), wire = new Int32Array(n), sign = new Float64Array(n);
-  topo.tree.forEach((e, k) => { child[k] = idx(e.child); parent[k] = idx(e.parent); wire[k] = e.wire; sign[k] = e.aIsParent ? -1 : 1; });
+  const child = new Int32Array(n), parent = new Int32Array(n);
+  topo.tree.forEach((e, k) => { child[k] = idx(e.child); parent[k] = idx(e.parent); });
   // island id per point: the tree order is leaves first, so walking it backwards visits every edge's parent after
   // that parent took its component root (roots: points with no parent edge, the BFS starts).
-  const nPts = ptIndex.size;
-  const inTree = new Uint8Array(nPts), hasPar = new Uint8Array(nPts);
+  const nWired = ptIndex.size;
+  const inTree = new Uint8Array(nWired), hasPar = new Uint8Array(nWired);
   for (let k = 0; k < n; k++) { inTree[child[k]] = 1; inTree[parent[k]] = 1; hasPar[child[k]] = 1; }
-  const root = new Int32Array(nPts).fill(-1);
-  for (let p = 0; p < nPts; p++) if (inTree[p] && !hasPar[p]) root[p] = p;
+  const root = new Int32Array(nWired).fill(-1);
+  for (let p = 0; p < nWired; p++) if (inTree[p] && !hasPar[p]) root[p] = p;
   for (let k = n - 1; k >= 0; k--) if (root[child[k]] < 0) root[child[k]] = root[parent[k]];
   const ptsOf = new Map<number, number[]>(), anchorsOf = new Map<number, number[]>();
-  for (let p = 0; p < nPts; p++) {
+  for (let p = 0; p < nWired; p++) {
     if (!inTree[p]) continue; // a point with no wire of its own carries no drawn current
     const r = root[p]; let l = ptsOf.get(r); if (!l) ptsOf.set(r, l = []);
     l.push(p);
@@ -218,7 +261,9 @@ function wirePlan(doc: BscDoc, topo: Topology): WirePlan {
   for (const p of doc.parts) if (p.type === 'gnd' && p.pins.length && !gndDomain(p.p)) anchor(p.pins[0][0], p.pins[0][1]);
   const groups: AnchorGroup[] = [];
   for (const [r, anchors] of anchorsOf) groups.push({ anchors, pts: ptsOf.get(r)! });
-  const plan: WirePlan = { doc, nPts, ptIndex, pinPt, partStart, child, parent, wire, sign, inj: new Float64Array(nPts), groups };
+  const tree = joinIslands(doc, topo, idx);
+  const nPts = ptIndex.size;
+  const plan: WirePlan = { doc, nPts, ptIndex, pinPt, partStart, ...tree, inj: new Float64Array(nPts), groups };
   plans.set(topo, plan);
   return plan;
 }

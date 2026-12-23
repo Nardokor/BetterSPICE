@@ -318,6 +318,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `wave-math-rows.test.mjs` | Math rows: time axis, sliding RMS, names, undo, FFT range. |
 | `wave-math-wasm.test.mjs` | Waveform math in the WASM engine. |
 | `wheel-step.test.mjs` | The mouse wheel step scheme. |
+| `wire-currents-flags.test.mjs` | Wire currents next to power flags, grounds, net labels and sheet ports, in both drawing directions. |
 
 ## Folders
 
