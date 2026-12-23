@@ -35,7 +35,10 @@ def part_missing(group, part):
 
 
 def token_line(page, token):
-    """1-based line of `page` (text) that holds the printed token, else None. A number never matches inside a longer one."""
+    """1-based line of `page` (text) that holds the printed token, else None. A number never matches inside a longer one.
+    `=500` is a line with nothing else on it: the value of a row the text export broke up."""
+    if token.startswith('='):
+        return next((i for i, line in enumerate(page.split('\n'), 1) if line.strip() == token[1:]), None)
     pat = r'\s*'.join(re.escape(w) for w in token.split())
     if token[0].isdigit():
         pat = r'(?<![\d.])' + pat

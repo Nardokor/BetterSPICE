@@ -222,7 +222,6 @@ pub fn logical_lines(text: &str) -> Vec<(usize, String)> {
     let mut out: Vec<(usize, String)> = Vec::new();
     let mut in_enc = false;
     let mut in_protect = false;
-    let mut in_smx = false;
     // ICAP/Intusoft libraries (KiCad's Digital Logic/*.LIB) continue the `*FAMILY TTLin ...` metadata comment
     // with `+ TTLout ...` lines; those belong to the comment, not to the `.subckt` card above it
     let mut meta_comment = false;
@@ -241,19 +240,6 @@ pub fn logical_lines(text: &str) -> Vec<(usize, String)> {
             if upper.starts_with(".UNPROT") {
                 in_protect = false;
             }
-            continue;
-        }
-        // SIMetrix: `?@@--START ENCRYPTION: "SMX_AES "` ... `?@@--END ENCRYPTION`, every line of the block starts with `?@@`
-        if in_smx && trimmed.starts_with("?@@") {
-            if upper.starts_with("?@@--END ENCRYPTION") {
-                in_smx = false;
-            }
-            continue;
-        }
-        in_smx = false;
-        if upper.starts_with("?@@--START ENCRYPTION") {
-            in_smx = true;
-            out.push((ln, "$ENCRYPTED SIMetrix".into()));
             continue;
         }
         if upper.starts_with("$CDNENCSTART") {

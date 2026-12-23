@@ -158,7 +158,12 @@
   "ti/TPSM861253.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tpsm861253.pdf", "sha256": "6ce353a7e59e23fd2ae40263e351fb74ca760ac868f96784f4fff73ec5b42dee"},
   "ti/TPSM863253.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tpsm863253.pdf", "sha256": "e14109a82e561263534188df83b8db8bffe8d5d6504019d0e0eb71eb06ddc817"},
   "torex/XC6118.pdf": {"url": "https://datasheet.lcsc.com/datasheet/pdf/d273ba6ef81c045f4c931a5c5969e9a7.pdf", "sha256": "af598da6ee326c9e72d1e7e7c95c1e58e8a7596144d55d7e68d2c32ff95ae92e"},
-  "torex/XC6505.pdf": {"url": "https://atta.szlcsc.com/upload/public/pdf/source/231023/xc6505-f1d4a863338997ff03fefb1660178884.pdf", "sha256": "fd1e3467579ccbdb3c28165cbbf995ef638174ef864922508dedda31bb20970e"}
+  "torex/XC6505.pdf": {"url": "https://atta.szlcsc.com/upload/public/pdf/source/231023/xc6505-f1d4a863338997ff03fefb1660178884.pdf", "sha256": "fd1e3467579ccbdb3c28165cbbf995ef638174ef864922508dedda31bb20970e"},
+  "ti/CSD88537ND.pdf": {"url": "https://www.ti.com/lit/ds/symlink/csd88537nd.pdf", "sha256": "549c0b241a9c3fbd72cb128ac55431a381f018eb6f8ba7e019446950d8144f64"},
+  "ti/LM5100A.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lm5100a.pdf", "sha256": "1fd2d39e24405eb85afd30aebe8a15629e694fc8f26a1434e8b7d6009ef53c86"},
+  "ti/TPS92510.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92510.pdf", "sha256": "7ec6c13ced50f098c37b3208eff708d0fd88a519b43cea72c1421a692134972e"},
+  "ti/TPS92512.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92512.pdf", "sha256": "8252a3394395e1cc1a91554dbb4c7998c76ac2b529fbc3790a386a8dee34e454"},
+  "ti/TPS92513.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92513.pdf", "sha256": "b1fe0d96ef3ef2c399ceb74985f8d45807d1aa310a1b7f2874b93e7a1a7a9bb3"}
  },
  "groups": [
   {
@@ -3645,6 +3650,134 @@
     "c527e27ea11330da": {"mpn": "XC6118N48Bx", "pins": "VOUT VSS VIN VSEN CD", "values": {"vth": [4.8, "V", 9, "4.8"], "r_sen": [28000000.0, "ohm", 9, "28"], "hys_max": [0.049, "V", 9, "0.049"]}},
     "417e91783fa5457f": {"mpn": "XC6118N49Bx", "pins": "VOUT VSS VIN VSEN CD", "values": {"vth": [4.9, "V", 9, "4.9"], "r_sen": [28000000.0, "ohm", 9, "28"], "hys_max": [0.05, "V", 9, "0.050"]}},
     "730619a0fd5190f1": {"mpn": "XC6118N50Bx", "pins": "VOUT VSS VIN VSEN CD", "values": {"vth": [5.0, "V", 9, "5.0"], "r_sen": [28000000.0, "ohm", 9, "28"], "hys_max": [0.051, "V", 9, "0.051"]}}
+   }
+  },
+  {
+   "doc": "ti/CSD88537ND.pdf",
+   "family": "mosfet_pair",
+   "template": "mosfet_pair",
+   "values": {
+    "vto": [3, "V", 3, "2.6 3"],
+    "rds_on": [0.0125, "Ohm", 3, "12.5"],
+    "rds_vgs": [10, "V", 3, "VGS = 10 V"],
+    "rds_on2": [0.015, "Ohm", 3, "15"],
+    "rds_vgs2": [6, "V", 3, "VGS = 6 V"],
+    "gm": [42, "S", 3, "42"],
+    "gm_id": [8, "A", 3, "VDS = 30 V, ID = 8 A"],
+    "ciss": [1.08e-09, "F", 3, "1080 1400 pF"],
+    "coss": [1.33e-10, "F", 3, "133 173 pF"],
+    "crss": [4e-12, "F", 3, "4 5.2 pF"],
+    "vsd": [0.8, "V", 3, "0.8"],
+    "vsd_i": [8, "A", 3, "ISD = 8 A"],
+    "vbr": [60, "V", 3, "60 V"],
+    "pin_s1": [1, "pin", 1, "S1"],
+    "pin_g1": [2, "pin", 1, "G1"],
+    "pin_s2": [3, "pin", 1, "S2"],
+    "pin_g2": [4, "pin", 1, "G2"],
+    "pin_d2": [5, "pin", 1, "D2"],
+    "pin_d2b": [6, "pin", 1, "D2"],
+    "pin_d1": [7, "pin", 1, "D1"],
+    "pin_d1b": [8, "pin", 1, "D1"],
+    "rds_id": [8, "A", 3, "VGS = 10 V, ID = 8 A"],
+    "rds_id2": [8, "A", 3, "VGS = 6 V, ID = 8 A"],
+    "gm_vds": [30, "V", 3, "VDS = 30 V, ID = 8 A"],
+    "ciss_vds": [30, "V", 3, "VGS = 0 V, VDS = 30 V"]
+   },
+   "parts": {
+    "4c15e462a1efa583": {"mpn": "CSD88537ND", "pins": "1 2 3 4 5 6 7 8", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/LM5100A.pdf",
+   "family": "gatedrv",
+   "template": "gatedrv",
+   "missing": {
+    "deadtime": "the inputs are independent"
+   },
+   "values": {
+    "src_a": [3, "A", 7, "3"],
+    "snk_a": [3, "A", 7, "current 3"],
+    "tpd": [20, "ns", 8, "20"],
+    "vdd_uvlo": [6.9, "V", 7, "6.9"],
+    "vdd_hys": [0.5, "V", 7, "0.5"],
+    "vb_uvlo": [6.6, "V", 7, "6.6"],
+    "vth": [5.4, "V", 6, "5.4"],
+    "vhys": [0.5, "V", 6, "=500"]
+   },
+   "parts": {
+    "9793d6e0e4ff5be6": {"mpn": "LM5100A_TRAN", "pins": "Vdd HI LI Vss HB HO HS LO", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS92510.pdf",
+   "family": "buck",
+   "template": "buck-async",
+   "missing": {
+    "ss_time": "the datasheet gives no figure in its tables"
+   },
+   "values": {
+    "vref": [0.2, "V", 4, "194 200 206"],
+    "ilim": [4, "A", 4, "4.0"],
+    "ron_hs": [0.2, "Ohm", 4, "200 410"],
+    "iq": [0.000305, "A", 4, "305"],
+    "ven": [1.22, "V", 4, "1.22"],
+    "fsw": [581000, "Hz", 4, "581"]
+   },
+   "parts": {
+    "04ce49d1af75f673": {"mpn": "TPS92510_TRANS", "pins": "BOOT VIN EN PDIM RT_CLK TSENSE ISENSE COMP GND PH PwrPD", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS92512.pdf",
+   "family": "buck",
+   "template": "buck-async",
+   "missing": {
+    "ss_time": "the datasheet gives no figure in its tables"
+   },
+   "values": {
+    "vref": [0.3, "V", 5, "285 300 309 mV"],
+    "ilim": [6, "A", 5, "limit threshold 6"],
+    "ron_hs": [0.2, "Ohm", 5, "200 342"],
+    "iq": [0.000337, "A", 5, "337"],
+    "ven": [1.22, "V", 5, "1.22"],
+    "fsw": [557000, "Hz", 6, "557"],
+    "adj_ratio": [6, "V/V", 5, "VIADJ/6"],
+    "adj_v1": [1.8, "V", 5, "1.8 V"],
+    "adj_i1": [1e-06, "A", 5, "IIADJ = 1"],
+    "adj_v2": [2.77, "V", 5, "2.77"],
+    "adj_i2": [0.0001, "A", 5, "IIADJ = 100"],
+    "adj_row": [1.2, "V", 5, "VIADJ = 1.2 V"],
+    "vref_row": [0.2, "V", 5, "191 200 210"]
+   },
+   "parts": {
+    "2ebd7a1cc9e15e08": {"mpn": "TPS92512_TRANS", "pins": "BOOT COMP GND IADJ ISENSE PDIM PH PwrPD RT_CLK UVLO VIN", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS92513.pdf",
+   "family": "buck",
+   "template": "buck-async",
+   "missing": {
+    "ss_time": "the datasheet gives no figure in its tables"
+   },
+   "values": {
+    "vref": [0.3, "V", 5, "285 300 309 mV"],
+    "ilim": [6, "A", 5, "limit threshold 6"],
+    "ron_hs": [0.22, "Ohm", 5, "220 375"],
+    "iq": [0.000337, "A", 5, "337"],
+    "ven": [1.22, "V", 5, "1.22"],
+    "fsw": [557000, "Hz", 6, "557"],
+    "adj_ratio": [6, "V/V", 5, "VIADJ/6"],
+    "adj_v1": [1.8, "V", 5, "1.8 V"],
+    "adj_i1": [1e-06, "A", 5, "IIADJ = 1"],
+    "adj_v2": [2.77, "V", 5, "2.77"],
+    "adj_i2": [0.0001, "A", 5, "IIADJ = 100"],
+    "adj_row": [1.2, "V", 5, "VIADJ = 1.2 V"],
+    "vref_row": [0.2, "V", 5, "191 200 210"]
+   },
+   "parts": {
+    "1ea270829675ec0a": {"mpn": "TPS92513_TRANS", "pins": "BOOT COMP GND IADJ ISENSE PDIM PH PwrPD RT_CLK UVLO VIN", "values": {}},
+    "0991a8dcaeebc89f": {"mpn": "TPS92513HV_TRANS", "pins": "BOOT COMP GND IADJ ISENSE PDIM PH PwrPD RT_CLK UVLO VIN", "values": {}}
    }
   }
  ]

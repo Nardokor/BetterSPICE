@@ -46,6 +46,16 @@ impl<'a> Rig<'a> {
         let h = 10f64.powf(db / 20.0);
         (h < 1.0).then(|| (1.0 / (h * h) - 1.0).sqrt() / (w * r))
     }
+    /// The capacitance between `from` and `to` at 1 MHz: the current into `to`, held at ground, while only `from` moves around
+    /// `bias`. The resistor that reads the current is a thousandth of the impedance of `all`, the whole capacitance at `to`.
+    fn cap_between(&self, from: &'static str, to: &'static str, bias: f64, all: f64) -> Option<f64> {
+        let w = 2.0 * std::f64::consts::PI * 1e6;
+        let r = 1e-3 / (w * all);
+        let els = [dc("VS", bias, from), res("RS", r, to, "0")];
+        let a = bs_engine::analysis::ac(&bench_circuit(self.equiv, &self.nets, &els)?, "VS", 1e6, 1.1e6, 10).ok()?;
+        let db = a.series.iter().find(|s| s.name.eq_ignore_ascii_case(&format!("V({to})")))?.mag_db[0];
+        Some(10f64.powf(db / 20.0) / (w * r))
+    }
 }
 
 fn dc(id: &'static str, v: f64, net: &'static str) -> El {
@@ -479,9 +489,7 @@ pub(super) fn mosfet(equiv: &Value, n: usize, dgs: [usize; 3], w: &Mos) -> Check
         if let (Some(coss), Some(crss)) = (w.coss, w.crss) {
             let co = rig.cap("d", vds, coss, &[dc("VG", 0.0, "g")]);
             put(&mut c, "Coss", co.map(|g| rel(g, coss)), LIM_CAP);
-            // with the source on the gate drive both ends of Cgs move together: Crss is what is left
-            let cr = follow.cap("s", 0.0, coss - crss, &[dc("VD", vds, "d")]);
-            put(&mut c, "Crss", cr.map(|g| rel(x + coss - g, 2.0 * crss)), LIM_CAP);
+            put(&mut c, "Crss", rig.cap_between("d", "g", vds, x).map(|g| rel(g, crss)), LIM_CAP);
         }
     }
     c
@@ -634,6 +642,7 @@ mod tests {
         ("3fc170fa1c3c50d9", "2N7002_0", "1 2 3"),
         ("146be19a722750de", "LM3724_4P63_TRANS", "RESET_N VCC MR_N GND_1 GND"),
         ("5c04085b79436619", "LM4040C25_TRANS", "CATHODE ANODE"),
+        ("9793d6e0e4ff5be6", "LM5100A_TRAN", "Vdd HI LI Vss HB HO HS LO"),
         ("385d38e7884910c1", "LM5100B", "HB HI HO HS LI LO Vdd Vss"),
         ("92e137004f65f610", "LM5100C", "HB HI HO HS LI LO Vdd Vss"),
         ("9b22c037b2cf03e1", "LM5101A", "HB HI HO HS LI LO VDD VSS"),

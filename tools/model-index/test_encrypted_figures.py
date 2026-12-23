@@ -26,6 +26,8 @@ class Token(unittest.TestCase):
         self.assertIsNone(F.token_line(PAGE, '7'))
         self.assertEqual(F.token_line(PAGE, '200 mA'), 2)
         self.assertEqual(F.token_line('200mA', '200 mA'), 1)
+        self.assertEqual(F.token_line('f = 500 kHz\n   500  \n', '=500'), 2)
+        self.assertIsNone(F.token_line('f = 500 kHz\n', '=500'))
 
 
 class Build(unittest.TestCase):

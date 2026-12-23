@@ -39,6 +39,7 @@ mod converter;
 mod detector;
 mod efuse;
 mod ldo;
+mod mosfet;
 use converter::fit_converter;
 use ldo::fit_ldo;
 
@@ -930,6 +931,21 @@ fn fit_mosfet(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<EquivOut
         let idx = |pin: usize| up.iter().position(|n| n == &pin.to_string());
         (idx(pd)?, idx(pg)?, idx(ps)?)
     };
+    fit_mosfets(job, pins, f, &[Fet { dgs: [d, g, s], lead: None }])
+}
+
+/// Built-in potential of the drain junction of `nmos`, whose grading is a square root (the level 1 defaults), in volts.
+const PB: f64 = 0.8;
+
+/// The drain, gate and source pin of one MOSFET, and a second drain lead.
+struct Fet {
+    dgs: [usize; 3],
+    lead: Option<usize>,
+}
+
+/// Equal MOSFETs in one package, each measured at every drain lead of the finished record.
+fn fit_mosfets(job: &EquivJob, pins: &[String], f: &PartFacts, fets: &[Fet]) -> Option<EquivOut> {
+    let up = upins(pins);
     let vto = f.v("vto")?;
     let rds1 = f.v("rds_on")?;
     let vgs1 = f.v("rds_vgs").unwrap_or(10.0);
@@ -1002,7 +1018,9 @@ fn fit_mosfet(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<EquivOut
         if let (Some(crss), Some(coss)) = (f.v("crss"), f.v("coss")) {
             p.insert("cgs".into(), json!((ciss - crss).max(0.0)));
             p.insert("cgd".into(), json!(crss));
-            p.insert("cbd".into(), json!((coss - crss).max(0.0)));
+            // `cbd` is the junction capacitance at 0 V: it falls to Coss less Crss at the drain voltage of the test
+            let vds = f.v("ciss_vds").unwrap_or(10.0);
+            p.insert("cbd".into(), json!((coss - crss).max(0.0) * (1.0 + vds / PB).sqrt()));
             used.extend(["crss", "coss"]);
             figs.push(format!("Crss {} pF / Coss {} pF", n3(crss * 1e12), n3(coss * 1e12)));
         } else {
@@ -1028,7 +1046,7 @@ fn fit_mosfet(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<EquivOut
     }
     let mut unmodelled: Vec<String> = Vec::new();
     for (i, n) in up.iter().enumerate() {
-        if i == d || i == g || i == s || is_nc(n) {
+        if fets.iter().any(|x| x.dgs.contains(&i) || x.lead == Some(i)) || is_nc(n) {
             continue;
         }
         let disp = pins.get(i).map(|s| s.trim()).filter(|s| !s.is_empty()).unwrap_or(n);
@@ -1039,13 +1057,28 @@ fn fit_mosfet(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<EquivOut
         }
     }
     p.insert("tnom".into(), json!(25));
-    let mut units = vec![json!({ "type": "nmos", "variant": "power", "p": Value::Object(p), "pins": [d, g, s] })];
     if !dio.is_empty() {
         dio.insert("tnom".into(), json!(25));
-        units.push(json!({ "type": "diode", "p": Value::Object(dio), "pins": [s, d] }));
+    }
+    let mut units = Vec::new();
+    for x in fets {
+        let [d, g, s] = x.dgs;
+        units.push(json!({ "type": "nmos", "variant": "power", "p": p, "pins": [d, g, s] }));
+        if !dio.is_empty() {
+            units.push(json!({ "type": "diode", "p": dio, "pins": [s, d] }));
+        }
+        if let Some(lead) = x.lead {
+            units.push(json!({ "type": "res", "p": { "r": 1e-5 }, "pins": [d, lead] }));
+        }
     }
     let equiv = if units.len() == 1 { units.remove(0) } else { json!({ "type": "multi", "nodes": 0, "p": {}, "units": units }) };
-    let checks = bench::mosfet(&equiv, up.len(), [d, g, s], &want);
+    let mut checks = bench::Checks::new();
+    for x in fets {
+        let [d, g, s] = x.dgs;
+        for drain in std::iter::once(d).chain(x.lead) {
+            checks.extend(bench::mosfet(&equiv, up.len(), [drain, g, s], &want));
+        }
+    }
     let mut detail = format!(
         "built from datasheet values ({}) for a power MOSFET: {}; nmos power VTO {}, KP {}, RD {} ohm",
         doc_text(f, &used),
@@ -1718,6 +1751,7 @@ impl DatasheetFamily for EncryptedFamily {
                 "two_terminal" => fit_diode(job, pins, f),
                 "reference" => fit_reference(job, pins, f),
                 "mosfet" => fit_mosfet(job, pins, f),
+                "mosfet_pair" => mosfet::fit_mosfet_pair(job, pins, f),
                 "tri_buffer" => fit_tri(job, pins, f),
                 "loadsw" => fit_loadsw(job, pins, f),
                 "supervisor" => fit_supervisor(job, pins, f),
@@ -1802,6 +1836,10 @@ mod tests {
             "vin_test", "ron_i", "rise_v",
             // voltage detectors
             "hys_max", "iq_det", "iq_rel", "iq_rel6", "iol1", "iol2", "iol3", "iol4", "iol5", "iol6", "ioh1", "ioh6", "r_sen", "i_leak", "r_dly", "i_cd", "vtcd1", "vtcd6", "tdf0", "tdr0", "cd_ref", "tdr_ref",
+            // LED drivers with an analog adjust pin
+            "adj_ratio", "adj_v1", "adj_i1", "adj_v2", "adj_i2", "adj_row", "vref_row",
+            // the pins of a dual MOSFET
+            "pin_d1", "pin_d1b", "pin_g1", "pin_s1", "pin_d2", "pin_d2b", "pin_g2", "pin_s2",
         ];
         let raw: Value = serde_json::from_str(FACTS_JSON).expect("facts json");
         // facts conventions: md lines are 1-based; the file names its source and carries no item name
@@ -2152,6 +2190,15 @@ mod tests {
         assert!(family.fit(&j, &pins(&["VDD", "HB", "HO", "HS", "RDT", "EN", "IN", "VSS", "LO"])).is_none());
         // the family name is the stage name; the record families carry "datasheet-" or "partnum-"
         assert_eq!(family.name(), "datasheet");
+    }
+
+    #[test]
+    fn the_a_version_of_the_half_bridge_driver_has_its_own_current() {
+        let o = real("9793d6e0e4ff5be6", "LM5100A_TRAN", &["Vdd", "HI", "LI", "Vss", "HB", "HO", "HS", "LO"]);
+        // 3 A of the A version, a fifth more than what the block sets, as in every driver record
+        let e = o.equiv.as_ref().unwrap();
+        assert!(e["variant"] == "half_bridge" && close(e["p"]["src_a"].as_f64().unwrap(), 2.5) && close(e["p"]["snk_a"].as_f64().unwrap(), 2.5), "{e}");
+        assert!(!o.over_limit, "{}", o.detail);
     }
 
     #[test]
@@ -2788,6 +2835,8 @@ assert!(o.err > 0.04 && o.err < 0.6, "err {} how {}", o.err, o.detail);
         ("3fc170fa1c3c50d9", "2N7002_0", &["1", "2", "3"]),
         ("146be19a722750de", "LM3724_4P63_TRANS", &["RESET_N", "VCC", "MR_N", "GND_1", "GND"]),
         ("5c04085b79436619", "LM4040C25_TRANS", &["CATHODE", "ANODE"]),
+        ("4c15e462a1efa583", "CSD88537ND", &["1", "2", "3", "4", "5", "6", "7", "8"]),
+        ("9793d6e0e4ff5be6", "LM5100A_TRAN", &["Vdd", "HI", "LI", "Vss", "HB", "HO", "HS", "LO"]),
         ("385d38e7884910c1", "LM5100B", &["HB", "HI", "HO", "HS", "LI", "LO", "Vdd", "Vss"]),
         ("92e137004f65f610", "LM5100C", &["HB", "HI", "HO", "HS", "LI", "LO", "Vdd", "Vss"]),
         ("9b22c037b2cf03e1", "LM5101A", &["HB", "HI", "HO", "HS", "LI", "LO", "VDD", "VSS"]),
@@ -2874,6 +2923,6 @@ assert!(o.err > 0.04 && o.err < 0.6, "err {} how {}", o.err, o.detail);
             }
             seen += 1;
         }
-        assert_eq!(seen, 57, "the 57 datasheet-built records");
+        assert_eq!(seen, 59, "the 59 datasheet-built records");
     }
 }
