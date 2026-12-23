@@ -2,13 +2,14 @@
 """The real install for everyone: Program Files, the Start menu, an update by patch, an upgrade by setup, the uninstaller.
 
   python scripts/installer/qa/all-users-test.py --old SETUP --old-version V [--new SETUP --new-version V] [--patch PATCH]
-                                                [--scratch KEY]
+                                                [--scratch KEY [--app-uses-key]]
 
   --old      the setup that is installed first
   --new      the setup of the next version, run over it
   --patch    the patch from the old to the new version, signed with a key both builds trust
   --scratch  for a PC in daily use: the setups were compiled with BS_QA_REGISTRY=KEY (src-tauri/installer/install-mode.nsh).
              Needs no rights and leaves out Program Files, the shortcuts and the file rights.
+  --app-uses-key  with --scratch: the app in the setups is a small stand-in that writes to KEY too
 
 Without --scratch it needs administrator rights and a PC without BetterSPICE, as on the runner of
 .github/workflows/windows-all-users.yml. It stops before it starts anything when either is missing, so Windows never asks.
@@ -122,6 +123,10 @@ class Copy:
         # write data, append, write attributes, delete, change rights, take ownership, generic all and generic write
         check('other users can read it and not change it', code == 0 and rights and not any(r & 0x500D0156 for r in rights), out)
 
+    def listed(self):
+        """The version and the size in KB in Windows' list of installed apps."""
+        return value(self.pc, UNINST, 'DisplayVersion'), value(self.pc, UNINST, 'EstimatedSize')
+
     def patch_step(self, patch, version, old):
         """The update step of the app, started as the app starts it. Here this process has the rights already."""
         answer = secrets.token_hex(8)
@@ -161,6 +166,7 @@ def main():
     ap.add_argument('--new-version', default='')
     ap.add_argument('--patch', default='')
     ap.add_argument('--scratch', default='')
+    ap.add_argument('--app-uses-key', action='store_true')
     a = ap.parse_args()
     if (a.new or a.patch) and not a.new_version:
         ap.error('--new-version is missing')
@@ -188,7 +194,7 @@ def main():
 
 
 def steps(a, c):
-    patched = None
+    patched = size = None
 
     print(f'-- install {a.old_version} for everyone', flush=True)
     if not c.install(a.old, '/AllUsers'):
@@ -206,12 +212,16 @@ def steps(a, c):
                 f.write(data)
             code, r = c.patch_step(broken, a.new_version, a.old_version)
         check('a patch with one changed bit is refused', code == 1 and bool(r.get('error')) and not r['error'].startswith(('no answer', 'another answer')), (code, r))
-        check('and changes nothing', files(c.dir) == before)
+        check('and changes nothing', files(c.dir) == before and c.listed()[0] == a.old_version, c.listed())
         code, r = c.patch_step(a.patch, a.new_version, a.old_version)
         done = r.get('applied') or {}
         check(f'the patch is applied ({done.get("changed")} files)', code == 0 and done.get('version') == a.new_version, (code, r))
         check(f'bspice says {a.new_version}', c.version().split()[1:2] == [a.new_version], c.version())
-        print(f'note    Windows lists version {value(c.pc, UNINST, "DisplayVersion")} after the update step', flush=True)
+        if a.scratch and not a.app_uses_key:
+            print('note    not checked: the version Windows lists after the update step (this app writes to the real list)', flush=True)
+        else:
+            check(f'Windows lists version {a.new_version}', c.listed()[0] == a.new_version, c.listed())
+            size = c.listed()[1]
         patched = files(c.dir)
         print('-- uninstall the patched copy', flush=True)
         c.uninstall()
@@ -234,6 +244,9 @@ def steps(a, c):
                 now = files(c.dir)
                 differ = sorted(k for k in now.keys() | patched.keys() if now.get(k) != patched.get(k))
                 check(f'the patched copy had the same {len(now)} files', not differ, f'{len(differ)} differ: {differ[:8]}')
+            if size is not None:
+                # the setup and the update step round to whole KB on their own
+                check('and Windows listed the same size', abs(size - c.listed()[1]) <= 2, (size, c.listed()[1]))
     if there(c.pc, UNINST):
         print('-- uninstall', flush=True)
         c.uninstall()

@@ -19,13 +19,15 @@
 //!       bytes. `<id>` is 16 hex digits, or the step ends.
 //!   T5  An older, signed patch to bring an old fault back. Refused by the version check (patch.rs).
 //!   T6  A link planted where the step writes. It writes only below the install folder, the answer too; nothing in the
-//!       settings folder, no temporary folder.
+//!       settings folder, no temporary folder. In the registry only the entry of this copy in HKLM, never one in HKCU
+//!       ([`crate::installed`]).
 //!   T7  The environment. The test variables of patch.rs are removed at the start of the step, and a release build reads
 //!       no key from the environment.
 //!   T8  A library planted beside the exe or in the working folder. The exe's folder is the protected install, and the
 //!       working folder is the same.
 //! Left: Windows shows the question for an unsigned program (publisher unknown), so another program can ask for itself
 //! with a look-alike. Only a code signature ends that.
+use crate::installed::{self, Entries};
 use crate::patch::{self, Applied, PatchError};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -133,6 +135,10 @@ pub fn parse_step(args: &[String]) -> Option<Step> {
 
 /// Run the step on the install at `root` and leave the answer in its working folder. 0 when it took.
 pub fn run_step(step: &Step, root: &Path, platform: &str, installed: &str, public_key: &str) -> i32 {
+    run_step_in(step, root, platform, installed, public_key, &Entries::everyone())
+}
+
+pub(crate) fn run_step_in(step: &Step, root: &Path, platform: &str, installed: &str, public_key: &str, entries: &Entries) -> i32 {
     // T7
     for v in ["BS_PATCH_TEST_FAIL_AT", "BS_PATCH_TEST_EXIT_AT"] {
         std::env::remove_var(v);
@@ -140,7 +146,7 @@ pub fn run_step(step: &Step, root: &Path, platform: &str, installed: &str, publi
     let answer = match step {
         Step::Apply { file, id } => {
             let r = take_in(file, root, id, public_key).and_then(|own| {
-                let r = patch::apply_on(&own, root, platform, installed, public_key, |_, _| {});
+                let r = installed::apply(&own, root, platform, installed, public_key, entries, |_, _| {});
                 let _ = fs::remove_file(&own);
                 r
             });
@@ -149,7 +155,7 @@ pub fn run_step(step: &Step, root: &Path, platform: &str, installed: &str, publi
                 Err(e) => Answer { id: id.clone(), applied: None, recovered: None, error: Some(e.to_string()) },
             }
         }
-        Step::Recover { id } => Answer { id: id.clone(), applied: None, recovered: Some(patch::recover(root)), error: None },
+        Step::Recover { id } => Answer { id: id.clone(), applied: None, recovered: Some(installed::recover(root, installed, entries)), error: None },
     };
     let ok = answer.error.is_none();
     match write_answer(root, &answer) {

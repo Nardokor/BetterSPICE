@@ -445,6 +445,12 @@ pub struct Applied {
     pub removed: usize,
     /// already as the patch has them
     pub unchanged: usize,
+    /// how many bytes the files grew by (0 in the note of an updater up to 1.2.0)
+    #[serde(default)]
+    pub grown: i64,
+    /// why Windows' list of installed apps still says the old version (crate::installed)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_listed: Option<String>,
 }
 
 /// What the last patch left to say, once (the app tells the user after the restart).
@@ -810,8 +816,11 @@ fn apply_checked_free(path: &Path, m: &Manifest, root: &Path, installed: &str, f
 
     // the change itself, from here on undoable
     let mut ops: Vec<Op> = vec![];
+    let size = |p: &Path| fs::metadata(p).map(|m| m.len() as i64).unwrap_or(0);
+    let mut grown = 0;
     for (i, f) in todo.iter().enumerate() {
         let p = under(&root, &f.path).map_err(&fail_clean)?;
+        grown += f.size as i64 - size(&p);
         ops.push(Op { path: f.path.clone(), old: i.to_string(), had_old: p.exists(), replace: true });
     }
     let mut removed = 0;
@@ -820,6 +829,7 @@ fn apply_checked_free(path: &Path, m: &Manifest, root: &Path, installed: &str, f
         if p.exists() {
             ops.push(Op { path: rel.clone(), old: format!("r{i}"), had_old: true, replace: false });
             removed += 1;
+            grown -= size(&p);
         }
     }
     let mut journal = Journal { state: "applying".into(), version: m.version.clone(), from: installed.into(), ops: ops.clone() };
@@ -880,7 +890,7 @@ fn apply_checked_free(path: &Path, m: &Manifest, root: &Path, installed: &str, f
     }
     journal.state = "done".into();
     write_journal(&work, &journal)?;
-    let applied = Applied { version: m.version.clone(), from: installed.into(), changed: todo.len(), removed, unchanged };
+    let applied = Applied { version: m.version.clone(), from: installed.into(), changed: todo.len(), removed, unchanged, grown, not_listed: None };
     let _ = fs::write(work.join(LAST), serde_json::to_vec_pretty(&applied).unwrap_or_default());
     let _ = fs::remove_dir_all(&stage);
     let _ = fs::remove_file(work.join(JOURNAL));

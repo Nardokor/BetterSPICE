@@ -22,6 +22,7 @@
 //! patch step only (`--apply-patch ... --answer <id>`, or `--recover-patch --answer <id>`). What that step trusts, and why,
 //! is in bs_update::elevate. A copy the user can write is patched right here, without a question.
 use bs_update::elevate::{self, Plan};
+use bs_update::installed::{self, Entries};
 use bs_update::net::{self, Access, CheckResult, Update};
 use bs_update::{patch, sign};
 use serde_json::{json, Value};
@@ -222,9 +223,9 @@ fn apply_here(file: &Path, from: &str) -> Result<patch::Applied, String> {
 }
 
 /// Check and apply one patch, with the version of the copy it goes on already decided. One read of the patch serves
-/// both.
+/// both. Windows' list of installed apps then says the new version (bs_update::installed).
 fn apply_at(file: &Path, root: &Path, platform: &str, installed: &str, public_key: &str, progress: &mut impl FnMut(u64, u64)) -> Result<patch::Applied, String> {
-    patch::apply_on(file, root, platform, installed, public_key, progress).map_err(String::from)
+    installed::apply(file, root, platform, installed, public_key, &Entries::both(), progress).map_err(String::from)
 }
 
 /// The patch step as root (pkexec): the version of the copy is read from the copy itself, never from the `--from` the
@@ -243,7 +244,11 @@ fn installed_version() -> String {
 /// pkexec asks for the password.
 fn apply_any(file: &Path, from: &str, on_progress: &mut impl FnMut(u64, u64)) -> Result<patch::Applied, String> {
     if cfg!(windows) {
-        return apply_planned(&elevate::plan(&root(), &exe()), file, from, &root(), &exe(), on_progress, elevate::start_as_admin);
+        let a = apply_planned(&elevate::plan(&root(), &exe()), file, from, &root(), &exe(), on_progress, elevate::start_as_admin)?;
+        if let Some(why) = &a.not_listed {
+            log!("BetterSPICE: {why}");
+        }
+        return Ok(a);
     }
     if elevate::is_writable(&root()) {
         let root = root();
@@ -319,9 +324,12 @@ pub async fn update_repair() -> Result<String, String> {
 /// Once per start, off the main thread: finish what the last patch left (see patch::recover). Unix: root's files, skipped
 /// when this user can't write them (the patch cleaned up after itself there).
 pub fn recover_at_start<R: Runtime>(app: &tauri::AppHandle<R>) {
-    let rec = if asks_for_rights() { look_only(&root(), RESTARTED.load(Ordering::SeqCst), env!("CARGO_PKG_VERSION")) } else { patch::recover(&root()) };
+    let rec = if asks_for_rights() { look_only(&root(), RESTARTED.load(Ordering::SeqCst), env!("CARGO_PKG_VERSION")) } else { installed::recover(&root(), env!("CARGO_PKG_VERSION"), &Entries::both()) };
     if let Some(a) = &rec.finished {
         log!("BetterSPICE: updated from {} to {} ({} files)", a.from, a.version, a.changed);
+        if let Some(why) = &a.not_listed {
+            log!("BetterSPICE: {why}");
+        }
     }
     if let Some(v) = &rec.rolled_back {
         log!("BetterSPICE: a patch to {v} was cut off and was put back{}", if rec.start_again { " (this run is the new exe: the earlier version runs from the next start)" } else { "" });

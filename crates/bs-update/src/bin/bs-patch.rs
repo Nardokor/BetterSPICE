@@ -10,6 +10,7 @@
 //!   bs-patch sign --key <file> <file>                prints the signature of a file (app.json)
 //!   bs-patch pubkey <key file>                       the public half of a key file, and whether this build trusts it (key backup check)
 //!   bs-patch keygen <file>                           a new private key, prints the public half
+use bs_update::installed::{self, same_dir};
 use bs_update::patch::PatchError;
 use bs_update::patch::{self, Manifest};
 use bs_update::sign;
@@ -109,13 +110,6 @@ fn candidates(own: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn same_dir(a: &Path, b: &Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(x), Ok(y)) => x == y,
-        _ => a == b,
-    }
-}
-
 fn ask(q: &str) -> String {
     print!("{q}");
     let _ = std::io::stdout().flush();
@@ -135,26 +129,6 @@ fn describe(m: &Manifest) {
         }
     }
     println!();
-}
-
-/// Tell Windows' "Installed apps" list the new version, when this copy is the registered one.
-fn update_registry(root: &Path, version: &str) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const NO_WINDOW: u32 = 0x0800_0000;
-        // just me, or everyone (then this runs as administrator)
-        for key in [r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\BetterSPICE", r"HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\BetterSPICE"] {
-            let Ok(o) = Command::new("reg").args(["query", key, "/v", "UninstallString"]).creation_flags(NO_WINDOW).stdin(Stdio::null()).stderr(Stdio::null()).output() else { return };
-            let text = String::from_utf8_lossy(&o.stdout).to_string();
-            let mine = text.lines().filter_map(|l| l.split_once("REG_SZ")).any(|(_, v)| Path::new(v.trim().trim_matches('"')).parent().is_some_and(|d| same_dir(d, root)));
-            if mine {
-                let _ = Command::new("reg").args(["add", key, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"]).creation_flags(NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    let _ = (root, version);
 }
 
 fn run_patch(file: &Path, args: &[String]) -> Result<(), PatchError> {
@@ -233,7 +207,9 @@ fn run_patch(file: &Path, args: &[String]) -> Result<(), PatchError> {
         }
     };
     let a = if force { patch::apply_forced(file, &root, &from, sign::PUBLIC_KEY, show)? } else { patch::apply_on(file, &root, &platform, &from, sign::PUBLIC_KEY, show)? };
-    update_registry(&root, &m.version);
+    if let Some(why) = installed::tell(&root, &a, &installed::Entries::both()) {
+        println!("{why}");
+    }
     // the proof: what the installed files themselves now say
     let now = installed_version(&root).unwrap_or_else(|| "unknown".into());
     println!("\nDone: {} files replaced or added, {} removed, {} already up to date. The copy now says version {now}.", a.changed, a.removed, a.unchanged);
