@@ -770,7 +770,8 @@ impl Flat<'_> {
         // a resistor / capacitor model name beside the value (`R1 1 4 {RES/2} RBAS`, PSpice's `.MODEL RBAS R(TC1=..)`): only
         // temperature coefficients, which do nothing at the 27 C both run at when the model's TNOM is 27 (or absent)
         let mut scale = 1.0;
-        if vals.len() == 2 {
+        let with_model = vals.len() == 2;
+        if with_model {
             let k = vals.iter().position(|v| eval(v, env).is_err()).ok_or_else(|| format!("{} `{}` carries two values", letter.to_ascii_uppercase(), rest.join(" ")))?;
             let mname = vals.remove(k).to_ascii_lowercase();
             let (mtype, params) = self.model_params(&mname, scope, 0)?;
@@ -814,6 +815,8 @@ impl Flat<'_> {
                 }
                 // ic is read by the caller; temperature coefficients do nothing at the 27 C both run at
                 "ic" | "tc" | "tc1" | "tc2" | "tce" | "tnom" => {}
+                // a resistor at a temperature of its own (Analog Devices writes TEMP=-273.15 for no noise) keeps its value without a coefficient
+                "temp" | "dtemp" if letter == 'r' && !with_model && !kv.iter().any(|(k, _)| matches!(k.as_str(), "tc" | "tc1" | "tc2" | "tce")) => {}
                 k if k == key || k == "value" => {}
                 // LTspice's Rser / Rpar / Cpar on L and C, noise flags, temperatures: not translated
                 _ => return Err(format!("{} parameter `{k}`", letter.to_ascii_uppercase())),
@@ -3460,13 +3463,45 @@ fn rails(id: &str, mpn: &str, names: &[String]) -> Option<Rails> {
 /// driven. The pin order is the one the header or the pin names state, else the likely ones, in turn. Each order runs on the
 /// supplies the op-amp family tries first.
 fn amplifier_rails(job: &EquivJob, names: &[String]) -> Vec<Rails> {
+    let (orders, supplies) = amplifier_orders(job, names);
+    orders.iter().flat_map(|o| supplies.iter().take(2).filter_map(|v| rails_of_roles(o, *v, false))).collect()
+}
+
+/// [`amplifier_rails`], then the benches after them: a shut-down pin at the negative supply (MAX9918: `SHDN` stops the part when
+/// high), and the class's other supplies (MCP6N11 is a 5 V part).
+fn more_amplifier_rails(job: &EquivJob, names: &[String]) -> Vec<Rails> {
+    let (mut orders, supplies) = amplifier_orders(job, names);
+    let mut out = amplifier_rails(job, names);
+    // the core roles of named pins leave a shut-down pin out
+    for o in &mut orders {
+        for (r, name) in o.iter_mut().zip(names) {
+            if *r == "x" && crate::ic::name_role(name, crate::bench::Class::Opamp) == Some("en") {
+                *r = "en";
+            }
+        }
+    }
+    for v in &supplies {
+        for o in &orders {
+            for r in [rails_of_roles(o, *v, false), rails_of_roles(o, *v, true)].into_iter().flatten() {
+                if !out.contains(&r) {
+                    out.push(r);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The pin orders and the supplies of an amplifier's powered benches, the likeliest first.
+#[allow(clippy::type_complexity)]
+fn amplifier_orders(job: &EquivJob, names: &[String]) -> (Vec<Vec<&'static str>>, Vec<(f64, f64)>) {
     let class = match job.kind.as_str() {
         "opamp" => crate::bench::Class::Opamp,
         "comparator" => crate::bench::Class::Comparator,
-        _ => return vec![],
+        _ => return Default::default(),
     };
     if supply::need(&job.id).is_some() {
-        return vec![];
+        return Default::default();
     }
     let header = crate::ic::header_comments_at(&job.path, job.line);
     let body = crate::ic::body_comments_at(&job.path, job.line);
@@ -3475,18 +3510,18 @@ fn amplifier_rails(job: &EquivJob, names: &[String]) -> Vec<Rails> {
         Some(r) => vec![r],
         None => crate::ic::role_candidates_from_text(&job.mpn, class, names, &header, &body).into_iter().take(3).collect(),
     };
-    let supplies = crate::ic::opamp_supply_order(&job.mpn, &header);
-    orders.iter().flat_map(|o| supplies.iter().take(2).filter_map(|v| rails_of_roles(o, *v))).collect()
+    (orders, crate::ic::opamp_supply_order(&job.mpn, &header))
 }
 
-/// The powered bench of a pin order (`inp`, `inn`, `vp`, `vn`, `gnd`, `en`). None without both inputs and both supplies.
-fn rails_of_roles(roles: &[&str], (vp, vn): (f64, f64)) -> Option<Rails> {
+/// The powered bench of a pin order (`inp`, `inn`, `vp`, `vn`, `gnd`, `en`), the `en` pins at the positive supply or, with `low`, at the
+/// negative one. None without both inputs and both supplies.
+fn rails_of_roles(roles: &[&str], (vp, vn): (f64, f64), low: bool) -> Option<Rails> {
     let at = |r: &str| roles.iter().enumerate().filter(|(_, x)| **x == r).map(|(k, _)| k).collect::<Vec<usize>>();
     let (inp, inn, pos, neg) = (at("inp"), at("inn"), at("vp"), at("vn"));
     if inp.is_empty() || inn.is_empty() || pos.is_empty() || neg.is_empty() {
         return None;
     }
-    let held = at("en").iter().map(|k| (*k, vp)).collect();
+    let held = at("en").iter().map(|k| (*k, if low { vn } else { vp })).collect();
     let mut r = Rails { rails: pos.iter().map(|k| (*k, vp)).collect(), grounds: at("gnd"), driven: vec![inp[0], inn[0]], held, output: at("out").first().copied() };
     if vn == 0.0 {
         r.grounds.extend(neg);
@@ -3518,6 +3553,8 @@ pub struct Powered {
     pub volts: String,
     /// what moved in the vendor model between the runs of driven inputs
     pub moved: Option<String>,
+    /// an amplifier's output moved with them
+    pub answers: bool,
 }
 
 impl Powered {
@@ -3550,9 +3587,9 @@ pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], rails: &
             break;
         }
         let q = powered_driven(rig, net, names, rails, Some(bit))?;
-        let moved = q.moved.clone();
+        let (moved, answers) = (q.moved.clone(), q.answers);
         let worse = if q.worst_raw() > out.worst_raw() { q } else { out };
-        out = Powered { moved, ..worse };
+        out = Powered { moved, answers, ..worse };
     }
     Ok(out)
 }
@@ -3593,7 +3630,9 @@ fn powered_driven(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rai
     let span = |v: Vec<f64>| (v.iter().copied().fold(f64::INFINITY, f64::min), v.iter().copied().fold(f64::NEG_INFINITY, f64::max));
     let wide = |x: &(f64, f64)| x.1 - x.0;
     let free = (0..net.npins).filter(|k| !rails.takes(*k) && !net.heat.contains(k)).map(|k| (k, span(runs.iter().map(|r| r.1[k]).collect())));
-    let pin = free.max_by(|x, y| wide(&x.1).total_cmp(&wide(&y.1))).filter(|x| wide(&x.1) > 0.1 * rails.span());
+    let free: Vec<(usize, (f64, f64))> = free.collect();
+    out.answers = free.iter().any(|x| Some(x.0) == rails.output && wide(&x.1) > 0.1 * rails.span());
+    let pin = free.into_iter().max_by(|x, y| wide(&x.1).total_cmp(&wide(&y.1))).filter(|x| wide(&x.1) > 0.1 * rails.span());
     let currents = (0..rails.rails.len()).map(|n| span(runs.iter().map(|r| r.2[n]).collect()));
     let current = currents.filter(|x| wide(x) > (0.1 * x.0.abs().max(x.1.abs())).max(1e-6)).max_by(|x, y| wide(x).total_cmp(&wide(y)));
     out.moved = match (pin, current) {
@@ -5202,6 +5241,10 @@ pub(super) mod tests {
         let e = deck(".subckt RE 1 2 3\nR1 1 2 R_NOISELESS 1e3\nR2 2 3 RX1 1e3\n.ends\n.model R_NOISELESS RES(TCE=0 T_ABS=-273.15)\n.model RX1 RES(TCE=1 T_ABS=37)\n");
         let r = translate(&e, "RE", "opamp").unwrap().units.iter().map(|u| u.p["r"].as_f64().unwrap()).collect::<Vec<_>>();
         assert!(r[0] == 1e3 && (r[1] / 1104.62 - 1.0).abs() < 1e-5, "{r:?}");
+        // ADA4895: the temperature on the resistor itself. With a coefficient the value is not known here
+        let own = |c: &str| translate(&deck(&format!(".subckt RT 1 2\nR1 1 2 1Meg Temp=-273.15{c}\n.ends\n")), "RT", "opamp");
+        assert_eq!(own("").unwrap().units[0].p["r"].as_f64(), Some(1e6));
+        assert!(own(" tc=1e-3").is_err());
         // ngspice's numparam resolves a parameter defined later and IF in a .param (TLC555: CGSON before COX, RDELLH)
         let p = deck(".subckt P 1 2 3\n.param a={b*2}\n.param b=3\n.param c={IF((1>0) & (2<3), 4000, 5000)}\nR1 1 2 {a}\nR2 2 3 {c}\n.ends\n");
         let np = translate(&p, "P", "opamp").unwrap();

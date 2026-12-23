@@ -41,13 +41,15 @@ pub(super) fn is_mode(mode: &str) -> bool {
 
 /// The bench on the first supplies at which the vendor model answers its inputs. The inner Err says why it does not run.
 pub(super) fn bench(job: &EquivJob, rig: &mut PinRig, net: &Network, names: &[String]) -> Result<Result<(Checked, Supplied), String>, NgFail> {
+    // the output answers, else anything of the part: MAX4362 stopped by its shut-down pin still moves a supply current
     let mut rails = None;
-    for r in amplifier_rails(job, names) {
+    for r in more_amplifier_rails(job, names) {
         match powered_check(rig, net, names, &r) {
-            Ok(p) if !p.idle() => {
+            Ok(p) if p.answers => {
                 rails = Some(r);
                 break;
             }
+            Ok(p) if !p.idle() && rails.is_none() => rails = Some(r),
             Err(e) if e.fatal || rig.dead => return Err(e),
             _ => {}
         }
@@ -286,6 +288,28 @@ RO o OUT 50
 .model DX D(IS=1e-15)
 .ends
 ";
+
+    /// MAX9918: a shut-down pin that stops the part when it is high, or open.
+    #[test]
+    fn a_part_that_a_high_shutdown_pin_stops_is_compared_with_the_pin_low() {
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-network-shutdown-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = AMP.replace("VEE OUT\nRIN", "VEE OUT SHDN\nRIN").replace("G1 0 x INP INN 2.3m", "RS SHDN 0 1meg\nB1 0 x I=2.3m*V(INP,INN)*(0.5-0.5*tanh(4*(V(SHDN,VEE)-2)))");
+        let file = dir.join("a.lib");
+        std::fs::write(&file, &text).unwrap();
+        let job = EquivJob { id: "NOOP".into(), mpn: "NOOP".into(), kind: "opamp".into(), path: file, line: 2, native_only: false, mode: SUPPLIED_MODE.into() };
+        let d = super::super::tests::deck(&text);
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "NOOP".into(), nodes: vec!["0".into(); 6], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![], gentle: false };
+        let names = ["INP", "INN", "VCC", "VEE", "OUT", "SHDN"].map(String::from);
+        let mut why = None;
+        let o = try_network(&job, &mut rig, &names, &mut why).unwrap_or_else(|e| panic!("{}", e.message)).unwrap_or_else(|| panic!("{why:?}"));
+        assert!(!o.over_limit && o.detail.contains("on its supplies at 5.0, -5.0 V"), "{} {}", o.err, o.detail);
+        // the supplies of the class come after the first two, a 5 V part among them
+        let all = more_amplifier_rails(&job, &names);
+        assert!(all.iter().any(|r| r.grounds == vec![3] && r.rails == vec![(2, 5.0)]), "{all:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     fn res(net: &mut Network, was: f64, now: f64) {
         let u = net.units.iter_mut().find(|u| u.ty == "res" && u.p.get("r").and_then(|v| v.as_f64()) == Some(was)).unwrap();
