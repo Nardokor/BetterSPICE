@@ -47,7 +47,7 @@ async function tools() {
     const { faustCompiler } = await import('./faust-node.mjs');
     const R = await import('../src/faust/render.ts');
     const { C, compiler } = await faustCompiler();
-    const { createServer } = await import('vite');
+    const { createServer } = await import('./vite-server.mjs');
     globalThis.__bsWasm = async () => fs.readFileSync(path.join(pkg, 'bs_wasm_bg.wasm'));
     const vite = await createServer({ root: path.join(here, '..'), appType: 'custom', logLevel: 'silent', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
     after(() => vite.close());

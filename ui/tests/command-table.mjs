@@ -14,22 +14,16 @@
 //   t.after(close);
 //   K.getCommand('file.quit') // the real registered command
 import path from 'node:path';
-import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer } from './vite-server.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 /** `ui/` */
 export const UI = path.join(here, '..');
 
-let servers = 0;
-/**
- * The Vite server config the tests share. `cacheDir` is per process and per server: the checkout's `ui/node_modules` is
- * a shared junction, and two test files running at once (node --test runs files in parallel) both optimizing into
- * `ui/node_modules/.vite` failed each other with `EPERM: rename ... deps_temp_* -> deps`.
- */
+/** The Vite server config the tests share. */
 export const uiServerConfig = () => ({
-  root: UI, appType: 'custom', logLevel: 'silent', cacheDir: path.join(os.tmpdir(), `bs-ui-test-vite-${process.pid}-${++servers}`),
+  root: UI, appType: 'custom', logLevel: 'silent',
   server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true },
 });
 

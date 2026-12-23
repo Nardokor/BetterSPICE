@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer } from './vite-server.mjs';
 import { after } from 'node:test';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

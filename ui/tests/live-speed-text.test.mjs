@@ -11,7 +11,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer } from './vite-server.mjs';
 
 // the browser stand-in the shell modules read at import (no DOM library is installed here)
 const noop = () => {};

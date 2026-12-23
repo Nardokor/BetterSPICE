@@ -3,7 +3,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer } from './vite-server.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 // a minimal browser for modules that touch window / document / storage when they load (the library's catalog.ts)
 const noop = () => {};

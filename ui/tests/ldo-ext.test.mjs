@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { register } from 'node:module';
-import { createServer } from 'vite';
+import { createServer } from './vite-server.mjs';
 register('./ts-hooks.mjs', import.meta.url);
 const { paramDefs } = await import('../src/panels/inspector/params.ts');
 const here = path.dirname(fileURLToPath(import.meta.url));

@@ -75,7 +75,7 @@ const SLIDER_CASES = [
   ['audio', 'guitar-pickup-volume-tone-controls-resonance-sweep'],
 ];
 test('the live controls of a dk and a wdf export are the program\'s sliders', { skip: haveWasm ? false : 'no WASM engine package (scripts/ensure-wasm.mjs)' }, async () => {
-  const { createServer } = await import('vite');
+  const { createServer } = await import('./vite-server.mjs');
   globalThis.__bsWasm = async () => fs.readFileSync(path.join(pkg, 'bs_wasm_bg.wasm'));
   const vite = await createServer({ root: path.join(here, '..'), appType: 'custom', logLevel: 'silent', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
   after(() => vite.close());

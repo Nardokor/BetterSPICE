@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer } from './vite-server.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const bg = path.join(here, '..', 'src', 'engine', 'wasm', 'pkg', 'bs_wasm_bg.wasm');
 // the WASM engine's bytes, as the single-file viewer hands them over (src/engine/wasm.ts loadWasmModule)

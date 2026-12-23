@@ -6,11 +6,10 @@
 // other than such an Error.
 import path from 'node:path';
 import fs from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { createServer } from '../../../ui/tests/vite-server.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiRoot = path.resolve(here, '..', '..', '..', 'ui');
-const { createServer } = await import(pathToFileURL(createRequire(path.join(uiRoot, 'package.json')).resolve('vite')).href);
 const vite = await createServer({ root: uiRoot, appType: 'custom', logLevel: 'silent', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
 const { applyOp, normalizeDoc, elementIds } = await vite.ssrLoadModule('/src/editor/docops.ts');
 const [mode, ...rest] = process.argv.slice(2);

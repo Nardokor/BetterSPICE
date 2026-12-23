@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer } from './vite-server.mjs';
 
 // the browser stand-in the bridge reads at import; no __TAURI_INTERNALS__: the page is a plain browser, so the bridge
 // starts no relay and no Tauri listener

@@ -288,6 +288,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `value-text-table.json` | How ngspice reads each value text as a resistor, capacitor, inductor and other value, shared with a Rust test. |
 | `value-text.test.mjs` | Value text is read as ngspice reads it, against the shared table, in every place the UI shows a value. |
 | `vcolor-standard.test.mjs` | The default voltage-colour value is `standard`, and an older saved name opens with the default. |
+| `vite-server.mjs` | Vite's `createServer` for tests: each server gets a cache folder of its own, so test files can start together. |
 | `view-memory.test.mjs` | The Analysis plot keeps its zoom per analysis tab and view mode, and a new run keeps it. |
 | `voice-lint.test.mjs` | Runs the voice lint over the UI strings, generated pages, Rust messages, docs, examples, What's new, CODEBASE.md and the folder READMEs (zero hits), and checks that every source folder has a complete README.md. |
 | `w2b-generic-params.test.mjs` | Datasheet fields of the generic voltage reference, op-amp, comparator and power block in the Inspector. |

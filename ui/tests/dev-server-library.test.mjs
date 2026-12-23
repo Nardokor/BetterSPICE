@@ -5,19 +5,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer } from './vite-server.mjs';
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const library = path.resolve(ui, '../parts/library');
 
 for (const mode of ['development', 'web']) {
   test(`${mode} mode serves the parts library as modules`, async () => {
-    const cacheDir = mkdtempSync(path.join(os.tmpdir(), 'bs-dev-library-'));
-    const vite = await createServer({ root: ui, mode, cacheDir, logLevel: 'silent', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] } });
+    const vite = await createServer({ root: ui, mode, logLevel: 'silent', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
     const web = http.createServer(vite.middlewares);
     try {
       await new Promise(ok => web.listen(0, '127.0.0.1', ok));
@@ -41,7 +39,6 @@ for (const mode of ['development', 'web']) {
       web.closeAllConnections();
       await new Promise(ok => web.close(ok));
       await vite.close();
-      rmSync(cacheDir, { recursive: true, force: true });
     }
   });
 }

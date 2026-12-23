@@ -11,8 +11,8 @@
 //   node tools/test/netlist_guard_edits.mjs --ui DIR --examples DIR --golden FILE    scratch copies (the proof)
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { createServer } from '../../ui/tests/vite-server.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
@@ -22,7 +22,6 @@ const exDir = path.resolve(arg('--examples', path.join(repo, 'examples')));
 const goldenFile = path.resolve(arg('--golden', path.join(repo, 'tools', 'netlist-golden', 'edits.txt')));
 const only = arg('--only', '');
 
-const { createServer } = await import(pathToFileURL(createRequire(path.join(uiDir, 'package.json')).resolve('vite')).href);
 const vite = await createServer({ root: uiDir, appType: 'custom', logLevel: 'silent', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true } });
 const D = await vite.ssrLoadModule('/src/editor/docops.ts');
 const T = await vite.ssrLoadModule('/src/engine/topology.ts');

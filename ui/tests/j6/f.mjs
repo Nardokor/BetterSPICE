@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { JsEngine, wasm, noWasm, P, doc, example, jsRun, wasmRun, at, worstAt, assertClose, rising, falling, since, withSet, VT } from './harness.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer } from '../vite-server.mjs';
 
 /** A circuit from parts on named nets: every net is one grid point (pins on it join), net '0' carries a ground part, every
  *  other net a label of its name. parts: [id, type, [net per pin], params, extra fields] */

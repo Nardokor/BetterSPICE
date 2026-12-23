@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer } from './vite-server.mjs';
 import { runBrowserChecks, childMain } from './browser-stub.mjs';
 
 /** The child side of test 3: a saved circuit, then the two real exporters and the names they offer. */
