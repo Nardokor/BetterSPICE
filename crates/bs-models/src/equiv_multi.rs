@@ -2413,6 +2413,7 @@ pub fn how_problems(how: &str) -> Vec<String> {
 mod accurate;
 mod builtin;
 pub mod caps;
+mod caps_merge;
 mod comb;
 mod compset;
 mod detector;

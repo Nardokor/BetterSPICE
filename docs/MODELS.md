@@ -523,6 +523,9 @@ below 2 V, with a resistive load.
 | `better` | over a limit, no figure worse than with the values a placed part gets today, one better: added, `caps.over` names the figures |
 | `kept` | otherwise: the record keeps its parameters, `caps.why` gives the reason |
 
+`--merge DIR --catalog COPY` writes `caps` (the bench voltages `at`, the relative errors, `added`) and the parameters into
+`model-params` of the copy. `--undo --catalog COPY` restores the files byte for byte.
+
 ## Adopting the generic records (`tools/model-index/adopt_generic.py`)
 
 `bspice models generic` writes its verdict per catalog model to `<out>/records.jsonl` (default

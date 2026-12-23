@@ -55,9 +55,10 @@ pub const USAGE: &str = "bspice models: vendor SPICE model pipeline (docs/MODELS
         RAM (--min-free-gb). --all selects every catalog entry, else only entries with no live record yet. Writes
         <out>/records.json and _stats.json (default <catalog>/model-generic)
   bspice models caps --ids FILE --out DIR [--catalog DIR] [--jobs 2] [--resume] [--job-timeout 120]
+  bspice models caps --merge DIR --catalog COPY | --undo --catalog COPY
         capacitances of the MOSFETs with a fitted model-params record: measures Ciss, Coss, Crss, the gate resistance
         and the gate charge of the vendor model, fits the live part, measures it on the same benches. One line per
-        part in <out>/records.jsonl.
+        part in <out>/records.jsonl. --merge adds the results to the model-params of COPY, --undo takes them out.
   bspice models equiv [--kind K|all] [--family two|multi] [--ids FILE] [--mpn NAME] [--limit N] [--jobs 8] [--force]
                       [--timeout 120] [--catalog DIR] [--out DIR] [--merge DIR]
         live-view equivalents of the two-terminal vendor subcircuits: measure each in ngspice (AC impedance sweep,

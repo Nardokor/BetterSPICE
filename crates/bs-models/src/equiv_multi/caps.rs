@@ -489,6 +489,18 @@ pub fn cmd(opts: &[(String, String)], flags: &[String]) -> i32 {
         eprintln!("bspice models caps: {m}");
         1
     };
+    let undo = flags.iter().any(|f| f == "undo");
+    if undo || opt("merge").is_some() {
+        // never the default catalogue: the store to change is named
+        let Some(dir) = opt("catalog") else { return fail("pass --catalog <copy of the catalogue>.".into()) };
+        return match caps_merge::edit_store(std::path::Path::new(&dir), opt("merge").filter(|_| !undo).as_ref().map(std::path::Path::new)) {
+            Ok(m) => {
+                println!("models caps: {m}");
+                0
+            }
+            Err(e) => fail(e),
+        };
+    }
     let (Some(ids), Some(out)) = (opt("ids"), opt("out").map(std::path::PathBuf::from)) else { return fail("pass --ids <file> and --out <folder>.".into()) };
     let Some(dir) = opt("catalog").map(std::path::PathBuf::from).or_else(crate::catalog::Catalog::find_default) else { return fail("pass --catalog <folder>.".into()) };
     let cat = match crate::catalog::Catalog::open(&dir) {

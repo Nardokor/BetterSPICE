@@ -225,7 +225,7 @@ fn known_options(cmd: &str, a: &Args) -> Option<&'static [&'static str]> {
         "export-easyeda" => &["out", "o"],
         "export-kicad" => &["out", "o"],
         "import" => &["schematic", "s", "out", "o", "report", "r", "no-supplies", "flat", "quiet", "q"],
-        "models" => &["kind", "k", "limit", "n", "jobs", "j", "force", "retry-broken", "mpn", "only", "catalog", "timeout", "json", "all", "resume", "job-timeout", "min-free-gb", "models-only", "changed", "stamp-fp", "progress", "out", "o", "show", "ids", "md", "retry-encrypted", "pspice-only", "pspice-jobs", "pspice-chunk", "pspice-quick", "pspice-upgrade", "family", "cache", "lines", "merge", "model", "name", "place", "at", "id", "save", "replace", "quiet", "q"],
+        "models" => &["kind", "k", "limit", "n", "jobs", "j", "force", "retry-broken", "mpn", "only", "catalog", "timeout", "json", "all", "resume", "job-timeout", "min-free-gb", "models-only", "changed", "stamp-fp", "progress", "out", "o", "show", "ids", "md", "retry-encrypted", "pspice-only", "pspice-jobs", "pspice-chunk", "pspice-quick", "pspice-upgrade", "family", "cache", "lines", "merge", "model", "name", "place", "at", "id", "save", "replace", "undo", "quiet", "q"],
         "serve" => &["port", "p"],
         _ => return None,
     })
@@ -265,7 +265,7 @@ fn is_flag(cmd: &str, name: &str) -> bool {
     match name {
         "json" | "op" => cmd == "derate",
         "log" | "send" => cmd == "report-problem",
-        _ => matches!(name, "quiet" | "q" | "pretty" | "help" | "h" | "warnings" | "failures" | "all" | "flat" | "no-supplies" | "force" | "retry-broken" | "models-only" | "changed" | "stamp-fp" | "retry-encrypted" | "pspice-only" | "list" | "pspice-quick" | "pspice-upgrade" | "diff" | "md" | "run-missing" | "predictor" | "hier" | "save" | "replace"),
+        _ => matches!(name, "quiet" | "q" | "pretty" | "help" | "h" | "warnings" | "failures" | "all" | "flat" | "no-supplies" | "force" | "retry-broken" | "models-only" | "changed" | "stamp-fp" | "retry-encrypted" | "pspice-only" | "list" | "pspice-quick" | "pspice-upgrade" | "diff" | "md" | "undo" | "run-missing" | "predictor" | "hier" | "save" | "replace"),
     }
 }
 
