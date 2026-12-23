@@ -1245,20 +1245,28 @@ pub fn stated_pin_roles(header: &[String], pins: &[String], class: Class) -> Opt
     explicit_roles(header, pins, class).or_else(|| bar_ladder_roles(header, pins.len(), class)).or_else(|| connection_row_roles(header, pins.len(), class))
 }
 
+fn connection_rows(comments: &[String], npins: usize) -> impl Iterator<Item = Vec<String>> + '_ {
+    comments.iter().filter_map(move |c| {
+        let t = c.trim_start_matches('*').trim();
+        let head = t.get(..12).filter(|h| h.eq_ignore_ascii_case("connections:"))?;
+        let labels: Vec<String> = t[head.len()..].replace("(+)", " + ").replace("(-)", " - ").split_whitespace().map(String::from).collect();
+        (labels.len() == npins).then_some(labels)
+    })
+}
+
+/// The pins such a row names after a gain, `G10a` and `G10b` of the LT1101: tied to the output and the reference they set another gain.
+pub fn gain_strap_pins(comments: &[String], npins: usize) -> Vec<usize> {
+    let strap = |l: &String| l.strip_prefix(['G', 'g']).is_some_and(|x| x.starts_with(|c: char| c.is_ascii_digit()));
+    connection_rows(comments, npins).next().map_or(vec![], |labels| (0..npins).filter(|&k| strap(&labels[k])).collect())
+}
+
 /// Op-amp pins from a row of names in pin order behind `Connections:` (LT1101: `* Connections: Gnd G10a(-) V- V+ (+) G10b Out`). A
 /// sign in brackets is a pin of its own. A ground beside a negative supply is the reference of the output.
 pub fn connection_row_roles(comments: &[String], npins: usize, class: Class) -> Option<Vec<&'static str>> {
     if class != Class::Opamp {
         return None;
     }
-    comments.iter().find_map(|c| {
-        let t = c.trim_start_matches('*').trim();
-        let head = t.get(..12).filter(|h| h.eq_ignore_ascii_case("connections:"))?;
-        let row = t[head.len()..].replace("(+)", " + ").replace("(-)", " - ");
-        let labels: Vec<&str> = row.split_whitespace().collect();
-        if labels.len() != npins {
-            return None;
-        }
+    connection_rows(comments, npins).find_map(|labels| {
         let roles: Vec<&'static str> = labels
             .iter()
             .map(|l| match l.to_ascii_lowercase().as_str() {
@@ -5930,6 +5938,8 @@ IQ 3 4 1m
         let want = vec!["gnd", "x", "inn", "vn", "vp", "inp", "x", "out"];
         assert_eq!(stated_pin_roles(&c, &pins, Class::Opamp), Some(want.clone()));
         assert!(role_candidates_from_text("LT1101/LT", Class::Opamp, &pins, &c, &[]).contains(&want));
+        assert_eq!(gain_strap_pins(&c, 8), vec![1, 6]);
+        assert!(gain_strap_pins(&["* Connections: Gnd - V- V+ + Out".to_string()], 6).is_empty());
         // a row of other names, or of another length, states nothing
         for row in ["* Connections: + - V+V-O", "* Connections: Gnd a b c d e f g", "* Connections:"] {
             assert_eq!(connection_row_roles(&[row.to_string()], 8, Class::Opamp), None, "{row}");

@@ -966,6 +966,12 @@ fn third_pole(st: &Stage, m: &Read, mut k: Knobs, best: Option<&Fit>, cap: bool)
 
 fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
     let t0 = Instant::now();
+    // LT1101: 100 V/V with both open, 10 V/V with both tied. One fixed gain is no model of it
+    let straps = ic::gain_strap_pins(&ic::header_comments_at(&job.path, job.line), pins.len());
+    if !straps.is_empty() {
+        *why = Some(format!("gainamp-select: pins {} set the gain; no family for a gain set by its pins", straps.iter().map(|&k| pins[k].as_str()).collect::<Vec<_>>().join(", ")));
+        return Ok(None);
+    }
     let Some(mut st) = find_stage(job, rig, pins, t0)? else {
         *why = Some("gainamp-pins: no pin order gives equal and opposite gains from two inputs; no gain stage".into());
         return Ok(None);
