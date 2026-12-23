@@ -898,10 +898,12 @@ impl GenericWorker {
 }
 
 /// The amplifier or comparator family the retry leaves out: it left ngspice dead a second time. The families after it
-/// and the vendor's own network still get their turn (CLC412: the op-amp family, then the gain stage family).
+/// and the vendor's own network still get their turn (CLC412: the op-amp family, then the gain stage family). The network
+/// itself is left out only for an op-amp or comparator, whose own families can still fit (THS6212).
 fn family_to_skip<'a>(job: &GenericJob, failed: Option<&'a str>) -> Option<&'a str> {
     let f = failed?;
-    (job.attempt >= 1 && !alone(&job.repair) && matches!(f, "opamp" | "gainamp" | "fda" | "compset") && !job.skip_families.iter().any(|s| s == f)).then_some(f)
+    let amplifier = matches!(f, "opamp" | "gainamp" | "fda" | "compset") || (f == "network" && amplifier(job));
+    (job.attempt >= 1 && !alone(&job.repair) && amplifier && !job.skip_families.iter().any(|s| s == f)).then_some(f)
 }
 
 /// The next repair rule after an ngspice death/hang in `stage`, for the attempt after `job.attempt`.
@@ -1667,7 +1669,7 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                 if let Some(next) = o.retry.take() {
                     let next = if attempt + 1 < MAX_ATTEMPTS { network_first(next, &mut network, &acc) } else { next };
                     let next = if amp { next } else { blocks_first(next, &mut blocks, &acc) };
-                    // each family left out is a reading of its own; there are four of them (`family_to_skip`)
+                    // each family left out is a reading of its own; there are five of them (`family_to_skip`)
                     if attempt + 1 < budget(network, blocks, late) || one_less {
                         retire(proc);
                         repair = next;
@@ -2396,6 +2398,10 @@ mod tests {
         assert_eq!(family_to_skip(&j(2, &["opamp"]), Some("gainamp")), Some("gainamp"));
         assert_eq!(family_to_skip(&j(3, &["opamp", "gainamp"]), Some("gainamp")), None, "once each");
         assert_eq!(family_to_skip(&j(2, &[]), Some("network")), None, "the network is the last resort");
+        let amp = |attempt, skip: &[&str]| GenericJob { kind: "opamp".into(), ..j(attempt, skip) };
+        assert_eq!(family_to_skip(&amp(0, &[]), Some("network")), None);
+        assert_eq!(family_to_skip(&amp(1, &[]), Some("network")), Some("network"), "its own families are left");
+        assert_eq!(family_to_skip(&amp(2, &["network"]), Some("network")), None, "once");
     }
 
     #[test]
