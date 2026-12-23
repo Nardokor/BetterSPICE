@@ -389,3 +389,29 @@ fn ltspice_modulator_samplehold_varistor() {
     let v = p.get("v(out)").unwrap()[0];
     assert!((v - (5.0 + 5.0 * 10.0 / 110.0)).abs() < 1e-3, "{v}");
 }
+
+/// A PULLUP / PULLDN takes its resistance from its I/O model (`DRVH`, `DRVL`): 330 Ohm to 5 V and 100 Ohm to ground, not
+/// a fixed 10 kOhm.
+#[test]
+fn a_pull_resistor_has_the_resistance_of_its_io_model() {
+    const LIB: &str = "* pulls
+.subckt PU330 A
++ optional: DPWR=$G_DPWR DGND=$G_DGND
+U1 pullup(1) DPWR DGND
++ A
++ IO_PU330 IO_LEVEL=1
+.ends
+.model IO_PU330 uio (DRVH=330 DRVL=1MEG)
+.subckt PD100 A
++ optional: DPWR=$G_DPWR DGND=$G_DGND
+U1 pulldn(1) DPWR DGND
++ A
++ IO_PD100 IO_LEVEL=1
+.ends
+.model IO_PD100 uio (DRVL=100 DRVH=1MEG)
+";
+    let load = |name: &str| run(LIB, name, "pspice", &["RL a 0 330", "VS s 0 5", "RS s a 1e9", &format!("X1 a {name}"), ".op"]).0.get("v(a)").unwrap()[0];
+    assert!((load("PU330") - 2.5).abs() < 0.01, "{}", load("PU330"));
+    let p = run(LIB, "PD100", "pspice", &["VS s 0 5", "RS s a 400", "X1 a PD100", ".op"]).0;
+    assert!((p.get("v(a)").unwrap()[0] - 1.0).abs() < 0.01, "{:?}", p.get("v(a)"));
+}

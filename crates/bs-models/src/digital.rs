@@ -118,6 +118,8 @@ struct Io {
     lt: Option<LtOut>,
     /// PULLUP (true) / PULLDN (false): a resistive driver
     pull: Option<bool>,
+    /// `DRVH` and `DRVL` as the deck's own I/O model gives them: the resistance of a PULLUP and of a PULLDN
+    drv: (Option<f64>, Option<f64>),
 }
 
 #[derive(Clone, Debug)]
@@ -173,13 +175,16 @@ fn io_for(name: &str, models: &HashMap<String, (String, HashMap<String, f64>)>) 
     } else {
         (96.4, 104.0)
     };
+    let mut drv = (None, None);
     if let Some((ty, p)) = models.get(&name.to_ascii_lowercase()) {
         if ty == "uio" {
             if let Some(h) = p.get("drvh").copied().filter(|x| *x > 0.0) {
                 rh = h;
+                drv.0 = Some(h);
             }
             if let Some(l) = p.get("drvl").copied().filter(|x| *x > 0.0) {
                 rl = l;
+                drv.1 = Some(l);
             }
         }
     }
@@ -193,7 +198,7 @@ fn io_for(name: &str, models: &HashMap<String, (String, HashMap<String, f64>)>) 
         Threshold::Abs(1.4)
     };
     let voh_drop = if cmos || ecl { 0.0 } else { 1.4 };
-    Io { rh: rh.max(1e-3), rl: rl.max(1e-3), oc, th, voh_drop, ecl: if ecl { Some((-0.9, -1.75)) } else { None }, lt: None, pull: None }
+    Io { rh: rh.max(1e-3), rl: rl.max(1e-3), oc, th, voh_drop, ecl: if ecl { Some((-0.9, -1.75)) } else { None }, lt: None, pull: None, drv }
 }
 
 // ---------------------------------------------------------------- timing
@@ -1410,7 +1415,8 @@ fn finish_scope(sc: Scope, analog: &BTreeSet<String>, first_u: Option<usize>, ou
     for (target, ds_all) in &by_target {
         // a driven node no digital input reads must be used by something analogue
         let is_analog = analog.contains(target) || supply_default(target).is_some() || !sc.readers.contains(target);
-        // pull-ups / pull-downs are resistive: overridden by any other driver; on an analogue node a 10 kΩ resistor
+        // pull-ups / pull-downs are resistive: overridden by any other driver; on an analogue node the resistance of
+        // their I/O model (IO_PULLUP_330: DRVH=330), 10 kΩ when the deck has no such model
         let strong: Vec<usize> = ds_all.iter().copied().filter(|&i| sc.drivers[i].io.pull.is_none()).collect();
         let weak: Vec<usize> = ds_all.iter().copied().filter(|&i| sc.drivers[i].io.pull.is_some()).collect();
         if is_analog {
@@ -1418,7 +1424,9 @@ fn finish_scope(sc: Scope, analog: &BTreeSet<String>, first_u: Option<usize>, ou
                 let d = &sc.drivers[i];
                 let (pw, gn) = sc.card_sup.get(&d.k).cloned().unwrap_or_else(|| ("bs_g_dpwr".into(), "bs_g_dgnd".into()));
                 stage += 1;
-                lines.push((format!("rbsp{stage} {} {} 10k", d.target, if d.io.pull == Some(true) { pw } else { gn }), d.k));
+                let up = d.io.pull == Some(true);
+                let r = if up { d.io.drv.0 } else { d.io.drv.1 };
+                lines.push((format!("rbsp{stage} {} {} {}", d.target, if up { pw } else { gn }, r.map_or("10k".into(), crate::text::fmt_num)), d.k));
             }
             if strong.is_empty() {
                 continue;
