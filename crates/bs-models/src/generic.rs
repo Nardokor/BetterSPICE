@@ -514,6 +514,18 @@ impl GenericWorker {
         if let Some(o) = over.into_iter().min_by(|a, b| ratio(a).partial_cmp(&ratio(b)).unwrap_or(std::cmp::Ordering::Equal)) {
             return StageRes::Fit(o);
         }
+        // a diode card no live diode takes (LTspice's ideal diode): the card as a network of one element
+        if let Some((d, model)) = crate::cardnet::diode_deck(&loaded.raw, &loaded.name) {
+            let pins = ["a".to_string(), "k".to_string()];
+            let mut rig = crate::equiv_multi::PinRig { deck: &d, mode: Mode::Ltpsa, model, nodes: vec!["0".into(); 2], timeout: Duration::from_secs(job.timeout.max(1)), dead: false, params: vec![] };
+            let r = crate::equiv_multi::try_network_only(&ejob, &mut rig, &pins);
+            self.dead |= rig.dead;
+            if let Ok(o) = r.map(|t| t.chosen) {
+                if let Some(o) = o {
+                    return StageRes::Fit(stage_fit(o));
+                }
+            }
+        }
         StageRes::None(why.unwrap_or_else(|| "model: no family fits".into()))
     }
 

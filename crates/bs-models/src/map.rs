@@ -84,6 +84,17 @@ fn ngspice_number_prefix(v: &str) -> Option<f64> {
 /// converted card reads as ngspice reads the vendor text, not as the expression -10.
 pub(crate) fn ngspice_number_prefix_text(v: &str) -> Option<&str> {
     let t = v.trim();
+    // a character that belongs to no number ends it: `5.0E-9*` (54HC4016), `1.12011\par` (njl0281), `100\u{c2}` (2SK184), and a second
+    // decimal point, `1.1.0054` (D382). ngspice 47 takes the number in front in every one of them
+    let mut dot = false;
+    let end = t.char_indices().find_map(|(i, c)| {
+        let second = c == '.' && dot && t[..i].bytes().all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'+' | b'-'));
+        dot |= c == '.';
+        (second || !c.is_ascii() || c.is_ascii_control() || c == '\\' || (c == '*' && i + 1 == t.len())).then_some(i)
+    });
+    if let Some(e) = end.filter(|&e| e > 0) {
+        return spice_num(&t[..e]).map(|_| &t[..e]);
+    }
     if t.contains(['{', '(', ' ', '*', '/', '^']) {
         return None;
     }
@@ -509,6 +520,16 @@ mod tests {
     fn mapc(card: &str, kind: &str) -> Mapped {
         let (_, t, _, p) = parse_model_card(card).unwrap();
         map_model(&t, kind, &p, &HashMap::new())
+    }
+
+    #[test]
+    fn a_number_ends_at_the_first_character_that_is_none() {
+        for (t, want) in [("5.0000E-9*", 5e-9), ("0.333*", 0.333), ("1.12011\\par", 1.12011), ("100\u{c2}", 100.0), ("100u\u{7f}", 1e-4), ("1.1.0054", 1.1), (".3.5V", 0.3), ("5.00-5", 5.0), ("1E-16.65", 1e-16)] {
+            assert_eq!(ngspice_number_prefix(t), Some(want), "{t}");
+        }
+        for t in ["2*3", "a*", "{x}", "1.5k"] {
+            assert_eq!(ngspice_number_prefix(t), None, "{t}");
+        }
     }
 
     /// GAP05SLT_220, BAS70H: values that follow the temperature stand at 27 °C, and the note names them.

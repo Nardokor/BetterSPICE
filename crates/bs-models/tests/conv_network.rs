@@ -93,3 +93,27 @@ fn a_bracket_group_inside_a_model_card_is_read_as_its_assignments() {
     let i = -p.get("i(vd)").unwrap()[0];
     assert!((i - 5.5e-3).abs() < 1e-6, "{i}");
 }
+
+/// PWR, PWRS and TABLE as PSpice defines them, in the vendor's own text: ngspice's PSpice mode gave 0 for a negative base and ran a table on past its ends.
+#[test]
+fn a_negative_power_and_a_tables_ends_read_as_pspice_defines_them() {
+    let text = ".SUBCKT F a p s t\nE1 p 0 VALUE={PWR(V(a),1.5)}\nE2 s 0 VALUE={PWRS(V(a),1.5)}\nE3 t 0 VALUE={TABLE(V(a),-1,0,1,4)}\n.ENDS\n";
+    let mut lib = Library::new();
+    lib.load_text(Path::new("mem/t.lib"), text);
+    let raw = closure(&lib, lib.find("F").unwrap());
+    let c = conv(text, "F");
+    bs_ngspice::require_ngspice!();
+    for deck in [&raw.lines, &c.deck.lines] {
+        let mut lines = vec!["* fixture".to_string()];
+        lines.extend(deck.iter().cloned());
+        lines.extend(["VA a 0 0", "X1 a p s t F", "R1 p 0 1k", "R2 s 0 1k", "R3 t 0 1k", ".dc VA -2 2 1", ".end"].map(String::from));
+        let p = run(&lines, Mode::Ltpsa, Duration::from_secs(20)).unwrap_or_else(|e| panic!("{e:?}"));
+        for (k, x) in [-2.0f64, -1.0, 0.0, 1.0, 2.0].into_iter().enumerate() {
+            let m = x.abs().powf(1.5);
+            for (n, want) in [("v(p)", m), ("v(s)", if x < 0.0 { -m } else { m }), ("v(t)", (2.0 * (x + 1.0)).clamp(0.0, 4.0))] {
+                let got = p.get(n).unwrap()[k];
+                assert!((got - want).abs() < 1e-6, "{n} at {x} V: {got} for {want}");
+            }
+        }
+    }
+}

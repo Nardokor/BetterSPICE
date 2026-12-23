@@ -8,6 +8,7 @@ The modules of the `bs-models` library. `lib.rs` lists them. The flow for one ca
 |---|---|
 | `accurate.rs` | Exports a circuit as an ngspice deck with vendor models in place and runs it (`simulate_accurate`), with convergence retries. The deck build resolves the vendor models in one pass per run, builds the circuit's SPICE net names once, as one vector indexed by net, parses each library file once (so its encryption marker is read once per file), caches the dependency closure and the conversion per library, file and definition, and builds the `.save` list from the element ids the export wrote. On the 2 000-stage vendor board the deck build fell from 5 298 ms to 127 ms and the whole `bspice op` from 7 254 ms to 797-981 ms. `needs_accurate_file` answers the vendor question on a parsed document, for a caller that parses once. |
 | `bench.rs` | Device-class benches: one description gives both the ngspice deck and the equivalent `.bsc` circuit. |
+| `cardnet.rs` | A diode card no live diode takes as a two-pin network of one element. |
 | `catalog.rs` | Reads the model catalog JSON files and the source roots they list, and the retired entries. |
 | `check.rs` | Whole-catalog integrity check (`bspice models check`): file, definition, includes, pin list, encrypted flag. |
 | `cli.rs` | The `bspice models ...` subcommands, entry point `run`. |

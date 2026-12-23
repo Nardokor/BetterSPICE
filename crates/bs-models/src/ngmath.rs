@@ -13,6 +13,9 @@
 //!   ngspice stop ("-0.3 out of range for log"). The condition is written back; above cutoff the vendor's expression stands as it is.
 //! - `uramp sqrt`: `uramp(x)*sqrt(x)`, a rectifier tube's x^1.5. Below 0 the ramp makes the product 0 whatever the root is, but ngspice stops at the root
 //!   ("out of range for sqrt"). The root is taken of the same ramp, which is x wherever the product is not 0.
+//! - `signed power`: PSpice's PWR(x,y) is |x|^y and PWRS(x,y) is sign(x) |x|^y. In ngspice's PSpice mode both are 0 for a negative x with a broken y, and
+//!   have the wrong sign for an odd one. The absolute value and the sign are written out.
+//! - `table ends`: TABLE(x, x1, y1, ...) holds its end values outside x1 to xn; ngspice's PSpice mode runs on along the last slope. x is limited to the ends.
 
 use crate::deck::Deck;
 use bs_engine::devices::bsrc::{parse, Node, F1, F2};
@@ -28,7 +31,7 @@ pub fn apply(deck: &mut Deck) {
         if !matches!(crate::convert::first_lower(l).as_bytes().first(), Some(b'e' | b'g' | b'b')) {
             continue;
         }
-        for (what, f) in [("tube cutoff", tube_cutoff as fn(&str) -> Option<String>), ("uramp sqrt", uramp_sqrt)] {
+        for (what, f) in [("tube cutoff", tube_cutoff as fn(&str) -> Option<String>), ("uramp sqrt", uramp_sqrt), ("signed power", signed_power), ("table ends", table_ends)] {
             if let Some(t) = f(l) {
                 *l = t;
                 *deck.compat.entry(what.to_string()).or_insert(0) += 1;
@@ -142,14 +145,19 @@ fn bare(t: &str) -> String {
     }
 }
 
-/// `V(s,k)/MU+V(g,k)`, the sum Koren's screen current is a power of.
+/// `V(s,k)/MU+V(g,k)`, the sum Koren's screen current is a power of; with two control grids (his hexode) `V(s,k)/MU+(V(g1,k)+V(g3,k))`.
 fn koren_sum(x: &str) -> bool {
     let volt = |s: &str| s.strip_prefix("v(").and_then(|r| r.strip_suffix(')')).is_some_and(|r| !r.contains(['(', ')']));
-    let Some((a, g)) = x.rsplit_once(")+v(").map(|(a, g)| (format!("{a})"), format!("v({g}"))).or_else(|| x.rsplit_once("+v(").map(|(a, g)| (a.to_string(), format!("v({g}")))) else {
+    let mut d = 0i32;
+    let Some(i) = x.char_indices().find_map(|(i, c)| {
+        d += (c == '(') as i32 - (c == ')') as i32;
+        (d == 0 && c == '+').then_some(i)
+    }) else {
         return false;
     };
-    let a = bare(&a);
-    volt(&g) && a.split_once(")/").is_some_and(|(v, mu)| volt(&format!("{v})")) && !mu.is_empty() && mu.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '{' | '}')))
+    let (a, g) = (bare(&x[..i]), bare(&x[i + 1..]));
+    let grids: Vec<&str> = g.split('+').collect();
+    grids.len() <= 2 && grids.iter().all(|g| volt(g)) && a.split_once(")/").is_some_and(|(v, mu)| volt(&format!("{v})")) && !mu.is_empty() && mu.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '{' | '}')))
 }
 
 /// `EXP(EX*LOG(sum))` of a Koren screen current as `(sum > 0 ? EXP(EX*LOG(sum)) : 0)`; None when the card has none.
@@ -185,6 +193,74 @@ fn uramp_sqrt(l: &str) -> Option<String> {
             out = format!("{}(uramp({})){}", &out[..open], &l[open + 1..close], &out[close + 1..]);
             hit = true;
         }
+    }
+    hit.then_some(out)
+}
+
+/// The arguments of the call whose brackets are at `open` and `close`.
+fn arguments(l: &str, open: usize, close: usize) -> Vec<&str> {
+    let (mut out, mut d, mut st) = (vec![], 0i32, open + 1);
+    for (i, c) in l[open + 1..close].char_indices() {
+        match c {
+            '(' | '{' => d += 1,
+            ')' | '}' => d -= 1,
+            ',' if d == 0 => {
+                out.push(&l[st..open + 1 + i]);
+                st = open + 2 + i;
+            }
+            _ => {}
+        }
+    }
+    out.push(&l[st..close]);
+    out
+}
+
+/// `t` is one call of `name` and nothing else.
+fn is_call(t: &str, name: &str) -> bool {
+    let t = bare(&t.to_ascii_lowercase());
+    calls(&t, &[name]).first().is_some_and(|&(st, _, close)| st == 0 && close == t.len() - 1)
+}
+
+/// `PWR` with the absolute value of its base and `PWRS` with its sign written out; None when the card has none that can go wrong.
+fn signed_power(l: &str) -> Option<String> {
+    let mut out = l.to_string();
+    let mut hit = false;
+    // one call at a time: a base may hold another one. The bound stops a card that would grow without end
+    for _ in 0..64 {
+        let low = out.to_ascii_lowercase();
+        let next = calls(&low, &["pwr", "pwrs"]).into_iter().find_map(|(st, open, close)| {
+            let a = arguments(&out, open, close);
+            let (x, y) = (a.first()?.trim(), a.get(1)?.trim());
+            let signed = low[st..].starts_with("pwrs");
+            if a.len() != 2 || (!signed && is_call(x, "abs")) {
+                return None;
+            }
+            Some((st, close, if signed { format!("(SGN({x})*PWR(ABS({x}),{y}))") } else { format!("PWR(ABS({x}),{y})") }))
+        });
+        let Some((st, close, t)) = next else { break };
+        out = format!("{}{t}{}", &out[..st], &out[close + 1..]);
+        hit = true;
+    }
+    hit.then_some(out)
+}
+
+/// `TABLE(x, x1, y1, ... xn, yn)` with x limited to x1 and xn; None when the card has none.
+fn table_ends(l: &str) -> Option<String> {
+    let mut out = l.to_string();
+    let mut hit = false;
+    for _ in 0..64 {
+        let low = out.to_ascii_lowercase();
+        let next = calls(&low, &["table", "tbl"]).into_iter().find_map(|(_, open, close)| {
+            let a = arguments(&out, open, close);
+            // `TABLE (x) = (x1,y1) ...` is the card form, which holds its ends already
+            if a.len() < 5 || a.len() % 2 == 0 || is_call(a[0], "limit") || low[close + 1..].trim_start().starts_with('=') {
+                return None;
+            }
+            Some((open + 1, open + 1 + a[0].len(), format!("LIMIT({},{},{})", a[0].trim(), a[1].trim(), a[a.len() - 2].trim())))
+        });
+        let Some((st, end, t)) = next else { break };
+        out = format!("{}{t}{}", &out[..st], &out[end..]);
+        hit = true;
     }
     hit.then_some(out)
 }
@@ -239,7 +315,14 @@ fn top_comma(c: &[char]) -> bool {
 
 /// The parameters a `.param` or `.subckt` card defines, those that are numbers here.
 fn read_params(l: &str, env: &mut HashMap<String, f64>) {
-    for (n, v) in crate::convert::param_assignments(l) {
+    // PSpice / SIMetrix `.SUBCKT QWLAS13 P N PF {NE=1E12 N=2 ...}`: the group holds the assignments
+    let c: Vec<char> = l.chars().collect();
+    let group = c.iter().position(|x| *x == '{').and_then(|i| brace_end(&c, i).map(|j| (i, j))).filter(|&(i, j)| c[i + 1..j].contains(&'='));
+    let l: String = match group {
+        Some((i, j)) => c.iter().enumerate().map(|(k, x)| if k == i || k == j { ' ' } else { *x }).collect(),
+        None => l.to_string(),
+    };
+    for (n, v) in crate::convert::param_assignments(&l) {
         if let Ok(x) = crate::expr::eval_const(&v, env) {
             env.insert(n.to_ascii_lowercase(), x);
         }
@@ -382,6 +465,26 @@ mod tests {
         assert_eq!(t("Gg G K VALUE={PWR(LIMIT{V(G,K)+1,0,1E6},1.5)*(1.25-V(at))}").unwrap(), "Gg G K VALUE={PWR(LIMIT(V(G,K)+1,0,1E6),1.5)*(1.25-V(at))}");
         assert_eq!(t("E1 cc 0 VALUE={LIMIT({V(g)*V(a),0,V(me)})}").unwrap(), "E1 cc 0 VALUE={LIMIT( V(g)*V(a),0,V(me) )}");
         assert!(t("E1 1 0 VALUE={LIMIT({A*2},0,{B})}").is_none() && t("E1 1 0 TABLE{V(1)}=(0,0)(1,1)").is_none());
+    }
+
+    #[test]
+    fn a_hexode_has_two_control_grids_and_a_group_holds_parameters() {
+        let t = tube_cutoff("G2 2 4 VALUE={(EXP(EX*(LOG((V(2,4)/MU)+(V(3,4)+V(5,4))))))/KG2}").unwrap();
+        assert!(t.contains("((V(2,4)/MU)+(V(3,4)+V(5,4))) > 0 ? EXP("), "{t}");
+        assert!(tube_cutoff("G2 2 4 VALUE={EXP(EX*LOG(V(2,4)/MU+2*V(3,4)))}").is_none());
+        let mut env = HashMap::new();
+        read_params(".SUBCKT QW P N PF {NE=1E12 N=2 VACT=1E-17}", &mut env);
+        assert_eq!((env.get("ne"), env.get("vact")), (Some(&1e12), Some(&1e-17)));
+    }
+
+    #[test]
+    fn a_power_keeps_its_sign_and_a_table_its_ends() {
+        assert_eq!(signed_power("E1 mu 0 VALUE={PWRS(V(G,K),1-(LIMIT(-V(G,K),30,9999)-30)/2000)}").unwrap(), "E1 mu 0 VALUE={(SGN(V(G,K))*PWR(ABS(V(G,K)),1-(LIMIT(-V(G,K),30,9999)-30)/2000))}");
+        assert_eq!(signed_power("G1 a b VALUE={PWR(PWR(V(a),2)-1,1.5)}").unwrap(), "G1 a b VALUE={PWR(ABS(PWR(ABS(V(a)),2)-1),1.5)}");
+        assert!(signed_power("G1 a b VALUE={PWR(ABS(V(a)),1.5)}").is_none());
+        assert_eq!(table_ends("E1 o 0 VALUE={TABLE(V(a),-1,0,1,4)}").unwrap(), "E1 o 0 VALUE={TABLE(LIMIT(V(a),-1,1),-1,0,1,4)}");
+        assert!(table_ends("E1 o 0 TABLE (V(a)) = (-1,0) (1,4)").is_none());
+        assert!(table_ends("E1 o 0 VALUE={TABLE(LIMIT(V(a),-1,1),-1,0,1,4)}").is_none());
     }
 
     #[test]

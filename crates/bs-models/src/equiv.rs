@@ -1755,8 +1755,10 @@ impl EquivWorker {
             match trial {
                 Ok(mut t) => {
                     // PSpice `U` gates are elements the network reads only in the converted text, where each is an
-                    // XSPICE gate with the same function, delay and thresholds (74AC800, 74F37, CD4056B)
-                    if t.chosen.is_none() && mode == Mode::Ltpsa && native && job.mode != "nport" && deck.lines.iter().any(|l| u_card(l).is_some()) {
+                    // XSPICE gate with the same function, delay and thresholds (74AC800, 74F37, CD4056B). The same for a raw text
+                    // the network cannot read or run (an optocoupler's BV=0 card, A4N25)
+                    let unread = t.why.as_deref().is_some_and(|w| w.starts_with("network-run:") || w.starts_with("network:"));
+                    if t.chosen.is_none() && mode == Mode::Ltpsa && native && job.mode != "nport" && (unread || deck.lines.iter().any(|l| u_card(l).is_some())) {
                         let mut on = crate::equiv_multi::PinRig {
                             deck: &conv.deck,
                             mode: Mode::Native,

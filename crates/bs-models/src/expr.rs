@@ -84,6 +84,7 @@ pub fn table_expr(x: &str, pts: &[String]) -> String {
         }
     }
     let pts: Vec<String> = flat.iter().map(|p| unbrace(p)).collect();
+    let x = unlimited(x, &pts);
     if pts.len() < 2 || pts.len() % 2 != 0 {
         return format!("pwl({}, {})", x, pts.join(", "));
     }
@@ -109,6 +110,12 @@ pub fn table_expr(x: &str, pts: &[String]) -> String {
         return format!("pwl(min(max({x}, {lo}), {hi}), {})", pts.join(", "));
     }
     table_chain(x, &pts)
+}
+
+/// `x` without the limits at the table's own ends that the deck rules put around it ([`crate::ngmath`]): the forms written here hold the ends themselves.
+fn unlimited<'a>(x: &'a str, pts: &[String]) -> &'a str {
+    let (Some(lo), Some(hi)) = (pts.first(), pts.len().checked_sub(2).and_then(|k| pts.get(k))) else { return x };
+    x.strip_prefix("min(max(").and_then(|t| t.strip_suffix(&format!(", min({lo}, {hi})), max({lo}, {hi}))"))).unwrap_or(x)
 }
 
 /// [`table_expr`] as a chain of ternaries (also for literal points).
@@ -640,7 +647,8 @@ impl Parser<'_> {
                         ("log" | "ln", 1) => c[0].ln(),
                         ("log10", 1) => c[0].log10(),
                         ("abs", 1) => c[0].abs(),
-                        ("pow" | "pwr", 2) => c[0].powf(c[1]),
+                        ("pow", 2) => c[0].powf(c[1]),
+                        ("pwr", 2) => c[0].abs().powf(c[1]),
                         ("min", 2) => c[0].min(c[1]),
                         ("max", 2) => c[0].max(c[1]),
                         ("sin", 1) => c[0].sin(),
@@ -733,7 +741,8 @@ impl Sym {
                 ("log" | "ln", 1) => c[0].ln(),
                 ("log10", 1) => c[0].log10(),
                 ("abs", 1) => c[0].abs(),
-                ("pow" | "pwr", 2) => c[0].powf(c[1]),
+                ("pow", 2) => c[0].powf(c[1]),
+                        ("pwr", 2) => c[0].abs().powf(c[1]),
                 ("min", 2) => c[0].min(c[1]),
                 ("max", 2) => c[0].max(c[1]),
                 ("sin", 1) => c[0].sin(),
@@ -748,7 +757,8 @@ impl Sym {
         let f = match (name, a.len()) {
             ("sqrt" | "exp" | "log10" | "abs" | "sin" | "cos" | "tan" | "atan", 1) => name,
             ("log" | "ln", 1) => "ln",
-            ("pow" | "pwr", 2) => "pow",
+            ("pow", 2) => "pow",
+            ("pwr", 2) => return Ok(Sym::E(format!("pow(abs({}),{})", a[0].expr(), a[1].expr()))),
             ("min" | "max", 2) => name,
             _ => return Err(format!("function {name}() is not supported here")),
         };

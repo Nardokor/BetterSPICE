@@ -4,6 +4,7 @@
 //!   `.lib` sections, `.include`, `.model`, `.subckt`, encrypted blocks) with file:line diags.
 //! - [`deck`]: self-contained extraction of one model / subcircuit and its dependencies.
 
+pub mod cardnet;
 pub mod catalog;
 pub mod check;
 pub mod convert;
