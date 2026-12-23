@@ -1654,8 +1654,15 @@ impl Flat<'_> {
                     let mut kv: Vec<(String, String)> = vec![];
                     let mut in_params = false;
                     for t in &toks[1..] {
-                        if t.eq_ignore_ascii_case("params:") {
-                            in_params = true;
+                        // `PARAMS:sur=7.2` without a space (IPS1011R)
+                        let t = match t.get(..7).filter(|p| p.eq_ignore_ascii_case("params:")) {
+                            Some(_) => {
+                                in_params = true;
+                                &t[7..]
+                            }
+                            None => t.as_str(),
+                        };
+                        if t.is_empty() {
                             continue;
                         }
                         // a PSpice / SIMetrix instance parameter group `{RES=100}` (it may come before `PARAMS:`): a
@@ -1666,7 +1673,7 @@ impl Flat<'_> {
                         }
                         match t.split_once('=') {
                             Some((k, v)) if !t.starts_with('{') => kv.push((k.trim().to_ascii_lowercase(), v.trim().to_string())),
-                            _ if !in_params => args.push(t.clone()),
+                            _ if !in_params => args.push(t.to_string()),
                             _ => {}
                         }
                     }
@@ -4762,6 +4769,24 @@ pub(super) mod tests {
     }
 
     const MODEL: &str = ".model DS D(IS=2.5n N=1.06 RS=1.6 BV=30 IBV=10u CJO=10p M=0.33 TT=5n)";
+
+    /// `PARAMS:` with its first value glued to it, after a tab, in lower case or at the end of a line: the instance's value, not the default.
+    #[test]
+    fn an_instance_parameter_glued_to_params_counts() {
+        let dir = std::env::temp_dir().join(format!("bs-network-params-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("p.lib");
+        let x = ["X1 A B R1K PARAMS:sur=7.2 k=2", "X2 A B R1K PARAMS: sur=3", "X3 A B R1K\tparams:sur=4", "X4 A B R1K\tPARAMS:\tsur = 5", "X5 A B R1K params:\n+ sur=6", "X6 A B R1K\n+PARAMS:sur=8", "X7 A B R1K sur=9", "X8 A B R1K"];
+        std::fs::write(&file, format!(".subckt P A B\n{}\n.ends\n.subckt R1K A B PARAMS:sur=1 k=1\nR1 A B {{1k*k/sur}}\n.ends\n", x.join("\n"))).unwrap();
+        let mut lib = crate::parse::Library::default();
+        lib.load_file(&file);
+        let d = crate::deck::closure_full(&mut lib, crate::parse::DefRef::Subckt(0));
+        let n = translate(&d, "P", "other").unwrap();
+        let r: Vec<f64> = n.units.iter().map(|u| u.p["r"].as_f64().unwrap()).collect();
+        let want = [2000.0 / 7.2, 1000.0 / 3.0, 250.0, 200.0, 1000.0 / 6.0, 125.0, 1000.0 / 9.0, 1000.0];
+        assert!(r.len() == want.len() && r.iter().zip(want).all(|(a, b)| (a / b - 1.0).abs() < 1e-9), "{r:?}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn a_dual_diode_becomes_two_engine_diodes_on_its_pins() {
