@@ -2527,9 +2527,10 @@ pub fn families() -> &'static [&'static dyn Family] {
         &builtin::CombFamily,
         &thyristor::ThyristorFamily,
         &timer::TimerFamily,
+        // before the op-amps: the follower probes can stop ngspice on a differential amplifier (ADA4938)
+        &fda::FdaFamily,
         &opamp::OpampFamily,
         &compset::CompSetFamily,
-        &fda::FdaFamily,
         &gainamp::GainAmpFamily,
         &builtin::NetworkFamily,
         &builtin::IgbtFamily,
