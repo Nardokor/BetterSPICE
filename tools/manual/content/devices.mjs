@@ -192,7 +192,7 @@ ${params([['Chemistry', 'variant', '', 'liion', 'liion, lifepo4, nimh, alkaline,
 <h3>Ground and power flags</h3>
 <p>Ground (${k('G')}, type <code>gnd</code>) joins net 0, the main ground. A ground with a name other than GND or 0, such as ISO1, is an isolated ground: every ground of that name is one ground domain, tied to net 0 only through its isolation barrier (${ref('howto-draw#Keep sides isolated with their own grounds')}).</p>
 ${params([['Ground name', 'net', '', 'empty', 'a name without spaces', SRC.insp, 'Empty, GND or 0: the main ground. Any other name: an isolated ground of that domain. Press Tab while placing a ground to step through the domains.'], ['Isolation resistance', 'r_iso', 'Ω', '1 GΩ', '> 0', SRC.insp, 'Isolated ground only. Belongs to the domain: setting it on any symbol sets every symbol of the domain. When symbols of an old file disagree, the first symbol that sets it wins.'], ['Isolation capacitance', 'c_iso', 'F', '10 pF', '≥ 0', SRC.insp, 'Isolated ground only, same rule. 0 leaves only the resistance.']])}
-<p>Power flags (${k('Shift+G')}) are names, not parts: every flag and label with the same name is one net. A power flag doesn’t supply voltage. Place a source to drive the net.</p>
+<p>Power flags (${k('Shift+G')}) are names, not parts: every flag and label with the same name is one net. A power flag with a voltage is a DC source to the main ground. One without a voltage only names its net.</p>
 `;
 
 // ------------------------------------------------------------------ semiconductors

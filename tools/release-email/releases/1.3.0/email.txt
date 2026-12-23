@@ -9,7 +9,7 @@ Hear your circuit. File > Export Faust program, then Listen. The Faust tab plays
 - More vendor models: {{MODELS-LIVE}} of 160,784 catalog models run in the live view, up from 132,348.
 - Losses from the datasheet: A MOSFET, IGBT or diode adds up its conduction and switching loss.
 - Install for everyone: The setup asks Just me or Everyone on this PC. Updates work for both.
-- Three more languages: German, Polish and Turkish, next to Chinese (Simplified).
+- Four more languages: German, Japanese, Polish and Turkish, next to Chinese (Simplified).
 
 Download 1.3.0: https://bspicesim.com/#download
 Installed apps offer the update. Help > Check for updates gets it now.
@@ -45,7 +45,7 @@ APP AND BROWSER
 Install for everyone on a PC
 The Windows setup installs for you or for every user. /S /AllUsers does it without questions. Settings and parts stay separate for each user.
 
-German, Polish and Turkish
+German, Japanese, Polish and Turkish
 Pick a language in the Languages menu. Every app text is in one editable language file.
 
 Vendor parts in the browser

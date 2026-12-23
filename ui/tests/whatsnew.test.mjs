@@ -52,7 +52,7 @@ test('1.3.0 is listed first, in plain words, with its features', () => {
   const n = notesFor('1.3.0');
   assert.ok(n && n === WHATS_NEW[0], 'newest first');
   const all = n.items.map(i => `${i.title} ${i.text}`).join(' | ').toLowerCase();
-  for (const w of ['vendor models live', 'loss model', 'faust', 'german, polish and turkish', 'everyone on this pc', 'generic tag', 'report-problem']) assert.ok(all.includes(w), w);
+  for (const w of ['vendor models live', 'loss model', 'faust', 'german, japanese, polish and turkish', 'everyone on this pc', 'generic tag', 'report-problem']) assert.ok(all.includes(w), w);
   for (const it of n.items) { const text = `${it.title} ${it.text}`; assert.doesNotMatch(text, /[—;!]|NaN|undefined/, text); assert.ok(it.text.length < 200, `short: ${it.title}`); }
 });
 

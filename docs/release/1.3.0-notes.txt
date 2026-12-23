@@ -2,12 +2,13 @@
 - Loss model: a MOSFET, IGBT or diode can run as an ideal switch that adds up its own losses. Set Loss model to Yes in the Inspector and copy Rds(on), Vce(sat) or the forward voltage and the switching energies from the datasheet. The part shows its conduction loss, switching loss and junction temperature, the Energy view has a Switching loss row, and the Loss measurement gives the average with a limit. Examples: Buck converter losses and IGBT inverter leg losses.
 - Play a Faust program in the app: File > Export Faust program has Compile and Listen. The Faust tab in the bottom dock plays the circuit with a sine, a sweep, noise, impulses, an audio file, the circuit's own sources or a microphone. Move a pot in the schematic and the sound follows. Render compares the program with the transient analysis, and Save WAV keeps the sound.
 - Install for everyone: the Windows setup asks Just me or Everyone on this PC. `/S /AllUsers` does it without questions. Updates from inside the app work for both.
-- Languages: the app also speaks German, Polish and Turkish, next to Chinese (Simplified).
+- Languages: the app also speaks German, Japanese, Polish and Turkish, next to Chinese (Simplified).
 - Browser app: the library lists the whole model catalog. A part with the Generic tag runs there on BetterSPICE's own model, live and in Simulate. The desktop app simulates the vendor's model.
 - Generic tag: a part on a generic model carries a tag in the parts list, the Inspector and its live card, with its error against the vendor model.
 - Live view equals Simulate: the live view uses the integration method of the Simulation setup, Gear included. At the same step it gives the same numbers as Simulate on every example.
 - Report a problem from the command line: `bspice report-problem` and the MCP tool report_problem send the same report as Help > Report a problem. You see every field before anything is sent.
 - Waveform math: V(V3 PIN 1) reads a probe name with spaces, and a probe you named INP answers to INP and V(INP).
+- Energy flow: a wire from a power flag, a net label or a sheet port shows its current and its energy. Before, such a wire could read zero.
 - Panel switches run in Simulate: every switch goes to ngspice at the position it has in the schematic.
 - Regulators and load switches: new Inspector fields. PSRR corner, Dropout at zero current and Negative output on regulators, Enable hysteresis and Enable active low on load switches.
 - Faust export: germanium transistors run as in the simulator. New examples: a RAT distortion, a Bad Monkey overdrive and a Harmonic Percolator fuzz.
