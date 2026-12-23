@@ -3176,7 +3176,7 @@ mod tests {
                     let g = |p: f64, v: f64| v - p + r * iq(v) + rq * qc(v);
                     for e in -6..=3 {
                         for m in [1.0, 3.0] {
-                            for p in [m * 10f64.powi(e), -m * 10f64.powi(e)] {
+                            for p in [m * 10f64.cr_powi(e), -m * 10f64.cr_powi(e)] {
                                 let (v0, lo, hi) = b.at(p, -r);
                                 assert_eq!(v0, if p >= 0.0 { hi } else { lo }, "{name}: the start is the end away from 0");
                                 // the answer by bisection between -|p| - 10 and |p| + 10
