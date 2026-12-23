@@ -2902,6 +2902,36 @@ pub struct Checked {
 /// the sum of its breakdown voltages; an active network through [`ACTIVE_R`] to the smallest clamp breakdown its model
 /// declares (at most `vmax_cap`). `bench_r` overrides the resistance for a convergence retry (None = the family's).
 pub fn check(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vmax_cap: f64, bench_r: Option<f64>) -> Result<Checked, NgFail> {
+    check_from(rig, net, shunt, diode_like, vmax_cap, bench_r, None)
+}
+
+/// The job mode that compares every pin against the ground pin only, after a bench with that pin open never finished.
+pub const GROUND_MODE: &str = "network-ground";
+
+/// The pin pair whose DC sweep the vendor model alone does not solve in ngspice, its ground pin `g` open. The bench of
+/// [`check`] has no reference there, whatever the network does.
+fn vendor_unsolved(rig: &mut PinRig, net: &Network, g: usize, vmax: f64, r: f64) -> Result<Option<(usize, usize)>, NgFail> {
+    let mut found = None;
+    for (a, b) in bench_pairs(net, pairs(net, MAX_PAIRS).0).into_iter().filter(|&(a, b)| a != g && b != g) {
+        rig.nodes = (0..net.npins).map(|k| if k == b { "0".to_string() } else { format!("p{k}") }).collect();
+        let mut src: Vec<String> = (0..net.npins).filter(|&k| k != b).map(|k| format!("rlp{k} p{k} 0 1e9")).collect();
+        src.extend(net.heat.iter().filter(|&&k| k != a && k != b).map(|k| format!("vhp{k} p{k} 0 25")));
+        src.extend(["v1 s 0 dc 0".to_string(), "vmp s sp 0".into(), format!("rbp sp p{a} {r}")]);
+        match rig.run("vendor dc", &src, &format!(".dc v1 {} {} {}", spnum(-vmax), spnum(vmax), spnum(vmax / 200.0))) {
+            Ok(_) => {}
+            Err(e) if e.fatal || rig.dead => return Err(e),
+            Err(_) => {
+                found = Some((a, b));
+                break;
+            }
+        }
+    }
+    rig.nodes = vec!["0".into(); net.npins];
+    Ok(found)
+}
+
+/// [`check`], or with `ground` every other pin against that one pin only.
+fn check_from(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vmax_cap: f64, bench_r: Option<f64>, ground: Option<usize>) -> Result<Checked, NgFail> {
     let bvs: Vec<f64> = net.units.iter().filter(|u| u.ty == "diode" || u.ty == "led").filter_map(|u| u.p.get("bv").and_then(|v| v.as_f64())).filter(|x| x.is_finite() && *x > 0.0).collect();
     // diode parts: the series breakdown voltages; active parts: the smallest clamp (or none: 0 -> +-5 V)
     let bv = if diode_like { bvs.iter().sum::<f64>() } else { bvs.iter().copied().fold(f64::INFINITY, f64::min).min(f64::INFINITY) };
@@ -2916,7 +2946,10 @@ pub fn check(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vmax
     // checked on fewer pin pairs (spread evenly over all of them) and one 101-point sweep instead of the wide + fine pair,
     // so each run stays inside the per-run timeout; the record says how many pairs were checked
     let pair_cap = if n_units > 200 { 6 } else if n_units > 100 { 8 } else { MAX_PAIRS };
-    let (prs, all) = pairs(net, pair_cap);
+    let (mut prs, all) = pairs(net, pair_cap);
+    if let Some(g) = ground {
+        prs = (0..net.npins).filter(|&k| k != g).map(|k| (k, g)).take(pair_cap).collect();
+    }
     let sweeps: Vec<(f64, f64, f64)> = if n_units > 100 {
         vec![(-vmax, vmax, vmax / 50.0)]
     } else {
@@ -3435,14 +3468,25 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     // sweep to the sum of its breakdown voltages); an active network (an IC) runs through 1 kOhm to the smallest clamp
     // breakdown its model declares (at most MAX_IC_V, and +-5 V when the model declares none)
     let diode_kind = matches!(job.kind.as_str(), "diode" | "schottky" | "zener" | "led" | "tvs");
-    let diode_like = diode_kind || diode_bench(&net);
+    // (a part compared from its ground pin is an IC, also when its network holds only MOSFETs and diodes)
+    let diode_like = diode_kind || (job.mode != GROUND_MODE && diode_bench(&net));
     let vmax_cap = if diode_like { 1500.0 } else { MAX_IC_V };
     let r_first = if diode_like { BENCH_R } else { ACTIVE_R };
     // convergence only: when the bench does not converge at the family's resistance, the same check runs once through
     // the other resistance (a lower one holds the pins stiffer, a higher one draws less current). A part that ran and
     // missed its limit is never retried at another resistance: the check stays as it is and the part is over the limit.
     let mut convergence_r = false;
-    let mut c = match check(rig, &net, 1e9, diode_like, vmax_cap, None) {
+    // (the pair without a solution of the vendor model alone, the ground pin) when the pins were swept against ground only
+    let mut grounded: Option<(Option<(usize, usize)>, usize)> = None;
+    // the retry after a bench with the ground pin open that ngspice never finished
+    if job.mode == GROUND_MODE {
+        grounded = power_pins(names).filter(|_| !diode_like).map(|(_, g)| (None, g));
+        if grounded.is_none() {
+            *why = Some("network-run: the bench did not finish in ngspice, and the part has no ground pin to compare from".into());
+            return Ok(None);
+        }
+    }
+    let mut c = match check_from(rig, &net, 1e9, diode_like, vmax_cap, None, grounded.map(|g| g.1)) {
         Ok(c) => c,
         Err(e) => {
             if dbg {
@@ -3452,7 +3496,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
                 return Err(e);
             }
             let other = if (r_first - BENCH_R).abs() < 1e-9 { ACTIVE_R } else { BENCH_R };
-            match check(rig, &net, 1e9, diode_like, vmax_cap, Some(other)) {
+            match check_from(rig, &net, 1e9, diode_like, vmax_cap, Some(other), grounded.map(|g| g.1)) {
                 Ok(c2) => {
                     convergence_r = true;
                     c2
@@ -3461,13 +3505,36 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
                     if e2.fatal || rig.dead {
                         return Err(e2);
                     }
-                    *why = Some(format!(
-                        "network-run: {} (and through {} Ohm: {})",
-                        e.message.chars().take(110).collect::<String>(),
-                        spnum(other),
-                        e2.message.chars().take(110).collect::<String>()
-                    ));
-                    return Ok(None);
+                    // an IC with its ground pin open (BU42xx detectors: gains of 1e4 referred to a floating pin) may have no
+                    // operating point in ngspice at all. When the vendor model alone has none, the bench has no reference:
+                    // the pins are then compared against the ground pin, and the powered check below must agree too
+                    let mut from_ground = None;
+                    if let (Some((_, g)), false, None) = (power_pins(names), diode_like, grounded) {
+                        if let Some(p) = vendor_unsolved(rig, &net, g, 5.0, r_first)? {
+                            match check_from(rig, &net, 1e9, diode_like, vmax_cap, None, Some(g)) {
+                                Ok(c3) => {
+                                    grounded = Some((Some(p), g));
+                                    from_ground = Some(c3);
+                                }
+                                Err(e3) if e3.fatal || rig.dead => return Err(e3),
+                                Err(e3) => {
+                                    if dbg {
+                                        eprintln!("network[{}]: check against ground: {}", job.id, e3.message.chars().take(120).collect::<String>());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    let Some(c3) = from_ground else {
+                        *why = Some(format!(
+                            "network-run: {} (and through {} Ohm: {})",
+                            e.message.chars().take(110).collect::<String>(),
+                            spnum(other),
+                            e2.message.chars().take(110).collect::<String>()
+                        ));
+                        return Ok(None);
+                    };
+                    c3
                 }
             }
         }
@@ -3594,6 +3661,13 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     );
     if c.pairs < c.all_pairs {
         detail += &format!(" ({} of {} pin pairs checked)", c.pairs, c.all_pairs);
+    }
+    if let Some((p, g)) = grounded {
+        let g = &names[g];
+        detail += &match p {
+            Some((a, b)) => format!("; every pin against {g} only: with {g} open the vendor model alone has no operating point in ngspice (pins {} and {})", names[a], names[b]),
+            None => format!("; every pin against {g} only: with {g} open the vendor model did not finish in ngspice"),
+        };
     }
     if c.corners > 0 {
         detail += &format!("; {} pin pair{} compared at +-50 mV, beside a corner at 0 V", c.corners, if c.corners == 1 { "" } else { "s" });
@@ -4668,6 +4742,59 @@ C2 Tj Tcase 1m
         let r = w.run_multi(&EquivJob { id: "HOT".into(), mpn: "HOT".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: "network".into() });
         let o = r.chosen.unwrap_or_else(|| panic!("no network: {:?} {:?}", r.why, r.over));
         assert_eq!((o.status.as_str(), o.family.as_str(), o.over_limit), ("fit", "network", false), "{} {}", o.reason, o.detail);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A voltage detector in the shape of ROHM's BU42xx: comparators with a gain of 1e4 and more, all referred to the GND pin.
+    /// With that pin open ngspice never ends the DC bench; the retry compares every pin from the GND pin, and they agree.
+    #[test]
+    fn worker_compares_a_detector_from_its_ground_pin() {
+        bs_ngspice::require_ngspice!();
+        let dir = std::env::temp_dir().join(format!("bs-network-det-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("d.lib");
+        std::fs::write(
+            &file,
+            "* detector test
+.subckt DET VOUT VDD GND CT
+.subckt CMP p n y s GND
+E1 a GND p n 2k
+R1 a b 50k
+C1 b GND 200p
+D1 GND b DC
+MP y b s s MPX L=1u W=5m
+MN y b GND GND MNX L=1u W=5m
+.model MPX PMOS(LEVEL=1 VTO=0)
+.model MNX NMOS(LEVEL=1 VTO=0)
+.model DC D(IS=1e-10 RS=1m BV=8 IBV=1)
+.ends CMP
+ES s GND VDD GND 1
+VR ref GND 0.6
+RA s m 12meg
+RB m h 15meg
+RH h GND 3meg
+MH h y1 GND GND MNH L=1u W=1m
+X1 m ref y1 s GND CMP
+MP2 q y1 s s MPB L=1u W=8m
+MN2 r y1 GND GND MNB L=1u W=8m
+RD q r 8meg
+RC r CT 2k
+RE s w 9meg
+RF w GND 9meg
+X2 CT w z s GND CMP
+MO VOUT z GND GND MNH L=1u W=2m
+.model MNH NMOS(LEVEL=1 VTO=0.3)
+.model MPB PMOS(LEVEL=1 VTO=0)
+.model MNB NMOS(LEVEL=1 VTO=0)
+.ends DET
+",
+        )
+        .unwrap();
+        let mut w = crate::equiv::EquivWorker::new(vec![]);
+        let r = w.run_multi(&EquivJob { id: "DET".into(), mpn: "DET".into(), kind: "other".into(), path: file.clone(), line: 2, native_only: false, mode: GROUND_MODE.into() });
+        let o = r.chosen.unwrap_or_else(|| panic!("no network: {:?} {:?}", r.why, r.over));
+        assert_eq!((o.status.as_str(), o.family.as_str(), o.over_limit), ("fit", "network", false), "{} {}", o.reason, o.detail);
+        assert!(o.detail.contains("every pin against GND only") && o.detail.contains("powered check at 5.0 V on VDD"), "{}", o.detail);
         std::fs::remove_dir_all(&dir).ok();
     }
 

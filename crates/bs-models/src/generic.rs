@@ -149,6 +149,10 @@ pub struct GenericOut {
     pub retries: u32,
     #[serde(default)]
     pub ms: u64,
+    /// Processor time the workers spent on this model, every attempt together (seconds, Windows only). A busy PC does not
+    /// lengthen it, so a model that ran into a time limit can be told from a slow one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpu_s: Option<f64>,
     /// No worker took the job: the record says nothing about the model and `--resume` runs it again.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_verdict: bool,
@@ -547,7 +551,7 @@ impl GenericWorker {
         //    subckt is the multi-pin families' part, the generic/digital bench cannot yield a params fit for it, and
         //    on a slow model it costs a whole bench timeout before the families run.
         let params_applies = is_model || !matches!(job.kind.as_str(), "other" | "logic" | "timer");
-        if params_applies && !matches!(job.repair.as_str(), "nport" | "network") && !job.repair.starts_with("model") {
+        if params_applies && !alone(&job.repair) && !job.repair.starts_with("model") {
             match self.params_stage(job, o) {
                 StageRes::Fit(f) => {
                     note(o, "params", &f.family, f.err, f.limit, f.over_limit, &f.how);
@@ -616,7 +620,7 @@ impl GenericWorker {
         }
 
         // 3. two-terminal equivalents (`equiv.rs`: cap, ind, res, mov, diode)
-        if two && !matches!(job.repair.as_str(), "nport" | "network") {
+        if two && !alone(&job.repair) {
             match self.equiv_stage(job) {
                 StageRes::Fit(f) => {
                     note(o, "equiv", &f.family, f.err, f.limit, f.over_limit, &f.how);
@@ -646,8 +650,8 @@ impl GenericWorker {
 
         // 4. multi-pin families (`equiv_multi::families`), or the N-port fallback of the last retry
         let not_two = reasons.iter().any(|r| r.contains("not-2-pin"));
-        if multi || (two && not_two) || matches!(job.repair.as_str(), "nport" | "network") {
-            let mode = if matches!(job.repair.as_str(), "nport" | "network") { job.repair.as_str() } else { "multi" };
+        if multi || (two && not_two) || alone(&job.repair) {
+            let mode = if alone(&job.repair) { job.repair.as_str() } else { "multi" };
             let r = self.multi_stage(job, mode);
             if let Some(n) = r.nport {
                 note(o, "nport", "nport", None, None, false, r.why.as_deref().unwrap_or("generic loading model"));
@@ -756,7 +760,7 @@ pub fn next_repair(job: &GenericJob, stage: &str) -> String {
             }
         }
         _ => {
-            if used == "converted" || used == "nport" || used == "network" {
+            if used == "converted" || alone(used) {
                 "nport".into()
             } else {
                 "converted".into()
@@ -1142,6 +1146,24 @@ fn spawn_worker(exe: &Path, args: &[String]) -> Option<WorkerProc> {
     Some(WorkerProc { child, stdin, rx, done: 0 })
 }
 
+/// Processor time a worker process has used since it started (seconds); it can still be read after the process ended.
+#[cfg(windows)]
+fn cpu_seconds(child: &Child) -> Option<f64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::FILETIME;
+    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut made, mut ended, mut kernel, mut user) = (zero, zero, zero, zero);
+    // SAFETY: the handle belongs to `child`, which outlives the call; the four outputs are plain structs
+    let ok = unsafe { windows_sys::Win32::System::Threading::GetProcessTimes(child.as_raw_handle() as _, &mut made, &mut ended, &mut kernel, &mut user) };
+    let s = |t: FILETIME| (((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64) as f64 * 1e-7;
+    (ok != 0).then(|| s(kernel) + s(user))
+}
+
+#[cfg(not(windows))]
+fn cpu_seconds(_child: &Child) -> Option<f64> {
+    None
+}
+
 fn retire(proc: &mut Option<WorkerProc>) {
     if let Some(mut p) = proc.take() {
         let _ = p.child.kill();
@@ -1159,12 +1181,19 @@ enum AttemptRes {
     NoRun,
 }
 
-fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &GenericJob, watchdog: Duration) -> AttemptRes {
+/// Run one attempt on the worker. Its processor time is added to `cpu`.
+fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &GenericJob, watchdog: Duration, cpu: &mut Option<f64>) -> AttemptRes {
     if proc.is_none() {
         *proc = spawn_worker(exe, args);
     }
     let Some(p) = proc.as_mut() else {
         return AttemptRes::NoRun;
+    };
+    let before = cpu_seconds(&p.child);
+    let mut spent = |p: &WorkerProc| {
+        if let (Some(a), Some(b)) = (before, cpu_seconds(&p.child)) {
+            *cpu = Some(cpu.unwrap_or(0.0) + (b - a).max(0.0));
+        }
     };
     let line = serde_json::to_string(job).unwrap_or_default();
     if writeln!(p.stdin, "{line}").and_then(|_| p.stdin.flush()).is_err() {
@@ -1176,6 +1205,7 @@ fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &Ge
     loop {
         let left = watchdog.saturating_sub(t0.elapsed());
         if left.is_zero() {
+            spent(p);
             retire(proc);
             return AttemptRes::Hang;
         }
@@ -1186,6 +1216,7 @@ fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &Ge
                     continue;
                 }
                 p.done += 1;
+                spent(p);
                 let o: GenericOut = match serde_json::from_str(&s) {
                     Ok(o) => o,
                     Err(e) => {
@@ -1199,10 +1230,12 @@ fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &Ge
                 return AttemptRes::Out(o);
             }
             Ok(None) | Err(RecvTimeoutError::Disconnected) => {
+                spent(p);
                 retire(proc);
                 return if started { AttemptRes::Crash } else { AttemptRes::NoRun };
             }
             Err(RecvTimeoutError::Timeout) => {
+                spent(p);
                 retire(proc);
                 return AttemptRes::Hang;
             }
@@ -1252,19 +1285,39 @@ fn model_only_repair(job: &GenericJob, prev: &str) -> Option<String> {
 }
 
 /// The attempt before the N-port: when the bench of another family stopped ngspice every time, the vendor's own network
-/// never had its turn, so it runs alone once. Not when a bench of the network itself was the one that stopped.
+/// never had its turn, so it runs alone once. When its own DC bench, a pin pair with the others open, was the one that never
+/// ended, it runs once more from the ground pin ([`crate::equiv_multi::network::GROUND_MODE`]).
 fn network_first(next: String, tried: &mut bool, acc: &[Attempt]) -> String {
     let own_bench = |w: &str| ["network dc", "network ac", "network op", "network tran", "network drive", "network powered"].iter().any(|b| w.contains(b));
-    if next != "nport" || *tried || acc.iter().any(|a| own_bench(&a.why)) {
+    if next != "nport" || *tried {
+        return next;
+    }
+    if acc.iter().any(|a| a.why.contains("network dc") && a.why.contains("did not finish")) {
+        *tried = true;
+        return crate::equiv_multi::network::GROUND_MODE.into();
+    }
+    if acc.iter().any(|a| own_bench(&a.why)) {
         return next;
     }
     *tried = true;
     "network".into()
 }
 
+/// A retry that runs one stage only: the N-port, or the network.
+fn alone(repair: &str) -> bool {
+    repair == "nport" || repair.starts_with("network")
+}
+
 /// Run one model with its retry ladder on this thread's worker process. The RAM gate is checked before every
 /// attempt. Returns the final record, with the attempts of every try merged.
 fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str)) -> GenericOut {
+    let mut cpu = None;
+    let mut o = run_attempts(job, cfg, exe, args, proc, say, &mut cpu);
+    o.cpu_s = cpu.map(|s| (s * 100.0).round() / 100.0);
+    o
+}
+
+fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str), cpu: &mut Option<f64>) -> GenericOut {
     let mut acc: Vec<Attempt> = vec![];
     let mut attempt = 0u32;
     let mut repair = String::new();
@@ -1286,7 +1339,7 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
         let timeout = cfg.timeout.max(1).saturating_mul(1u64 << attempt.min(MAX_ATTEMPTS - 1)).min(900);
         let j = GenericJob { attempt, repair: repair.clone(), timeout, ..job.clone() };
         let watchdog = if cfg.job_timeout > 0 { cfg.job_timeout } else { timeout.saturating_mul(6).saturating_add(30) };
-        let res = dispatch(proc, exe, args, &j, Duration::from_secs(watchdog));
+        let res = dispatch(proc, exe, args, &j, Duration::from_secs(watchdog), cpu);
         match res {
             AttemptRes::Out(mut o) => {
                 acc.append(&mut o.attempts);
@@ -1327,7 +1380,7 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
                 if attempt + 1 < MAX_ATTEMPTS + u32::from(network) {
                     repair = match no {
                         AttemptRes::NoRun => String::new(),
-                        _ if repair == "network" => "nport".into(),
+                        _ if repair.starts_with("network") => "nport".into(),
                         _ => network_first(driver_repair(job, attempt, &repair), &mut network, &acc),
                     };
                     attempt += 1;
@@ -1410,6 +1463,9 @@ fn stream_line(n: usize, total: usize, o: &GenericOut) -> String {
         o.ms,
         o.retries
     );
+    if let Some(c) = o.cpu_s {
+        s.push_str(&format!(" cpu={c:.1}s"));
+    }
     if o.built_from_datasheet {
         s.push_str(" built_from_datasheet=1");
     }
@@ -1757,6 +1813,25 @@ pub fn run(cfg: &mut RunCfg, force: bool) -> i32 {
 mod tests {
     use super::*;
 
+    /// A record's processor time counts work, not waiting, and is still readable after the worker ended.
+    #[cfg(windows)]
+    #[test]
+    fn processor_time_counts_work_and_not_waiting() {
+        use std::os::windows::process::CommandExt;
+        let run = |cmd: &str| {
+            let mut c = Command::new("cmd");
+            c.raw_arg("/d /c ").raw_arg(cmd).stdin(Stdio::null()).stdout(Stdio::null()).creation_flags(0x0800_0000);
+            let t0 = Instant::now();
+            let mut c = c.spawn().unwrap();
+            c.wait().unwrap();
+            (cpu_seconds(&c).unwrap(), t0.elapsed().as_secs_f64())
+        };
+        let (idle, clock) = run("ping -n 2 127.0.0.1");
+        let (busy, _) = run("for /l %i in (1,1,400000) do @rem");
+        assert!(clock > 0.5 && idle < 0.5 * clock, "idle {idle} s of {clock} s");
+        assert!(busy > idle && busy > 0.05, "busy {busy} s, idle {idle} s");
+    }
+
     #[test]
     fn the_ram_gate_holds_a_job_under_six_gb() {
         let six = (6.0 * 1_073_741_824.0) as u64;
@@ -1858,7 +1933,8 @@ mod tests {
         assert_eq!(network_first("converted".into(), &mut tried, &[at("families: timeout (Ltpsa): comb roles: ngspice did not finish")]), "converted");
         assert_eq!(network_first("nport".into(), &mut tried, &[at("families: timeout (Native): comb roles: ngspice did not finish")]), "network");
         assert_eq!(network_first("nport".into(), &mut tried, &[at("crash")]), "nport", "once only");
-        assert_eq!(network_first("nport".into(), &mut false, &[at("families: timeout (Native): network dc: ngspice did not finish")]), "nport");
+        assert_eq!(network_first("nport".into(), &mut false, &[at("families: timeout (Native): network dc: ngspice did not finish")]), "network-ground");
+        assert_eq!(network_first("nport".into(), &mut false, &[at("families: timeout (Native): network ac: ngspice did not finish")]), "nport");
         let model = GenericJob { ty: "model:D".into(), pins: vec![], ..multi.clone() };
         assert_eq!(next_repair(&model, "params"), "relax");
         let mut j = model.clone();

@@ -1728,7 +1728,7 @@ impl EquivWorker {
             eprintln!("equiv {}: modes {:?}", job.mpn, modes);
         }
         // (the network-only retry starts at the network: a family's bench stopped ngspice before)
-        if raw_skipped && !matches!(job.mode.as_str(), "nport" | "network") {
+        if raw_skipped && job.mode != "nport" && !job.mode.starts_with("network") {
             if let Some(o) = self.raw_register(job, &deck, &name, &pins) {
                 out.chosen = Some(o);
                 return out;
@@ -1748,7 +1748,7 @@ impl EquivWorker {
             // `mode: "nport"` is the N-port-only retry: no family is tried, the generic loading record is measured
             let trial = match job.mode.as_str() {
                 "nport" => Ok(crate::equiv_multi::FamilyTrial::default()),
-                "network" => crate::equiv_multi::try_network_only(job, &mut rig, &pins),
+                "network" | crate::equiv_multi::network::GROUND_MODE => crate::equiv_multi::try_network_only(job, &mut rig, &pins),
                 _ => crate::equiv_multi::try_families(job, &mut rig, &pins),
             };
             self.dead |= rig.dead;
