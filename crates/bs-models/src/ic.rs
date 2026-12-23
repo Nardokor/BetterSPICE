@@ -1496,6 +1496,20 @@ pub(crate) fn reorder_shutdown_orders(cands: Vec<Vec<&'static str>>, name: &str,
     v
 }
 
+/// The role each pin name says, for the first channel of a dual or quad part. A ground pin beside a negative supply of an
+/// op-amp or comparator is the ground: THS6212 (`VCC VEE BIAS-1 BIAS-2 GND`) does not run with its GND pin at -5 V.
+fn channel_roles(pins: &[String], class: Class) -> Vec<Option<&'static str>> {
+    let mut r: Vec<Option<&'static str>> = pins.iter().map(|p| name_role(p, class).or_else(|| first_channel_role(p, class))).collect();
+    if matches!(class, Class::Opamp | Class::Comparator) && (0..pins.len()).any(|k| r[k] == Some("vn") && !is_ground_name(&pins[k])) {
+        for k in (0..pins.len()).filter(|k| is_ground_name(&pins[*k])) {
+            if r[k] == Some("vn") {
+                r[k] = Some("gnd");
+            }
+        }
+    }
+    r
+}
+
 pub fn candidates(class: Class, pins: &[String], ladder: Option<Vec<&'static str>>) -> Vec<Vec<&'static str>> {
     let n = pins.len();
     let mut v: Vec<Vec<&'static str>> = vec![];
@@ -1515,7 +1529,7 @@ pub fn candidates(class: Class, pins: &[String], ladder: Option<Vec<&'static str
         }
     }
     // a dual or quad part names its pins for the channels (`OUT1 -IN1 +IN1 VEE +IN2 -IN2 OUT2 VCC`, NJM4560): the first channel is the one the bench runs
-    let named: Vec<Option<&'static str>> = pins.iter().map(|p| name_role(p, class).or_else(|| first_channel_role(p, class))).collect();
+    let named = channel_roles(pins, class);
     let core: &[&str] = match class {
         Class::Opamp | Class::Comparator => &["inp", "inn", "vp", "vn", "out"],
         Class::Regulator => &["in", "out", "gnd"],
@@ -5737,6 +5751,11 @@ PINATTR SpiceOrder 2
     fn ground_named_pin_may_be_an_unused_reference() {
         // `gnd` of the K140UD* models (`gnd 1 2 3 4 5`) sits next to separate supplies; the pin named GndPin stays a ground
         assert_eq!(pin_allow("gnd", Class::Opamp), Allow::VnOrGnd);
+        // THS6212: a GND pin beside VEE is at 0 V, alone it is the negative supply
+        let p = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        let c = candidates(Class::Opamp, &p("D1_IN+ D1_OUT D1_FB D2_IN+ D2_OUT D2_FB VCC VEE BIAS-1 BIAS-2 GND"), None);
+        assert!(c[0][6..] == ["vp", "vn", "x", "x", "gnd"], "{:?}", c[0]);
+        assert_eq!(candidates(Class::Opamp, &p("IN+ IN- VCC GND OUT"), None)[0], ["inp", "inn", "vp", "vn", "out"]);
         assert!(can_role(Allow::VnOrGnd, "vn") && !can_role(Allow::VnOrGnd, "out"));
         assert_eq!(pin_allow("GndPin", Class::Opamp), Allow::Fixed("gnd"));
         assert_eq!(pin_allow("VCC", Class::Opamp), Allow::Fixed("vp"));
