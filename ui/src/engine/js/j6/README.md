@@ -11,6 +11,7 @@ The last part types ported to the JS engine from the Rust devices: subcircuits, 
 | `bldc.ts` | The brushless DC motor. |
 | `blocks.ts` | Mixed-signal blocks: ADC, sample and hold, filter, dead time, soft start, UVLO, OCP. |
 | `board.ts` | Board parts: connectors, test points, mounting holes, fiducials, net ties, resistor networks. |
+| `dnet.ts` | The digital network `dnet`: the gates, latches and flip-flops of a vendor logic model as one event-driven part (devices/dnet.rs). |
 | `bsrc.ts` | The behavioural source (B, E and G VALUE and TABLE elements). A division's slopes are taken at the 1 nV floor (bsrc.rs F2::Div). |
 | `chipx.ts` | Chip variants: USB UART, I2C and SPI devices. |
 | `cmc.ts` | The common-mode choke characterised from datasheet curves. |

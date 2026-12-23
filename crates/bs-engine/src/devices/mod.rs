@@ -10,6 +10,7 @@ pub mod curve;
 #[cfg(feature = "script")]
 pub mod ctrl;
 pub mod ext;
+pub mod dnet;
 pub mod fsm;
 pub mod msig;
 pub mod ics;
@@ -204,6 +205,7 @@ fn build_plain(p: &Part) -> Result<Box<dyn Device>, Diag> {
         "vccs" => Box::new(sources::VccsDev::new(p)),
         // behavioural source (B, E / G VALUE, TABLE): vendor networks of `bspice models equiv` (devices/bsrc.rs)
         "bsrc" => Box::new(bsrc::BSrc::new(p)?),
+        "dnet" => Box::new(dnet::DNet::new(p)?),
         "ccvs" => Box::new(sources::Ccvs::new(p)),
         "cccs" => Box::new(sources::Cccs::new(p)),
         "diode" => Box::new(semi::Diode::new(p, false)),

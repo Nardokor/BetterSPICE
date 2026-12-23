@@ -618,13 +618,17 @@ impl Device for Switch {
     }
 }
 
-/// Voltage-controlled switch, smooth in log(g) between voff and von.
+/// Voltage-controlled switch, smooth in log(g) between voff and von. With `hold` it is SPICE's switch with hysteresis
+/// (VT = (von + voff) / 2, VH = (von - voff) / 2): on above von, off below voff, and between them it keeps its state
+/// (`ic` 1: it starts on).
 pub struct VSwitch {
     n: [usize; 4],
     von: f64,
     voff: f64,
     lgon: f64,
     lgoff: f64,
+    /// Some(on): a switch with hysteresis and its state
+    hold: Option<bool>,
     g2: G2,
     gm: Vccs,
 }
@@ -638,12 +642,22 @@ impl VSwitch {
             voff: p.num("voff", 0.0),
             lgon: -ron.cr_ln(),
             lgoff: -roff.cr_ln(),
+            hold: (p.num("hold", 0.0) != 0.0).then(|| p.num("ic", 0.0) != 0.0),
             g2: G2::default(),
             gm: Vccs::default(),
         }
     }
+    /// The state of a switch with hysteresis at the control voltage of `x`.
+    fn held(&self, x: &[f64]) -> Option<bool> {
+        let on = self.hold?;
+        let vc = x[self.n[2]] - x[self.n[3]];
+        Some(if vc > self.von { true } else if vc < self.voff { false } else { on })
+    }
     /// (g, dg/dvc)
     fn g(&self, vc: f64) -> (f64, f64) {
+        if let Some(on) = self.hold {
+            return (if on { self.lgon } else { self.lgoff }.cr_exp(), 0.0);
+        }
         let span = self.von - self.voff;
         let span = if span.abs() < 1e-9 { 1e-9_f64.copysign(span + 1e-30) } else { span };
         let u = (vc - self.voff) / span;
@@ -678,8 +692,27 @@ impl Device for VSwitch {
         out[3] = 0.0;
     }
     fn update(&mut self, p: &Part) -> Result<bool, Diag> {
+        let was = self.hold;
         *self = VSwitch { g2: self.g2, gm: self.gm, ..VSwitch::new(p) };
+        if self.hold.is_some() && was.is_some() {
+            self.hold = was;
+        }
         Ok(true)
+    }
+    fn event(&self, a: &AcceptCtx) -> bool {
+        self.held(a.x) != self.hold
+    }
+    fn accept(&mut self, a: &AcceptCtx) -> bool {
+        let now = self.held(a.x);
+        std::mem::replace(&mut self.hold, now) != now
+    }
+    fn save(&self) -> Vec<f64> {
+        self.hold.map(|on| on as u8 as f64).into_iter().collect()
+    }
+    fn restore(&mut self, s: &[f64]) {
+        if let (Some(on), Some(v)) = (&mut self.hold, s.first()) {
+            *on = *v != 0.0;
+        }
     }
 }
 

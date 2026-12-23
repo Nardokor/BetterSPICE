@@ -499,7 +499,18 @@ class Fuse extends Dev {
   extra() { return { blown: this.blown ? 1 : 0, w: Math.min(1, this.w / this.i2t) }; }
 }
 class VSwitch extends Dev {
-  spec: ParamSpec = { von: { def: 1 }, voff: { def: 0 }, ron: { def: 0.01, gt: 0 }, roff: { def: 1e9, gt: 0 } };
+  spec: ParamSpec = { von: { def: 1 }, voff: { def: 0 }, ron: { def: 0.01, gt: 0 }, roff: { def: 1e9, gt: 0 }, hold: { def: 0, min: 0, max: 1 }, ic: { def: 0, min: 0, max: 1 } };
+  /** the state of a switch with hysteresis (hold): on above von, off below voff, kept between them; null without hold */
+  on: boolean | null = null;
+  setup() { this.on = this.p.hold ? this.on ?? !!this.p.ic : null; }
+  private held(c: Ctx): boolean | null {
+    if (this.on === null) return null;
+    const vc = nv(c, this.n[2]) - nv(c, this.n[3]);
+    return vc > this.p.von ? true : vc < this.p.voff ? false : this.on;
+  }
+  event(c: Ctx) { return this.held(c) !== this.on; }
+  save() { return this.on === null ? null : { on: this.on }; }
+  restore(s: any) { if (this.on !== null && s && typeof s.on === 'boolean') this.on = s.on; }
   // passive.rs VSwitch: smooth in log(g) between voff and von, solved by Newton with the control voltage (its g and
   // dg/dvc in the same solve). The conductance used to be taken from the last accepted step, so the switch moved a step late.
   nl = true; iter = true;
@@ -507,6 +518,7 @@ class VSwitch extends Dev {
   lv = [NaN, NaN];
   /** (g, dg/dvc) at control voltage vc */
   g(vc: number): [number, number] {
+    if (this.on !== null) return [1 / (this.on ? this.p.ron : this.p.roff), 0];
     let span = this.p.von - this.p.voff;
     if (Math.abs(span) < 1e-9) span = span + 1e-30 < 0 ? -1e-9 : 1e-9;
     const u = (vc - this.p.voff) / span, x = Math.max(0, Math.min(1, u)), sm = x * x * (3 - 2 * x);
@@ -533,6 +545,8 @@ class VSwitch extends Dev {
   accept(c: Ctx) {
     const vab = nv(c, this.n[0]) - nv(c, this.n[1]), i = vab * this.g(nv(c, this.n[2]) - nv(c, this.n[3]))[0];
     this.pinI = [i, -i, 0, 0];
+    const on = this.held(c);
+    if (on !== this.on) { this.on = on; this.changed = true; }
   }
 }
 

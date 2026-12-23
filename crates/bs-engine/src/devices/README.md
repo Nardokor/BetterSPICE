@@ -7,6 +7,7 @@ One file per family of device models. `mod.rs` is the factory: `build` turns a p
 | File | What it does |
 |---|---|
 | `blocks.rs` | Mixed-signal building blocks: adc, dac, sample and hold, vco, pfd, divider, pid, filter, lut, deadtime, softstart, uvlo and ocp. |
+| `dnet.rs` | The digital network `dnet`: the gates, latches and flip-flops of a vendor logic model as one event-driven part. |
 | `bsrc.rs` | The behavioural source `bsrc`: SPICE `B` sources and `E` or `G` sources with a `VALUE` expression or a `TABLE`. |
 | `ctrl.rs` | The `ctrl` part: a programmable controller running Rhai code with MCU-style peripherals (built when the `script` feature is on). |
 | `curve.rs` | Curve-shaped part parameters: `[x, y]` pairs interpolated linearly or in log scale, as the Inspector's curve editor shows. |

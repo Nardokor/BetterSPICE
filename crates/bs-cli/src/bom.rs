@@ -161,6 +161,7 @@ pub fn not_real(kind: &str) -> Option<&'static str> {
         "net_tie" => Some("a net tie, a drawing aid"),
         "vdc" | "vsin" | "vpulse" | "vpwl" | "vfunc" | "vsquare" | "idc" | "isin" | "ifunc" => Some("an ideal source used as stimulus"),
         "vcvs" | "vccs" | "ccvs" | "cccs" | "bsrc" => Some("an ideal controlled source"),
+        "dnet" => Some("an ideal digital network"),
         _ => None,
     }
 }
@@ -652,6 +653,7 @@ mod tests {
             ("ccvs", "an ideal controlled source"),
             ("cccs", "an ideal controlled source"),
             ("bsrc", "an ideal controlled source"),
+            ("dnet", "an ideal digital network"),
         ];
         for (kind, reason) in cases {
             assert_eq!(not_real(kind), Some(reason), "{kind}");

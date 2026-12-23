@@ -503,6 +503,24 @@ pub(crate) fn part_lines(names: &[String], p: &Part, out: &mut String, models: &
         "vswitch" => {
             let (ron, roff) = (p.num("ron", 0.01), p.num("roff", 1e9));
             let (von, voff) = (p.num("von", 1.0), p.num("voff", 0.0));
+            if p.num("hold", 0.0) != 0.0 {
+                // ngspice's own switch: on above VT + VH, off below VT - VH
+                let m = format!("{}_sw", elem(id, 'S'));
+                out.push_str(&format!(
+                    "{} {} {} {} {} {m} {}\n.model {m} sw(vt={} vh={} ron={} roff={})\n",
+                    elem(id, 'S'),
+                    n(0),
+                    n(1),
+                    n(2),
+                    n(3),
+                    if p.num("ic", 0.0) != 0.0 { "on" } else { "off" },
+                    num(0.5 * (von + voff)),
+                    num(0.5 * (von - voff)),
+                    num(ron),
+                    num(roff)
+                ));
+                return;
+            }
             let span = von - voff;
             let span = if span.abs() < 1e-9 { 1e-9_f64.copysign(span + 1e-30) } else { span };
             let (lgon, lgoff) = (-ron.cr_ln(), -roff.cr_ln());

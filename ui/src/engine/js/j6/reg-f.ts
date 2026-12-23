@@ -4,5 +4,6 @@ import * as board from './board';
 import * as sensors from './sensors';
 import * as modules from './modules';
 import * as bsrc from './bsrc';
+import * as dnet from './dnet';
 
-export const MODS: Mod[] = [board, sensors, modules, bsrc];
+export const MODS: Mod[] = [board, sensors, modules, bsrc, dnet];

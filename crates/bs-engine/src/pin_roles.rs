@@ -61,6 +61,7 @@ pub fn roles(p: &Part) -> Roles {
         // jkff and tff set / rst read low when open (devices/logic.rs): not here
         "dff" | "counter4" | "jkff" | "tff" | "dlatch" | "srlatch" => r.inputs = by(&["d", "clk", "j", "k", "t", "en", "s", "r"]),
         "pwmgen" | "vco" => r.inputs = by(&["ctrl"]),
+        "dnet" => r.inputs = crate::devices::dnet::input_pins(p),
         // behavioural blocks: a 1 GOhm leak per input
         "fsm" => r.inputs = starts("in"),
         "adc" => r.inputs = by(&["ain"]),

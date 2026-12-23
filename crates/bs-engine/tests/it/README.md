@@ -182,6 +182,7 @@ The modules of the one `it` test binary of the engine. `crates/bs-engine/tests/i
 | `ui_readout_units.rs` | Item 3.7: the units of a part's readouts (`@ID[key]`) are the engine's own (`crates/bs-engine/src/readouts.rs`). |
 | `uic_machines.rs` | Stateful motors, mechanical parts, oscillators, converters and drivers, a transformer with a saturating core and a choke with an inductance curve at a uic start: chgctl's precharge state comes from the first solved point, and the rest start at rest, uncharged or off (xfmr_wdg, xtal and cmc also against ngspice). |
 | `unknown_keys.rs` | A mistyped part parameter key used to be ignored without a word (ENG-09: `temp` on an `ntc`, whose key is `t_amb`). |
+| `v3_dnet.rs` | The digital network `dnet` (devices/dnet.rs) against the event times of ngspice's XSPICE cells. |
 | `v4_bsrc.rs` | The behavioural source `bsrc` (devices/bsrc.rs): SPICE B sources and E / G VALUE expressions of vendor networks. |
 | `v4_comparator.rs` | The comparator's open-drain output and its delay against overdrive (V4, verify-approx LM393 85 %). |
 | `v7_signals.rs` | Signal sources against their definitions (V7, 1.0.0: every signal type and variation checked against ngspice, |

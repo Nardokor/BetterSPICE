@@ -78,7 +78,7 @@ const OP_ITER = 150;
 const OP_HOLD = new Set<string>();
 /** Parts with a discrete state (Dev.event): it stays as it is while the operating point is solved, then every part takes
  *  the state that solution gives and the point is solved again while any changes (engine.rs op_from). */
-const DISCRETE = new Set(['ctrl', 'gate', 'comparator', 'timer555', 'pwmgen', 'fuse', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'dff', 'counter4', 'jkff', 'tff', 'dlatch', 'srlatch', ...J2_DISCRETE, ...J1_DISCRETE, ...J4_DISCRETE, ...J6_DISCRETE]);
+const DISCRETE = new Set(['ctrl', 'gate', 'comparator', 'timer555', 'pwmgen', 'fuse', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'dff', 'counter4', 'jkff', 'tff', 'dlatch', 'srlatch', 'vswitch', ...J2_DISCRETE, ...J1_DISCRETE, ...J4_DISCRETE, ...J6_DISCRETE]);
 /** Edge-triggered logic: settles at the operating point without clock edges (logic.rs: no clock events at DC). */
 const OP_NO_EDGE = new Set(['dff', 'jkff', 'tff', 'counter4']);
 /** engine.rs EVENT_TOL: a step that sees a discrete state change is cut until it is at most this long, so the change

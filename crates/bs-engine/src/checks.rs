@@ -106,6 +106,12 @@ pub fn dc_info(part: &crate::circuit::Part) -> DcInfo {
             }
             d.optional = (2..n - 2 * ns).collect();
         }
+        // a digital network: a source to ground at every output pin, its inputs draw nothing
+        "dnet" => {
+            for k in crate::devices::dnet::output_pins(part).into_iter().filter(|&k| k < n) {
+                d.groups.push(vec![k, GND]);
+            }
+        }
         // the sense port is a 0 V branch (a short at DC); the output a voltage (ccvs) or current (cccs) source
         "ccvs" => {
             d.groups = g(&[&[0, 1], &[2, 3]]);

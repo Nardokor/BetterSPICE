@@ -176,6 +176,7 @@ mod ui_param_keys;
 mod ui_readout_units;
 mod uic_machines;
 mod unknown_keys;
+mod v3_dnet;
 mod v4_bsrc;
 mod v4_comparator;
 mod v7_signals;
