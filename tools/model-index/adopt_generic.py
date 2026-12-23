@@ -9,7 +9,8 @@ record: the live view and `bspice models live-cover` read `model-params/<kind>[-
     (the generic record's `params` is already a model-params record);
   * a live record with `equiv` (class equivalent | functional) -> `model-equiv/<kind>.json`, wrapped as
     `{equiv, err, max, how[, limit, over_limit, built_from_datasheet, class, family]}`: the generic record keeps
-    the engine object bare and the error/limit figures beside it;
+    the engine object bare and the error/limit figures beside it. `class` is stored only for a stand-in whose family
+    states it (built from a datasheet or a part number);
   * a stale N-port loading record (`model-equiv`, `equiv.type == "nport"`) of an id that now gets a `params` fit
     is removed: the fit is the live view, and the N-port would only be a placeholder fallback.
 
@@ -106,6 +107,13 @@ def load_records(paths):
     return m
 
 
+def states_class(rec):
+    """True when the family of `rec` states the class itself (a stand-in for a model that cannot be measured), so the
+    class is stored with the record as `bspice models equiv` stores it. A nominal inductor from the maker's part-number
+    code is `functional`; its `ind` type alone would read as `equivalent`, a match to a measured vendor model."""
+    return bool(rec.get("built_from_datasheet")) or str(rec.get("family") or "").startswith("partnum-")
+
+
 def expected_class(rec):
     """What `live_cover::class_of` reads from the record this tool would write for `rec` (params first, else equiv)."""
     if rec.get("params") is not None:
@@ -118,10 +126,8 @@ def expected_class(rec):
     t = e.get("type")
     if not t:
         return "none"
-    if rec.get("built_from_datasheet"):
-        c = rec.get("class")
-        if c in LIVE:
-            return c
+    if states_class(rec) and rec.get("class") in LIVE:
+        return rec["class"]
     if t == "nport":
         has = any(k in e for k in ("table", "function", "outputs", "func")) or any(
             k in (e.get("p") or {}) for k in ("table", "function", "outputs", "func")
@@ -155,6 +161,7 @@ def equiv_record(rec):
         out["over_limit"] = True
     if rec.get("built_from_datasheet"):
         out["built_from_datasheet"] = True
+    if states_class(rec):
         out["class"] = rec["class"]
         if rec.get("family"):
             out["family"] = rec["family"]

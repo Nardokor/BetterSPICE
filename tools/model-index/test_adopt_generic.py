@@ -123,6 +123,14 @@ class Adopt(unittest.TestCase):
             dict(id="b1", kind="other", mpn="B2", **{
                 "class": "equivalent", "family": "datasheet-cap", "built_from_datasheet": True, "err": 0.013, "max": 0.013,
                 "how": "built from the datasheet", "equiv": {"type": "cap", "p": {"c": 4.7e-9}}}),
+            # pn1: nominal inductor from the part number: functional, though the type `ind` alone reads as equivalent
+            dict(id="pn1", kind="other", mpn="B3", **{
+                "class": "functional", "family": "partnum-inductor", "err": 0, "max": 0,
+                "how": "Built from the part number", "equiv": {"type": "ind", "p": {"l": 1e-5}, "pins": [0, 1]}}),
+            # bad2: a measured inductor fit recorded as functional: live_cover reads equivalent -> skipped
+            dict(id="bad2", kind="other", mpn="B4", **{
+                "class": "functional", "family": "ind", "err": 0.001, "max": 0.002, "how": "inductor",
+                "equiv": {"type": "ind", "p": {"l": 1e-5}, "pins": [0, 1]}}),
         ]
         wl(os.path.join(self.src, "records.jsonl"), self.rows)
 
@@ -151,22 +159,22 @@ class Adopt(unittest.TestCase):
         before = hashes(self.cat)
         recs, (p_up, e_up, e_del, st) = self.run_plan()
         self.assertEqual(dict(st), {
-            "adopt_equiv": 6, "adopt_params": 2, "drop_stale_nport": 1, "skip_non_part": 1,
+            "adopt_equiv": 7, "adopt_params": 2, "drop_stale_nport": 1, "skip_non_part": 1,
             "skip_already_live_params": 1, "skip_already_live_equiv": 1, "skip_over_limit": 1,
-            "skip_not_live": 1, "class_mismatch": 1})
+            "skip_not_live": 1, "class_mismatch": 2})
         out = a.apply(self.cat, p_up, e_up, e_del, "2026-12-16T00:00:00Z")
         self.assertEqual(out["model_params_records"], 2)
-        self.assertEqual(out["model_equiv_records"], 6)
+        self.assertEqual(out["model_equiv_records"], 7)
         self.assertEqual(out["stale_nport_removed"], 1)
         self.assertEqual(out["index_kinds"], {"logic": 1, "other": 1})
-        self.assertEqual(out["index_count"], 8)
-        # --- model-equiv/other.json: 7 records (net1 replaced, net2/mag1/det1/b1 added, np1 and eq_live kept)
+        self.assertEqual(out["index_count"], 9)
+        # --- model-equiv/other.json: 8 records (net1 replaced, net2/mag1/det1/b1/pn1 added, np1 and eq_live kept)
         d = r(os.path.join(self.cat, "model-equiv", "other.json"))
         self.assertEqual(d["kind"], "other")
-        self.assertEqual(d["count"], 7)
+        self.assertEqual(d["count"], 8)
         self.assertEqual(d["parts"], 1)
         self.assertEqual(d["generated"], "2026-12-16T00:00:00Z")
-        self.assertEqual(sorted(d["models"]), ["b1", "det1", "eq_live", "mag1", "net1", "net2", "np1"])
+        self.assertEqual(sorted(d["models"]), ["b1", "det1", "eq_live", "mag1", "net1", "net2", "np1", "pn1"])
         # net1: wrapped, normalised err and limit 1.0 carried
         n1 = d["models"]["net1"]
         self.assertEqual(n1["equiv"]["type"], "multi")
@@ -191,6 +199,11 @@ class Adopt(unittest.TestCase):
         b1 = d["models"]["b1"]
         self.assertEqual((b1["built_from_datasheet"], b1["class"], b1["family"]), (True, "equivalent", "datasheet-cap"))
         self.assertNotIn("limit", b1)
+        # pn1: its stated class goes with the record, without the datasheet flag
+        pn1 = d["models"]["pn1"]
+        self.assertEqual((pn1["class"], pn1["family"]), ("functional", "partnum-inductor"))
+        self.assertNotIn("built_from_datasheet", pn1)
+        self.assertNotIn("class", n1)
         # np1 (non-part) and eq_live (live) are byte-identical to before
         self.assertEqual(d["models"]["np1"], nport())
         self.assertEqual(d["models"]["eq_live"]["equiv"]["type"], "cap")
@@ -218,10 +231,10 @@ class Adopt(unittest.TestCase):
         # --- index: kinds -> shard count, count -> records; the emptied npn kind is not listed
         idx = r(os.path.join(self.cat, "model-equiv", "index.json"))
         self.assertEqual(idx["kinds"], {"logic": 1, "other": 1})
-        self.assertEqual(idx["count"], 8)
+        self.assertEqual(idx["count"], 9)
         self.assertEqual(idx["generated"], "2026-12-16T00:00:00Z")
         # --- a reader that walks every kind's shards sees the same records as the files
-        for k, n in (("other", 7), ("logic", 1)):
+        for k, n in (("other", 8), ("logic", 1)):
             got = {}
             for f in a.shard_files(os.path.join(self.cat, "model-equiv"), k):
                 got.update(r(os.path.join(self.cat, "model-equiv", f))["models"])
@@ -235,7 +248,7 @@ class Adopt(unittest.TestCase):
         self.assertEqual(st["adopt_params"], 0)
         self.assertEqual(st["adopt_equiv"], 0)
         self.assertEqual(st["skip_already_live_params"], 3)   # par1, acc1, live1
-        self.assertEqual(st["skip_already_live_equiv"], 7)    # net1, net2, mag1, gate1, det1, b1, eq_live
+        self.assertEqual(st["skip_already_live_equiv"], 8)    # net1, net2, mag1, gate1, det1, b1, pn1, eq_live
         self.assertEqual(a.apply(self.cat, p_up, e_up, e_del, "t2"), {})
         self.assertEqual(hashes(self.cat), after)
 
