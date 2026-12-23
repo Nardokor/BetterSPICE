@@ -1469,7 +1469,7 @@ fn dispatch(proc: &mut Option<WorkerProc>, exe: &Path, args: &[String], job: &Ge
         return AttemptRes::NoRun;
     }
     let t0 = Instant::now();
-    let mut limit = crate::ng::CpuLimit::new(watchdog, before);
+    let limit = crate::ng::CpuLimit::new(watchdog, before);
     let mut started = false;
     loop {
         let Some(left) = limit.left(t0.elapsed().as_secs_f64(), crate::ng::child_cpu(&p.child)) else {

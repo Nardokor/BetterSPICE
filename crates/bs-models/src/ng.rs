@@ -176,7 +176,6 @@ fn own_cpu() -> Option<f64> {
 pub(crate) struct CpuLimit {
     limit: f64,
     start: Option<f64>,
-    seen: (f64, f64),
 }
 
 impl CpuLimit {
@@ -184,12 +183,12 @@ impl CpuLimit {
     const WALL: f64 = 6.0;
 
     pub(crate) fn new(limit: Duration, cpu: Option<f64>) -> CpuLimit {
-        CpuLimit { limit: limit.as_secs_f64(), start: cpu, seen: (0.0, cpu.unwrap_or(0.0)) }
+        CpuLimit { limit: limit.as_secs_f64(), start: cpu }
     }
 
-    /// After `wall` seconds on the clock and with the processor time `cpu`: how long to wait on, or None at the limit. A process that
-    /// no longer works (a tenth of a second in five) is at its limit too.
-    pub(crate) fn left(&mut self, wall: f64, cpu: Option<f64>) -> Option<Duration> {
+    /// After `wall` seconds on the clock and with the processor time `cpu`: how long to wait on, or None at the limit. Little work
+    /// in a while is no sign of a dead process: below normal priority on a full PC, 94 runs of 0.2 s of work in all took 4 to 9 s.
+    pub(crate) fn left(&self, wall: f64, cpu: Option<f64>) -> Option<Duration> {
         if wall < self.limit {
             return Some(Duration::from_secs_f64(self.limit - wall));
         }
@@ -197,12 +196,6 @@ impl CpuLimit {
         let used = now - start;
         if used >= self.limit || wall >= Self::WALL * self.limit {
             return None;
-        }
-        if wall - self.seen.0 >= 5.0 {
-            if self.seen.0 > 0.0 && now - self.seen.1 < 0.1 {
-                return None;
-            }
-            self.seen = (wall, now);
         }
         Some(Duration::from_secs_f64((self.limit - used).clamp(0.25, 5.0)))
     }
@@ -229,7 +222,7 @@ pub fn run(lines: &[String], mode: Mode, timeout: Duration) -> Result<Plot, NgFa
     s.load_netlist(lines).map_err(|e| fail_from("load", &e))?;
     s.bg_run().map_err(|e| fail_from("run", &e))?;
     let t0 = std::time::Instant::now();
-    let mut limit = CpuLimit::new(timeout, own_cpu());
+    let limit = CpuLimit::new(timeout, own_cpu());
     let waited = loop {
         let left = limit.left(t0.elapsed().as_secs_f64(), own_cpu());
         match s.wait(left.unwrap_or(Duration::ZERO)) {
@@ -335,10 +328,10 @@ mod tests {
         assert_eq!(limit().left(20.0, Some(103.0)), Some(Duration::from_secs(5)));
         assert_eq!(limit().left(100.0, Some(120.5)), None);
         assert_eq!(limit().left(120.0, Some(112.0)), None);
-        // no work any more
-        let mut dead = limit();
-        assert!(dead.left(20.0, Some(103.0)).is_some());
-        assert_eq!(dead.left(25.0, Some(103.05)), None);
+        // 0.3 s of work in 24 s: a process that gets no processor time, not a dead one
+        for wall in [20.0, 25.0, 30.0, 119.0] {
+            assert!(limit().left(wall, Some(100.0 + 0.012 * wall)).is_some(), "{wall}");
+        }
         // no processor time to read: the clock
         assert_eq!(CpuLimit::new(Duration::from_secs(20), None).left(20.0, None), None);
     }
