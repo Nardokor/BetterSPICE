@@ -100,8 +100,9 @@ pub struct FaustOpts {
     pub solver: PortSolver,
 }
 
-/// The port solver of the `dk` program: Newton from the last sample, or a start that Newton steps refine, read from a
-/// table of the port voltage (one port voltage) or given by the Wright omega function (one diode port).
+/// The port solver of the `dk` program: Newton from the last sample (one diode port: from a bound on its
+/// voltage), or a start that Newton steps refine, read from a table of the port voltage (one port voltage) or given by
+/// the Wright omega function (one diode port).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PortSolver {
     #[default]

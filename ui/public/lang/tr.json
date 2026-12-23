@@ -14186,5 +14186,7 @@
  "Turn-on energy": "İletime geçme enerjisi",
  "Where the datasheet gives the energies.": "Datasheet'in enerjileri verdiği gerilim.",
  "No {x} regulator matches the filters.": "Filtrelere uyan {x} regülatör yok.",
- "No {x} result yet": "Henüz {x} sonucu yok"
+ "No {x} result yet": "Henüz {x} sonucu yok",
+ "An exported diode clipper follows the circuit at any input level, with fewer solver steps.": "Dışa aktarılan diyot kırpıcı, her giriş seviyesinde devreyi izler ve daha az çözücü adımı kullanır.",
+ "Faust at any level": "Her seviyede Faust"
 }

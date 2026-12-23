@@ -14357,5 +14357,7 @@
  "Turn-on energy": "Einschaltenergie",
  "Where the datasheet gives the energies.": "Bei der das Datenblatt die Energien angibt.",
  "No {x} regulator matches the filters.": "Kein {x}-Regler passt zu den Filtern.",
- "No {x} result yet": "Noch kein Ergebnis: {x}"
+ "No {x} result yet": "Noch kein Ergebnis: {x}",
+ "An exported diode clipper follows the circuit at any input level, with fewer solver steps.": "Ein exportierter Diodenclipper folgt der Schaltung bei jedem Eingangspegel, mit weniger Solver-Schritten.",
+ "Faust at any level": "Faust bei jedem Pegel"
 }

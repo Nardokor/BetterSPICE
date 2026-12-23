@@ -13274,5 +13274,7 @@
  "Turn-on energy": "Energia załączania",
  "Where the datasheet gives the energies.": "Przy którym karta katalogowa podaje energie.",
  "No {x} regulator matches the filters.": "Żaden stabilizator {x} nie pasuje do filtrów.",
- "No {x} result yet": "Brak jeszcze wyniku: {x}"
+ "No {x} result yet": "Brak jeszcze wyniku: {x}",
+ "An exported diode clipper follows the circuit at any input level, with fewer solver steps.": "Wyeksportowany ogranicznik diodowy odwzorowuje układ przy każdym poziomie wejścia, z mniejszą liczbą kroków solvera.",
+ "Faust at any level": "Faust przy każdym poziomie"
 }

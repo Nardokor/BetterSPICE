@@ -12,6 +12,7 @@ export const WHATS_NEW: Release[] = [
       { title: "More vendor models live", text: "Regulators, op-amps, logic, load switches, transformers and varistors run live. Simulate still runs the vendor model." },
       { title: "Loss model", text: "A MOSFET, IGBT or diode adds up its own losses. Set Loss model to Yes and copy the energies from the datasheet." },
       { title: "Play a Faust program", text: "File > Export Faust program > Listen plays your audio circuit. Move a pot in the schematic and the sound follows." },
+      { title: "Faust at any level", text: "An exported diode clipper follows the circuit at any input level, with fewer solver steps." },
       { title: "German, Japanese, Polish and Turkish", text: "The Languages menu has four more languages, next to Chinese (Simplified)." },
       { title: "Energy flow from rails", text: "A wire from a power flag, a net label or a sheet port shows its current and its energy." },
       { title: "Install for everyone", text: "The Windows setup asks Just me or Everyone on this PC. The app updates both." },

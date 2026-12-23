@@ -14079,5 +14079,7 @@
  "Where the datasheet gives the energies.": "データシートがエネルギー値を示す電圧。",
  "Windows asks for permission.": "Windowsが許可を求めます。",
  "No {x} regulator matches the filters.": "条件に一致する{x}レギュレーターはありません。",
- "No {x} result yet": "{x}の結果はまだありません"
+ "No {x} result yet": "{x}の結果はまだありません",
+ "An exported diode clipper follows the circuit at any input level, with fewer solver steps.": "エクスポートしたダイオードクリッパーは、どの入力レベルでも回路どおりに動作し、ソルバーのステップ数も減ります。",
+ "Faust at any level": "どのレベルでも正確なFaust"
 }

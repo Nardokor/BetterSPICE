@@ -16436,5 +16436,7 @@
  "Turn-on energy": "开通能量",
  "Where the datasheet gives the energies.": "数据手册给出能量值时的电压。",
  "No {x} regulator matches the filters.": "没有符合筛选条件的{x}稳压器。",
- "No {x} result yet": "尚无{x}结果"
+ "No {x} result yet": "尚无{x}结果",
+ "An exported diode clipper follows the circuit at any input level, with fewer solver steps.": "导出的二极管削波电路在任何输入电平下都与电路一致，且求解步数更少。",
+ "Faust at any level": "任何电平下的 Faust"
 }
