@@ -22,10 +22,10 @@
 use crate::bench::{Ana, Bench, Class, El, Src};
 use crate::equiv::{EquivJob, EquivOut};
 use crate::ic;
-use crate::ng::{NgFail, Plot};
+use crate::ng::{NgFail, Plot, Worked};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::family::Family;
 use super::opamp::{fmt_si, sig, worst_key};
@@ -219,6 +219,11 @@ fn small(dut: &mut Dut, st: &Stage, d: &Drive, what: Sweep, dv: f64) -> Result<O
     let Some(p) = dut.run(&b)? else { return Ok(None) };
     let Some(vo) = p.get("v(bsout)") else { return Ok(None) };
     let Some((s, c)) = line(&p.x, vo) else { return Ok(None) };
+    // the ends just at a rail pass the 3 % of a straight line and take 7 % off the gain (INA122 with 10 kohm: 23.3 for 25)
+    let n = vo.len();
+    if n >= 9 && dv > DVS[3] && ((vo[n - 3] - vo[2]) / (p.x[n - 3] - p.x[2]) / s - 1.0).abs() > 0.01 {
+        return Ok(None);
+    }
     // the output must stay clear of the rails
     let edge = 0.02 * (st.vp - st.vn);
     if vo.iter().any(|v| *v > st.vp - edge || *v < st.vn + 0.2 * edge) {
@@ -320,7 +325,7 @@ fn named_role(n: &str) -> Option<&'static str> {
 
 /// Finds the stage: the pin orders of the header and the names, and for a pin without a name open, a reference or the
 /// output's sense line, fewest first. A reference must move the output one for one.
-fn find_stage(job: &EquivJob, rig: &mut PinRig, pins: &[String], t0: Instant) -> Result<Option<Stage>, NgFail> {
+fn find_stage(job: &EquivJob, rig: &mut PinRig, pins: &[String], t0: Worked) -> Result<Option<Stage>, NgFail> {
     let header = ic::header_comments_at(&job.path, job.line);
     let body = ic::body_comments_at(&job.path, job.line);
     let mut cands: Vec<Vec<&'static str>> = vec![];
@@ -365,6 +370,10 @@ fn find_stage(job: &EquivJob, rig: &mut PinRig, pins: &[String], t0: Instant) ->
                 }
                 ic::opamp_debug(&format!("gainamp {}: {:?} on {vp}/{vn}: gain {gp:.4} / {gn:.4}, reference {sum:.4}", job.mpn, st.roles));
                 if refs > 0 && (sum - 1.0).abs() < 0.03 {
+                    return Ok(Some(st));
+                }
+                // two gains of its own feedback resistors: no reference to look for, and OPA693 stops ngspice with a level on its last pin
+                if refs == 0 && own_feedback(gp, gn) {
                     return Ok(Some(st));
                 }
                 if refs == 0 && fallback.is_none() {
@@ -573,15 +582,18 @@ fn read(dut: &mut Dut, st: &Stage, like: Option<&Read>) -> Result<Option<Read>, 
     // only where the drive takes the output past the supply
     let reach = if one_sided { a * gp } else { 2.0 * a * g };
     if reach > 0.6 * vs {
-        r.hi = far(dut, 1.0, RL, a)?;
-        r.lo = far(dut, -1.0, RL, a)?;
         let mut a = a;
-        // at a gain of 1 the inputs leave their own range before the output is at its end: just as far apart as the output needs
-        if like.is_none() && !one_sided && near < 0.99 * a && r.hi.zip(r.lo).is_some_and(|(hi, lo)| hi - lo < 0.5 * vs) {
-            let (hi, lo) = (far(dut, 1.0, RL, near)?, far(dut, -1.0, RL, near)?);
-            if hi.zip(lo).is_some_and(|(hi, lo)| hi - lo > 0.5 * vs) {
-                (r.hi, r.lo, r.near, a) = (hi, lo, true, near);
+        let wide = |r: &Read| r.hi.zip(r.lo).is_some_and(|(hi, lo)| hi - lo > 0.5 * vs);
+        // at a gain of 1 the inputs leave their own range before the output is at its end, and there INA188 turns over and INA1H182 stops
+        // ngspice: just as far apart as the output needs
+        if like.is_none() && !one_sided && 0.65 / g > 0.45 {
+            (r.hi, r.lo) = (far(dut, 1.0, RL, near)?, far(dut, -1.0, RL, near)?);
+            if wide(&r) {
+                (r.near, a) = (true, near);
             }
+        }
+        if !r.near {
+            (r.hi, r.lo) = (far(dut, 1.0, RL, a)?, far(dut, -1.0, RL, a)?);
         }
         r.isc = far(dut, 1.0, 1.0, a)?.filter(|v| *v > 1e-4);
     }
@@ -965,7 +977,7 @@ fn third_pole(st: &Stage, m: &Read, mut k: Knobs, best: Option<&Fit>, cap: bool)
 }
 
 fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
-    let t0 = Instant::now();
+    let t0 = Worked::start();
     // LT1101: 100 V/V with both open, 10 V/V with both tied. One fixed gain is no model of it
     let straps = ic::gain_strap_pins(&ic::header_comments_at(&job.path, job.line), pins.len());
     if !straps.is_empty() {
@@ -1192,6 +1204,16 @@ mod tests {
         let o = back(&st, &m, &Knobs { f: 400e3, slew: 2e6, f_in: None, f2: None, fz: None, hi: 0.1, lo: 0.1 });
         assert!((o.g / 20.0 - 1.0).abs() < 1e-3 && (o.refs[0] - 0.5).abs() < 1e-3 && (o.refs[1] - 0.5).abs() < 1e-3, "{o:?}");
         assert!((o.out0 - 0.02).abs() < 1e-3, "{o:?}");
+    }
+
+    #[test]
+    fn a_sweep_that_ends_at_the_rail_is_no_gain() {
+        // 25 V/V on 5/-5 V: 0.2 V at the input is just past the output's end
+        let st = Stage { vp: 5.0, vn: -5.0, ..stage(&["inp", "inn", "rg", "rg", "ref", "out", "vp", "vn"]) };
+        let m = Read { g: 25.0, gp: 25.0, gn: -25.0, refs: vec![1.0], f3: Some(1e5), slew: Some(1e6), iq: Some(1e-3), ..Default::default() };
+        let eq = record(&st, &m, &Knobs { f: 1e5, slew: 1e6, f_in: None, f2: None, fz: None, hi: 0.27, lo: 0.27 }).unwrap();
+        let (gp, _, _, dv) = gains(&mut Dut::Record(&eq), &st, &st.drive()).unwrap().unwrap();
+        assert!((gp - 25.0).abs() < 0.05 && dv == 0.02, "{gp} {dv}");
     }
 
     #[test]

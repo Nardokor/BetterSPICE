@@ -171,6 +171,26 @@ fn own_cpu() -> Option<f64> {
     None
 }
 
+/// The work done since a start, for the budgets of a search over pin orders: processor time, and at least a sixth of the clock
+/// ([`CpuLimit::WALL`]). By the clock alone a busy PC ended INA823's search before the supply it works on.
+#[derive(Clone, Copy)]
+pub(crate) struct Worked {
+    at: std::time::Instant,
+    cpu: Option<f64>,
+}
+
+impl Worked {
+    pub(crate) fn start() -> Worked {
+        Worked { at: std::time::Instant::now(), cpu: own_cpu() }
+    }
+
+    pub(crate) fn elapsed(&self) -> Duration {
+        let wall = self.at.elapsed().as_secs_f64();
+        let used = self.cpu.zip(own_cpu()).map_or(wall, |(a, b)| (b - a).max(wall / CpuLimit::WALL).min(wall));
+        Duration::from_secs_f64(used)
+    }
+}
+
 /// A time limit in processor time. On a busy PC a run gets a part of a processor: 20 s on the clock were 3 s of work, and parts that
 /// need 5 s ended as "did not finish".
 pub(crate) struct CpuLimit {
@@ -334,6 +354,15 @@ mod tests {
         }
         // no processor time to read: the clock
         assert_eq!(CpuLimit::new(Duration::from_secs(20), None).left(20.0, None), None);
+    }
+
+    #[test]
+    fn a_search_counts_its_work_and_not_the_clock() {
+        let w = Worked::start();
+        std::thread::sleep(Duration::from_millis(600));
+        let (wall, used) = (w.at.elapsed(), w.elapsed());
+        assert!(used >= Duration::from_millis(99) && used <= wall, "{used:?} of {wall:?}");
+        assert!(Worked { cpu: None, ..w }.elapsed() >= Duration::from_millis(600));
     }
 
     #[test]

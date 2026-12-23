@@ -40,10 +40,10 @@
 use crate::bench::{Ana, Bench, Class, El, Src};
 use crate::equiv::{EquivJob, EquivOut};
 use crate::ic;
-use crate::ng::{NgFail, Plot};
+use crate::ng::{NgFail, Plot, Worked};
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::family::Family;
 use super::HowText;
@@ -580,7 +580,7 @@ fn find_cm(rig: &mut PinRig, roles: &[&str], vp: f64, vn: f64) -> Result<Option<
 
 /// Try the pin orders and supplies until the model follows as a unity-gain buffer (voltage feedback, `rf = 0`), with a
 /// feedback resistor (`rf = 1 kOhm`: a current-feedback amplifier) or at an input bias away from mid-supply.
-fn find_follower(rig: &mut PinRig, cands: &[Vec<&'static str>], supplies: &[(f64, f64)], t0: Instant, vfa_only: bool) -> Result<Option<Found>, NgFail> {
+fn find_follower(rig: &mut PinRig, cands: &[Vec<&'static str>], supplies: &[(f64, f64)], t0: Worked, vfa_only: bool) -> Result<Option<Found>, NgFail> {
     // voltage-feedback follower first: a few pin orders on each supply
     for &(vp, vn) in supplies {
         let mid = (vp + vn) / 2.0;
@@ -651,7 +651,7 @@ fn find_follower(rig: &mut PinRig, cands: &[Vec<&'static str>], supplies: &[(f64
 /// supplies are tried as well: a single-supply part whose model is out of spec at the split supply tried first (a 6 V
 /// part at +-5 V) can read garbage there and fit at its real 5 V bench; the lowest worst ratio wins.
 fn fit_opamp(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
-    let t0 = Instant::now();
+    let t0 = Worked::start();
     let header = ic::header_comments_at(&job.path, job.line);
     let body = ic::body_comments_at(&job.path, job.line);
     let mut cands = ic::buffer_roles_from_text(&header, pins.len());
@@ -1261,7 +1261,7 @@ fn follower_measures(p: &Plot) -> BTreeMap<String, f64> {
 // ------------------------------------------------------------------------------------------------------ comparator
 
 fn fit_comparator(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
-    let t0 = Instant::now();
+    let t0 = Worked::start();
     let header = ic::header_comments_at(&job.path, job.line);
     let body = ic::body_comments_at(&job.path, job.line);
     let cands = ic::role_candidates_from_text(&job.mpn, Class::Comparator, pins, &header, &body);
