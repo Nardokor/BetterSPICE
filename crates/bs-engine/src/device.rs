@@ -339,7 +339,13 @@ pub struct G2 {
 }
 
 impl G2 {
+    /// Both ends on one net carry nothing: such a stamp goes to the unused entry 0. Added to and taken from one matrix entry
+    /// it left the round-off of `g` behind, and a 10 uohm tie (1e5 S) put the picofarads beside it up to 60 % off in AC.
     pub fn new(s: &mut Setup, a: usize, b: usize) -> G2 {
+        if a == b {
+            s.entry(a, a);
+            return G2 { a, b, ..G2::default() };
+        }
         G2 { a, b, aa: s.entry(a, a), bb: s.entry(b, b), ab: s.entry(a, b), ba: s.entry(b, a) }
     }
     #[inline]

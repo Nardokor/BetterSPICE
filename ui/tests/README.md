@@ -126,6 +126,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `import-exts-hx3.test.mjs` | The file types File > Import offers, a dropped file and the importer accept are the same list, including `.eprj2`. |
 | `interface-size.test.mjs` | View > Interface size: a stored value outside the seven steps (90 to 150 %) is 100 %, a step fits only while the window holds 1024 x 640 at that size, the size steps down and back up with the window, and the web app's CSS zoom rewrites media queries and vw / vh to mean what they mean at 100 %. |
 | `inspector-nudge.test.mjs` | Keyboard nudging in the Inspector (step sizes with Shift and Ctrl), field headings and the reset rule. |
+| `efuse-light-load.test.mjs` | An eFuse with almost no load stays on past its current-limit timeout. |
 | `gatedrv-dead-time.test.mjs` | The gate driver's turn-off delay and least dead time in the JS engine. |
 | `iso-two-grounds.test.mjs` | Isolating parts (isolated DC/DC, isolated gate driver) have two grounds, and older files keep their symbol. |
 | `js-bjt-ise-multiplier.test.mjs` | The JS fallback BJT reads ISE and ISC above 1e-4 as multipliers of IS, as the Rust engine and ngspice do. |

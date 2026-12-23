@@ -1054,21 +1054,29 @@ struct LswP {
 }
 
 /// Nodes: VIN, VOUT, ILIM (0 if none); s = turn-on fraction 0..1 (log ramp of g).
+/// Current limit of an eFuse. R_ILIM from the pin voltage (1 V through 1 k into R: V = R / (R + 1k)), smooth:
+/// lim = k_ilim / R = k_ilim (1 - V) / (1k V), with V and 1 - V kept positive.
+fn lsw_limit(p: &LswP, vr: f64) -> f64 {
+    p.k_ilim * smax(1.0 - vr, 0.0, 1e-4) / (1e3 * smax(vr, 1e-3, 1e-4))
+}
+
+/// Current of the pass element before any limit.
+fn lsw_pass(p: &LswP, s: f64, vin: f64, vout: f64) -> f64 {
+    let w0 = 1e-4;
+    smax(p.gon * (s * vin - vout), 0.0, w0) - smax(0.0, 0.0, w0) + 1e-9 * (vin - vout)
+}
+
 fn lsw_i(p: &LswP, s: f64, v: &[f64], i: &mut [f64]) {
     let (vin, vout, vil) = (v[0], v[1], v[2]);
     // controlled slew: the output follows s V(IN) while turning on (linear voltage ramp),
     // then the switch is ron; no reverse current
-    let w0 = 1e-4;
-    let mut ip = smax(p.gon * (s * vin - vout), 0.0, w0) - smax(0.0, 0.0, w0) + 1e-9 * (vin - vout);
+    let mut ip = lsw_pass(p, s, vin, vout);
     match p.kind {
         LswKind::Efuse => {
             // ILIM pin held at 1 V through 1 k: its current sets the limit k_ilim / R
             let iil = (vil - 1.0) / 1e3;
             i[2] = iil;
-            // R_ILIM from the pin voltage (1 V through 1 k into R: V = R / (R + 1k)), smooth:
-            // lim = k_ilim / R = k_ilim (1 - V) / (1k V), with V and 1 - V kept positive
-            let vr = vil;
-            let lim = p.k_ilim * smax(1.0 - vr, 0.0, 1e-4) / (1e3 * smax(vr, 1e-3, 1e-4));
+            let lim = lsw_limit(p, vil);
             let w = 1e-3 * lim.max(1e-6);
             ip = smin(ip, lim, w);
         }
@@ -1257,10 +1265,10 @@ impl Device for LoadSw {
         // efuse thermal shutdown after t_flt in current limit
         if self.pv.kind == LswKind::Efuse && self.on && !self.tripped {
             let s = self.ramp(a.t);
-            let mut i = [0.0; 3];
             let v = [a.x[self.node(self.pins[0])], a.x[self.node(self.pins[1])], a.x[self.node(self.pins[2])]];
-            lsw_i(&self.pv, s, &v, &mut i);
-            let limiting = i[0] < 0.95 * self.pv.gon * (v[0] - v[1]) && s > 0.99;
+            // in limit: the pass element would carry more than the limit. Its current against gon * (vin - vout) counted the
+            // soft knee of a light load (below about 0.5 mA) as the limit, and the eFuse tripped with almost no current.
+            let limiting = 0.95 * lsw_pass(&self.pv, s, v[0], v[1]) > lsw_limit(&self.pv, v[2]) && s > 0.99;
             match (limiting, self.in_limit_since) {
                 (true, None) => self.in_limit_since = Some(a.t),
                 (true, Some(t0)) if a.t - t0 > self.t_flt => {

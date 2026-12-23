@@ -549,6 +549,24 @@ fn ldo_en5_ferrite_rc_input_board_topology() {
 /// AG13 report: an eFuse with EN tied to VIN failed the operating point (the switch turns on
 /// in the settle pass after the first solve, a big step plain Newton did not make).
 #[test]
+fn efuse_with_a_light_load_stays_on() {
+    // 5 V into 10 kohm behind 70 mohm, 2.3 A limit, 2 ms timeout: the knee of the pass element counted as the limit
+    for r in [1e3, 1e4, 1e6] {
+        let c = net_var(
+            &[
+                ("V1", "vdc", &["in", "0"], r#"{"v":5}"#),
+                ("U1", "loadsw", &["in", "out", "in", "il", "0"], r#"{"ron":0.07,"t_rise":1e-3,"k_ilim":51272,"t_flt":2e-3}"#),
+                ("RI", "res", &["il", "0"], r#"{"r":22100}"#),
+                ("RL", "res", &["out", "0"], &format!(r#"{{"r":{r}}}"#)),
+            ],
+            &[("U1", "efuse")],
+        );
+        let w = analysis::tran(&c, 2e-2, 2e-5).unwrap();
+        assert!((wave_at(&w, "V(out)", 2e-2) - 5.0).abs() < 1e-2, "{r}: {}", wave_at(&w, "V(out)", 2e-2));
+    }
+}
+
+#[test]
 fn efuse_enabled_at_the_operating_point() {
     let op = op_v(
         &[

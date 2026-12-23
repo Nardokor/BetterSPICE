@@ -79,3 +79,20 @@ fn small_capacitor_survives_a_20_siemens_entry() {
         assert!((s.mag_db[k] - 20.0 * z.0.hypot(z.1).log10()).abs() < 1e-6, "{} Hz: {} dB", r.f[k], s.mag_db[k]);
     }
 }
+
+#[test]
+fn a_tie_across_one_net_leaves_the_capacitance_beside_it_alone() {
+    // 1 kohm into 159.155 pF: 0.7071 at 1 MHz. Four 10 uohm ties with both ends on the net took part of the capacitance
+    let ties: String = (0..4).map(|k| format!(r#",{{"id":"T{k}","type":"res","pins":[[{x},0],[{x},4]],"p":{{"r":1e-5}}}}"#, x = 30 + 10 * k)).collect();
+    let labs: String = (0..4).map(|k| format!(r#",{{"name":"A","at":[{x},0]}},{{"name":"A","at":[{x},4]}}"#, x = 30 + 10 * k)).collect();
+    let c = bs_engine::load(&format!(
+        r#"{{"bsc":1,"name":"tie","parts":[
+          {{"id":"V1","type":"vdc","pins":[[0,0],[0,4]],"p":{{"v":5}}}},{{"id":"R1","type":"res","pins":[[10,0],[10,4]],"p":{{"r":1000}}}},
+          {{"id":"C1","type":"cap","pins":[[20,0],[20,4]],"p":{{"c":1.59155e-10}}}},{{"id":"G1","type":"gnd","pins":[[0,4]]}}{ties}],
+          "wires":[],"labels":[{{"name":"S","at":[0,0]}},{{"name":"S","at":[10,0]}},{{"name":"A","at":[10,4]}},{{"name":"A","at":[20,0]}},{{"name":"0","at":[20,4]}}{labs}],"probes":[]}}"#
+    ))
+    .unwrap();
+    let r = analysis::ac(&c, "V1", 1e6, 1e7, 1).unwrap();
+    let m = phasor(series(&r, "V(A)"), 0);
+    assert!((m.0.hypot(m.1) - 0.70711).abs() < 1e-5, "{m:?}");
+}

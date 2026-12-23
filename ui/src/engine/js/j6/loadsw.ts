@@ -20,14 +20,22 @@ const PINS: Record<string, string[]> = {
 const enum K { Plain, Efuse, Ideal }
 interface LswP { kind: K; gon: number; kIlim: number; ilim: number }
 
+/** power.rs lsw_limit: the current limit of an eFuse from the ILIM pin voltage */
+const lswLimit = (p: LswP, vr: number) => p.kIlim * smax2(1 - vr, 0, 1e-4) / (1e3 * smax2(vr, 1e-3, 1e-4));
+
+/** power.rs lsw_pass: the current of the pass element before any limit */
+function lswPass(p: LswP, s: number, vin: number, vout: number) {
+  const w0 = 1e-4;
+  return smax2(p.gon * (s * vin - vout), 0, w0) - smax2(0, 0, w0) + 1e-9 * (vin - vout);
+}
+
 /** power.rs lsw_i: the currents into [VIN, VOUT, ILIM] at turn-on fraction s */
 function lswI(p: LswP, s: number, v: ArrayLike<number>, i: FdOut) {
   const vin = v[0], vout = v[1], vil = v[2];
-  const w0 = 1e-4;
-  let ip = smax2(p.gon * (s * vin - vout), 0, w0) - smax2(0, 0, w0) + 1e-9 * (vin - vout);
+  let ip = lswPass(p, s, vin, vout);
   if (p.kind === K.Efuse) {
     i[2] = (vil - 1) / 1e3;
-    const lim = p.kIlim * smax2(1 - vil, 0, 1e-4) / (1e3 * smax2(vil, 1e-3, 1e-4));
+    const lim = lswLimit(p, vil);
     const w = 1e-3 * Math.max(lim, 1e-6);
     ip = smin2(ip, lim, w);
   } else if (p.kind === K.Ideal) {
@@ -114,9 +122,8 @@ class LoadSw extends Dev {
     }
     // efuse thermal shutdown after t_flt in current limit
     if (this.pv.kind === K.Efuse && this.on && !this.tripped) {
-      const s = this.ramp(c.t), nd = this.nodes(), v = nd.map(k => nv(c, k)), i = [0, 0, 0];
-      lswI(this.pv, s, v, i);
-      const limiting = i[0] < 0.95 * this.pv.gon * (v[0] - v[1]) && s > 0.99;
+      const s = this.ramp(c.t), nd = this.nodes(), v = nd.map(k => nv(c, k));
+      const limiting = 0.95 * lswPass(this.pv, s, v[0], v[1]) > lswLimit(this.pv, v[2]) && s > 0.99;
       if (limiting && this.inLimitSince === null) this.inLimitSince = c.t;
       else if (limiting && c.t - this.inLimitSince! > this.tFlt) { this.tripped = true; ch = true; }
       else if (!limiting) this.inLimitSince = null;
