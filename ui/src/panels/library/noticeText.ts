@@ -57,6 +57,18 @@ export function genericNotice(p: NoticePart, noun: string, desktop = true): Diag
   };
 }
 
+/** The engine's own W_LIVE_GENERIC notice (bs-engine devices/subckt.rs, engine/js/j6/subckt.ts) as the web app says it:
+ *  there Simulate runs the generic model too. Any other notice comes back as it is. */
+export function webGenericNotice(d: Diag): Diag {
+  if (d.code !== W_LIVE_GENERIC || !d.message.endsWith('Simulate runs the vendor model.')) return d;
+  return {
+    ...d,
+    message: d.message.replace(' runs in the live view as ', ' runs as ').replace(' runs live as ', ' runs as ')
+      .replace('Simulate runs the vendor model.', 'The desktop app simulates the vendor model.'),
+    fix: `${/only loads the pins/.test(d.fix ?? '') ? 'This app only loads its pins. ' : ''}Use the desktop app for the vendor model.`,
+  };
+}
+
 /** One line for the status bar and the Analysis view, from the notices of the open sheet. */
 export function noticeSummary(ds: Pick<Diag, 'code' | 'parts'>[]): { text: string; retired: string[]; generic: string[] } {
   const ids = (c: string) => ds.filter(d => d.code === c).flatMap(d => d.parts);

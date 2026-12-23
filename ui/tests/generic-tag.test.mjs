@@ -4,6 +4,7 @@
 // no percentage, and a part whose values were changed loses the figure of the fit.
 // Run: node --test ui/tests/generic-tag.test.mjs
 import { test, after } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -96,4 +97,20 @@ test('the pinned live card carries the tag', async () => {
   const m = p => P.cardModel({ id: 'Q1', type: 'npn', pins: [[0, 0], [1, 1], [2, 2]], p }, null, false).generic;
   assert.equal(m({ modelId: 'fitted', bf: 100, is: 1e-14 }), 'Generic 1.2 %');
   assert.equal(m({ bf: 100 }), '');
+});
+
+test('the web app never says that its Simulate runs the vendor model', async () => {
+  const { webGenericNotice } = await import('../src/panels/library/noticeText.ts');
+  const d = (message, fix) => ({ severity: 'warning', code: 'W_LIVE_GENERIC', message, fix, parts: ['C1'], at: [], time: null, source: 'wasm' });
+  // the sentences are read from the engine's source, so a reworded notice fails here instead of slipping through
+  const rust = readFileSync(new URL('../../crates/bs-engine/src/devices/subckt.rs', import.meta.url), 'utf8');
+  const said = [...rust.matchAll(/format!\("(\{\} \(vendor model \{m\}\) runs [^"]*)"/g)].map(m => m[1]);
+  assert.equal(said.length, 2);
+  for (const t of said) {
+    const w = webGenericNotice(d(t, "Press Simulate for the vendor model. The live view's cap is only a fit to it."));
+    assert.ok(!/Simulate runs|live view|runs live/.test(w.message) && w.message.endsWith('The desktop app simulates the vendor model.'), w.message);
+    assert.equal(w.fix, 'Use the desktop app for the vendor model.');
+  }
+  assert.equal(webGenericNotice(d(said[0], 'Press Simulate for the vendor model itself. The live view only loads the pins (supply current).')).fix, 'This app only loads its pins. Use the desktop app for the vendor model.');
+  const other = { ...d('x Simulate runs the vendor model.', 'y'), code: 'W_NO_MODEL' }; assert.equal(webGenericNotice(other), other);
 });

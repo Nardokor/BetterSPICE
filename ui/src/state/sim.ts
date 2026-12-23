@@ -27,6 +27,7 @@ import { digitalReset, digitalRow, digitalEdges, digitalPoints, digitalTick, dig
 import { pushConsole, showToast, viewMode } from './ui';
 import { modelDiags } from './modelDiags';
 import { IS_WEB_APP } from '@/web/mode';
+import { webGenericNotice } from '@/panels/library/noticeText';
 import { onDebugMsg, debugReset } from '../engine/mcuDebug';
 import type { DbgCmd, DbgMsg } from '../engine/mcuDebugTypes';
 
@@ -163,7 +164,8 @@ const webModelParts = (): Set<string> => IS_WEB_APP ? new Set(modelDiags.value.f
 export const diags = computed<Diag[]>(() => {
   const skip = webModelParts();
   return onePerNote([...docDiags.value, ...engineDiags.value, ...loadDiags.value, ...runDiags.value, ...modelDiags.value, ...stressDiags.value, ...fastDiags.value]
-    .filter(d => d.code !== 'W_DC_CYCLE' && !(skip.size && (d.code === 'E_MODEL' || d.code === 'W_LIVE_GENERIC' || d.code === 'W_NO_MODEL') && d.parts.some(id => skip.has(id)))));
+    .filter(d => d.code !== 'W_DC_CYCLE' && !(skip.size && (d.code === 'E_MODEL' || d.code === 'W_LIVE_GENERIC' || d.code === 'W_NO_MODEL') && d.parts.some(id => skip.has(id))))
+    .map(d => IS_WEB_APP ? webGenericNotice(d) : d));
 });
 
 /** Scope rows per real second, whatever the zoom or the window: what is recorded does not depend on what is shown
