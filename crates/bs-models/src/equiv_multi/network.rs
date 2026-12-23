@@ -1830,7 +1830,7 @@ fn ic_values(l: &str) -> Vec<(String, String)> {
 /// is the same with Vrev, Rrev, RevEpsilon, RevIlimit. Without corners and limits: forward from v >= Vfwd, as its AC
 /// slope at a zero bias with Vfwd = 0 shows. Err for a corner without its current limit: there sidiode's current jumps
 /// at the end of the corner, which the converter avoids (`ltspice_ilimit_diode`).
-fn ideal_diode(params: &[Param], env: &HashMap<String, f64>) -> Option<Result<String, String>> {
+pub(crate) fn ideal_diode(params: &[Param], env: &HashMap<String, f64>) -> Option<Result<String, String>> {
     let keys = ["ron", "roff", "vfwd", "vrev", "rrev", "epsilon", "revepsilon", "ilimit", "revilimit"];
     if !params.iter().any(|p| keys.contains(&p.key.as_str())) {
         return None;

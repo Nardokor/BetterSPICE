@@ -88,7 +88,13 @@ pub const NGSPICE_REQUIRED_RULES: &[&str] = &[
     "LAPLACE->state-space",
     "LAPLACE K/sqrt(s)->pole ladder (approximate)",
     MOS_SHUNT_RULE,
+    LOW_THRESHOLD_RULE,
 ];
+
+/// LTspice's ideal diode with a threshold below zero (`Vfwd=-.624`, `Vrev=-300m`: it holds a node that far from another one): ngspice's
+/// `sidiode` takes a negative threshold as 0 (measured), so the instance becomes a source with the diode's curve (required: the raw text
+/// runs, with another limit). The LT1078 then swings to 0.6 V under its supply, as its datasheet says, and not to the supply.
+pub const LOW_THRESHOLD_RULE: &str = "ideal D with a threshold below zero->B-source";
 
 /// PSpice's MOSFET card has a drain-source shunt `RDS`, which ngspice's levels 1 to 3 ignore: written as a resistor (required: the raw
 /// text runs, without it). The NJU7009's bias chain starts through it and stays at zero without it.
@@ -6157,11 +6163,36 @@ fn convert_switch(cx: &mut Ctx, k: usize, line: &str) {
     }
 }
 
+/// The curve of an ideal-diode card with a constant threshold below zero, as an expression of `v(2,3)` ([`LOW_THRESHOLD_RULE`]).
+fn low_threshold_curve(cx: &Ctx, model: &str) -> Option<String> {
+    let (_, params) = cx.models.get(&model.to_ascii_lowercase())?;
+    let low = |key: &str| params.iter().any(|p| p.key == key && p.value.as_deref().and_then(spice_num).is_some_and(|v| v < 0.0));
+    if !low("vfwd") && !low("vrev") {
+        return None;
+    }
+    let mut keep: Vec<String> = params.iter().filter(|p| IDEAL_DIODE.contains(&p.key.as_str())).filter_map(|p| p.value.as_ref().map(|v| format!("{}={v}", p.key))).collect();
+    ltspice_ilimit_diode(&mut keep);
+    let card: Vec<Param> = keep.iter().filter_map(|s| s.split_once('=')).map(|(key, v)| Param { key: key.into(), value: Some(v.into()) }).collect();
+    crate::equiv_multi::network::ideal_diode(&card, &cx.env)?.ok()
+}
+
 fn convert_diode(cx: &mut Ctx, k: usize, line: &str) {
     let toks = tokens(line);
     if toks.len() >= 4 {
         let model = &toks[3];
         let ideal = cx.models.get(&model.to_ascii_lowercase()).map(|(t, p)| t == "D" && p.iter().any(|x| IDEAL_DIODE.contains(&x.key.as_str()))).unwrap_or(false);
+        if let Some(curve) = Some(()).filter(|_| ideal).and_then(|_| low_threshold_curve(cx, model)) {
+            let (a, k2) = (toks[1].clone(), toks[2].clone());
+            let mut from = a.clone();
+            if current_is_read(cx, &toks[0]) {
+                from = format!("{}_m", toks[0]);
+                cx.emit(k, format!("V{}_i {a} {from} 0", toks[0]));
+                cx.renames.push((toks[0].clone(), format!("V{}_i", toks[0])));
+            }
+            cx.rule(LOW_THRESHOLD_RULE);
+            cx.emit(k, format!("B{} {from} {k2} I={}", toks[0], curve.replace("v(2,3)", &format!("V({from},{k2})"))));
+            return;
+        }
         if ideal {
             // `I(D1)` read elsewhere (LTC3026): a zero-volt source in series carries the current
             if current_is_read(cx, &toks[0]) {
@@ -6960,6 +6991,24 @@ R1 a b RT {rd}
             let i = -p.get("i(v1)").unwrap()[0];
             assert!((i / want - 1.0).abs() < 0.03, "I({v}) = {i}, LTspice {want}");
         }
+    }
+
+    #[test]
+    fn an_ideal_diode_conducts_from_a_threshold_below_zero() {
+        bs_ngspice::require_ngspice!();
+        // LT1078 `XU`: conducts from -0.624 V on. LTC6605 `DLIMN`: from +0.3 V down. ngspice's sidiode does so from 0 V only
+        for (card, v, want) in [("Ron=1K Roff=100G Vfwd=-.624", -0.4, 2.24e-4), ("Ron=1K Roff=100G Vfwd=-.624", -0.7, 0.0), ("Ron=1K Roff=100G Vfwd=5 Vrev=-.3", 0.1, -2e-4), ("Ron=1K Roff=100G Vfwd=5 Vrev=-.3", 0.4, 0.0)] {
+            let c = conv(&format!(".subckt DS 1 2\nD1 1 2 XU\n.model XU D({card})\n.ends\n"), "DS");
+            assert_eq!(c.required(), Some(LOW_THRESHOLD_RULE));
+            let mut lines = vec!["* t".to_string()];
+            lines.extend(c.deck.lines.iter().cloned());
+            lines.extend([format!("V1 a 0 DC {v}"), "X1 a 0 DS".into(), ".op".into(), ".end".into()]);
+            let p = crate::ng::run(&lines, crate::ng::Mode::Native, std::time::Duration::from_secs(10)).unwrap_or_else(|e| panic!("{e:?}"));
+            let i = -p.get("i(v1)").unwrap()[0];
+            assert!((i - want).abs() < 1e-8, "{card} at {v} V: {i} for {want}");
+        }
+        // a threshold of zero or more stays ngspice's own part
+        assert!(conv(".subckt DS 1 2\nD1 1 2 XU\n.model XU D(Ron=1K Roff=1G Vfwd=.6)\n.ends\n", "DS").required().is_none());
     }
 
     #[test]
