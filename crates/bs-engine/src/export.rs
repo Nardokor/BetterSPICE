@@ -777,6 +777,13 @@ pub(crate) fn part_lines(names: &[String], p: &Part, out: &mut String, models: &
             models.push_str(&format!(".model {} VDMOS({})
 ", mname, md.spice_params()));
         }
+        "nmos" | "pmos" if crate::devices::semi::bsim3::is_bsim3(p) => {
+            let md = crate::devices::semi::bsim3::Bsim3Model::from_part(p);
+            let b = if p.nets.len() >= 4 { n(3) } else { n(2) };
+            let mname = format!("MB_{}", elem(id, 'M'));
+            out.push_str(&format!("{} {} {} {} {} {}{}\n", elem(id, 'M'), n(0), n(1), n(2), b, mname, md.spice_instance()));
+            models.push_str(&format!(".model {} {}({})\n", mname, if md.pmos { "PMOS" } else { "NMOS" }, md.spice_params()));
+        }
         "nmos" | "pmos" => {
             let md = crate::devices::semi::MosModel::from_part(p);
             let pm = md.pmos;
@@ -1398,6 +1405,21 @@ fn source_spec(p: &Part, ac_on: bool) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// V14: a BSIM3v3 MOSFET went to Simulate as a level 1 card with BSIM3's VTH0 and TOX in it. It keeps its own card, on the
+    /// level number that is BSIM3v3 in every mode of ngspice, and its bulk pin.
+    #[test]
+    fn exports_a_bsim3_mosfet_on_its_own_card() {
+        let json = r#"{"bsc":1,"name":"t","parts":[
+          {"id":"M1","type":"pmos","pins":[[1,0],[0,2],[1,4],[2,2]],"p":{"level":8,"vth0":-0.45,"tox":4.1e-9,"u0":118,"w":2e-6,"l":1.8e-7}},
+          {"id":"G","type":"gnd","pins":[[1,4]]}],"wires":[],"labels":[]}"#;
+        let t = crate::export::to_spice(&crate::parse(json).unwrap()).to_ascii_lowercase();
+        let m = t.lines().find(|l| l.starts_with(".model mb_")).unwrap_or_else(|| panic!("no BSIM3 card in\n{t}"));
+        assert!(m.contains("pmos(level=49 ") && m.contains("vth0=-") && m.contains("u0="), "{m}");
+        let i = t.lines().find(|l| l.starts_with("m1 ")).unwrap();
+        assert!(i.contains("w=") && i.contains("l=") && i.split_whitespace().nth(5).is_some_and(|x| x.starts_with("mb_")), "{i}");
+        assert!(!t.contains("level=1 "), "{t}");
+    }
+
     /// Hunt HC (0.7.0): a chemistry battery was exported as the default 3.7 V behind `r` for every chemistry. It is the
     /// open-circuit voltage at its own state of charge (lifepo4 at 80 %: 3.33 V, three lipo cells at 50 %: 3 x 3.79 V), behind
     /// `r` and the `r1` || `c1` network; a plain battery stays `v` behind `r`.

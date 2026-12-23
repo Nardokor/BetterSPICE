@@ -10,6 +10,7 @@ import { Script, ScriptError } from './rhai';
 import { engineValue } from '../format';
 import { DioModel, type DioT } from './dioModel';
 import { lossWants } from '../lossModel';
+import { isBsim3 } from './bsim3';
 
 // the thermal voltage at 300.15 K, the Rust engine's num::VT (k / q x 300.15): 0.025852 (300 K) put every junction about 0.05 % off
 export const VT = 1.38064852e-23 / 1.6021766208e-19 * 300.15;
@@ -1566,7 +1567,7 @@ function mosPr(part: BscPart): Map<string, number> {
 }
 /** One integration state as engine.rs States keeps it: q0 and its derivative c0 recorded by the present load
  *  (LoadCtx::integrate), q1 and c1 of the last accepted point, q2 one before (Gear-2) */
-class QSt {
+export class QSt {
   q0 = 0; c0 = 0; q1 = 0; c1 = 0; q2 = 0;
   /** LoadCtx::integrate: records q, returns dq/dt (0 at the DC point) */
   integ(c: Ctx, q: number): number {
@@ -5177,13 +5178,14 @@ export const PASSIVE_TYPES = new Set(['res', 'cap', 'ind']);
 
 /* ------------------------------------------------------------ registry */
 type DevCtor = new (part: BscPart, n: number[]) => Dev;
-/** semi.rs mosfet: a MOSFET of variant vdmos (or vdmos = 1) is the VDMOS model, which j1/vdmos.ts registers here */
-export const MOS_ALT: { vdmos: DevCtor | null } = { vdmos: null };
+/** semi.rs mosfet: a MOSFET of variant vdmos (or vdmos = 1) is the VDMOS model, one of level 7, 8 or 49 the BSIM3v3 one: j1/vdmos.ts and j1/bsimfet.ts
+ *  register them here */
+export const MOS_ALT: { vdmos: DevCtor | null; bsim3: DevCtor | null } = { vdmos: null, bsim3: null };
 const isVdmos = (part: BscPart) => { const v = part.p?.vdmos; return part.variant === 'vdmos' || (typeof v === 'boolean' ? v : Number(v) !== 0 && v !== undefined && v !== null && v !== '' && Number.isFinite(Number(v))); };
 /** a part with `loss_model` = 1 is the ideal switch with losses (loss.ts registers it here) */
 export const LOSS_ALT: { dev: DevCtor | null } = { dev: null };
 export const lossDev = (part: BscPart, n: number[]): Dev | null => (LOSS_ALT.dev && lossWants(part) ? new LOSS_ALT.dev(part, n) : null);
-const Mosfet = function (part: BscPart, n: number[]) { return lossDev(part, n) ?? (isVdmos(part) && MOS_ALT.vdmos ? new MOS_ALT.vdmos(part, n) : new Mos(part, n)); } as unknown as DevCtor;
+const Mosfet = function (part: BscPart, n: number[]) { return lossDev(part, n) ?? (isVdmos(part) && MOS_ALT.vdmos ? new MOS_ALT.vdmos(part, n) : isBsim3(Math.trunc(Number(part.p?.level))) && MOS_ALT.bsim3 ? new MOS_ALT.bsim3(part, n) : new Mos(part, n)); } as unknown as DevCtor;
 /** prot.rs owns a diode of variant tvs_bi (a bidirectional TVS, two breakdown junctions back to back): j6/prot.ts registers
  *  its model here, every other diode stays the Diode below */
 export const DIODE_ALT: { tvs_bi: DevCtor | null } = { tvs_bi: null };

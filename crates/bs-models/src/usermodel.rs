@@ -1142,18 +1142,21 @@ mod tests {
 
     #[test]
     fn mosfet_levels() {
-        for (level, kind) in [("1", "nmos"), ("2", "nmos"), ("3", "nmos")] {
+        for (level, kind) in [("1", "nmos"), ("2", "nmos"), ("3", "nmos"), ("8 Tox=4n", "nmos")] {
             let text = format!(".model MX NMOS(Level={level} Vto=2 Kp=1m)\n");
             let (mut lib, fid) = lib_of("mx.lib", &text);
             let m = read(&mut lib, fid, None).expect("the record");
             assert_eq!(m.kind, kind);
             assert!(m.live.is_some(), "level {level}");
         }
-        let (mut lib, fid) = lib_of("mx8.lib", ".model MX NMOS(Level=8 Vto=1)\n");
-        let m = read(&mut lib, fid, None).expect("the record");
-        assert_eq!(m.kind, "nmos");
-        assert!(m.live.is_none());
-        assert!(m.diags.iter().any(|d| d.code == W_MODEL_LIVE_NONE));
+        // BSIM4, by its number, its version or its parameters, and a LEVEL=8 card that does not say which BSIM it is
+        for card in ["Level=14 Vto=1", "Level=8 Version=4.1", "Level=8 Toxe=2n", "Level=8 Vth0=0.4"] {
+            let (mut lib, fid) = lib_of("mx14.lib", &format!(".model MX NMOS({card})\n"));
+            let m = read(&mut lib, fid, None).expect("the record");
+            assert_eq!(m.kind, "nmos");
+            assert!(m.live.is_none(), "{card}");
+            assert!(m.diags.iter().any(|d| d.code == W_MODEL_LIVE_NONE));
+        }
         // VDMOS by pchan
         let (mut lib, fid) = lib_of("vd.lib", ".model V1 VDMOS(nchan Vto=3 Kp=2)\n");
         let m = read(&mut lib, fid, None).expect("the record");
@@ -1432,11 +1435,11 @@ mod tests {
 
     #[test]
     fn the_model_only_warning_names_the_map_note() {
-        let (mut lib, fid) = lib_of("mx8.lib", ".model MX NMOS(Level=8 Vto=1)\n");
+        let (mut lib, fid) = lib_of("mx14.lib", ".model MX NMOS(Level=14 Vto=1)\n");
         let m = read(&mut lib, fid, None).expect("the record");
         assert!(m.live.is_none());
         let w = m.diags.iter().find(|d| d.code == W_MODEL_LIVE_NONE).expect("the warning");
-        assert!(w.message.contains("LEVEL=8"), "{}", w.message);
+        assert!(w.message.contains("LEVEL=14"), "{}", w.message);
     }
 
     #[test]
@@ -1634,8 +1637,8 @@ Q  C B E  Transistor
         let m = read_one("vd.lib", ".model V1 VDMOS(pchan Vto=-3 Kp=2)\n");
         assert_eq!((m.kind.as_str(), m.device.as_str()), ("pmos", "pmos"));
         assert_eq!(m.live.as_ref().and_then(|l| l.variant.clone()).as_deref(), Some("vdmos"));
-        // a level 8 card is model-only with the warning
-        let m = read_one("mx8.lib", ".model MX NMOS(Level=8 Vto=1)\n");
+        // a level 14 card is model-only with the warning
+        let m = read_one("mx14.lib", ".model MX NMOS(Level=14 Vto=1)\n");
         assert!(m.live.is_none());
         assert!(m.diags.iter().any(|d| d.code == W_MODEL_LIVE_NONE));
     }

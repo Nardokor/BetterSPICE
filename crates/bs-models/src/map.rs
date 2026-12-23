@@ -426,6 +426,11 @@ const MOS_LIVE: &[&str] = &[
 fn map_mos(list: &[(String, f64)], m: &BTreeMap<String, f64>, mtype: &str) -> Mapped {
     let level = m.get("level").copied().unwrap_or(1.0);
     if matches!(level as i64, 7 | 8 | 49) {
+        // the file's dialect is not known here: a LEVEL=8 card that does not say which BSIM it is stays with ngspice
+        let keys: Vec<String> = list.iter().map(|(k, _)| k.to_ascii_lowercase()).collect();
+        if crate::moslevel::ngspice_level(level, keys.iter().map(String::as_str), m.get("version").copied(), "pspice") == Some(14) {
+            return Mapped::accurate_only("BSIM4 MOSFETs are not in the live engine. Simulate runs them in ngspice.");
+        }
         return map_bsim3(list, m, mtype);
     }
     if !matches!(level as i64, 1..=3) || level.fract() != 0.0 {
@@ -470,7 +475,8 @@ fn map_bsim3(list: &[(String, f64)], m: &BTreeMap<String, f64>, mtype: &str) -> 
             ignored.push(k.to_ascii_uppercase());
         }
     }
-    p.insert("level".into(), 8.0);
+    // 49: BSIM3v3 in every ngspice mode (`moslevel.rs`)
+    p.insert("level".into(), 49.0);
     finish(if mtype == "PMOS" { "pmos" } else { "nmos" }, Some("4pin"), p, vec![], &ignored_note(&ignored, "BSIM3"))
 }
 
@@ -602,8 +608,11 @@ mod tests {
         let m = mapc(".model M3 NMOS(LEVEL=3 VTO=2 THETA=.1 TOX=50n)", "nmos");
         assert_eq!((m.class.as_str(), m.params["level"], m.params["theta"]), ("exact", 3.0, 0.1));
         assert!(!m.params.contains_key("kp"));
-        let m = mapc(".model M8 NMOS(LEVEL=8)", "nmos");
-        assert_eq!(m.class, "accurate-only");
+        let m = mapc(".model M8 NMOS(LEVEL=7 VTH0=0.6 TOX=9n)", "nmos");
+        assert_eq!((m.class.as_str(), m.params["level"], m.params["vth0"]), ("exact", 49.0, 0.6));
+        for card in [".model M8 NMOS(LEVEL=8 CAPMOD=0)", ".model M14 NMOS(LEVEL=14)"] {
+            assert_eq!(mapc(card, "nmos").class, "accurate-only", "{card}");
+        }
         let m = mapc(".model J1 PJF(VTO=-2 BETA=1m)", "jfet");
         assert_eq!(m.ty, "pjf");
         assert_eq!(m.params["vto"], 2.0);

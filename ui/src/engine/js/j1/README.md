@@ -13,4 +13,5 @@ Part types ported to the JS engine from the Rust devices, each in its own file s
 | `logic.ts` | The 74xx and 4000 logic packages. |
 | `pwmctl.ts` | PWM controllers (`pwmctl`) and LED controllers (`ledctl`). |
 | `relay.ts` | `relay` and `relay_latch` with coil inductance and datasheet timing. |
+| `bsimfet.ts` | A MOSFET on a BSIM3v3 card, around the equations of `../bsim3.ts`. |
 | `vdmos.ts` | The vertical power MOSFET `VDMOS`. |

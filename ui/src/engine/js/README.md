@@ -8,6 +8,7 @@ The TypeScript live engine used when the WASM engine is missing or fails (see `.
 |---|---|
 | `JsEngine.ts` | `JsEngine`: the live engine. Builds the topology, stamps devices, solves each step and reports diagnostics. |
 | `devices.ts` | Device models for the JS engine (backward-Euler companion models, Newton for junctions) and the `DEVICES` registry. |
+| `bsim3.ts` | The BSIM3v3 MOSFET equations of the Rust engine: size values, drain current, charges, junctions. |
 | `dioModel.ts` | The junction diode of the Rust engine (ngspice level 1) for the JS `diode`. |
 | `dutyMeter.ts` | Duty cycle and period of a switching output for the readouts. Does not change the solution. |
 | `loss.ts` | The loss model in the JS engine: an ideal switch with conduction and switching losses, the twin of `loss.rs`. |

@@ -1,5 +1,5 @@
-//! BSIM3v3.2 MOSFET (`level` 7, 8 or 49 of an `nmos` / `pmos`), the equations of the BSIM3v3.2.2 manual, University of California, Berkeley, as ngspice runs
-//! them for `level=8 version=3.2`: threshold with short, narrow and DIBL terms, `mobmod` 1 to 3, Rds inside the current, channel length modulation, substrate
+//! BSIM3v3.2 and 3.1 MOSFET (`level` 7, 8 or 49 of an `nmos` / `pmos`), the equations of the BSIM3v3.2.2 manual, University of California, Berkeley, as ngspice runs
+//! them (`VERSION=3.1` has its own code there: [`is_v31`]): threshold with short, narrow and DIBL terms, `mobmod` 1 to 3, Rds inside the current, channel length modulation, substrate
 //! current, charges of `capmod` 2 and 3 with the 40/60, 50/50 and 0/100 split, overlap and junction charges, sheet resistances, length and width binning.
 //!
 //! The drain current and the four terminal charges are written once in dual numbers (value and slopes over Vgs, Vds, Vbs), so a conductance is always the
@@ -125,7 +125,22 @@ const PLAIN: &[&str] = &[
     "kf", "noia", "noib", "noic", "l", "w", "ad", "as", "pd", "ps", "nrd", "nrs", "temp", "dtemp", "mult", "acm", "calcacm",
 ];
 
+/// The parameters of the element card.
+const INSTANCE: &[&str] = &["l", "w", "ad", "as", "pd", "ps", "nrd", "nrs", "temp", "dtemp", "mult"];
+
 /// `k` (lower case) is a parameter of this model.
+/// The parameters ngspice's BSIM3v3.1 (`VERSION=3.1`) does not read.
+const SINCE_32: &[&str] = &[
+    "toxm", "npeak", "alpha1", "vfb", "acde", "moin", "noff", "voffcv", "xl", "xw", "llc", "lwc", "lwlc", "wlc",
+    "wwc", "wwlc", "tpb", "tcj", "tpbsw", "tcjsw", "tpbswg", "tcjswg", "ijth",
+];
+
+/// A card of BSIM3v3.1: its charges use a flat-band voltage that follows the threshold, its junctions go straight from 0.5 V on, and it does not know
+/// the parameters of [`SINCE_32`]. ngspice runs its own 3.1 code for it.
+fn is_v31(version: Option<f64>) -> bool {
+    version.is_some_and(|v| (3.1 - 1e-9..3.2 - 1e-9).contains(&v))
+}
+
 pub fn known(k: &str) -> bool {
     PLAIN.contains(&k) || BINNED.contains(&k) || (matches!(k.as_bytes().first(), Some(b'l' | b'w' | b'p')) && BINNED.contains(&&k[1..]))
 }
@@ -237,6 +252,7 @@ struct Sz {
     xj: f64,
     mobmod: i32,
     capmod: i32,
+    v31: bool,
     xpart: f64,
     /// source and drain junction: saturation current, bottom, side and gate side capacitance
     js: [f64; 2],
@@ -285,7 +301,14 @@ impl Bsim3Model {
     }
     /// What of a card this device does not have, in words; None when it runs.
     pub fn refused(get: impl Fn(&str) -> Option<f64>) -> Option<String> {
-        let cap = get("capmod").unwrap_or(3.0);
+        if let Some(v) = get("version").filter(|v| (3.0..3.1 - 1e-9).contains(v)) {
+            return Some(format!("VERSION={v}"));
+        }
+        let v31 = is_v31(get("version"));
+        let cap = get("capmod").unwrap_or(if v31 { 2.0 } else { 3.0 });
+        if v31 && cap == 3.0 {
+            return Some("VERSION=3.1 and CAPMOD=3".into());
+        }
         if cap != 2.0 && cap != 3.0 {
             return Some(format!("CAPMOD={cap}"));
         }
@@ -300,8 +323,42 @@ impl Bsim3Model {
         }
         None
     }
+    /// The parameters of its ngspice card. LEVEL=49: 8 is BSIM4 in ngspice's PSpice mode, the mode vendor models run in.
+    pub fn spice_params(&self) -> String {
+        let mut s = String::from("LEVEL=49");
+        if self.get("version").is_none() {
+            s.push_str(" VERSION=3.2");
+        }
+        for (k, v) in self.kv.iter().filter(|(k, _)| known(k) && k != "level" && !INSTANCE.contains(&k.as_str())) {
+            s.push_str(&format!(" {}={}", k.to_ascii_uppercase(), crate::export::num(*v)));
+        }
+        s
+    }
+    /// What stands on its element card.
+    pub fn spice_instance(&self) -> String {
+        let f = crate::export::num;
+        let mut s = String::new();
+        for (k, v) in self.kv.iter().filter(|(k, _)| matches!(k.as_str(), "l" | "w" | "ad" | "as" | "pd" | "ps" | "nrd" | "nrs")) {
+            s.push_str(&format!(" {}={}", k.to_ascii_uppercase(), f(*v)));
+        }
+        if self.mult != 1.0 {
+            s.push_str(&format!(" M={}", f(self.mult)));
+        }
+        if let Some(t) = self.temp {
+            s.push_str(&format!(" TEMP={}", f(t + self.dtemp - CTOK)));
+        } else if self.dtemp != 0.0 {
+            s.push_str(&format!(" DTEMP={}", f(self.dtemp)));
+        }
+        s
+    }
     fn get(&self, k: &str) -> Option<f64> {
+        if SINCE_32.contains(&k) && is_v31(self.version()) {
+            return None;
+        }
         self.kv.iter().find(|(n, _)| n == k).map(|(_, v)| *v)
+    }
+    fn version(&self) -> Option<f64> {
+        self.kv.iter().find(|(n, _)| n == "version").map(|(_, v)| *v)
     }
     fn or(&self, k: &str, d: f64) -> f64 {
         self.get(k).unwrap_or(d)
@@ -419,12 +476,15 @@ impl Bsim3Model {
         let cap = [o("cj", 5e-4) * (1.0 + o("tcj", 0.0) * dtn), cjsw * (1.0 + o("tcjsw", 0.0) * dtn), o("cjswg", cjsw) * (1.0 + o("tcjswg", 0.0) * dtn)];
         let mut jsat = [0.0; 2];
         let mut cjb = [[0.0; 3]; 2];
+        let v31 = is_v31(self.version());
         let mut vjm = [0.0; 2];
         for (k, (a, p)) in [("as", "ps"), ("ad", "pd")].iter().enumerate() {
             let (a, p) = (o(a, 0.0), o(p, 0.0));
             jsat[k] = if a <= 0.0 && p <= 0.0 { 1e-14 } else { a * js + p * jsw };
             cjb[k] = if p < weff { [cap[0] * a, 0.0, cap[2] * p] } else { [cap[0] * a, cap[1] * (p - weff), cap[2] * weff] };
-            vjm[k] = if o("ijth", 0.1) > 0.0 && jsat[k] > 0.0 { nvtm * (o("ijth", 0.1) / jsat[k] + 1.0).cr_ln() } else { f64::INFINITY };
+            vjm[k] = if v31 {
+                0.5
+            } else if o("ijth", 0.1) > 0.0 && jsat[k] > 0.0 { nvtm * (o("ijth", 0.1) / jsat[k] + 1.0).cr_ln() } else { f64::INFINITY };
         }
         let rsh = o("rsh", 0.0);
         Sz {
@@ -515,7 +575,8 @@ impl Bsim3Model {
             ckappa: b("ckappa", 0.6),
             xj,
             mobmod,
-            capmod: o("capmod", 3.0) as i32,
+            capmod: o("capmod", if v31 { 2.0 } else { 3.0 }) as i32,
+            v31,
             xpart: o("xpart", 0.0),
             js: jsat,
             cjb,
@@ -691,13 +752,13 @@ impl Sz {
         } else {
             a / leff * MIN_EXP * diff * idsa
         };
-        let (qg, qb, qd) = self.charges(vds, vgse, vgst, vth, n, vbse, phis, abulk0);
+        let (qg, qb, qd) = self.charges(vds, vgse, vgst, vth, n, vbse, (phis, sqrt_phis), abulk0);
         Out { ids, isub, qg, qb, qd, vth: vth.v }
     }
 
     /// Intrinsic gate, bulk and drain charge.
     #[allow(clippy::too_many_arguments)]
-    fn charges(&self, vds: D, vgse: D, vgst: D, vth: D, n: D, vbse: D, phis: D, abulk0: D) -> (D, D, D) {
+    fn charges(&self, vds: D, vgse: D, vgst: D, vth: D, n: D, vbse: D, (phis, sqrt_phis): (D, D), abulk0: D) -> (D, D, D) {
         let s = self;
         let vb = if vbse.v < 0.0 { vbse } else { s.phi - phis };
         let cwl = s.cox * s.wcv * s.lcv;
@@ -712,9 +773,9 @@ impl Sz {
         } else {
             t0 * (1.0 + r.exp()).ln()
         };
-        let vfb = s.vfbzb;
+        let vfb = if s.v31 { vth - s.phi - s.k1ox * sqrt_phis } else { c(s.vfbzb) };
         let v3 = vfb - vgse + vb - 0.02;
-        let vfbe = vfb - 0.5 * (v3 + (v3.sq() + 0.08 * vfb.abs()).sqrt());
+        let vfbe = vfb - 0.5 * (v3 + (v3.sq() + if vfb.v > 0.0 { 0.08 } else { -0.08 } * vfb).sqrt());
         let mut cacc = c(cwl);
         if s.capmod == 3 {
             // the thickness of the accumulation and depletion charge

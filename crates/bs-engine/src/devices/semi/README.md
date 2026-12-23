@@ -7,7 +7,7 @@ The semiconductor models ported from ngspice (BSD-3-Clause): defaults, temperatu
 | File | What it does |
 |---|---|
 | `bjt.rs` | Bipolar transistor, ngspice Gummel-Poon, with quasi-saturation and bias-dependent base resistance. |
-| `bsim3.rs` | MOSFET level 7, 8 and 49, BSIM3v3.2: current, charges and junctions in dual numbers. |
+| `bsim3.rs` | MOSFET level 7, 8 and 49, BSIM3v3.1 and 3.2: current, charges and junctions in dual numbers. |
 | `datasheet.rs` | Datasheet figures that set model parameters: LED forward voltage at a test current, an IV curve, a MOSFET's on-resistance at a gate voltage. |
 | `diode.rs` | Junction diode, ngspice level 1, with breakdown, junction capacitance, transit time and temperature. |
 | `jfet.rs` | Junction FET, ngspice level 1 with the Sydney University B parameter. |
