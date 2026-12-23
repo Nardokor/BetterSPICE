@@ -7,7 +7,7 @@ use bs_engine::params::{pin_counts, specs};
 use bs_engine::*;
 use common::*;
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Failures found so far (printed by the watchdog too, so a hang does not hide them).
@@ -16,7 +16,12 @@ static BAD: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static PANIC_AT: Mutex<String> = Mutex::new(String::new());
 
 /// Watchdog: a case that makes no progress for `secs` is a hang (the process exits with the case name).
-fn watchdog(secs: u64) -> (Arc<AtomicUsize>, Arc<Mutex<String>>) {
+/// The guard it returns stops the thread when the test ends: a finished test keeps its last progress value
+/// forever, and its watchdog must not read that as a hang. Without the guard a test that passed in seconds
+/// fired at its next check once the whole target had run past twice `secs`: live_with_odd_steps_and_params_
+/// stays_bounded exited the process with 3 at its 600 s check as soon as the hot-swap block's odd-parameter
+/// sweep made the target run that long.
+fn watchdog(secs: u64) -> (Arc<AtomicUsize>, Arc<Mutex<String>>, WatchdogGuard) {
     std::panic::set_hook(Box::new(|info| {
         if let Ok(mut p) = PANIC_AT.lock() {
             *p = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
@@ -24,13 +29,14 @@ fn watchdog(secs: u64) -> (Arc<AtomicUsize>, Arc<Mutex<String>>) {
     }));
     let progress = Arc::new(AtomicUsize::new(0));
     let last = Arc::new(Mutex::new(String::new()));
-    let (p, l) = (progress.clone(), last.clone());
+    let done = Arc::new(AtomicBool::new(false));
+    let (p, l, d) = (progress.clone(), last.clone(), done.clone());
     std::thread::spawn(move || {
         let mut seen = usize::MAX;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(secs));
             let now = p.load(Ordering::SeqCst);
-            if now == seen {
+            if watchdog_fires(now, seen, d.load(Ordering::SeqCst)) {
                 eprintln!("failures so far:
 {}", BAD.lock().map(|b| b.join("
 ")).unwrap_or_default());
@@ -40,7 +46,23 @@ fn watchdog(secs: u64) -> (Arc<AtomicUsize>, Arc<Mutex<String>>) {
             seen = now;
         }
     });
-    (progress, last)
+    (progress, last, WatchdogGuard { done })
+}
+
+/// Does a watchdog check fire? Only for the same progress as its previous check while the test runs.
+fn watchdog_fires(now: usize, seen: usize, done: bool) -> bool {
+    !done && now == seen
+}
+
+/// Stops the watchdog thread when its test returns (also when it unwinds after a panic).
+struct WatchdogGuard {
+    done: Arc<AtomicBool>,
+}
+
+impl Drop for WatchdogGuard {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::SeqCst);
+    }
 }
 
 fn fail(bad: &mut Vec<String>, s: String) {
@@ -52,6 +74,17 @@ fn fail(bad: &mut Vec<String>, s: String) {
 
 fn all_finite(v: &[f64]) -> bool {
     v.iter().all(|x| x.is_finite())
+}
+
+#[test]
+fn a_finished_test_stops_its_watchdog() {
+    // A test that returned keeps its last progress value forever; its watchdog must not read that as a hang.
+    // Without the guard, live_with_odd_steps_and_params_stays_bounded (a test that passed in seconds) exited
+    // the process with 3 at its 600 s check once the hot-swap block's odd-parameter sweep ran the target that long.
+    assert!(!watchdog_fires(17, 17, true), "a finished test is not a hang");
+    assert!(watchdog_fires(17, 17, false), "the same progress twice while the test runs is a hang");
+    assert!(!watchdog_fires(18, 17, false), "progress since the last check is alive");
+    assert!(!watchdog_fires(0, usize::MAX, false), "the first check never fires");
 }
 
 /// Run op, a short transient and the live view; Err(text) when a result that claims success holds a
@@ -206,7 +239,7 @@ fn sweep_targets() -> Vec<(String, String, usize)> {
 
 #[test]
 fn every_device_with_defaults_runs_or_reports() {
-    let (progress, last) = watchdog(300);
+    let (progress, last, _wd) = watchdog(300);
     let mut bad = Vec::new();
     let targets = sweep_targets();
     for (ty, v, n) in &targets {
@@ -226,7 +259,7 @@ fn every_device_with_defaults_runs_or_reports() {
 fn every_device_with_odd_params_runs_or_reports() {
     // a case whose DC point fails runs the whole gmin / source / pseudo-transient ladder: up to ~40 s in a
     // debug build on a busy machine; a hang is a case that does not end at all
-    let (progress, last) = watchdog(300);
+    let (progress, last, _wd) = watchdog(300);
     // "nan" and "-inf" take the same path as "inf" (refused by check_part); the defaults test runs the live view
     let weird = [json!(0), json!(-1), json!(1e308), json!(1e-308), json!("inf")];
     let mut bad = Vec::new();
@@ -313,7 +346,7 @@ fn topology_errors_are_named_before_solving() {
 
 #[test]
 fn odd_circuits_never_panic_hang_or_nan() {
-    let (progress, last) = watchdog(300);
+    let (progress, last, _wd) = watchdog(300);
     type P<'a> = (&'a str, &'a str, &'a [&'a str], &'a str);
     let cases: Vec<(&str, Vec<P>)> = vec![
         ("floating cap node", vec![("V1", "vdc", &["a", "0"], r#"{"v":5}"#), ("C1", "cap", &["a", "f"], r#"{"c":1e-9}"#), ("C2", "cap", &["f", "g"], r#"{"c":1e-9}"#)]),
@@ -403,7 +436,7 @@ fn odd_analysis_arguments_give_diags() {
 
 #[test]
 fn live_with_odd_steps_and_params_stays_bounded() {
-    let (progress, last) = watchdog(300);
+    let (progress, last, _wd) = watchdog(300);
     let c = net(&[
         ("V1", "vsin", &["a", "0"], r#"{"amp":5,"freq":1e3}"#),
         ("R1", "res", &["a", "b"], r#"{"r":1e3}"#),

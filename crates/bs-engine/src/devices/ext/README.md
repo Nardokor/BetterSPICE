@@ -19,6 +19,7 @@ The extension devices of `docs/DEVICES_EXT.md`: relays, switches, thermal parts,
 | `ctrl_pwm.rs` | Switching controllers: `pwmctl` modes, `ledctl` and the linear `chgctl`. |
 | `ctrl_uc.rs` | `uc384x`: the UC3842 and UC3843 family of peak-current-mode controllers, pin for pin. |
 | `digital.rs` | Digital ICs on shared logic blocks: single gates and 74xx and 4000 packages. |
+| `hsctl.rs` | External-FET power-path controllers: `hsctl` variant `hotswap` (hot-swap / in-rush controllers with a current-limit amplifier and fault timer, or a VDS fault comparator) and `ideal_diode` (ORing controllers). |
 | `ic.rs` | `chip` placeholder ICs and the `csa` current-sense amplifier. |
 | `iface.rs` | Interface ICs: level shifter, RS-485, CAN, RS-232 and isolators. |
 | `leds.rs` | LED assemblies and lamps: RGB, bar, seven-segment, matrix, incandescent and neon. |

@@ -72,6 +72,7 @@ pub fn pin_names(kind: &str, variant: Option<&str>) -> Option<&'static [&'static
             Some("high_boot") | Some("isolated") => &["IN", "VDD", "GND", "HO", "HS", "VB"],
             _ => &["IN", "VDD", "GND", "OUT"],
         },
+        "hsctl" => &["VIN", "GND", "GATE", "SENSE", "OUT", "EN", "TIMER", "PGD", "FB", "OVLO", "PWR"],
         "ledctl" => &["VIN", "GND", "CS", "GATE", "DIM"],
         "chgctl" => &["VIN", "BAT", "GND", "CS", "GATE"],
         "hbridge" => &["VM", "GND", "IN1", "IN2", "OUT1", "OUT2"],

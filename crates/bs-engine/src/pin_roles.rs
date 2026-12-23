@@ -134,6 +134,10 @@ pub fn roles(p: &Part) -> Roles {
             r.od = by(&["PG"]);
         }
         "loadsw" => r.inputs = by(&["ON", "EN", "CE"]),
+        "hsctl" => {
+            r.inputs = by(&["SENSE", "EN", "FB", "OVLO"]);
+            r.od = by(&["PGD"]);
+        }
         "ws2812" => r.inputs = by(&["DIN"]),
         "boostic" | "offline" => r.inputs = by(&["FB"]),
         "charger" => {
@@ -233,6 +237,8 @@ mod tests {
             ("buckic", Some("sync"), "{}", &["FB"]),
             ("loadsw", Some("efuse"), "{}", &["EN"]),
             ("loadsw", Some("ideal_diode"), "{}", &["CE"]),
+            ("hsctl", Some("hotswap"), "{}", &["SENSE", "EN", "FB", "OVLO"]),
+            ("hsctl", Some("ideal_diode"), "{}", &["SENSE", "EN", "FB", "OVLO"]),
             ("ws2812", None, "{}", &["DIN"]),
             ("boostic", None, "{}", &["FB"]),
             ("charger", Some("tp4056"), "{}", &["TEMP", "CE"]),

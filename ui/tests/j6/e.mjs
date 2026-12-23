@@ -395,3 +395,55 @@ test('encoder 5pin: pos set while running turns the shaft one detent per 20 ms, 
   assertClose(jp, wp, ['S1'], 1e-6, 4e-3);
   assert.equal(falling(jp, 2.5, 1).length, 4);
 });
+
+/** the hsctl bench circuit: a 12 V supply, the shunt, the external N-FET, a 100 uF output and the fault timer */
+const hotswap = (name, rl, ct, u) => circ(name, 2e-6, [
+  ['V1', 'vdc', ['IN', '0'], { v: 12 }], ['RS', 'res', ['IN', 'SENSE'], { r: 0.02 }],
+  ['M1', 'nmos', ['SENSE', 'GATE', 'OUT'], { vto: 1.8, kp: 30, lambda: 0.01, bodyDiode: 1 }],
+  ['CG', 'cap', ['GATE', 'OUT'], { c: 2.2e-9 }], ['CO', 'cap', ['OUT', '0'], { c: 100e-6 }], ['RL', 'res', ['OUT', '0'], { r: rl }],
+  ['RT', 'res', ['OUT', 'FB'], { r: 100e3 }], ['RB', 'res', ['FB', '0'], { r: 12e3 }], ['CT', 'cap', ['TIMER', '0'], { c: ct }], ['RP', 'res', ['PGD', 'IN'], { r: 100e3 }],
+  ['VE', 'vpulse', ['EN', '0'], { v1: 0, v2: 3.3, delay: 0.1e-3, rise: 1e-6, fall: 1e-6, width: 1, period: 2 }],
+  ['U1', 'hsctl', ['IN', '0', 'GATE', 'SENSE', 'OUT', 'EN', 'TIMER', 'PGD', 'FB', '0', '0'], { vcl: 0.05, k_cl: 0.054, vg_max: 16.8, it_chg: 6e-6, v_en: 1.6, v_pgd: 1.17, ...u }, { variant: 'hotswap' }],
+]);
+
+test('hsctl hotswap: the in-rush is held at the current limit, then the output is up and PGD is released, as the WASM engine', { skip: noWasm }, () => {
+  const d = hotswap('hs-on', 10, 47e-9, {});
+  const nets = ['OUT', 'GATE', 'TIMER', 'PGD'], j = jsRun(d, 3e-3, nets, [['RS', 0], ['U1', 2]]), w = wasmRun(d, 3e-3, nets, [['RS', 0], ['U1', 2]]);
+  assertClose(j.rows, w.rows, [...nets, 'I(RS)', 'I(U1.GATE)'], [2e-3, 5e-3, 2e-3, 0.05, 5e-3, 1e-6]);
+  // the limit: vcl plus the overdrive that sinks ig_on, (0.05 V + 20 uA / 0.054 A/V) / 20 mOhm
+  const lim = (0.05 + 20e-6 / 0.054) / 0.02, i = at(j.rows, 0.4e-3, 5);
+  assert.ok(Math.abs(i - lim) < 0.02 * lim, `in-rush ${i} A, limit ${lim} A`);
+  // the gate stands vg_max above OUT, PGD follows FB
+  assert.ok(Math.abs(at(j.rows, 2.9e-3, 2) - at(j.rows, 2.9e-3, 1) - 16.8) < 0.05, `gate drive ${at(j.rows, 2.9e-3, 2) - at(j.rows, 2.9e-3, 1)} V`);
+  assert.ok(at(j.rows, 0.05e-3, 4) < 0.1 && at(j.rows, 2.9e-3, 4) > 11, 'PGD low while off, released when the output is up');
+  assert.deepEqual(j.frame.extra.U1, w.frame.extra.U1);
+});
+
+test('hsctl hotswap: an overload trips the fault timer, latched or with a restart, as the WASM engine', { skip: noWasm }, () => {
+  for (const retry of [0, 1]) {
+    const d = hotswap('hs-trip', 1, 2e-9, { retry, it_dis: 10e-6 });
+    const nets = ['OUT', 'GATE', 'TIMER'], j = jsRun(d, 3e-3, nets), w = wasmRun(d, 3e-3, nets);
+    assertClose(j.rows, w.rows, nets, [5e-3, 0.05, 0.02]);
+    assert.deepEqual(j.frame.extra.U1, w.frame.extra.U1);
+    // 2 V on 2 nF at 6 uA: 0.67 ms of current limit, then the gate falls; a restart lifts it again once TIMER is below 0.3 V
+    const later = j.rows.filter(r => r[0] > 1.2e-3).map(r => r[2]);
+    assert.ok(at(j.rows, 0.6e-3, 2) > 1.8, `gate up in the current limit: ${at(j.rows, 0.6e-3, 2)} V`);
+    assert.equal(Math.max(...later) > 1.5, retry === 1, `retry ${retry}: the gate reaches ${Math.max(...later)} V after the trip`);
+  }
+});
+
+test('hsctl ideal_diode: the forward drop is regulated, the reverse current blocked and OFF opens the FET, as the WASM engine', { skip: noWasm }, () => {
+  const d = circ('hs-oring', 1e-6, [
+    ['V1', 'vpwl', ['IN', '0'], { points: [[0, 0], [0.05e-3, 12], [0.6e-3, 12], [0.601e-3, 8], [1, 8]] }], ['VS', 'vdc', ['VS', '0'], { v: 12 }], ['VO', 'vdc', ['OFF', '0'], { v: 0 }],
+    ['M1', 'nmos', ['OUT', 'GATE', 'IN'], { vto: 1.8, kp: 30, lambda: 0.01, bodyDiode: 1 }], ['CG', 'cap', ['GATE', 'IN'], { c: 1e-9 }],
+    ['CO', 'cap', ['OUT', '0'], { c: 100e-6 }], ['RL', 'res', ['OUT', '0'], { r: 10 }],
+    ['U1', 'hsctl', ['VS', '0', 'GATE', 'IN', 'OUT', 'OFF', '0', '0', '0', '0', '0'], {}, { variant: 'ideal_diode' }],
+  ]);
+  const nets = ['OUT', 'GATE', 'IN'], j = jsRun(d, 0.9e-3, nets, [['V1', 0]]), w = wasmRun(d, 0.9e-3, nets, [['V1', 0]]);
+  assertClose(j.rows, w.rows, [...nets, 'I(V1)'], [2e-3, 0.02, 1e-6, 5e-3]);
+  // the drop settles at v_fwd - ig_on / k_fb = 19.4 mV or the FET's own drop when that is larger
+  const drop = at(j.rows, 0.55e-3, 3) - at(j.rows, 0.55e-3, 1);
+  assert.ok(drop > 0.015 && drop < 0.03, `forward drop ${drop} V`);
+  assert.ok(Math.abs(at(j.rows, 0.8e-3, 4)) < 1e-3 && at(j.rows, 0.8e-3, 1) > 9, `reverse current ${at(j.rows, 0.8e-3, 4)} A, output held ${at(j.rows, 0.8e-3, 1)} V`);
+  assert.deepEqual(j.frame.extra.U1, w.frame.extra.U1);
+});

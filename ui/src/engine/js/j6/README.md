@@ -20,6 +20,7 @@ The last part types ported to the JS engine from the Rust devices: subcircuits, 
 | `common-f.ts` | Shared pieces of group F: coils, sensor and RF helpers. |
 | `csa.ts` | The current-sense amplifier. |
 | `ctrlx.ts` | Supervisor and charge controller. |
+| `hsctl.ts` | Hot-swap and ideal-diode controllers of an external N-FET. |
 | `iface.ts` | Interface ICs: level shifter, RS-485, RS-232, isolator. |
 | `igbt.ts` | The IGBT. |
 | `index.ts` | Registers the J6 part types. |

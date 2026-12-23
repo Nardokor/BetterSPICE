@@ -1070,6 +1070,7 @@ fn rail_pin(def: &PartDef) -> Option<usize> {
         "ldo" => &["IN"],
         "timer555" | "timer556" => &["vcc"],
         "gatedrv" | "pwmctl" | "ledctl" | "chgctl" | "supervisor" => &["VDD", "VIN"],
+        "hsctl" => &["VIN"],
         "hbridge" => &["VM"],
         _ => &[],
     };
