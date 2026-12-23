@@ -58,6 +58,9 @@ fn figure_error(f: &Fit, key: &str, ratio: f64) -> String {
     if key == "swing" {
         return format!("output swing {:.0} mV", f.err.get("swing_v").copied().unwrap_or(0.0) * 1e3);
     }
+    if !matches!(f.ty.as_str(), "opamp" | "comparator") {
+        return format!("{} {:.0} %", discrete::figure_name(key), ratio * FIGURE_LIMIT * 100.0);
+    }
     match FIGURES.iter().find(|r| r.0 == key) {
         Some((_, label, limit, unit)) => format!("{label} {:.1} {unit}", ratio * limit),
         None => format!("{key} {ratio:.1}x its limit"),

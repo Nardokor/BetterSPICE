@@ -1180,6 +1180,8 @@ pub struct EquivWorker {
     pub dead: bool,
     /// `mode: "caps"`: the stored live record of the job's part
     pub live: Option<crate::equiv_multi::caps::Live>,
+    /// The vendor figures the simple fit of the job's part missed: a two-terminal fit is judged on them too.
+    pub figures: Option<crate::ic::discrete::Figures>,
 }
 
 impl EquivWorker {
@@ -1187,7 +1189,7 @@ impl EquivWorker {
         // BSPICE_EQUIV_BENCH_TIMEOUT=<seconds>: the per-bench ngspice limit (the driver sets it from `--timeout`; a
         // converted A-device shift register takes more than the 10 s fallback for its 70-slot run)
         let bench = std::env::var("BSPICE_EQUIV_BENCH_TIMEOUT").ok().and_then(|s| s.parse::<u64>().ok()).map_or(10, |n| n.clamp(5, 120));
-        EquivWorker { lib: None, search, timeout: Duration::from_secs(bench), no_converter: false, converter_limit: crate::equiv_multi::switcher::LIMIT, circuit_first: false, no_circuit: false, no_clamp: false, dead: false, live: None }
+        EquivWorker { lib: None, search, timeout: Duration::from_secs(bench), no_converter: false, converter_limit: crate::equiv_multi::switcher::LIMIT, circuit_first: false, no_circuit: false, no_clamp: false, dead: false, live: None, figures: None }
     }
 
     pub fn run(&mut self, job: &EquivJob) -> EquivOut {
@@ -1285,12 +1287,15 @@ impl EquivWorker {
                 let mut rig = Rig { deck: d, mode, model: model.clone(), timeout: self.timeout, dead: false, series: false, no_clamp: self.no_clamp, xnodes, extra: vec![] };
                 let mut r = if one_pin { terminals::measure_one_pin(job, &mut rig) } else { measure(job, &mut rig).map(|o| with_signal_pins(o, &sig, pins.len())) };
                 self.dead |= rig.dead;
-                // a two-terminal part the passive / diode fits rejected: the vendor's own network of engine primitives
-                // (a valve, a behavioural two-terminal, an RC network): `equiv_multi/network.rs`
-                if r.as_ref().is_ok_and(|o| o.status != "fit") && !self.dead {
+                // a two-terminal part the passive / diode fits rejected, or whose fit misses the figures of its class: the
+                // vendor's own network of engine primitives (a valve, a behavioural two-terminal, an RC network):
+                // `equiv_multi/network.rs`
+                let missed = r.as_ref().is_ok_and(|o| o.status == "fit" && self.figures.as_ref().zip(o.equiv.as_ref()).is_some_and(|(f, e)| f.misses(e).is_some()));
+                if (missed || r.as_ref().is_ok_and(|o| o.status != "fit")) && !self.dead {
                     let mut why2 = None;
                     match crate::equiv_multi::network::try_two_terminal(job, d, mode, &model, self.timeout, &mut self.dead, &mut why2) {
-                        Ok(Some(o)) => r = Ok(o),
+                        Ok(Some(o)) if !missed || !o.over_limit => r = Ok(o),
+                        Ok(Some(_)) => {}
                         Ok(None) => {
                             if let (Ok(o), Some(w)) = (r.as_mut(), why2) {
                                 o.reason = format!("{}; {w}", o.reason);

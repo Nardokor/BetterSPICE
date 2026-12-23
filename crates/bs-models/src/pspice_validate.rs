@@ -377,7 +377,8 @@ fn evaluate(e: &mut Entry, res: &[CircOut]) {
                 }
                 let mut o = wk(format!("Runs in PSpice on the {} benches. {RUNS_NOTE}.", cl.words()));
                 let ident: Vec<Option<usize>> = (0..crate::bench::engine_pins(*cl).len()).map(Some).collect();
-                o.fit = ic::fit_discrete(*cl, &e.job.kind, &m, bs, perm.as_ref().unwrap_or(&ident));
+                let figures = ic::discrete::Figures { class: *cl, drive: None, gate: None, m: m.clone() };
+                o.fit = ic::discrete::fit_discrete(&e.job.kind, &figures, perm.as_ref().unwrap_or(&ident));
                 if !plausible {
                     o.reason = format!("Runs in PSpice, but does not conduct like a {} with pins {pins} (no live-view fit). {RUNS_NOTE}.", e.job.kind);
                     o.fit = None;

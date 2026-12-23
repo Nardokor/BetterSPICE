@@ -13,7 +13,9 @@ use super::*;
 
 /// The mode a job works in: its own (`nport`, a forced family name), or for `multi` the family `classify` gives the part.
 fn mode_of(job: &EquivJob, pins: &[String]) -> String {
-    if job.mode == "multi" {
+    if job.mode == "multi" && job.kind == "igbt" {
+        "igbt".into()
+    } else if job.mode == "multi" {
         classify(&job.mpn, pins).to_string()
     } else {
         job.mode.clone()
@@ -353,7 +355,7 @@ impl Family for TriFamily {
     }
 }
 
-/// IGBTs (`igbt`): three plain pins and a name or path that says IGBT.
+/// IGBTs (`igbt`): three plain pins, and a bench that read an IGBT or a name or path that says so.
 pub struct IgbtFamily;
 
 impl Family for IgbtFamily {
@@ -362,7 +364,7 @@ impl Family for IgbtFamily {
     }
 
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
-        mode_of(job, pins) != "mos" && igbt::igbt_pins(pins) && igbt_hint(job)
+        mode_of(job, pins) != "mos" && igbt::igbt_pins(pins) && (job.kind == "igbt" || igbt_hint(job))
     }
 
     fn fit(&self, job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {

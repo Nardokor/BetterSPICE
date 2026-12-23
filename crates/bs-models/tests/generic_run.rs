@@ -1108,6 +1108,7 @@ fn a_forced_relaxed_start_gives_the_same_verdict_as_a_plain_start() {
         repair: repair.into(),
         timeout: 20,
         skip_families: vec![],
+        figures: None,
     };
     for (mpn, kind, ty, line) in [("D02", "diode", "model:D", 2), ("D10", "diode", "model:D", 3), ("Q01", "npn", "model:NPN", 4), ("M01", "nmos", "model:NMOS", 5)] {
         let mut w = GenericWorker::new(vec![]);
@@ -1211,6 +1212,7 @@ fn live_diodes_and_transistors_get_the_same_verdict_from_a_forced_relaxed_start(
                 repair: repair.into(),
                 timeout: 60,
                 skip_families: vec![],
+                figures: None,
             };
             let mut w = GenericWorker::new(bs_models::catalog::default_search_dirs());
             let plain = w.run(&job(""));

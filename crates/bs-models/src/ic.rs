@@ -3,6 +3,7 @@
 
 use crate::bench::{put, x_at, y_at, Ana, Bench, Class, El, Src};
 
+pub(crate) mod discrete;
 pub(crate) mod gain;
 mod opamp_fit;
 pub use opamp_fit::*;
@@ -34,11 +35,19 @@ pub struct Fit {
     /// Largest of `err`.
     pub max_err: f64,
     /// Error of each measurement divided by its limit (1.0 = at the limit), for the families whose limits are a
-    /// table (`ic::fit_opamp` / `fit_comparator`). Empty when the family has no per-measure limit table: the fit is
-    /// then accepted by its own gates and stores no limit. `pool::params_record` writes it as `norm`, with
+    /// table (`ic::fit_opamp` / `fit_comparator`, [`FIGURE_LIMIT`] for the others). `pool::params_record` writes it as `norm`, with
     /// `limit: 1.0` and `over_limit` = any entry above 1.0.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub norm: BTreeMap<String, f64>,
+}
+
+impl Fit {
+    /// Take `err` as the errors of this fit and judge each by [`FIGURE_LIMIT`].
+    pub fn judge(&mut self, err: BTreeMap<String, f64>) {
+        self.max_err = err.values().cloned().fold(0.0, f64::max);
+        self.norm = err.iter().map(|(k, e)| (k.clone(), e / FIGURE_LIMIT)).collect();
+        self.err = err;
+    }
 }
 
 // ---------------------------------------------------------------- pin roles
@@ -2952,6 +2961,30 @@ fn finish_fit(ty: &str, variant: Option<String>, params: BTreeMap<String, f64>, 
     Fit { ty: ty.into(), variant, params, pinmap, at, err, max_err, norm: BTreeMap::new() }
 }
 
+/// The largest error of a figure of a discrete, reference or regulator fit. A fit with one figure over it does not run live.
+pub const FIGURE_LIMIT: f64 = 0.10;
+
+/// `finish_fit` with [`FIGURE_LIMIT`] on every figure of `floors`. Below its floor a figure is judged against the floor, so
+/// the limit never gets smaller than a tenth of it. A figure the vendor model has and the fitted part never reaches (no
+/// threshold, no breakdown) counts as read at zero.
+#[allow(clippy::too_many_arguments)]
+fn judged_fit(ty: &str, variant: Option<String>, params: BTreeMap<String, f64>, pinmap: Vec<usize>, theirs: &BTreeMap<String, f64>, ours: &BTreeMap<String, f64>, floors: &[(&str, f64)]) -> Fit {
+    let mut f = finish_fit(ty, variant, params, pinmap, BTreeMap::new(), theirs, ours, floors);
+    f.judge(figure_errors(theirs, ours, floors));
+    f
+}
+
+/// The relative error of each figure of `floors` the vendor model gave.
+fn figure_errors(theirs: &BTreeMap<String, f64>, ours: &BTreeMap<String, f64>, floors: &[(&str, f64)]) -> BTreeMap<String, f64> {
+    floors.iter().filter_map(|(k, fl)| theirs.get(*k).map(|b| (k.to_string(), rel_err(ours.get(*k).copied().unwrap_or(0.0), *b, *fl)))).collect()
+}
+
+/// The figures of a regulator and their floors. 0.1 V of output voltage, 50 mV of dropout (the input sweep has 50 mV steps,
+/// so 5 mV is what the reading resolves), 1 uA of supply current and 10 mOhm of output resistance (1 mV at 1 A).
+const REG_FIGURES: [(&str, f64); 4] = [("vout", 0.1), ("vdo", 0.05), ("iq", 1e-6), ("rout", 1e-2)];
+/// The figures of a reference and their floors, as [`REG_FIGURES`].
+const REF_FIGURES: [(&str, f64); 2] = [("vref", 0.1), ("rout", 1e-2)];
+
 /// Validate a subcircuit model: try role assignments until the class bench behaves, then fit.
 #[allow(clippy::too_many_arguments)]
 pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: &Converted, class: Class, name: &str, pins: &[String], missing: Option<(String, usize, usize)>) -> Outcome {
@@ -4961,19 +4994,21 @@ pub fn fit_regulator_at(m: &BTreeMap<String, f64>, roles: &[&str], vmax: f64) ->
     let benches = regulator_benches(&["in", "out", "gnd"], vmax, (vout + 3.0).min(vmax));
     let p2: BTreeMap<String, f64> = params.clone();
     let mut ours = engine_measures(&benches, "reg", Some("ldo"), &p2, &[0, 1, 2], &|p| regulator_measures(p)).unwrap_or_default();
-    // correction pass on the output voltage (our soft min() between vset and vin - vdo)
+    // correction passes on the output voltage and the dropout: the engine's soft minimum of `vset` and `vin - vdo` reads
+    // both a little off their parameters
     let mut params = params;
-    if let (Some(a), Some(b)) = (ours.get("vout").copied(), m.get("vout").copied()) {
+    for (key, name) in [("vout", "vset"), ("vdo", "vdo"), ("vdo", "vdo"), ("vdo", "vdo")] {
+        let (Some(a), Some(b)) = (ours.get(key).copied(), m.get(key).copied()) else { continue };
         let mut p3 = params.clone();
-        p3.insert("vset".into(), params["vset"] + (b - a));
+        p3.insert(name.into(), if name == "vdo" { (params[name] + (b - a)).max(1e-3) } else { params[name] + (b - a) });
         if let Ok(o3) = engine_measures(&benches, "reg", Some("ldo"), &p3, &[0, 1, 2], &|p| regulator_measures(p)) {
-            if o3.get("vout").map(|x| (x - b).abs()).unwrap_or(f64::MAX) < (a - b).abs() {
+            if o3.get(key).map(|x| (x - b).abs()).unwrap_or(f64::MAX) < (a - b).abs() {
                 params = p3;
                 ours = o3;
             }
         }
     }
-    Some(finish_fit("reg", Some("ldo".into()), params, pinmap, BTreeMap::new(), m, &ours, &[("vout", 0.1), ("vdo", 0.05), ("iq", 1e-6), ("rout", 1e-3)]))
+    Some(judged_fit("reg", Some("ldo".into()), params, pinmap, m, &ours, &REG_FIGURES))
 }
 
 pub fn fit_reference(m: &BTreeMap<String, f64>, roles: &[&str]) -> Option<Fit> {
@@ -4997,7 +5032,7 @@ pub fn fit_reference(m: &BTreeMap<String, f64>, roles: &[&str]) -> Option<Fit> {
         // series: our vref has no input pin; pins out, gnd -> nodes 1, 2 of the role list
         engine_measures(&benches, "vref", None, &params, &[1, 2], &|p| reference_measures(p, false)).unwrap_or_default()
     };
-    Some(finish_fit("vref", variant, params, pinmap, BTreeMap::new(), m, &ours, &[("vref", 0.1)]))
+    Some(judged_fit("vref", variant, params, pinmap, m, &ours, &REF_FIGURES))
 }
 
 #[cfg(test)]
@@ -6021,155 +6056,5 @@ IQ 3 4 1m
         assert_eq!(cands[0], vec!["inp", "inn", "vp", "vn", "out"]);
         assert_eq!(name_role("V-", Class::Opamp), Some("vn"));
         assert_eq!(pinmap_for(&["inp", "inn", "vp", "vn", "out"], &["inp", "inn", "out", "vp", "vn"]), Some(vec![0, 1, 4, 2, 3]));
-    }
-}
-
-/// IS, N, RS of a diode from its forward drops at 10 mA, 100 mA, 1 A, 3 A, 10 A and 30 A (the ones measured): least squares
-/// of V = a + b ln I + RS I (b = N Vt, IS = exp(-a / b)). None with fewer than three points, an N outside 0.5 to 10 or a
-/// negative RS.
-pub fn diode_irs(m: &BTreeMap<String, f64>) -> Option<(f64, f64, f64)> {
-    let pts: Vec<(f64, f64)> = [("vf_10m", 0.01), ("vf_100m", 0.1), ("vf_1", 1.0), ("vf_3", 3.0), ("vf_10", 10.0), ("vf_30", 30.0)].iter().filter_map(|(k, i)| m.get(*k).filter(|v| v.is_finite() && **v > 0.0).map(|v| (*i, *v))).collect();
-    if pts.len() < 3 {
-        return None;
-    }
-    let mut a = [[0.0f64; 3]; 3];
-    let mut y = [0.0f64; 3];
-    for &(i, v) in &pts {
-        let basis = [1.0, i.ln(), i];
-        for p in 0..3 {
-            y[p] += basis[p] * v;
-            for q in 0..3 {
-                a[p][q] += basis[p] * basis[q];
-            }
-        }
-    }
-    let rows: Vec<Vec<f64>> = a.iter().map(|r| r.to_vec()).collect();
-    let s = crate::equiv::solve(&rows, &y)?;
-    let (av, bv, rs) = (s[0], s[1], s[2]);
-    let n = bv / bs_engine::num::VT;
-    if !(0.5..=10.0).contains(&n) || !(rs >= 0.0) || !rs.is_finite() {
-        return None;
-    }
-    Some(((-av / bv).exp(), n, rs))
-}
-
-/// Live-view fit of a discrete part modelled as a subcircuit (quick_model from the bench
-/// measurements), checked by running our engine on the same benches.
-pub fn fit_discrete(class: Class, kind: &str, m: &BTreeMap<String, f64>, _benches: &[Bench], perm: &[Option<usize>]) -> Option<Fit> {
-    let mut f = Map::new();
-    let (qkind, keys): (&str, Vec<(&str, f64)>) = match class {
-        Class::Diode => {
-            f.insert("vf".into(), json!(*m.get("vf_10m")?));
-            f.insert("if".into(), json!(0.01));
-            if let Some(v2) = m.get("vf_100m") {
-                f.insert("vf2".into(), json!(v2));
-                f.insert("if2".into(), json!(0.1));
-            }
-            if let Some(b) = m.get("vbr_1m") {
-                f.insert("vbr".into(), json!(b));
-                f.insert("ibr".into(), json!(1e-3));
-            }
-            (if kind == "schottky" { "schottky" } else if kind == "led" { "led" } else { "diode" }, vec![("vf_10m", 0.05), ("vf_100m", 0.05), ("vbr_1m", 0.5)])
-        }
-        Class::Mos { pch, .. } => {
-            f.insert("vth".into(), json!(m.get("vth_250u")?.abs()));
-            f.insert("rds_on".into(), json!(*m.get("rds_on")?));
-            f.insert("vgs".into(), json!(10.0));
-            f.insert("id_max".into(), json!(10.0));
-            (if pch { "pmos" } else { "nmos" }, vec![("vth_250u", 0.1), ("rds_on", 1e-3)])
-        }
-        Class::Bjt { pnp } => {
-            // pre-biased (resistor-input) transistors never reach 1 mA in the Gummel sweep: gain from the
-            // Ib = 100 µA output bench
-            let hob = m.get("ic_ib100u_5v").map(|i| i / 1e-4);
-            f.insert("hfe".into(), json!(m.get("hfe_1m").or(m.get("hfe_10m")).copied().or(hob)?));
-            f.insert("ic".into(), json!(1e-3));
-            f.insert("vce".into(), json!(2.0));
-            if let Some(v) = m.get("vbe_1m") {
-                f.insert("vbe".into(), json!(v));
-                f.insert("vbe_ic".into(), json!(1e-3));
-            }
-            if let Some(v) = m.get("vaf_est") {
-                if *v > 1.0 && *v < 1000.0 {
-                    f.insert("vaf".into(), json!(v));
-                }
-            }
-            (if pnp { "pnp" } else { "npn" }, vec![("hfe_1m", 1.0), ("vbe_1m", 0.05), ("ic_ib100u_5v", 1e-4)])
-        }
-        Class::Jfet { pch } => {
-            let off = *m.get("vgs_off")?;
-            f.insert("vgs_off".into(), json!(off));
-            f.insert("idss".into(), json!(*m.get("idss")?));
-            if pch {
-                f.insert("polarity".into(), json!("p"));
-            }
-            ("jfet", vec![("idss", 1e-6), ("vgs_off", 0.1)])
-        }
-        _ => return None,
-    };
-    let (ty, variant, mut params) = qm(qkind, f)?;
-    let bv = params.get("bv").copied();
-    let benches: Vec<Bench> = crate::bench::discrete(class, bv.or(m.get("vbr_1m").copied())).into_iter().map(|mut b| {
-        b.reltol = 1e-4;
-        b
-    }).collect();
-    let pins = crate::bench::engine_pins(class);
-    let var = variant.as_deref().filter(|v| *v != "4pin" && *v != "enh");
-    let mut ours = engine_measures(&benches, &ty, var, &params, &pins, &|p| crate::validate::discrete_measures(class, p)).unwrap_or_default();
-    let mut keys = keys;
-    if matches!(class, Class::Diode) && qkind != "led" {
-        // V4: IS, N and RS from the forward drops at 10 mA to 30 A (least squares of V = a + b ln I + RS I), kept when the
-        // worst forward error over the whole range is smaller than the two-point fit's (no RS)
-        if let Some((is, n, rs)) = diode_irs(m) {
-            let mut p2 = params.clone();
-            p2.insert("is".into(), is);
-            p2.insert("n".into(), n);
-            p2.insert("rs".into(), rs);
-            let fwd = [("vf_10m", 0.05), ("vf_100m", 0.05), ("vf_1", 0.05), ("vf_3", 0.05), ("vf_10", 0.05), ("vf_30", 0.05)];
-            let worst = |o: &BTreeMap<String, f64>, keys: &[(&str, f64)]| keys.iter().filter_map(|(k, fl)| Some(rel_err(*o.get(*k)?, *m.get(*k)?, *fl))).fold(0.0, f64::max);
-            if let Ok(o2) = engine_measures(&benches, &ty, var, &p2, &pins, &|p| crate::validate::discrete_measures(class, p)) {
-                // and the drops at 10 mA and 100 mA (where a small diode is used) no further off than 1 %, or than before
-                let low = &fwd[..2];
-                if worst(&o2, &fwd) < worst(&ours, &fwd) && worst(&o2, low) <= worst(&ours, low).max(0.01) {
-                    params = p2;
-                    ours = o2;
-                }
-            }
-        }
-        keys.extend([("vf_1", 0.05), ("vf_3", 0.05), ("vf_10", 0.05), ("vf_30", 0.05)]);
-    }
-    let ncls = pins.len();
-    let pinmap: Vec<usize> = (0..ncls).map(|k| perm.iter().position(|p| *p == Some(k))).collect::<Option<Vec<usize>>>()?;
-    Some(finish_fit(&ty, variant, params, pinmap, BTreeMap::new(), m, &ours, &keys))
-}
-
-/// Largest relative measurement error of an engine part (type / params) on the discrete benches,
-/// over the same keys `fit_discrete` uses. None when the engine cannot run the bench.
-pub fn discrete_error(class: Class, m: &BTreeMap<String, f64>, ty: &str, variant: Option<&str>, params: &BTreeMap<String, f64>) -> Option<f64> {
-    let keys: &[(&str, f64)] = match class {
-        Class::Diode => &[("vf_10m", 0.05), ("vf_100m", 0.05), ("vbr_1m", 0.5)],
-        Class::Mos { .. } => &[("vth_250u", 0.1), ("vth_10u", 0.1), ("rds_on", 1e-3)],
-        Class::Bjt { .. } => &[("hfe_1m", 1.0), ("vbe_1m", 0.05), ("ic_ib100u_5v", 1e-4)],
-        Class::Jfet { .. } => &[("idss", 1e-6), ("vgs_off", 0.1)],
-        _ => return None,
-    };
-    let benches: Vec<Bench> = crate::bench::discrete(class, params.get("bv").copied().or(m.get("vbr_1m").copied())).into_iter().map(|mut b| {
-        b.reltol = 1e-4;
-        b
-    }).collect();
-    let pins = crate::bench::engine_pins(class);
-    let ours = engine_measures(&benches, ty, variant, params, &pins, &|p| crate::validate::discrete_measures(class, p)).ok()?;
-    let mut worst: f64 = 0.0;
-    let mut any = false;
-    for (k, fl) in keys {
-        if let (Some(a), Some(b)) = (ours.get(*k), m.get(*k)) {
-            worst = worst.max(rel_err(*a, *b, *fl));
-            any = true;
-        }
-    }
-    if any {
-        Some(worst)
-    } else {
-        None
     }
 }

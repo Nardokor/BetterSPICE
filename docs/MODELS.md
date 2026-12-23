@@ -362,8 +362,7 @@ catalog model through the live-view templates in order and writes one record per
 1. **params**: the device-class benches (`validate::Worker`: `.model` cards through `map.rs` and the discrete curves,
    subcircuits through the op-amp / comparator / regulator / reference / generic benches and the behavioural fit).
    A mapped card's error is the engine-vs-ngspice deviation in tolerance units against limit 1.0 (`dev.worst`,
-   `dev.pass`); a fit is accepted by its own gates and stores `fit_err` (and, when the fitter has a per-measure
-   limit table, `norm`, `limit: 1.0`, `over_limit`). A verdict that came from a relaxed or split run and misses
+   `dev.pass`); a fit stores `fit_err`, `norm`, `limit: 1.0` and `over_limit`. A verdict that came from a relaxed or split run and misses
    its limit (or leaves no params record) is not final: the worker runs the benches once more at L0 and that
    verdict counts, with the relaxed try kept in `attempts`. A `logic`, `timer` or `other` subcircuit skips this stage: no
    params bench can fit it (a gate, flip-flop, counter, timer or other multi-pin part is the multi-pin families'
@@ -406,11 +405,18 @@ characters), `detail` (the full text of a datasheet record: rows, limits, residu
 catalog entry alone (their file is not read). `_stats.json` carries the counts per class, family and kind, `live`,
 `non_part`, `built_from_datasheet`, `over_limit`, `retried_records` and `no_verdict`.
 
-A params fit with a per-measure limit table (the op-amp and comparator benches) stores `norm` (each measurement's
-error divided by its limit, 1.0 at the limit), `limit: 1.0` and `over_limit` in its model-params record; the
-automatic run treats it as over its limit when `over_limit` is true and then tries the next template (the op-amp /
-comparator family), while the coverage report judges it by `norm` / `over_limit`. A fit without a limit table keeps
-`fit_err` only and is not judged.
+A params fit stores `norm` (each measurement's error divided by its limit, 1.0 at the limit), `limit: 1.0` and
+`over_limit` in its model-params record. The automatic run treats it as over its limit when `over_limit` is true and then
+tries the families and the vendor's own network, while the coverage report judges it by `norm` / `over_limit`. Op-amps and
+comparators have a limit per figure (`ic/opamp_fit.rs`). Every figure of the other kinds has 10 %
+(`ic::FIGURE_LIMIT`), with a floor for a figure near zero: the limit never gets smaller than 10 mV of threshold or output
+voltage, 5 mV of forward drop or dropout, 50 mV of breakdown, 0.1 mA of reverse current at 5 V, 0.1 uA of supply current or 1 mOhm of output resistance. A
+figure the vendor model has and the fit never reaches counts as read at zero. When a figure was missed, a family that fits the
+same kind of device is judged on the same figures (`ic::discrete::Figures`), whatever its own limit says.
+
+A MOSFET bench that reads an IGBT gives no fit: at full gate drive a MOSFET carries at least half its 1 V current at 0.5 V, an
+IGBT next to nothing (`half_share`, limit 0.2). Such a part goes to the network and the IGBT family. A depletion MOSFET keeps the
+sign of its threshold and is judged on its current at 0 V gate as well (`id_0`).
 
 A crash, a hang or a job no worker took is retried (three attempts): attempt 1 runs the converted text only
 (`native_only` / `raw_failed`) with twice the per-bench time limit; attempt 2 runs the generic N-port for a multi-pin

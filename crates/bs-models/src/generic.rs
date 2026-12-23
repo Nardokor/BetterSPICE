@@ -18,6 +18,7 @@
 
 use crate::catalog::{default_search_dirs, Catalog, Entry};
 use crate::equiv::{self, EquivJob, EquivOut, EquivWorker};
+use crate::ic::discrete::Figures;
 use crate::ng::Mode;
 use crate::pool;
 use crate::validate::{Job, Worker};
@@ -83,6 +84,9 @@ pub struct GenericJob {
     /// two-terminal stage.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skip_families: Vec<String>,
+    /// The vendor figures an earlier attempt read, when its fit missed one: a family's device is judged on them too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figures: Option<Figures>,
 }
 
 fn default_timeout() -> u64 {
@@ -179,6 +183,9 @@ pub struct GenericOut {
     /// A family the next attempt leaves out of the multi-pin stage (it left ngspice dead in this one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry_skip: Option<String>,
+    /// The vendor figures a fit of this attempt missed, for the next attempt ([`GenericJob::figures`]). Not kept in a record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub figures: Option<Figures>,
     #[serde(default)]
     pub version: u32,
 }
@@ -314,6 +321,22 @@ fn keep_params_fallback(o: &mut GenericOut, f: &StageFit) {
     o.reason = format!("over the limit: {}", short(&f.how));
 }
 
+/// Keep the vendor figures of a params run whose fit missed one, or that read an IGBT: a family's device is judged on them.
+fn keep_figures(o: &mut GenericOut, verdict: &StageRes, out: &crate::validate::Outcome) {
+    let missed = matches!(verdict, StageRes::Fit(f) if f.over_limit);
+    o.figures = out.figures.clone().filter(|f| missed || f.is_igbt());
+}
+
+/// A family's fit after the simple fit of the part missed a figure: the same device from another bench is flagged when it
+/// misses one of the same figures. Returns whether it does. The vendor's own network is compared with the vendor model itself.
+fn judged(o: &GenericOut, f: StageFit) -> (StageFit, bool) {
+    let why = o.figures.as_ref().filter(|_| f.family != "network").zip(f.equiv.as_ref()).and_then(|(figures, e)| figures.misses(e));
+    match why {
+        Some(why) => (StageFit { over_limit: true, how: format!("The {} fit misses the vendor model: {why}.", f.family), ..f }, true),
+        None => (f, false),
+    }
+}
+
 /// Whether a live class runs in the live view (the coverage report's rule).
 fn live_class(class: &str) -> bool {
     matches!(class, "exact" | "approx" | "equivalent" | "functional")
@@ -446,6 +469,7 @@ impl GenericWorker {
             return StageRes::Encrypted;
         }
         let mut verdict = params_verdict(&out);
+        keep_figures(o, &verdict, &out);
         // a dead params worker that gave a fit keeps it (an extra bench timed out after the fit);
         // with no fit the retry ladder starts a fresh worker.
         if out.dead {
@@ -494,6 +518,9 @@ impl GenericWorker {
                 return StageRes::Retry(next_repair(job, "params", &clean.reason), format!("params: clean level-0 run after a relaxed verdict: {}", short(&clean.reason)));
             }
             let clean_verdict = params_verdict(&clean);
+            if !matches!(clean_verdict, StageRes::None(_)) {
+                keep_figures(o, &clean_verdict, &clean);
+            }
             if let StageRes::None(why) = &clean_verdict {
                 if relaxed_fit.is_some() {
                     note(o, "params", "params", None, None, false, &format!("{why}; clean level-0 run after a relaxed verdict gave no params record; kept the relaxed fit"));
@@ -504,7 +531,8 @@ impl GenericWorker {
         verdict
     }
 
-    fn equiv_stage(&mut self, job: &GenericJob) -> StageRes {
+    fn equiv_stage(&mut self, job: &GenericJob, figures: Option<Figures>) -> StageRes {
+        self.equiv.figures = figures;
         let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: converted_text(job), mode: String::new() };
         self.equiv.timeout = Duration::from_secs(job.timeout.max(1));
         self.equiv.no_clamp = job.skip_families.iter().any(|f| f == CLAMP_BENCH);
@@ -524,7 +552,9 @@ impl GenericWorker {
     }
 
     fn multi_stage(&mut self, job: &GenericJob, mode: &str) -> MultiStage {
-        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: converted_text(job), mode: mode.into() };
+        // the bench of a MOSFET read an IGBT: the families take it as one, whatever the catalog calls it
+        let kind = if job.figures.as_ref().is_some_and(|f| f.is_igbt()) { "igbt".into() } else { job.kind.clone() };
+        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind, path: job.path.clone(), line: job.line, native_only: converted_text(job), mode: mode.into() };
         self.equiv.timeout = Duration::from_secs(job.timeout.max(1));
         self.equiv.circuit_first = circuit_first(job);
         self.equiv.no_circuit = job.repair == "pins";
@@ -653,6 +683,7 @@ impl GenericWorker {
     }
 
     fn run_flow(&mut self, job: &GenericJob, o: &mut GenericOut) -> Option<String> {
+        o.figures = job.figures.clone();
         // a Cadence-encrypted vendor file is never opened or run: only a datasheet family may build a stand-in for it.
         // A stand-in counts as live (its own class, flagged `built_from_datasheet`); encrypted stays for no stand-in.
         if job.encrypted {
@@ -740,6 +771,7 @@ impl GenericWorker {
             if equiv_multi_serves_models() {
                 match self.accurate_stage(job) {
                     StageRes::Fit(f) => {
+                        let (f, _) = judged(o, f);
                         note(o, "accurate", &f.family, f.err, f.limit, f.over_limit, &f.how);
                         if !f.over_limit {
                             accepted(o, f);
@@ -773,8 +805,9 @@ impl GenericWorker {
 
         // 3. two-terminal equivalents (`equiv.rs`: cap, ind, res, mov, diode)
         if two && !alone(&job.repair) {
-            match self.equiv_stage(job) {
+            match self.equiv_stage(job, o.figures.clone()) {
                 StageRes::Fit(f) => {
+                    let (f, _) = judged(o, f);
                     note(o, "equiv", &f.family, f.err, f.limit, f.over_limit, &f.how);
                     if !f.over_limit {
                         accepted(o, f);
@@ -816,7 +849,25 @@ impl GenericWorker {
             } else {
                 "multi"
             };
-            let r = self.multi_stage(job, mode);
+            // a family's device that misses the figures the simple fit missed is no better: it is noted and the families after
+            // it have their turn
+            let mut turn = GenericJob { figures: o.figures.clone(), ..job.clone() };
+            let r = loop {
+                let mut r = self.multi_stage(&turn, mode);
+                let Some(f) = r.chosen.take() else { break r };
+                let (f, missed) = judged(o, f);
+                if !missed {
+                    r.chosen = Some(f);
+                    break r;
+                }
+                if self.dead || turn.skip_families.contains(&f.family) {
+                    r.over.push(f);
+                    break r;
+                }
+                turn.skip_families.push(f.family.clone());
+                note(o, "family", &f.family, f.err, f.limit, true, &f.how);
+                candidates.push(f);
+            };
             if let Some(n) = r.nport {
                 note(o, "nport", "nport", None, None, false, r.why.as_deref().unwrap_or("generic loading model"));
                 nport = Some(n);
@@ -1692,6 +1743,8 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
     let mut fallback: Option<GenericOut> = None;
     // families a retry leaves out of the multi-pin stage (a family whose own bench left ngspice dead)
     let mut skip_families: Vec<String> = vec![];
+    // the vendor figures a fit missed
+    let mut figures: Option<Figures> = None;
     // family-only attempts already started after the retry ladder was used up
     let mut family_only_done = if only.is_some() { 2 } else { 0 };
     // the attempts a worker took, and the tries no worker took
@@ -1719,7 +1772,7 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
             return o;
         }
         let timeout = cfg.timeout.max(1).saturating_mul(1u64 << attempt.min(2)).min(900);
-        let j = GenericJob { attempt, repair: repair.clone(), timeout, skip_families: skip_families.clone(), ..job.clone() };
+        let j = GenericJob { attempt, repair: repair.clone(), timeout, skip_families: skip_families.clone(), figures: figures.clone(), ..job.clone() };
         // a switching regulator runs in a converter as well, which takes minutes in ngspice
         let converter = converter_runs(&repair, attempt) && !alone(&repair) && crate::equiv_multi::switcher::plan_of(&job.kind, &job.pins).is_some();
         let circuit = repair != "pins"
@@ -1730,6 +1783,9 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
         let res = dispatch(proc, exe, args, &j, Duration::from_secs(watchdog), cpu);
         match res {
             AttemptRes::Out(mut o) => {
+                if let Some(f) = o.figures.take() {
+                    figures = Some(f);
+                }
                 acc.append(&mut o.attempts);
                 o.attempts = acc.clone();
                 o.retries = attempt + no_run;
@@ -2148,7 +2204,7 @@ pub fn run(cfg: &mut RunCfg, force: bool) -> i32 {
             direct.push(GenericOut { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), ty: e.ty.clone(), pins: e.pins.clone(), class: "non-part".into(), family: "non-part".into(), reason: reason.clone(), hash: hash.clone(), version: GENERIC_VERSION, ..Default::default() });
             continue;
         }
-        jobs.push_back(GenericJob { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), ty: e.ty.clone(), path, line: e.line, pins: e.pins.clone(), hash, encrypted: e.encrypted, attempt: 0, repair: String::new(), timeout: cfg.timeout, skip_families: vec![] });
+        jobs.push_back(GenericJob { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), ty: e.ty.clone(), path, line: e.line, pins: e.pins.clone(), hash, encrypted: e.encrypted, attempt: 0, repair: String::new(), timeout: cfg.timeout, skip_families: vec![], figures: None });
     }
     let total = jobs.len() + direct.len();
     let t0 = Instant::now();
@@ -2538,6 +2594,7 @@ mod tests {
             repair: String::new(),
             timeout: 5,
             skip_families: vec![],
+            figures: None,
         };
         let o = w.run(&job("datasheet-test:one"));
         assert_eq!(o.class, "functional", "the stand-in's own class: {} / {}", o.class, o.reason);

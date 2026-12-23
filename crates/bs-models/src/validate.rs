@@ -62,6 +62,9 @@ pub struct EngineCmp {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Outcome {
+    /// The vendor figures of a discrete part, for judging another engine part on the same bench (not stored).
+    #[serde(skip)]
+    pub figures: Option<crate::ic::discrete::Figures>,
     pub id: String,
     pub mpn: String,
     pub status: String,
@@ -114,6 +117,17 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    /// The live-view fit of a discrete subcircuit from its figures, and the figures themselves. An IGBT behind the bench of
+    /// a MOSFET gets no fit, and the reason says so.
+    fn fit_figures(&mut self, kind: &str, class: Class, drive: crate::bench::MosDrive, perm: &[Option<usize>]) {
+        let figures = crate::ic::discrete::Figures { class, drive: Some(drive), gate: None, m: self.m.clone() };
+        self.fit = crate::ic::discrete::fit_discrete(kind, &figures, perm);
+        if figures.is_igbt() {
+            self.reason = format!("{}: at half the drain voltage it carries {:.1} % of the current. {}", crate::ic::discrete::IGBT_REASON, 100.0 * self.m["half_share"], self.reason).trim().to_string();
+        }
+        self.figures = Some(figures);
+    }
+
     pub fn broken(job: &Job, reason: impl Into<String>, at: impl Into<String>) -> Outcome {
         Outcome { id: job.id.clone(), mpn: job.mpn.clone(), status: "broken".into(), reason: reason.into(), at: at.into(), ..Default::default() }
     }
@@ -698,12 +712,14 @@ impl Worker {
             let nums = numeric(&params, &env).unwrap_or_default();
             let bv = ["bv", "vb", "vrb", "var"].iter().find_map(|k| nums.get(*k).copied());
             let mut benches = discrete(class, bv);
+            let mut gate = None;
             if let Class::Mos { vdmos: true, .. } = class {
                 if let (Some(k), Some(vto)) = (nums.get("ksubthres"), nums.get("vto").or(nums.get("vth0"))) {
                     // the converted deck carries the raised ksubthres (convert::vdmos_ksubthres); a card the
                     // converter makes safe needs no gate limit (the raw text fails, the converted one runs)
                     if let Some(vg) = bench::vdmos_vg_limit(*vto, crate::convert::vdmos_ksubthres(*k)) {
                         bench::limit_gate(&mut benches, vg);
+                        gate = Some(vg);
                     }
                 }
             }
@@ -746,24 +762,24 @@ impl Worker {
                     // vendor curves can be the better live equivalent (kept when its error is lower)
                     if mapped.class == "approx" {
                         let ident: Vec<Option<usize>> = (0..engine_pins(class).len()).map(Some).collect();
-                        if let Some(mut f) = crate::ic::fit_discrete(class, &job.kind, &o.m, &benches, &ident) {
-                            let var = mapped.variant.as_deref().filter(|v| *v != "4pin");
-                            let mapped_err = crate::ic::discrete_error(class, &o.m, &mapped.ty, var, &mapped.params).unwrap_or(f64::MAX);
+                        let figures = crate::ic::discrete::Figures { class, drive: None, gate, m: o.m.clone() };
+                        if let Some(mut f) = crate::ic::discrete::fit_discrete(&job.kind, &figures, &ident) {
+                            let largest = |e: &BTreeMap<String, f64>| e.values().cloned().fold(0.0, f64::max);
+                            let mapped_err = figures.errors(&mapped.ty, mapped.variant.as_deref(), &mapped.params).map_or(f64::MAX, |e| largest(&e));
                             // keep the vendor's dynamic / breakdown parameters the DC fit does not set
                             let mut merged = mapped.params.clone();
                             for (k, v) in &f.params {
                                 merged.insert(k.clone(), *v);
                             }
-                            let fvar = f.variant.clone();
-                            let merged_err = crate::ic::discrete_error(class, &o.m, &f.ty, fvar.as_deref().filter(|v| *v != "4pin" && *v != "enh"), &merged).unwrap_or(f64::MAX);
-                            if merged_err <= f.max_err.max(1e-3) * 2.0 {
+                            if let Some(e) = figures.errors(&f.ty, f.variant.as_deref(), &merged).filter(|e| largest(e) <= f.max_err.max(1e-3) * 2.0) {
                                 f.params = merged;
-                                f.max_err = f.max_err.max(merged_err);
+                                f.judge(e);
                             }
                             if f.max_err < mapped_err {
                                 o.fit = Some(f);
                             }
                         }
+                        o.figures = Some(figures);
                     }
                 }
             }
@@ -1017,6 +1033,10 @@ pub fn discrete_measures(class: Class, plots: &[Plot]) -> BTreeMap<String, f64> 
                     let ich: Vec<f64> = i.iter().map(|x| x - base).collect();
                     put(&mut m, if vdmos { "vth_250u" } else { "vth_10u" }, x_at(&vg, &ich, if vdmos { 250e-6 } else { 10e-6 }));
                     put(&mut m, "id_max_vgs", i.last().copied());
+                    // a depletion part is on at 0 V gate, inside the sweep
+                    if vg.first().is_some_and(|v| *v < -1e-9) {
+                        put(&mut m, "id_0", y_at(&vg, &i, 0.0));
+                    }
                 }
             }
             if let Some(p) = plots.get(1) {
@@ -1027,6 +1047,9 @@ pub fn discrete_measures(class: Class, plots: &[Plot]) -> BTreeMap<String, f64> 
                         if i1 > 0.0 {
                             put(&mut m, "rds_on", Some(0.1 / i1));
                         }
+                    }
+                    if let (Some(half), Some(full)) = (y_at(&vd, &i, 0.5), y_at(&vd, &i, 1.0).filter(|x| *x > 0.0)) {
+                        put(&mut m, "half_share", Some(half / full));
                     }
                 }
             }
@@ -1487,7 +1510,7 @@ impl Worker {
                                 o2.rules = conv.rules.keys().cloned().collect();
                             }
                             o2.reason = RAMP_NOTE.to_string();
-                            o2.fit = crate::ic::fit_discrete(cl, &job.kind, &o2.m, &benches, &perm);
+                            o2.fit_figures(&job.kind, cl, drive, &perm);
                             return o2;
                         }
                     }
@@ -1529,7 +1552,7 @@ impl Worker {
                                 o2.rules = conv.rules.keys().cloned().collect();
                             }
                             o2.reason = RAMP_NOTE.to_string();
-                            o2.fit = crate::ic::fit_discrete(cl, &job.kind, &o2.m, &benches, &perm);
+                            o2.fit_figures(&job.kind, cl, drive, &perm);
                             return o2;
                         }
                     }
@@ -1610,8 +1633,8 @@ impl Worker {
                     }
                     continue;
                 }
-                o.fit = crate::ic::fit_discrete(cl, &job.kind, &o.m, &benches, &perm);
-                if o.fit.is_none() {
+                o.fit_figures(&job.kind, cl, drive, &perm);
+                if o.fit.is_none() && !o.reason.starts_with(crate::ic::discrete::IGBT_REASON) {
                     o.reason = format!("Runs. The {} bench measurements were not enough for a live-view fit (pins {}).", cl.words(), pins.join(" "));
                 }
                 if di > 0 || pi > 0 {

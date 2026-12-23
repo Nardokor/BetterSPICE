@@ -2,6 +2,7 @@
 //! model as DUT) and the equivalent `.bsc` circuit for our engine (mapped / fitted part as DUT),
 //! so both simulators see exactly the same circuit and sweep.
 
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -305,7 +306,7 @@ fn src_text(s: &Src) -> String {
 // ---------------------------------------------------------------- discrete benches
 
 /// Device class of a catalog entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Class {
     Diode,
     Bjt { pnp: bool },
@@ -484,7 +485,7 @@ pub fn discrete_subckt(class: Class) -> Vec<Bench> {
 /// Gate drive of the MOSFET-subcircuit benches. The standard bench drives the gate to 10 V from a 10 V drain; parts
 /// that need more (SiC: 15-20 V), parts rated for less (PDK 1.8 V cells, whose model is not valid at 10 V) and
 /// depletion-mode parts (normally on, switched off by a negative gate voltage) get their own drive.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MosDrive {
     /// Gate drive magnitude (V).
     pub vg: f64,
