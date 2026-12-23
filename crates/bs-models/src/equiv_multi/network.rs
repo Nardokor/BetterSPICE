@@ -3117,6 +3117,14 @@ pub struct Checked {
     pub corners: usize,
     /// pin pairs swept from rest at 0 V outwards, because the vendor model alone has two states ([`two_states`])
     pub from_rest: usize,
+    /// pin pairs of a network with a digital pin that is driven and read, compared on a slow ramp ([`bidi_pins`])
+    pub ramps: usize,
+}
+
+/// The box pins that are a digital output and a digital input at once. ngspice's bridge there drives nothing in a DC analysis, only
+/// in a transient: a latch output swept in DC carries no current in the vendor model, whatever its state.
+fn bidi_pins(net: &Network) -> Vec<usize> {
+    net.units.iter().filter(|u| u.p.get("expr").and_then(|v| v.as_str()) == Some(digital_net::BIDI_I)).filter_map(|u| u.pins.first().copied()).filter(|&k| k < net.npins).collect()
 }
 
 /// Run the vendor model and the network side by side in ngspice: for each pin pair a DC sweep of +-`vmax` through the
@@ -3178,11 +3186,19 @@ fn check_from(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vma
     if let Some(g) = ground {
         prs = (0..net.npins).filter(|&k| k != g).map(|k| (k, g)).take(pair_cap).collect();
     }
-    let sweeps: Vec<(f64, f64, f64)> = if n_units > 100 {
+    let mut sweeps: Vec<(f64, f64, f64)> = if n_units > 100 {
         vec![(-vmax, vmax, vmax / 50.0)]
     } else {
         vec![(-vmax, vmax, vmax / 200.0), (-3.0, 3.0, 0.01)]
     };
+    // a digital input switches at 1.65 V: a point on that voltage itself reads 0 in one copy and 1 in the other by the last digit
+    // of the sum, so the points of a digital network lie beside it
+    if net.units.iter().any(|u| u.ty == "dnet") {
+        for s in &mut sweeps {
+            s.0 += 0.3 * s.2;
+        }
+    }
+    let static_net = !net.units.iter().any(|u| matches!(u.ty, "cap" | "ind"));
     let sub = spice_subckt(net, "md1_equiv_net");
     let mut out = Checked { pairs: prs.len(), all_pairs: all, vmax, bench_r, ..Default::default() };
     let prs = bench_pairs(net, prs);
@@ -3248,6 +3264,29 @@ fn check_from(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vma
                 _ => {}
             }
         }
+        // a network with a digital pin that is driven and read (its state sets the other outputs, 5446A): up and down on a slow ramp, where ngspice's bridge drives
+        let ramp = dc > MAX_DC_ERR && static_net && !bidi_pins(net).is_empty();
+        if ramp {
+            let mut s = ac_src(false);
+            let k = s.len() - 6;
+            let v = |x: f64| spnum(x * vmax);
+            s[k] = format!("v1 s 0 pwl(0 {} 2u {} 202u {} 402u {})", v(-1.0), v(-1.0), v(1.0), v(-1.0));
+            let p = rig.run("network ramp", &s, ".tran 0.5u 402u 2u")?;
+            let (Some(ip), Some(iq)) = (p.get("i(vmp)"), p.get("i(vmq)")) else { return Err(nofail("no i(vmp) / i(vmq) on the network ramp")) };
+            let imax = ip.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+            (dc, worst) = (0.0, String::new());
+            for (k, (x, y)) in ip.iter().zip(iq).enumerate() {
+                let e = (y - x).abs() / (x.abs() + 1e-9 + 1e-6 * imax);
+                if e > dc {
+                    dc = e;
+                    worst = format!("pins {}-{} at {:.3e} s of a slow ramp", a + 1, b + 1, p.x.get(k).copied().unwrap_or(0.0));
+                    if dbg {
+                        eprintln!("  ramp worst {e:.4} {worst}: vendor={x:.6e} network={y:.6e} imax={imax:.3e}");
+                    }
+                }
+            }
+            out.ramps += 1;
+        }
         if dc > out.dc {
             (out.dc, out.worst) = (dc, worst);
         }
@@ -3279,7 +3318,8 @@ fn check_from(rig: &mut PinRig, net: &Network, shunt: f64, diode_like: bool, vma
             }
             Ok(worst)
         };
-        let mut ac = ac_at(rig, 0.0, false)?;
+        // the ramp has the slope of a pair without a capacitance at every voltage; ngspice's AC analysis starts from the DC point
+        let mut ac = if ramp { 0.0 } else { ac_at(rig, 0.0, false)? };
         if ac > MAX_AC_ERR {
             // a law with a corner at 0 V (`if(v>0, ..)`, `max(v, 0)`) has two slopes there and no right one: the two copies
             // may take one each. On both sides of the corner there is one slope, and there they must agree
@@ -4237,6 +4277,9 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     }
     if c.corners > 0 {
         detail += &format!("; {} pin pair{} compared at +-50 mV, beside a corner at 0 V", c.corners, if c.corners == 1 { "" } else { "s" });
+    }
+    if c.ramps > 0 {
+        detail += &format!("; {} pin pair{} on a slow ramp: ngspice drives a digital pin that is output and input only over time", c.ramps, if c.ramps == 1 { "" } else { "s" });
     }
     if let Some(h) = &held_bench {
         detail += &format!("; {}", h.text(names));

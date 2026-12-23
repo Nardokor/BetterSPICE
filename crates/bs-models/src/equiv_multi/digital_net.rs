@@ -138,8 +138,10 @@ pub struct Built {
     pub both: Vec<(String, String)>,
 }
 
-/// The current from a driven and read pin (v(2)) to its level (v(3)): ngspice's `bidi_bridge` defaults, measured from 0 to 3.3 V.
-pub const BIDI_I: &str = "min(max((v(2)-v(3))/20,-0.02),0.02)";
+/// The current from a driven and read pin (v(2)) to its level (v(3)): ngspice's `bidi_bridge` defaults, measured from -4 to 8 V. A high
+/// level only gives current and a low one only takes it: a pin above 3.3 V at a high level carries none. The limits move with the level:
+/// a jump at 1.65 V stopped the live engine at an edge (7448).
+pub const BIDI_I: &str = "min(max((v(2)-v(3))/20,-0.02*min(max(v(3)/1.65,0),1)),0.02*min(max(2-v(3)/1.65,0),1))";
 
 /// Join the cards. `analog`: every node an analog element or a box pin uses.
 pub fn build(cards: &[Card], analog: &HashSet<String>) -> Result<Built, FitError> {
@@ -601,6 +603,29 @@ mod tests {
             let v = |n: &str| op.node_v[c.nets.iter().position(|x| x.name == n).unwrap()];
             assert!((v("Y") - want).abs() < 1e-3 && (v("Z") - 3.3).abs() < 1e-3, "{load}: {} {}", v("Y"), v("Z"));
         }
+    }
+
+    /// ngspice's bridge gives current at a high level and takes it at a low one, never the other way (measured from -4 to 8 V).
+    #[test]
+    fn a_driven_and_read_pin_only_gives_current_when_high_and_only_takes_it_when_low() {
+        use bs_engine::devices::bsrc::{eval, Prog};
+        let prog = Prog::compile(BIDI_I, 4, 0).unwrap();
+        let i = |pin: f64, level: f64| eval(&prog, &[pin, level], 0.0, &mut [0.0; 2], &mut vec![], &mut vec![]);
+        for (pin, level, want) in [(-3.0, 3.3, -0.02), (3.1, 3.3, -0.01), (3.7, 3.3, 0.0), (8.0, 3.3, 0.0), (-4.0, 0.0, 0.0), (0.1, 0.0, 0.005), (5.0, 0.0, 0.02), (1.75, 1.65, 0.005), (1.55, 1.65, -0.005)] {
+            assert!((i(pin, level) - want).abs() < 1e-9, "{pin} V at level {level}: {}", i(pin, level));
+        }
+    }
+
+    /// The outputs of a latch (54279) are read by its own gates. ngspice drives such a pin only in a transient, so a DC sweep of it
+    /// has no current in the vendor model; and no point of a sweep may lie on the 1.65 V an input switches at.
+    #[test]
+    fn a_latch_output_is_compared_where_ngspice_drives_it() {
+        bs_ngspice::require_ngspice!();
+        let d = deck(".subckt LAT RB SB Q P\na1 [RB Q] P g\na2 [SB P] Q g\n.model g d_nand(rise_delay=12n fall_delay=15n)\n.ends\n");
+        let n = translate(&d, "LAT", "logic").unwrap();
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "LAT".into(), nodes: vec!["0".into(); 4], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![], gentle: false };
+        let c = super::super::network::check(&mut rig, &n, 1e9, false, 30.0, None).unwrap();
+        assert!(c.dc < 0.01 && c.ac < 0.02 && c.ramps > 0, "{c:?}");
     }
 
     #[test]
