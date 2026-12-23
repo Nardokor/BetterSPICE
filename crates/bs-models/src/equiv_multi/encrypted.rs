@@ -1815,8 +1815,8 @@ mod tests {
     fn facts_file_is_numbers_with_document_page_and_line() {
         let f = facts();
         assert!(f.len() >= 40, "facts entries: {}", f.len());
-        let allowed_missing = ["ovp", 
-            "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "gm", "ciss", "crss", "coss", "vsd", "ron", "t_rise", "von", "r_ilim", "hys", "delay", "open_drain", "active_high", "vset", "vdo", "psrr_db", "line_reg", "load_reg", "ven", "fsw", "ron_hs", "ron_ls", "ss_time", "l_int", "t_flt",
+        let allowed_missing = [
+            "ovp", "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "gm", "ciss", "crss", "coss", "vsd", "ron", "t_rise", "von", "r_ilim", "hys", "delay", "open_drain", "active_high", "vset", "vdo", "psrr_db", "line_reg", "load_reg", "ven", "fsw", "ron_hs", "ron_ls", "ss_time", "l_int", "t_flt",
         ];
         let allowed_keys = [
             "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "if2", "if3", "vf2", "vf3", "leak_nA", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "rds_vgs", "rds_on2", "rds_vgs2", "gm", "gm_id", "ciss", "crss", "coss", "vsd", "vsd_i", "pin_g", "pin_s", "pin_d",

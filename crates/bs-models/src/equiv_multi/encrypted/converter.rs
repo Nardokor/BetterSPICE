@@ -593,9 +593,12 @@ fn build(job: &EquivJob, pins: &[String], up: &[String], f: &PartFacts, ch: Opti
             // the block's switch pin leaks 1 uS to ground, which the input feeds: part of the datasheet current. Without a
             // load 3.3 V leave 1.4 uA at the input
             let leak = if w.fixed { 1e-6 * v0 * v0 / w.vin() } else { 0.0 };
-            // of two converters each takes half of what both draw together
-            let q = f.v("iq_both").filter(|_| ch.is_some()).map_or(q, |x| 0.5 * x);
-            p.insert("iq".into(), json!((q - leak).max(0.0)));
+            if ch.is_some() {
+                // the block draws its supply current also when it is off: the converter that is on draws it here
+                p.insert("iq".into(), json!(0));
+            } else {
+                p.insert("iq".into(), json!((q - leak).max(0.0)));
+            }
         }
     }
     let ven_min = f.v("ven").is_none();
@@ -700,6 +703,15 @@ fn build(job: &EquivJob, pins: &[String], up: &[String], f: &PartFacts, ch: Opti
             let g = (i2 - i1) / (v2 - v1);
             units.push(json!({ "type": "bsrc", "p": { "out": "i", "expr": format!("{g}*max(v(0,1)-{},0)", v1 - i1 / g) }, "pins": [k, gnd] }));
             units.push(json!({ "type": "res", "p": { "r": 1e9 }, "pins": [r.fb, gnd] }));
+        }
+        if let (Some(e), Some(_)) = (r.en, ch) {
+            // the block pulls its enable up to VIN; the pins of a dual part draw nothing, and an open one is off
+            units.push(json!({ "type": "bsrc", "p": { "out": "i", "expr": "-1e-6*v(0,1)" }, "pins": [vin, e] }));
+            units.push(json!({ "type": "res", "p": { "r": 1e8 }, "pins": [e, gnd] }));
+            // each of the two takes half of what both draw together
+            if let (Some(q), Some(ven)) = (f.v("iq_both").map(|x| 0.5 * x).or(w.iq), w.ven) {
+                units.push(json!({ "type": "bsrc", "p": { "out": "i", "expr": format!("{q}*limit(100*(v(2,1)-{ven})+0.5,0,1)") }, "pins": [vin, gnd, e] }));
+            }
         }
         if let (Some(k), Some((g, vr))) = (r.vcon, w.gain) {
             map[3] = node();

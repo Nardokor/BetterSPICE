@@ -206,7 +206,9 @@
   "ti/LMZ10501.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lmz10501.pdf", "sha256": "a10e7c9a40fe1c2e5408f418dd54cc7f1dd15814c97102d10d5abd999309dd4e"},
   "ti/TPS25980.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps25980.pdf", "sha256": "85b25afe65eb38af26d7dccad91432c40b466ba2d2c6fa7fadef6e1be7c99c1f"},
   "ti/TPS2596.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps2596.pdf", "sha256": "66f6bae4494f7bfe7dfdc314e508f0291d9ca1e87265cca9b6fdfeaa5cb19fe9"},
-  "ti/TPS3831.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps3831.pdf", "sha256": "a18940237afc63cf6d1a0bb5e1c8c0b2c3274e01c47fa5f27e470a005072621b"}
+  "ti/TPS3831.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps3831.pdf", "sha256": "a18940237afc63cf6d1a0bb5e1c8c0b2c3274e01c47fa5f27e470a005072621b"},
+  "ti/TPS62420.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps62420.pdf", "sha256": "29e0cd22a56f84454b1ba1ad9a2afb0e162ba04ec5bb20d2cbab7d4f65966aa0"},
+  "ti/TPS62410.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps62410.pdf", "sha256": "b6fe6354f309bcaa3b322e5d8bd8ff9636f5c90b9f378ceadde58914e163d231"}
  },
  "groups": [
   {
@@ -4761,6 +4763,48 @@
    },
    "parts": {
     "009903e871424291": {"mpn": "TPS3831G18_TRANS", "pins": "GND MR_B RESET_B VDD", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS62420.pdf",
+   "family": "buck",
+   "template": "buck-dual",
+   "values": {
+    "vref": [0.6, "V", 6, "600"],
+    "ilim": [1.0, "A", 6, "1.0"],
+    "ilim2": [1.4, "A", 6, "1.4"],
+    "ron_hs": [0.28, "Ohm", 6, "280"],
+    "ron_ls": [0.2, "Ohm", 6, "200"],
+    "iq": [1.9e-05, "A", 5, "19"],
+    "iq_both": [3.2e-05, "A", 5, "32"],
+    "fsw": [2250000.0, "Hz", 6, "2.25"],
+    "ven_min": [1.2, "V", 5, "1.2"],
+    "ss_time": [0.000833, "s", 6, "750"]
+   },
+   "note": "the ramp is given from 5 % to 95 %",
+   "parts": {
+    "85365d8a6adef606": {"mpn": "TPS62420_TRANS", "pins": "ADJ2 MODE_DATA VIN FB1 DEF_1 SW1 EN1 GND EN2 SW2", "values": {}},
+    "a0f20a44d6129025": {"mpn": "TPS62420_TRANS_ES", "pins": "ADJ2 MODE_DATA VIN FB1 DEF_1 SW1 EN1 GND EN2 SW2", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS62410.pdf",
+   "family": "buck",
+   "template": "buck-dual",
+   "values": {
+    "vref": [0.6, "V", 6, "600"],
+    "ilim": [1.2, "A", 6, "1.2"],
+    "ron_hs": [0.28, "Ohm", 6, "280"],
+    "ron_ls": [0.2, "Ohm", 6, "200"],
+    "iq": [1.9e-05, "A", 5, "19"],
+    "iq_both": [3.2e-05, "A", 5, "32"],
+    "fsw": [2250000.0, "Hz", 6, "2.25"],
+    "ven_min": [1.2, "V", 5, "1.2"],
+    "ss_time": [0.000833, "s", 6, "750"]
+   },
+   "note": "the ramp is given from 5 % to 95 %",
+   "parts": {
+    "7d7ad55d49e91134": {"mpn": "TPS62410_TRANS_ES", "pins": "ADJ2 MODE_DATA VIN FB1 DEF_1 SW1 EN1 GND EN2 SW2", "values": {}}
    }
   }
  ]

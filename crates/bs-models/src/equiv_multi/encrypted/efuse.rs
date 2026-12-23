@@ -210,6 +210,9 @@ pub(super) fn fit_efuse(job: &EquivJob, pins: &[String], f: &PartFacts) -> Optio
         used.push("breaker");
         open.push("circuit breaker response");
     }
+    if f.missing.iter().any(|m| m == "ovp") {
+        open.push("overvoltage lockout");
+    }
     for n in &up {
         let what = match n.as_str() {
             "IMON" => "current monitor",

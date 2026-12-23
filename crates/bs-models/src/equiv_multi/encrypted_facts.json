@@ -1,7 +1,7 @@
 {
  "version": 1,
  "about": "Datasheet key figures for encrypted catalog models. Numbers only; each value names its document, its page and its line (1-based, like an editor line number: of the md text, or of the page text for a PDF). A flag stored as 0 because the md gives no such row or statement cites the first line of the md electrical-characteristics section, the table searched for it. Built by tools/model-index/encrypted_facts.py from the read-only datasheet text, and by encrypted_figures.py for a .pdf document.",
- "count": 681,
+ "count": 684,
  "parts": {
   "3fc170fa1c3c50d9": {
    "mpn": "2N7002_0",
@@ -73935,6 +73935,248 @@
      "doc": "ti/TPS3831.pdf",
      "page": 7,
      "line": 7
+    }
+   },
+   "missing": []
+  },
+  "85365d8a6adef606": {
+   "mpn": "TPS62420_TRANS",
+   "family": "buck",
+   "template": "buck-dual",
+   "doc": "ti/TPS62420.pdf",
+   "pages": [
+    5,
+    6
+   ],
+   "values": {
+    "vref": {
+     "v": 0.6,
+     "unit": "V",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 34
+    },
+    "ilim": {
+     "v": 1.0,
+     "unit": "A",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 34
+    },
+    "ilim2": {
+     "v": 1.4,
+     "unit": "A",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 36
+    },
+    "ron_hs": {
+     "v": 0.28,
+     "unit": "Ohm",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 23
+    },
+    "ron_ls": {
+     "v": 0.2,
+     "unit": "Ohm",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 27
+    },
+    "iq": {
+     "v": 1.9e-05,
+     "unit": "A",
+     "doc": "ti/TPS62420.pdf",
+     "page": 5,
+     "line": 16
+    },
+    "iq_both": {
+     "v": 3.2e-05,
+     "unit": "A",
+     "doc": "ti/TPS62420.pdf",
+     "page": 5,
+     "line": 21
+    },
+    "fsw": {
+     "v": 2250000.0,
+     "unit": "Hz",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 46
+    },
+    "ven_min": {
+     "v": 1.2,
+     "unit": "V",
+     "doc": "ti/TPS62420.pdf",
+     "page": 5,
+     "line": 31
+    },
+    "ss_time": {
+     "v": 0.000833,
+     "unit": "s",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 67
+    }
+   },
+   "missing": []
+  },
+  "a0f20a44d6129025": {
+   "mpn": "TPS62420_TRANS_ES",
+   "family": "buck",
+   "template": "buck-dual",
+   "doc": "ti/TPS62420.pdf",
+   "pages": [
+    5,
+    6
+   ],
+   "values": {
+    "vref": {
+     "v": 0.6,
+     "unit": "V",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 34
+    },
+    "ilim": {
+     "v": 1.0,
+     "unit": "A",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 34
+    },
+    "ilim2": {
+     "v": 1.4,
+     "unit": "A",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 36
+    },
+    "ron_hs": {
+     "v": 0.28,
+     "unit": "Ohm",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 23
+    },
+    "ron_ls": {
+     "v": 0.2,
+     "unit": "Ohm",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 27
+    },
+    "iq": {
+     "v": 1.9e-05,
+     "unit": "A",
+     "doc": "ti/TPS62420.pdf",
+     "page": 5,
+     "line": 16
+    },
+    "iq_both": {
+     "v": 3.2e-05,
+     "unit": "A",
+     "doc": "ti/TPS62420.pdf",
+     "page": 5,
+     "line": 21
+    },
+    "fsw": {
+     "v": 2250000.0,
+     "unit": "Hz",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 46
+    },
+    "ven_min": {
+     "v": 1.2,
+     "unit": "V",
+     "doc": "ti/TPS62420.pdf",
+     "page": 5,
+     "line": 31
+    },
+    "ss_time": {
+     "v": 0.000833,
+     "unit": "s",
+     "doc": "ti/TPS62420.pdf",
+     "page": 6,
+     "line": 67
+    }
+   },
+   "missing": []
+  },
+  "7d7ad55d49e91134": {
+   "mpn": "TPS62410_TRANS_ES",
+   "family": "buck",
+   "template": "buck-dual",
+   "doc": "ti/TPS62410.pdf",
+   "pages": [
+    5,
+    6
+   ],
+   "values": {
+    "vref": {
+     "v": 0.6,
+     "unit": "V",
+     "doc": "ti/TPS62410.pdf",
+     "page": 6,
+     "line": 46
+    },
+    "ilim": {
+     "v": 1.2,
+     "unit": "A",
+     "doc": "ti/TPS62410.pdf",
+     "page": 6,
+     "line": 30
+    },
+    "ron_hs": {
+     "v": 0.28,
+     "unit": "Ohm",
+     "doc": "ti/TPS62410.pdf",
+     "page": 6,
+     "line": 19
+    },
+    "ron_ls": {
+     "v": 0.2,
+     "unit": "Ohm",
+     "doc": "ti/TPS62410.pdf",
+     "page": 6,
+     "line": 23
+    },
+    "iq": {
+     "v": 1.9e-05,
+     "unit": "A",
+     "doc": "ti/TPS62410.pdf",
+     "page": 5,
+     "line": 16
+    },
+    "iq_both": {
+     "v": 3.2e-05,
+     "unit": "A",
+     "doc": "ti/TPS62410.pdf",
+     "page": 5,
+     "line": 21
+    },
+    "fsw": {
+     "v": 2250000.0,
+     "unit": "Hz",
+     "doc": "ti/TPS62410.pdf",
+     "page": 6,
+     "line": 40
+    },
+    "ven_min": {
+     "v": 1.2,
+     "unit": "V",
+     "doc": "ti/TPS62410.pdf",
+     "page": 5,
+     "line": 31
+    },
+    "ss_time": {
+     "v": 0.000833,
+     "unit": "s",
+     "doc": "ti/TPS62410.pdf",
+     "page": 6,
+     "line": 63
     }
    },
    "missing": []
