@@ -1589,7 +1589,7 @@ c2f2bbd3dc1d1f2f	BFG196_EM.MDL	none	-	-	-	-	-	netlist: no supply rail
 0e40ecbfd0ff6686	BFR93A/INF	none	-	-	-	-	-	netlist: no supply rail
 ef3b21f4131ea5cd	BFS17C	none	-	-	-	-	-	netlist: no supply rail
 70b08a9953043c0a	BFS17C/SIE	none	-	-	-	-	-	netlist: no supply rail
-0300bcfd4bca1365	BGA616	unknown	-	-	-	-	-	supply pins not clear
+0300bcfd4bca1365	BGA616	supply	2	-	3	4	1	collector supply comes in at pin 2, base 1, emitter ref in the netlist
 2fd709dfb94562aa	Bin2Dec	none	-	-	-	-	-	netlist: no supply rail
 ecfb22fc30171f86	BJT_Darlington_TIP140	none	-	-	-	-	-	netlist: no supply rail
 2a2fd72fb858b01e	BJT_Darlington_TIP141	none	-	-	-	-	-	netlist: no supply rail
@@ -1680,7 +1680,7 @@ a4124d3c4825eb78	CCL3500	none	-	-	-	-	-	comment and netlist
 7137ace2d3918abd	CCLH150	none	-	-	-	-	-	comment and netlist
 4436123b3f7bed40	CD4002	supply	6	-	7	5	1,2,3,4	transistor polarity at the pins
 d9910e50be99e41f	CD40163B	none	-	-	-	-	-	digital supply is global, not a pin
-249e86454405e7d9	CD4020	unknown	-	-	-	-	-	supply pins not clear
+249e86454405e7d9	CD4020	none	-	-	-	-	-	netlist: its own 5 V source inside
 cd3420b9c9edd1bc	CD4024BC_ic	none	-	-	-	-	-	behavioural logic without a supply pin
 5515fa6de2717748	CD4030	supply	14	-	7	5	1,2	transistor polarity at the pins
 e51ce2c87b259c78	CD4033	none	-	-	-	-	-	netlist: no supply rail
@@ -2576,16 +2576,16 @@ d63e765fd63a7a2f	MC1413	none	-	-	-	-	-	netlist: no supply rail
 ac12e878d78f7ea3	MC1489_0	supply	3	-	5	5	1	transistor polarity at the pins
 d41c3ea7d8dc5f56	MC1489A	supply	5	-	4	5	1	comment at the .subckt line
 f143e18abbb6a528	mc1489A_0	supply	3	-	5	5	1	transistor polarity at the pins
-a35f699999d17622	MC1495d_sub	unknown	-	-	-	-	-	supply pins not clear
-77f76de30b62bb34	MC1496_ic	unknown	-	-	-	-	-	supply pins not clear
-337264852f7cbde5	MC1496IC1	unknown	-	-	-	-	-	supply pins not clear
+a35f699999d17622	MC1495d_sub	supply	1,2,14	7	-	10,15,15,-15	4,8,9,12	netlist: diode anodes 1, output collectors 2 and 14, emitter resistors to 7, inputs 4, 8, 9 and 12
+77f76de30b62bb34	MC1496_ic	supply	6,12	14	-	12,12,-8	1,4,8=6,10=6.1	netlist: outputs are the collectors 6 and 12, emitter resistors to 14, carrier 8 and 10, signal 1 and 4
+337264852f7cbde5	MC1496IC1	supply	6,12	14	-	12,12,-8	1,4,8=6,10=6.1	netlist: outputs are the collectors 6 and 12, emitter resistors to 14, carrier 8 and 10, signal 1 and 4
 6cf5a803dff50c7a	MC1510_sub	supply	2	8	0	6,-6	1,3	transistor polarity at the pins
 0ce3edd774e683b5	MC1545_Sub	supply	8	7	0	5,-5	2,3	transistor polarity at the pins
 328a5a373487b00d	MC1550_Sub	unknown	-	-	-	-	-	supply pins not clear
 98be566e629d0834	MC1554_Sub	supply	10	7	0	15,-15	-	transistor polarity at the pins
 58c53c7e5b4675fc	mc1558s	supply	3	4	0	15,-15	1,2	comment at the .subckt line
-f73ac9ce312598b3	MC1595_Sub	unknown	-	-	-	-	-	supply pins not clear
-574e1b8abd5c3686	MC1596_Sub	unknown	-	-	-	-	-	supply pins not clear
+f73ac9ce312598b3	MC1595_Sub	supply	1,2,14	7	-	10,15,15,-15	4,8,9,12	netlist: diode anodes 1, output collectors 2 and 14, emitter resistors to 7, inputs 4, 8, 9 and 12
+574e1b8abd5c3686	MC1596_Sub	supply	6,9	10	-	12,12,-8	1,4,7=6,8=6.1	netlist: outputs are the collectors 6 and 9, emitter resistors to 10, carrier 7 and 8, signal 1 and 4
 2653188eb2742017	MC1723	supply	10,9	-	6	15,15	-	pin names in the .subckt line
 4f9532448a16b988	MC3340	supply	8	-	0	12	1	transistor polarity at the pins
 9e162a747437690a	MC3403/301/TI	supply	3	4	0	15,-15	1,2	comment at the .subckt line
@@ -2622,14 +2622,14 @@ d70f7a031d2bd9ae	ML4	none	-	-	-	-	-	netlist: no supply rail
 21e342846a0c677b	moc223	none	-	-	-	-	-	comment and netlist
 d97135a59cc69ce0	MP230	supply	3,11	4,18	5	15,50,-15,-50	1,2	comment at the .subckt line
 5bd0470d5bd9a09b	MP240	supply	3,11	4,18	5	15,50,-15,-50	1,2	comment at the .subckt line
-42daea431b2cbab6	MSA0236	unknown	-	-	-	-	-	supply pins not clear
-dfc89a4182920e48	MSA0336	unknown	-	-	-	-	-	supply pins not clear
-d410ef7d1f3d21d9	MSA0436	unknown	-	-	-	-	-	supply pins not clear
-784ad811f5a11f92	MSA0636	unknown	-	-	-	-	-	supply pins not clear
-2b2ed5d0c9c2ac5f	MSA0736	unknown	-	-	-	-	-	supply pins not clear
+42daea431b2cbab6	MSA0236	supply	1	-	3	5	2	collector supply comes in at OUT, header OUT IN GND
+dfc89a4182920e48	MSA0336	supply	1	-	3	5	2	collector supply comes in at OUT, header OUT IN GND
+d410ef7d1f3d21d9	MSA0436	supply	1	-	3	5.25	2	collector supply comes in at OUT, header OUT IN GND
+784ad811f5a11f92	MSA0636	supply	1	-	3	3.5	2	collector supply comes in at OUT, header OUT IN GND
+2b2ed5d0c9c2ac5f	MSA0736	supply	1	-	3	4	2	collector supply comes in at OUT, header OUT IN GND
 4b4a6ee93428f9f4	MSA240	supply	8,11	-	7	15,50	5	comment at the .subckt line
 ec9ff9819bd223e5	MSA260	supply	8,11	-	7	15,50	5	comment at the .subckt line
-ac171663ba18509d	MSA3100	unknown	-	-	-	-	-	supply pins not clear
+ac171663ba18509d	MSA3100	supply	1	-	3	4.5	2	collector supply comes in at pin 70, base 20, emitter 40 in the netlist
 8e26be55ac83efa6	MUL#0	none	-	-	-	-	-	netlist: no supply rail
 5d96a992fc2a4350	mun5311dw1t1g	none	-	-	-	-	-	netlist: no supply rail
 c1f53dfc042f9e01	mun5312dw1t1g	none	-	-	-	-	-	netlist: no supply rail
@@ -3625,7 +3625,7 @@ c7911c5d5c3a15ba	upc741c	supply	3	4	0	15,-15	1,2	comment at the .subckt line
 81a2cf20bb620126	upc844	supply	3	4	0	15,-15	1,2	comment at the .subckt line
 4bfaa1f7f72667c1	V12BH7A	none	-	-	-	-	-	comment and netlist
 86e8cee0092d93cf	V2164	none	-	-	-	-	-	netlist: no supply rail
-1c7aeddcd226f65e	V2164S	unknown	-	-	-	-	-	supply pins not clear
+1c7aeddcd226f65e	V2164S	none	-	-	-	-	-	netlist: resistors, a capacitor and controlled sources only
 2c63491c761820fb	V2C	none	-	-	-	-	-	comment and netlist
 079bbada3dcb7f67	V6DJ8	none	-	-	-	-	-	comment and netlist
 e3dd81ed36ae9d6b	V7581	none	-	-	-	-	-	comment and netlist
