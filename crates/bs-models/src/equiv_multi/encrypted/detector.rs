@@ -23,6 +23,8 @@ const IOL: [&str; 6] = ["iol1", "iol2", "iol3", "iol4", "iol5", "iol6"];
 struct Want {
     vth: f64,
     hys: f64,
+    /// the datasheet gives only a maximum hysteresis
+    hys_max: Option<f64>,
     /// supply current: detecting, released at 1 V, released at 6 V
     iq: [f64; 3],
     iol: Vec<f64>,
@@ -116,7 +118,10 @@ fn bench(equiv: &Value, r: &[usize; 5], w: &Want) -> Checks {
         Some((s[up], s[down]))
     });
     put("detect voltage", got.map(|(_, d)| rel(d, w.vth)), LIM_SVTH);
-    put("hysteresis", got.map(|(u, d)| rel(u - d, w.hys)), LIM_SHYS);
+    match w.hys_max {
+        Some(m) => put("hysteresis", got.map(|(u, d)| if u > d { at_most(u - d, m) } else { 1.0 }), LIM_BOUND),
+        None => put("hysteresis", got.map(|(u, d)| rel(u - d, w.hys)), LIM_SHYS),
+    }
     // the sense voltage steps between 0 and 6 V at 6 V: the output at 0.6 V and 5.4 V
     let step = |v1: f64, v2: f64, at: f64| json!({ "v1": v1, "v2": v2, "delay": at, "rise": 1e-8, "fall": 1e-8, "width": 1e3, "period": 1e4 });
     let cross = |v1: f64, v2: f64, lvl: f64, cd: Option<f64>, span: f64| {
@@ -181,7 +186,8 @@ pub(super) fn fit_detector(job: &EquivJob, pins: &[String], f: &PartFacts) -> Op
     used.push(if hys_max { "hys_max" } else { "hys" });
     let w = Want {
         vth: f.v("vth")?,
-        hys: f.v("hys").or_else(|| f.v("hys_max"))?,
+        hys: f.v("hys").or_else(|| f.v("hys_max").map(|m| INSIDE * m))?,
+        hys_max: if hys_max { f.v("hys_max") } else { None },
         iq: [f.v("iq_det")?, f.v("iq_rel")?, f.v("iq_rel6")?],
         iol: IOL.iter().map(|k| f.v(k)).collect::<Option<_>>()?,
         ioh: if od { None } else { Some((f.v("ioh1")?, f.v("ioh6")?)) },
@@ -202,7 +208,7 @@ pub(super) fn fit_detector(job: &EquivJob, pins: &[String], f: &PartFacts) -> Op
     let kind = if od { "open-drain" } else { "push-pull" };
     let mut how = HowText::datasheet(&job.mpn, &f.doc, &f.pages(&used));
     how.figure(format!("detect voltage {} V", n3(w.vth)));
-    how.figure(format!("hysteresis {}{}", if hys_max { "at most " } else { "" }, mv(w.hys)));
+    how.figure(format!("hysteresis {}{}", if hys_max { "at most " } else { "" }, mv(w.hys_max.unwrap_or(w.hys))));
     how.figure(format!("{kind} output"));
     how.figure(format!("release delay {} at 0.1 uF", dur(w.tdr.1)));
     how.not_modelled("detect delay with a capacitor");
@@ -210,7 +216,7 @@ pub(super) fn fit_detector(job: &EquivJob, pins: &[String], f: &PartFacts) -> Op
         "built from datasheet values ({}) for a voltage detector (comparator blocks): detect voltage {} V; hysteresis {} V{}; {kind} output; supply current {} detecting, {} released; sense resistance {} ohm; delay resistance {} ohm; the output is a resistance set by its current at 0.5 V; not modelled: detect delay with a capacitor",
         doc_text(f, &used),
         n3(w.vth),
-        n3(w.hys),
+        n3(w.hys_max.unwrap_or(w.hys)),
         if hys_max { " (the datasheet gives the maximum only)" } else { "" },
         amp(w.iq[0]),
         amp(w.iq[1]),
@@ -228,6 +234,7 @@ mod tests {
         Want {
             vth: 2.5,
             hys: 0.125,
+            hys_max: None,
             iq: [0.4e-6, 0.8e-6, 0.9e-6],
             iol: vec![0.7e-3, 1.6e-3, 2.0e-3, 2.3e-3, 2.4e-3, 2.5e-3],
             ioh: (!od).then_some((0.3e-3, 1.0e-3)),

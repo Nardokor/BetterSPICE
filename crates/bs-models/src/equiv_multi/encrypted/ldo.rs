@@ -12,7 +12,7 @@
 //! | VSET | `adj5` whose feedback a `bsrc` scales between the two outputs |
 //!
 //! Around the block: an active-low enable (`bsrc`, the enable mirrored at its threshold), a RESET or power-fail output
-//! (`vswitch` on the output voltage, with its pull-up), and 1 mohm ties between pins of one name (IN_0, IN_1). A pin with
+//! (a `comparator` with the hysteresis closes a `vswitch`, with its pull-up), and 1 mohm ties between pins of one name (IN_0, IN_1). A pin with
 //! no function here stays open and is named in the record's text.
 //!
 //! Every figure of the datasheet is measured on the finished record in the live engine at the datasheet's own condition
@@ -81,6 +81,9 @@ fn base(n: &str) -> &str {
     }
 }
 
+/// Limit of the pull-up at the reset output.
+const LIM_PULL: f64 = 0.10;
+
 /// How the record regulates.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
@@ -105,16 +108,22 @@ struct Want {
     vout_hi: Option<f64>,
     vin: f64,
     ven: f64,
+    /// the datasheet gives only this high level: the part is on (active low: off) from here
+    ven_high: Option<f64>,
     ilim: Option<f64>,
     vdo: Option<(f64, f64)>,
+    /// the current limit is a datasheet minimum, the dropout a maximum
+    bound: (bool, bool),
     iq: Option<f64>,
     /// (change of the output, over this input range, around this input)
     line: Option<(f64, f64, f64)>,
     /// (fall of the output, over this load change)
     load: Option<(f64, f64)>,
     psrr: Option<(f64, f64)>,
-    /// reset threshold and hysteresis
-    reset: Option<(f64, f64)>,
+    /// reset threshold and hysteresis, `None` where the datasheet gives no hysteresis
+    reset: Option<(f64, Option<f64>)>,
+    /// pull-up at the reset output
+    r_ro: Option<f64>,
 }
 
 /// One element of the bench circuit: id, type, parameters, nets.
@@ -142,7 +151,7 @@ pub(super) fn bench_circuit(equiv: &Value, nets: &[String], els: &[El]) -> Optio
     for (id, ty, p, ns) in els {
         place(id, ty, p.clone(), &ns.iter().map(|n| n.to_string()).collect::<Vec<_>>());
     }
-    let c = bs_engine::load(&json!({ "bsc": 1, "name": "bench", "parts": parts, "wires": [], "labels": labels }).to_string()).ok()?;
+    let c = bs_engine::load(&json!({ "bsc": 1, "name": "bench", "sim": { "temp": 25 }, "parts": parts, "wires": [], "labels": labels }).to_string()).ok()?;
     (!c.diags.iter().any(|d| d.severity == bs_engine::Severity::Error)).then_some(c)
 }
 
@@ -219,14 +228,22 @@ fn bench(equiv: &Value, r: &Roles, w: &Want) -> Vec<(&'static str, f64, f64)> {
         // the output held at 90 % by a source
         let vin = w.vin.max(0.9 * w.vout + 1.0 + 2.0 * w.vdo.map_or(0.3, |(vd, i)| vd / i * il));
         let i = rig.op(vin, on, 0.0, false, vec![("VO", "vdc", json!({ "v": 0.9 * w.vout }), vec!["out", "0"])]).and_then(|p| p.i("VO"));
-        put("current limit", i.map(|i| rel(-i, il)), LIM_LDO_ILIM);
+        if w.bound.0 {
+            put("current limit", i.map(|i| at_least(-i, il)), LIM_BOUND);
+        } else {
+            put("current limit", i.map(|i| rel(-i, il)), LIM_LDO_ILIM);
+        }
     }
     if let Some((vd, i)) = w.vdo {
         // below regulation: the input at the output voltage, or the feedback held low
         let low = matches!(w.kind, Kind::Adj);
         let vin = if low { 5.0 } else { w.vout };
         let d = rig.op(vin, on, 0.0, low, load(i)).and_then(|p| Some(p.v("in")? - p.v("out")?));
-        put("dropout", d.map(|d| rel(d, vd)), LIM_LDO_VDO);
+        if w.bound.1 {
+            put("dropout", d.map(|d| at_most(d, vd)), LIM_BOUND);
+        } else {
+            put("dropout", d.map(|d| rel(d, vd)), LIM_LDO_VDO);
+        }
     }
     if let Some(q) = w.iq {
         put("ground current", rig.op(w.vin, on, 0.0, false, vec![]).and_then(|p| p.i("VIN")).map(|i| rel(i, q)), LIM_LDO_IQ);
@@ -251,17 +268,52 @@ fn bench(equiv: &Value, r: &Roles, w: &Want) -> Vec<(&'static str, f64, f64)> {
     }
     if r.en.is_some() {
         // on 5 % past the threshold, off 5 % before it
-        let at = |k: f64| rig.op(w.vin, k * w.ven, 0.0, false, load(small)).and_then(|p| p.v("out")).map(|v| v > 0.5 * w.vout);
+        let at_v = |v: f64| rig.op(w.vin, v, 0.0, false, load(small)).and_then(|p| p.v("out")).map(|v| v > 0.5 * w.vout);
+        let at = |k: f64| at_v(k * w.ven);
         let (a, b) = if r.en_low { (0.95, 1.05) } else { (1.05, 0.95) };
         let full = rig.op(w.vin, off, 0.0, false, load(small)).and_then(|p| p.v("out")).map(|v| v < 0.5 * w.vout);
-        let ok = at(a) == Some(true) && at(b) == Some(false) && full == Some(true);
+        let ok = match w.ven_high {
+            Some(v) => at_v(v) == Some(!r.en_low) && at_v(0.0) == Some(r.en_low),
+            None => at(a) == Some(true) && at(b) == Some(false) && full == Some(true),
+        };
         put("enable threshold", Some(if ok { 0.05 } else { 1.0 }), LIM_LDO_VEN);
     }
     if let Some((vr, hys)) = w.reset {
-        // the output held just below and just above the threshold
-        let at = |v: f64| rig.op(w.vin, off, 0.0, false, vec![("VO", "vdc", json!({ "v": v }), vec!["out", "0"])]).and_then(|p| p.v("ro"));
-        let ok = at(0.99 * vr).is_some_and(|v| v < 0.5) && at(1.01 * (vr + hys)).is_some_and(|v| v > 2.0);
-        put("reset threshold", Some(if ok { 0.01 } else { 1.0 }), LIM_LDO_VEN);
+        // the output held by a source: up through the threshold and down again
+        let (t, top) = (1e-2, 1.1 * vr + hys.unwrap_or(0.0));
+        let els: Vec<El> = vec![
+            ("VIN", "vdc", json!({ "v": w.vin.max(top) }), vec!["in", "0"]),
+            ("VEN", "vdc", json!({ "v": off }), vec!["en", "0"]),
+            ("RFB", "res", json!({ "r": 1e-3 }), vec!["fb", "out"]),
+            ("VO", "vpulse", json!({ "v1": 0.9 * vr, "v2": top, "delay": 0, "rise": t, "fall": t, "width": 1e-3 * t, "period": 1e3 }), vec!["out", "0"]),
+            ("RRO", "res", json!({ "r": 1e5 }), vec!["ro", "pu"]),
+            ("VPU", "vdc", json!({ "v": 5.0 }), vec!["pu", "0"]),
+        ];
+        let got = rig.circuit(&els).and_then(|c| bs_engine::analysis::tran(&c, 2.01 * t, t / 2000.0).ok()).and_then(|x| {
+            let of = |n: &str| x.series.iter().find(|s| s.name.eq_ignore_ascii_case(n)).map(|s| &s.values);
+            let (o, r) = (of("V(out)")?, of("V(ro)")?);
+            let up = (1..r.len()).find(|&k| r[k - 1] < 2.0 && r[k] >= 2.0)?;
+            let down = (up + 1..r.len()).find(|&k| r[k - 1] > 2.0 && r[k] <= 2.0)?;
+            Some((o[up], o[down]))
+        });
+        put("reset threshold", got.map(|g| rel(g.1, vr)), LIM_SVTH);
+        if let Some(h) = hys {
+            put("reset hysteresis", got.map(|g| rel(g.0 - g.1, h)), LIM_SHYS);
+        }
+    }
+    if let Some(x) = w.r_ro {
+        // the released output pulled down by two small currents
+        let at = |i: f64| {
+            let els: Vec<El> = vec![
+                ("VIN", "vdc", json!({ "v": w.vin }), vec!["in", "0"]),
+                ("VEN", "vdc", json!({ "v": on }), vec!["en", "0"]),
+                ("RFB", "res", json!({ "r": 1e-3 }), vec!["fb", "out"]),
+                ("IRO", "idc", json!({ "i": i }), vec!["0", "ro"]),
+            ];
+            Point(bs_engine::analysis::op(&rig.circuit(&els)?).ok()?).v("ro")
+        };
+        let i = 0.05 * w.vout / x;
+        put("reset pull-up", at(i).zip(at(2.0 * i)).map(|(a, b)| rel((a - b) / i, x)), LIM_PULL);
     }
     c
 }
@@ -328,7 +380,7 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     let mut used: Vec<&'static str> = Vec::new();
     let mut figs: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
-    let mut w = Want { kind, vout, vout_hi: f.v("vset_hi"), vin: 0.0, ven: 1.0, ilim: None, vdo: None, iq: None, line: None, load: None, psrr: None, reset: None };
+    let mut w = Want { kind, vout, vout_hi: f.v("vset_hi"), vin: 0.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: None, vdo: None, iq: None, line: None, load: None, psrr: None, reset: None, r_ro: f.v("r_ro") };
     p.insert(if gadj { "vref" } else { "vset" }.into(), json!(vnode));
     if adj {
         used.push("vref");
@@ -348,11 +400,12 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     let ilim = f.v("ilim").or_else(|| f.v("ilim_min"));
     let ilim_min = f.v("ilim").is_none() && f.v("ilim_min").is_some();
     if let Some(il) = ilim {
-        p.insert("ilim".into(), json!(il));
+        p.insert("ilim".into(), json!(if ilim_min { il / INSIDE } else { il }));
         w.ilim = Some(il);
+        w.bound.0 = ilim_min;
         used.push(if ilim_min { "ilim_min" } else { "ilim" });
         figs.push(if ilim_min {
-            format!("current limit {} A minimum (no typical in the md; the minimum is used as the limit)", n3(il))
+            format!("current limit {} A minimum (no typical in the md; the block limits 5 % above it)", n3(il))
         } else {
             format!("current limit {} A", n3(il))
         });
@@ -360,9 +413,12 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     let vdo_max = f.v("vdo").is_none() && f.v("vdo_max").is_some();
     let vdo = f.v("vdo").or_else(|| f.v("vdo_max")).zip(f.v("i_vdo"));
     if let (Some((vd, iv)), Some(il)) = (vdo, ilim) {
-        let vdo_e = vd / iv * il;
+        // the block takes the dropout at its own current limit
+        let il = if ilim_min { il / INSIDE } else { il };
+        let vdo_e = if vdo_max { INSIDE * vd } else { vd } / iv * il;
         p.insert("vdo".into(), json!(vdo_e));
         w.vdo = Some((vd, iv));
+        w.bound.1 = vdo_max;
         used.push(if vdo_max { "vdo_max" } else { "vdo" });
         used.push("i_vdo");
         figs.push(format!("dropout {} mV at {} A{} (scaled to ilim: {} V at {} A)", n3(vd * 1e3), n3(iv), if vdo_max { " maximum" } else { "" }, n3(vdo_e), n3(il)));
@@ -460,11 +516,12 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     // enable threshold
     let ven_min = f.v("ven").is_none();
     if let Some(v) = f.v("ven").or_else(|| f.v("ven_min")) {
-        p.insert("ven_on".into(), json!(v));
-        w.ven = v;
+        w.ven = if ven_min { INSIDE * v } else { v };
+        w.ven_high = ven_min.then_some(v);
+        p.insert("ven_on".into(), json!(w.ven));
         used.push(if ven_min { "ven_min" } else { "ven" });
         figs.push(match (ven_min, r.en_low) {
-            (true, false) => format!("enable threshold {} V (high-level minimum; the md gives no typical)", n3(v)),
+            (true, false) => format!("enabled from {} V (high-level minimum; the md gives no typical)", n3(v)),
             (true, true) => format!("off above {} V at the active-low enable (high-level minimum; the md gives no typical)", n3(v)),
             (false, low) => format!("enable threshold {} V{}", n3(v), if low { ", active low" } else { "" }),
         });
@@ -527,9 +584,13 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     if let (Some(k), Some(vr)) = (r.ro, f.v("vrst")) {
         let hys = f.v("vrst_hys").unwrap_or(0.01 * vr);
         used.push("vrst");
-        w.reset = Some((vr, hys));
-        // closed (100 ohm to ground) while OUT is below the threshold; -OUT is the control, so the switch has no supply current
-        units.push(json!({ "type": "vswitch", "p": { "von": -vr, "voff": -(vr + hys), "ron": 100, "roff": 1e9 }, "pins": [k, gnd, gnd, outp] }));
+        w.reset = Some((vr, f.v("vrst_hys")));
+        // a comparator without a supply current of its own reads OUT; it closes the switch (100 ohm to ground) below the
+        // threshold, and with no input the switch is closed
+        let (th, q) = (node(), node());
+        units.push(json!({ "type": "bsrc", "p": { "out": "v", "expr": format!("{}", vr + 0.5 * hys) }, "pins": [th, gnd] }));
+        units.push(json!({ "type": "comparator", "p": { "hyst": hys, "iq": 0 }, "pins": [outp, th, q, inp, gnd] }));
+        units.push(json!({ "type": "vswitch", "p": { "von": 0.6, "voff": 1.0, "ron": 100, "roff": 1e9 }, "pins": [k, gnd, q, gnd] }));
         figs.push(format!("{} low below {} V{}", pins[k].trim(), n3(vr), if f.v("vrst_hys").is_some() { format!(", {} mV hysteresis", n3(hys * 1e3)) } else { String::new() }));
         if f.v("vrst_hys").is_some() {
             used.push("vrst_hys");
@@ -612,10 +673,10 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
         (false, None) => format!("output {} V", n3(vout)),
     });
     if let Some(il) = ilim {
-        user.figure(format!("current limit {} A{}", n3(il), if ilim_min { ", the datasheet minimum" } else { "" }));
+        user.figure(format!("current limit {} A{}", n3(il), if ilim_min { " or more" } else { "" }));
     }
     if let (Some((vd, iv)), Some(_)) = (vdo, ilim) {
-        user.figure(format!("dropout {} mV at {} A{}", n3(vd * 1e3), n3(iv), if vdo_max { ", the datasheet maximum" } else { "" }));
+        user.figure(format!("dropout {}{} mV at {} A", if vdo_max { "up to " } else { "" }, n3(vd * 1e3), n3(iv)));
     }
     if let Some(q) = f.v("iq") {
         user.figure(format!("quiescent current {}", amp(q)));
@@ -630,7 +691,11 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
         user.figure(format!("input {} V to {} V", n3(a), n3(b)));
     }
     if let Some(v) = f.v("ven").or_else(|| f.v("ven_min")) {
-        user.figure(format!("enable threshold {} V{}", n3(v), if ven_min { ", the datasheet minimum" } else { "" }));
+        user.figure(match (ven_min, r.en_low) {
+            (true, false) => format!("on from {} V at the enable", n3(v)),
+            (true, true) => format!("off from {} V at the enable", n3(v)),
+            _ => format!("enable threshold {} V", n3(v)),
+        });
     }
     for m in &f.missing {
         match m.as_str() {
@@ -674,7 +739,7 @@ mod tests {
         // the shape of the adjustable records before: `rout` on adj5 does nothing, so a load regulation of 10 mV over 1 A on a
         // 1.2 V reference was claimed and never happened. The old check compared the figure with itself.
         let r = roles(&["EN", "IN", "GND", "OUT", "FB"]);
-        let w = Want { kind: Kind::Adj, vout: 1.2, vout_hi: None, vin: 2.7, ven: 1.0, ilim: Some(2.0), vdo: Some((0.2, 1.0)), iq: Some(1e-4), line: None, load: Some((0.01, 1.0)), psrr: None, reset: None };
+        let w = Want { kind: Kind::Adj, vout: 1.2, vout_hi: None, vin: 2.7, ven: 1.0, ven_high: None, bound: (false, false), ilim: Some(2.0), vdo: Some((0.2, 1.0)), iq: Some(1e-4), line: None, load: Some((0.01, 1.0)), psrr: None, reset: None, r_ro: None };
         let rec = |k: &str, v: f64| {
             let mut p = json!({ "vref": 1.2, "ilim": 2.0, "vdo": 0.4, "iq": 1e-4, "ven_on": 1.0 });
             p[k] = json!(v);
@@ -693,7 +758,7 @@ mod tests {
     fn bench_finds_two_figures_that_spoil_each_other() {
         // line regulation 0.6 mV/V and PSRR 82 dB at 1 kHz: together on the direct input the output rejects 63 dB
         let r = roles(&["IN", "GND", "OUT"]);
-        let w = Want { kind: Kind::Fixed, vout: 3.0, vout_hi: None, vin: 4.0, ven: 1.0, ilim: Some(0.5), vdo: None, iq: Some(4e-7), line: Some((0.6e-3, 1.0, 4.5)), load: None, psrr: Some((82.0, 1e3)), reset: None };
+        let w = Want { kind: Kind::Fixed, vout: 3.0, vout_hi: None, vin: 4.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: Some(0.5), vdo: None, iq: Some(4e-7), line: Some((0.6e-3, 1.0, 4.5)), load: None, psrr: Some((82.0, 1e3)), reset: None, r_ro: None };
         let rec = |dc: u8, rdis: f64| json!({ "type": "ldo", "variant": "fixed3", "p": { "vset": 3.0, "ilim": 0.5, "iq": 4e-7, "lnr": 0.6, "vin_nom": 4, "psrr_db": 82, "psrr_fc": 33, "lnr_dc": dc, "rdis": rdis }, "pins": [0, 1, 2] });
         let c = bench(&rec(0, 1e6), &r, &w);
         assert!(residual(&c, "PSRR") > 5.0, "{c:?}");
@@ -704,9 +769,21 @@ mod tests {
     }
 
     #[test]
+    fn the_bench_sees_a_reset_without_hysteresis() {
+        // the first version of the reset output: a smooth switch, which goes up and comes down at one voltage
+        let mut r = roles(&["IN", "GND", "EN", "NC", "OUT", "RO"]);
+        r.ro = Some(5);
+        let ldo = json!({ "type": "ldo", "variant": "en5", "p": { "vset": 5.0, "vdo": 0.3, "ilim": 0.5, "ven_on": 1.0 }, "pins": [0, 1, 2, 3, 4] });
+        let old = json!({ "type": "multi", "nodes": 0, "p": {}, "units": [ldo, { "type": "vswitch", "p": { "von": -4.6, "voff": -4.7, "ron": 100, "roff": 1e9 }, "pins": [5, 1, 1, 4] }] });
+        let w = Want { kind: Kind::Fixed, vout: 5.0, vout_hi: None, vin: 6.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: Some(0.5), vdo: None, iq: None, line: None, load: None, psrr: None, reset: Some((4.6, Some(0.1))), r_ro: Some(3e4) };
+        let c = bench(&old, &r, &w);
+        assert!(residual(&c, "reset hysteresis") > 1.0 && residual(&c, "reset pull-up") > 1.0, "{c:?}");
+    }
+
+    #[test]
     fn a_record_the_engine_cannot_solve_is_out_of_limit() {
         let r = roles(&["IN", "GND", "OUT"]);
-        let w = Want { kind: Kind::Fixed, vout: 3.0, vout_hi: None, vin: 4.0, ven: 1.0, ilim: None, vdo: None, iq: None, line: None, load: None, psrr: None, reset: None };
+        let w = Want { kind: Kind::Fixed, vout: 3.0, vout_hi: None, vin: 4.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: None, vdo: None, iq: None, line: None, load: None, psrr: None, reset: None, r_ro: None };
         let c = bench(&json!({ "type": "ldo", "variant": "nosuch", "p": {}, "pins": [0, 1, 2] }), &r, &w);
         assert!(residual(&c, "output voltage") > 5.0, "{c:?}");
     }
@@ -765,7 +842,7 @@ mod tests {
         // reset output with its 20 kohm pull-up
         let o = real("aa8f90add8fb8dc7", "NCV4299A50", &["I", "INH", "SI", "RADJ", "D", "GND", "RO", "SO", "Q"]);
         let u = o.equiv.as_ref().unwrap()["units"].as_array().unwrap().clone();
-        assert!(u.iter().any(|x| x["type"] == "vswitch" && x["pins"] == json!([6, 5, 5, 8]) && x["p"]["von"] == -4.64), "{u:?}");
+        assert!(u.iter().any(|x| x["type"] == "comparator" && x["pins"][0] == 8) && u.iter().any(|x| x["type"] == "vswitch" && x["pins"][0] == 6), "{u:?}");
         assert!(u.iter().any(|x| x["type"] == "res" && x["p"]["r"] == 2e4), "{u:?}");
         assert!(o.how.contains("reset below 4.64 V"), "{}", o.how);
         // double pins are one node

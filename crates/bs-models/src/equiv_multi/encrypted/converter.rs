@@ -9,7 +9,8 @@
 //!
 //! The step-down record is averaged: SW carries the mean voltage, the output the right value without the switching ripple.
 //! The step-up record switches at the datasheet frequency. Compensation, soft-start, frequency and mode pins stay open and
-//! are named in the text.
+//! are named in the text. Two figures of a step-down part are stored and not measured, and the text says so: the switching
+//! frequency, which the averaged form does not use, and a module's inductor value.
 //!
 //! As for the linear regulators every figure is measured on the finished record in the live engine ([`bench_buck`],
 //! [`bench_boost`]); the converter stands in a circuit of its own kind there, with inductor, capacitor and divider.
@@ -107,8 +108,16 @@ struct Want {
     ilim: Option<f64>,
     iq: Option<f64>,
     ven: Option<f64>,
+    /// the datasheet gives only this high level: the part is on (active low: off) from here
+    ven_high: Option<f64>,
     ss: Option<f64>,
     fsw: Option<f64>,
+    /// on-resistance of the switch and of the low side, both phases together
+    ron: (Option<f64>, Option<f64>),
+    /// current the inductor may carry backwards
+    neg: Option<f64>,
+    /// current out of the enable pin
+    i_en: Option<f64>,
     /// step-down with the diode outside
     diode: bool,
 }
@@ -219,6 +228,39 @@ fn bench_buck(equiv: &Value, r: &Roles, w: &Want) -> Checks {
         let i = rig.op(&with(on_v, dc("VO", 0.9 * vo, "out"))).and_then(|p| p.i("VO"));
         put(&mut c, "current limit", i.map(|i| rel(-i, il)), LIM_ILIM);
     }
+    if let Some(ing) = w.neg {
+        // the output held 10 % above its value: the current runs back
+        let i = rig.op(&with(on_v, dc("VO", 1.1 * vo, "out"))).and_then(|p| p.i("VO"));
+        put(&mut c, "negative current limit", i.map(|i| rel(i, ing)), LIM_ILIM);
+    }
+    if w.ron.0.is_some() || w.ron.1.is_some() {
+        // the averaged form shows its resistances as input power. The loss of a load at a long and at a short duty: each is
+        // the two resistances in the ratio of the duty
+        let i = 0.3 * w.ilim.unwrap_or(3.0);
+        let loss = |d: f64| {
+            let set = |x: Option<f64>| {
+                let mut e = stage(0.0);
+                e.retain(|q| q.0 != "VIN" && q.0 != "VEN");
+                e.push(dc("VIN", vo / d, "in"));
+                e.push(dc("VEN", if r.en_low { 0.0 } else { 3.0 * w.ven.unwrap_or(1.2) }, "en"));
+                e.extend(x.map(load));
+                rig.op(&e)
+            };
+            let (full, none) = (set(Some(i))?, set(None)?);
+            let out = if r.out.is_empty() { full.v("sw")? } else { full.v("out")? };
+            Some((((full.i("VIN")? - none.i("VIN")?) * vo / d - out * i) / (i * i), out * d / vo))
+        };
+        let got = loss(0.8).zip(loss(0.2)).map(|((a, da), (b, db))| {
+            let slope = (a - b) / (da - db);
+            (a + (1.0 - da) * slope, a - da * slope)
+        });
+        if let Some(x) = w.ron.0 {
+            put(&mut c, "switch resistance", got.map(|g| rel(g.0, x)), LIM_RON);
+        }
+        if let Some(x) = w.ron.1 {
+            put(&mut c, "low side resistance", got.map(|g| rel(g.1, x)), LIM_RON);
+        }
+    }
     if let Some(q) = w.iq {
         // no load but the divider, whose share of the input current is taken out
         let share = if w.fixed { 0.0 } else { w.vref / 1e4 * vo / vin };
@@ -226,9 +268,13 @@ fn bench_buck(equiv: &Value, r: &Roles, w: &Want) -> Checks {
     }
     if let (Some(v), true) = (w.ven, r.en.is_some()) {
         // on 5 % above the threshold, off 5 % below it
-        let on = |k: f64| rig.op(&with(k * v, load(1e-3 * small))).and_then(|p| p.v("fb")).map(|x| x > 0.5 * w.vref);
+        let at = |v: f64| rig.op(&with(v, load(1e-3 * small))).and_then(|p| p.v("fb")).map(|x| x > 0.5 * w.vref);
+        let on = |k: f64| at(k * v);
         let (a, b, off) = if r.en_low { (0.95, 1.05, 3.0) } else { (1.05, 0.95, 0.0) };
-        let ok = on(a) == Some(true) && on(b) == Some(false) && on(off) == Some(false);
+        let ok = match w.ven_high {
+            Some(v) => at(v) == Some(!r.en_low) && at(0.0) == Some(r.en_low),
+            None => on(a) == Some(true) && on(b) == Some(false) && on(off) == Some(false),
+        };
         put(&mut c, "enable threshold", Some(if ok { 0.05 } else { 1.0 }), LIM_VEN);
     }
     if let (Some(ss), Some(v), true) = (w.ss, w.ven.or(Some(1.2)), r.en.is_some()) {
@@ -288,8 +334,25 @@ fn bench_boost(equiv: &Value, r: &Roles, w: &Want) -> Checks {
         let mut e = stage(3.0 * w.ven.unwrap_or(1.2));
         e.extend(divider(vo / w.vref));
         e.push(dc("VO", 0.9 * vo, "out"));
-        let pk = rig.tran(&e, 2e-4 / (0.1 * w.vref), step).and_then(|w2| wave(&w2, "I(L1)").map(|i| i.iter().fold(0.0f64, |m, x| m.max(x.abs()))));
+        let run = rig.tran(&e, 2e-4 / (0.1 * w.vref), step);
+        let pk = run.as_ref().and_then(|w2| wave(w2, "I(L1)").map(|i| i.iter().fold(0.0f64, |m, x| m.max(x.abs()))));
         put(&mut c, "current limit", pk.map(|p| rel(p, il)), LIM_ILIM);
+        if let Some(x) = w.ron.0 {
+            // the closed switch at a good part of the peak current: the middle one of its readings
+            let got = run.as_ref().zip(pk).and_then(|(w2, pk)| {
+                let (v, i) = (wave(w2, "V(sw)")?, wave(w2, "I(L1)")?);
+                let mut q: Vec<f64> = v.iter().zip(i).filter(|(v, i)| **v < 0.3 * vin && i.abs() > 0.6 * pk).map(|(v, i)| v / i.abs()).collect();
+                q.sort_by(f64::total_cmp);
+                q.get(q.len() / 2).copied()
+            });
+            put(&mut c, "switch resistance", got.map(|g| rel(g, x)), LIM_RON);
+        }
+    }
+    if let Some(x) = w.i_en {
+        let mut e = stage(0.0);
+        e.push(dc("VF", 1.2 * w.vref, "fb"));
+        e.push(("RL", "res", json!({ "r": 1e4 }), vec!["out", "0"]));
+        put(&mut c, "enable pull-up", rig.op(&e).and_then(|p| p.i("VEN")).map(|i| rel(-i, x)), LIM_IQ);
     }
     if let Some(q) = w.iq {
         // feedback above the reference: no switching
@@ -299,13 +362,16 @@ fn bench_boost(equiv: &Value, r: &Roles, w: &Want) -> Checks {
         put(&mut c, "supply current", rig.op(&e).and_then(|p| p.i("VIN")).map(|i| rel(i, q)), LIM_IQ);
     }
     if let (Some(v), true) = (w.ven, r.en.is_some()) {
-        let on = |k: f64| {
-            let mut e = stage(k * v);
+        let at = |v: f64| {
+            let mut e = stage(v);
             e.push(dc("VF", 0.5 * w.vref, "fb"));
             e.push(("RL", "res", json!({ "r": 1e4 }), vec!["out", "0"]));
             rig.tran(&e, 20.0 / fsw, step).and_then(|w2| wave(&w2, "V(sw)").map(|x| x.iter().any(|v| *v < 0.5 * vin)))
         };
-        let ok = on(1.05) == Some(true) && on(0.95) == Some(false);
+        let ok = match w.ven_high {
+            Some(v) => at(v) == Some(true) && at(0.0) == Some(false),
+            None => at(1.05 * v) == Some(true) && at(0.95 * v) == Some(false),
+        };
         put(&mut c, "enable threshold", Some(if ok { 0.05 } else { 1.0 }), LIM_VEN);
     }
     c
@@ -330,7 +396,7 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
     let sync = module || f.v("ron_ls").is_some() || f.missing.iter().any(|m| m == "ron_ls");
     let mut user_figs: Vec<String> = vec![if vset.is_some() { format!("output {} V", n3(v0)) } else { format!("reference {} V", n3(v0)) }];
     let mut figs = user_figs.clone();
-    let mut w = Want { vref: v0, fixed: vset.is_some(), ilim: None, iq: f.v("iq"), ven: None, ss: f.v("ss_time").or(f.v("ss_rise").map(|t| t / 0.8)), fsw: f.v("fsw"), diode: !sync };
+    let mut w = Want { vref: v0, fixed: vset.is_some(), ilim: None, iq: f.v("iq"), ven: None, ven_high: None, ss: f.v("ss_time").or(f.v("ss_rise").map(|t| t / 0.8)), fsw: f.v("fsw"), ron: (None, None), neg: f.v("ilim_neg"), i_en: f.v("i_en"), diode: !sync };
     // two phases with a switch pin each: the block is both together, twice the limit through half the resistance. The
     // record ties their switch pins, so the two inductors share the current
     let ph = f.v("phases").unwrap_or(1.0);
@@ -355,6 +421,11 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
     for (k, key, what) in [("ron_hs", if boost { "ron" } else { "ron_hs" }, if boost || !sync { "switch" } else { "high side" }), ("ron_ls", "ron_ls", "low side")] {
         if let Some(x) = f.v(k) {
             p.insert(key.into(), json!(x / ph));
+            if k == "ron_hs" {
+                w.ron.0 = Some(x / ph);
+            } else {
+                w.ron.1 = Some(x / ph);
+            }
             used.push(k);
             user_figs.push(format!("{what} {}", ohm(x)));
             figs.push(format!("{what} {}", ohm(x)));
@@ -381,12 +452,18 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
     }
     let ven_min = f.v("ven").is_none();
     if let Some(v) = f.v("ven").or_else(|| f.v("ven_min")) {
-        w.ven = Some(v);
+        let level = if ven_min { INSIDE * v } else { v };
+        w.ven = Some(level);
+        w.ven_high = ven_min.then_some(v);
         used.push(if ven_min { "ven_min" } else { "ven" });
         if !boost {
-            p.insert("ven_on".into(), json!(v));
+            p.insert("ven_on".into(), json!(level));
         }
-        let t = format!("enable threshold {} V{}", n3(v), if r.en_low { ", active low" } else if ven_min { ", the datasheet minimum" } else { "" });
+        let t = match (ven_min, r.en_low) {
+            (true, false) => format!("on from {} V at the enable", n3(v)),
+            (true, true) => format!("off from {} V at the enable", n3(v)),
+            (false, low) => format!("enable threshold {} V{}", n3(v), if low { ", active low" } else { "" }),
+        };
         user_figs.push(t.clone());
         figs.push(t);
     }
@@ -520,16 +597,28 @@ mod tests {
     fn the_bench_finds_a_wrong_figure() {
         // the block with other values than the wanted ones: each check must see its own
         let r = roles(&["VIN", "SW", "GND", "FB", "EN", "BST"].map(String::from), false).unwrap();
-        let w = Want { vref: 0.8, fixed: false, ilim: Some(5.5), iq: Some(146e-6), ven: Some(1.2), ss: Some(2e-3), fsw: None, diode: true };
+        let w = Want { vref: 0.8, fixed: false, ilim: Some(5.5), iq: Some(146e-6), ven: Some(1.2), ven_high: None, ss: Some(2e-3), fsw: None, ron: (Some(0.05), None), neg: None, i_en: None, diode: true };
         let rec = |p: Value| json!({ "type": "buckic", "variant": "async", "p": p, "pins": [0, 1, 2, 3, 4, 5] });
-        let good = json!({ "vref": 0.8, "ilim": 5.5, "iq": 146e-6, "ven_on": 1.2, "ss_time": 2e-3 });
+        let good = json!({ "vref": 0.8, "ilim": 5.5, "iq": 146e-6, "ven_on": 1.2, "ss_time": 2e-3, "ron_hs": 0.05 });
         let c = bench_buck(&rec(good.clone()), &r, &w);
-        assert!(c.len() == 5 && c.iter().all(|x| x.1 / x.2 <= 0.75), "{c:?}");
-        for (k, v, name) in [("vref", 0.82, "reference"), ("ilim", 3.0, "current limit"), ("iq", 5e-4, "supply current"), ("ven_on", 1.5, "enable threshold"), ("ss_time", 1e-3, "soft start")] {
+        assert!(c.len() == 6 && c.iter().all(|x| x.1 / x.2 <= 0.75), "{c:?}");
+        for (k, v, name) in [("vref", 0.82, "reference"), ("ilim", 3.0, "current limit"), ("iq", 5e-4, "supply current"), ("ven_on", 1.5, "enable threshold"), ("ss_time", 1e-3, "soft start"), ("ron_hs", 0.07, "switch resistance")] {
             let mut p = good.clone();
             p[k] = json!(v);
             assert!(residual(&bench_buck(&rec(p), &r, &w), name) > 1.0, "{name}");
         }
+    }
+
+    #[test]
+    fn the_bench_tells_the_two_switches_apart() {
+        let r = roles(&["VIN", "SW", "GND", "FB", "EN", "BST", "PG"].map(String::from), false).unwrap();
+        let w = Want { vref: 0.8, fixed: false, ilim: Some(4.0), iq: None, ven: Some(1.2), ven_high: None, ss: None, fsw: None, ron: (Some(0.08), Some(0.03)), neg: Some(1.5), i_en: None, diode: false };
+        let rec = |hs: f64, ls: f64, neg: f64| json!({ "type": "buckic", "variant": "sync", "p": { "vref": 0.8, "ilim": 4.0, "ven_on": 1.2, "ron_hs": hs, "ron_ls": ls, "ilim_neg": neg }, "pins": [0, 1, 2, 3, 4, 5, 6] });
+        let c = bench_buck(&rec(0.08, 0.03, 1.5), &r, &w);
+        assert!(["switch resistance", "low side resistance", "negative current limit"].iter().all(|n| residual(&c, n) < 0.5), "{c:?}");
+        // swapped, and without the reverse current
+        let c = bench_buck(&rec(0.03, 0.08, 0.0), &r, &w);
+        assert!(["switch resistance", "low side resistance", "negative current limit"].iter().all(|n| residual(&c, n) > 1.0), "{c:?}");
     }
 
     #[test]
