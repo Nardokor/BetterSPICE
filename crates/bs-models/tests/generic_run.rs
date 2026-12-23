@@ -562,6 +562,46 @@ IQ VP VN 1m\n\
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A gap that fires has two states at one current: ngspice finds no operating point under the current drive of the clamp
+/// bench. That bench only looks for a varistor, so the part still gets its voltage sweep and its own network.
+#[test]
+fn a_part_the_clamp_bench_stops_on_still_gets_its_network() {
+    bs_ngspice::require_ngspice!();
+    let dir = fresh_dir("clamp-stops");
+    let catalog = mini_catalog(
+        &dir,
+        vec![cat_entry("gap-1", "GAP1", "diode", &["1", "2"], false, "gap.lib", 2)],
+        &[(
+            "gap.lib",
+            "* planted: a gap that glows after its breakdown and holds while the current flows\n\
+.SUBCKT GAP1 1 2\n\
+ECTRL 6 0 VALUE {IF(ABS(V(1,2))>9000|ABS(I(VS))>1mA,10,0)}\n\
+DT 6 7 DT\n\
+CT 7 0 0.2uF\n\
+RT 7 0 100\n\
+SGAP 1 3 7 0 SGAP\n\
+.MODEL SGAP VSWITCH Roff=40MEG Ron=4 Voff=0 Von=9\n\
+D1 3 4 DZ\n\
+D2 5 4 DZ\n\
+VS 5 2 DC 0\n\
+.MODEL DZ D(BV=1200 IS=1u RS=4 IBV=10u)\n\
+.MODEL DT D(IS=2n N=1.8 RS=0.5)\n\
+.ENDS GAP1\n",
+        )],
+    );
+    let out = dir.join("out");
+    let mut cfg = cfg_for(&catalog, &out, 1, 4);
+    cfg.job_timeout = 180;
+    assert_eq!(generic::run(&mut cfg, false), 0, "the run finished");
+    let recs = read_records(&out);
+    let r = recs.get("gap-1").expect("the planted part has a record");
+    let trail = r.attempts.iter().map(|a| (a.stage.clone(), a.family.clone(), a.why.clone())).collect::<Vec<_>>();
+    assert!(trail.iter().any(|(_, _, w)| w.contains("equiv clamp")), "the clamp bench stopped, else this test proves nothing: {trail:?}");
+    assert_eq!((r.class.as_str(), r.family.as_str()), ("equivalent", "network"), "{} attempts: {trail:?}", r.reason);
+    assert!(!r.over_limit);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A dead params worker must not take the family stage with it. The planted worker
 /// (`generic_dead_params_worker_entry`) is a deterministic stand-in for the load fault the new-base params benches
 /// hit: every params attempt dies on a bench timeout (no fit, worker dead, a retry requested) and the retry ladder is

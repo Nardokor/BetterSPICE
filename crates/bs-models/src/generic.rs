@@ -79,7 +79,8 @@ pub struct GenericJob {
     #[serde(default = "default_timeout")]
     pub timeout: u64,
     /// Families left out of the multi-pin stage on a retry: a family whose own bench left ngspice dead is skipped
-    /// so the families after it (the vendor's own network) can fit on a healthy engine.
+    /// so the families after it (the vendor's own network) can fit on a healthy engine. `clamp` is the clamp bench of the
+    /// two-terminal stage.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skip_families: Vec<String>,
 }
@@ -506,6 +507,7 @@ impl GenericWorker {
     fn equiv_stage(&mut self, job: &GenericJob) -> StageRes {
         let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: converted_text(job), mode: String::new() };
         self.equiv.timeout = Duration::from_secs(job.timeout.max(1));
+        self.equiv.no_clamp = job.skip_families.iter().any(|f| f == CLAMP_BENCH);
         let o = self.equiv.run(&ejob);
         self.dead |= self.equiv.dead;
         if o.status == "fit" {
@@ -786,7 +788,12 @@ impl GenericWorker {
                 }
                 StageRes::Retry(repair, why) => {
                     note(o, "equiv", "equiv", None, None, false, &why);
+                    let skip = clamp_to_skip(job, &why);
                     o.reason = why;
+                    if skip {
+                        o.retry_skip = Some(CLAMP_BENCH.into());
+                        return Some(job.repair.clone());
+                    }
                     return Some(repair);
                 }
                 StageRes::Encrypted => {
@@ -912,6 +919,16 @@ fn family_to_skip<'a>(job: &GenericJob, failed: Option<&'a str>) -> Option<&'a s
     let f = failed?;
     let amplifier = matches!(f, "opamp" | "gainamp" | "fda" | "compset") || (f == "network" && amplifier(job));
     (job.attempt >= 1 && !alone(&job.repair) && amplifier && !job.skip_families.iter().any(|s| s == f)).then_some(f)
+}
+
+/// The name of the clamp bench in [`GenericJob::skip_families`].
+const CLAMP_BENCH: &str = "clamp";
+
+/// True when the retry leaves the clamp bench out: its current drive stopped ngspice a second time. The bench only looks for a
+/// varistor. A part with two states at one current (a spark gap) has no operating point there, and its voltage sweep and
+/// its own network still measure it.
+fn clamp_to_skip(job: &GenericJob, why: &str) -> bool {
+    job.attempt >= 1 && why.contains("equiv clamp") && !job.skip_families.iter().any(|f| f == CLAMP_BENCH)
 }
 
 /// A bench that ran into its time limit, as opposed to a text that stops ngspice.

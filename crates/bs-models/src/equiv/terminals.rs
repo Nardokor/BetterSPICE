@@ -161,7 +161,7 @@ impl Family for ThermalDiodeFamily {
         let xnodes = (0..pins.len()).map(|i| if i == a { "a".to_string() } else if i == k { "0".to_string() } else { format!("th{i}") }).collect();
         let mut extra = vec![format!("Vtamb tamb 0 {T_PIN}")];
         extra.extend(th.iter().map(|i| format!("Rth{i} th{i} tamb {T_PIN_R}")));
-        let mut two = Rig { deck: rig.deck, mode: rig.mode, model: rig.model.clone(), timeout: rig.timeout, dead: rig.dead, series: false, xnodes, extra };
+        let mut two = Rig { deck: rig.deck, mode: rig.mode, model: rig.model.clone(), timeout: rig.timeout, dead: rig.dead, series: false, no_clamp: false, xnodes, extra };
         let r = measure_diode(job, &mut two);
         rig.dead |= two.dead;
         let o = match r {

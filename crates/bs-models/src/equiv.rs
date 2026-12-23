@@ -993,6 +993,8 @@ struct Rig<'a> {
     timeout: Duration,
     dead: bool,
     series: bool,
+    /// see [`EquivWorker::no_clamp`]
+    no_clamp: bool,
     /// the node of each subckt pin on the XDUT line: "a" and "0" for the two terminals, its own node for a pin named N.C.
     /// (tied to ground through 1 TOhm: an unconnected pin inside the vendor model would leave the node floating)
     xnodes: Vec<String>,
@@ -1172,6 +1174,9 @@ pub struct EquivWorker {
     pub circuit_first: bool,
     /// Leave that circuit out: the vendor model stopped or ran out of time in it.
     pub no_circuit: bool,
+    /// Leave the clamp bench out: the vendor model has no operating point under its current drive (a spark gap that
+    /// switches between two states). The voltage-driven benches and the part's own network measure it.
+    pub no_clamp: bool,
     pub dead: bool,
     /// `mode: "caps"`: the stored live record of the job's part
     pub live: Option<crate::equiv_multi::caps::Live>,
@@ -1182,7 +1187,7 @@ impl EquivWorker {
         // BSPICE_EQUIV_BENCH_TIMEOUT=<seconds>: the per-bench ngspice limit (the driver sets it from `--timeout`; a
         // converted A-device shift register takes more than the 10 s fallback for its 70-slot run)
         let bench = std::env::var("BSPICE_EQUIV_BENCH_TIMEOUT").ok().and_then(|s| s.parse::<u64>().ok()).map_or(10, |n| n.clamp(5, 120));
-        EquivWorker { lib: None, search, timeout: Duration::from_secs(bench), no_converter: false, converter_limit: crate::equiv_multi::switcher::LIMIT, circuit_first: false, no_circuit: false, dead: false, live: None }
+        EquivWorker { lib: None, search, timeout: Duration::from_secs(bench), no_converter: false, converter_limit: crate::equiv_multi::switcher::LIMIT, circuit_first: false, no_circuit: false, no_clamp: false, dead: false, live: None }
     }
 
     pub fn run(&mut self, job: &EquivJob) -> EquivOut {
@@ -1277,7 +1282,7 @@ impl EquivWorker {
             };
             let r = if job.mode.is_empty() {
                 let xnodes = (0..pins.len()).map(|i| if i == sig[0] { "a".to_string() } else if Some(&i) == sig.get(1) { "0".to_string() } else { format!("nc{i}") }).collect();
-                let mut rig = Rig { deck: d, mode, model: model.clone(), timeout: self.timeout, dead: false, series: false, xnodes, extra: vec![] };
+                let mut rig = Rig { deck: d, mode, model: model.clone(), timeout: self.timeout, dead: false, series: false, no_clamp: self.no_clamp, xnodes, extra: vec![] };
                 let mut r = if one_pin { terminals::measure_one_pin(job, &mut rig) } else { measure(job, &mut rig).map(|o| with_signal_pins(o, &sig, pins.len())) };
                 self.dead |= rig.dead;
                 // a two-terminal part the passive / diode fits rejected: the vendor's own network of engine primitives
@@ -1464,7 +1469,8 @@ fn measure(job: &EquivJob, rig: &mut Rig) -> Result<EquivOut, NgFail> {
     // a varistor / bidirectional clamp is measured from a current drive: below its knee the vendor model's behavioral
     // clamp has no DC solution under a +-1 V voltage source, so the voltage-driven probe below hangs or walks into a
     // log overflow. A part that is not a symmetric clamp goes on to the voltage-driven bench unchanged.
-    if let Some(f) = clamp_bench(rig)? {
+    let clamp = if rig.no_clamp { None } else { clamp_bench(rig)? };
+    if let Some(f) = clamp {
         let mut o = EquivOut::fitted(job, f);
         if let Some(c) = rig.clamp_c() {
             if let Some(Value::Object(eq)) = o.equiv.as_mut() {
