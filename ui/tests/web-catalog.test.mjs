@@ -317,6 +317,14 @@ test('the repo catalog ships every catalog URL the page asks for at start, with 
     // the description filter drops the vendor model lines the indexer copied into descriptions (cards, element lines,
     // continuations: 642 on this catalog); a regression that keeps element lines shows up here
     assert.equal(stats.dropped.descriptions, 642, 'the vendor-text description filter did not drop the expected 642 lines');
+    // the licence ledger knows every source, and our corrected copies carry the strictest status of their originals
+    assert.deepEqual(stats.unknownSources, [], 'sources missing from library/licenses/sources.json (run refresh-counts.mjs)');
+    const ledgerRows = JSON.parse(fs.readFileSync(ledgerFile, 'utf8')).sources, statusBy = new Map(ledgerRows.map(s => [s.source, s.status]));
+    const copies = ledgerRows.find(s => s.source === 'rawfix/dsfix'), madeFrom = {};
+    for (const e of rowById.values()) if (sourceKey(e.source, e.file) === copies.source) { const k = sourceKey(e.original.source, e.original.file); madeFrom[k] = (madeFrom[k] || 0) + 1; }
+    assert.deepEqual(copies.made_from, madeFrom, 'made_from is not the catalog\'s (run refresh-counts.mjs)');
+    const origins = Object.keys(madeFrom).map(k => statusBy.get(k) ?? 'unknown');
+    assert.equal(copies.status, origins.includes('not-allowed') ? 'not-allowed' : origins.includes('unknown') ? 'unknown' : 'allowed');
     assert.ok(stats.shippedSources.some(s => s.status === 'not-allowed' && s.models > 0), 'no not-allowed source ships');
     assert.ok(stats.shippedSources.some(s => s.status === 'unknown' && s.models > 0), 'no unknown source ships');
     assert.ok(stats.generic > 0 && stats.encrypted.desktopOnly > 0, 'no generic data / encrypted split');

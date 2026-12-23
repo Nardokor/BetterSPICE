@@ -1,6 +1,6 @@
 # Model licence ledger
 
-`sources.json` lists every source of the model catalog (`ui/public/catalog/models-*.json`) with the licence status that decides what the hosted web app (`npm run build:web`, https://app.bspicesim.com) may publish. The desktop app and the Model library packages are not affected by it.
+`sources.json` lists every source of the model catalog (`ui/public/catalog/models-*.json`) with its licence status and the evidence read for it. The hosted web app (`npm run build:web`, https://app.bspicesim.com) ships no vendor model text from any source; its notices page lists the `allowed` sources. The desktop app and the Model library packages are not affected by it.
 
 ## What is a source
 
@@ -23,18 +23,20 @@ The catalog entry's `source` field and the top folder of its `file` give the key
 | `evidence` | the file (path relative to the repository root, under `library/raw/`, and the line) or the report that was read to reach the status |
 | `allow_prefixes` | optional, only for `allowed`: only files whose path inside the source folder starts with one of these are allowed |
 | `exclude_prefixes` | optional, only for `allowed`: files whose path inside the source folder starts with one of these are not allowed |
+| `made_from` | only for `rawfix/dsfix`, our corrected copies of vendor models: copies per original source, read from each catalog row's `original` |
 | `notice` | the attribution or notice duty that the web build's notices page must honour (copyleft and attribution licences) |
 
 ## Rules
 
 * `allowed` needs a licence that permits redistribution (MIT, BSD, Apache-2.0, GPL, LGPL, CC0, CC-BY, public domain) read from the files themselves, and model files that the repository author made or that carry the same open licence. A repository licence file does not cover third-party maker models copied into the repository: such a source stays `unknown` or becomes `not-allowed` (or is `allowed` with `allow_prefixes` / `exclude_prefixes` for the part that is the author's own).
 * `not-allowed` is for sources whose files say all rights reserved, nontransferable, confidential or restricted.
+* A corrected copy (`rawfix/dsfix`) stays under the terms of the model it was made from. The source has the strictest status of its originals: `allowed` only when every original is. `refresh-counts.mjs` works this out.
 * `unknown` is the default and counts as not allowed. When in doubt, a source is not allowed.
 * The ledger is a record of what was read, not legal advice.
 
 ## How the web build uses it
 
-`ui/vite.config.ts` (mode `web`) reads this file and writes `ui/dist-web/catalog/` with only the models of `allowed` sources (and no encrypted model). A catalog source that is missing from the ledger is treated as `unknown`. The build prints how many models of each status it dropped, and lists sources that the ledger does not know.
+`ui/vite-web.ts` (mode `web`) writes every catalog row and our generic model data to `ui/dist-web/catalog/`, never vendor model text, whatever the status. The status and the notice of each `allowed` source go on the notices page. The build lists sources that the ledger does not know: run `refresh-counts.mjs` and fill in the new entry.
 
 ## Changing a status
 

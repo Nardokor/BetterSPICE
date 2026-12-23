@@ -1,7 +1,7 @@
 {
- "about": "Licence ledger for the BetterSPICE model catalog. One entry per catalog source (origin \"raw\": the top folder of the model file; \"rawfix\": rawfix/<folder>; \"kicad\" and \"ltspice\": the origin itself). Only status \"allowed\" ships in the web build (npm run build:web). Default is \"unknown\", which counts as not allowed. See README.md.",
- "generated": "2026-11-19",
- "counts": "models: models per source in the catalog of the main working tree on 2026-11-19 (169,551 models). models_in_committed_catalog: the same count in the catalog committed at 602ccbfee (282,469 models).",
+ "about": "Licence ledger for the BetterSPICE model catalog. One entry per catalog source (origin \"raw\": the top folder of the model file; \"rawfix\": rawfix/<folder>; \"kicad\" and \"ltspice\": the origin itself). The web build ships no vendor model text from any source; its notices page lists the \"allowed\" sources. Default is \"unknown\", which counts as not allowed. See README.md.",
+ "generated": "2026-12-23",
+ "counts": "models: models per source in ui/public/catalog on the generated date (160,784 models). models_in_committed_catalog: the same count in the catalog committed at 602ccbfee (282,469 models).",
  "sources": [
   {
    "source": "murata",
@@ -16,7 +16,7 @@
   {
    "source": "microcap-12",
    "origin": "raw",
-   "models": 34546,
+   "models": 33363,
    "models_in_committed_catalog": 39423,
    "encrypted_models": 0,
    "status": "not-allowed",
@@ -26,7 +26,7 @@
   {
    "source": "kicad",
    "origin": "kicad",
-   "models": 23102,
+   "models": 20678,
    "models_in_committed_catalog": 35350,
    "encrypted_models": 0,
    "status": "not-allowed",
@@ -44,16 +44,6 @@
    "evidence": "library/raw/wurth-pspice/library/WCAP-AI3H.lib:12 \"Copyright(C) 2026 Wurth Elektronik eiSos GmbH & Co. KG\"; the same vendor's 171013801.lib reads \"All Rights Reserved\" plus a disclaimer (license-audit.md section 5)."
   },
   {
-   "source": "ltspice-yahoo-group",
-   "origin": "raw",
-   "models": 9617,
-   "models_in_committed_catalog": 24616,
-   "encrypted_models": 16,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/ltspice-yahoo-group/SOURCE.md: \"Licence: user-contributed files, mixed/unknown; private use (owner-authorised).\"."
-  },
-  {
    "source": "wurth-ltspice",
    "origin": "raw",
    "models": 8935,
@@ -64,9 +54,19 @@
    "evidence": "library/raw/wurth-ltspice/examples/WPME-VDLM/171013801/171013801.lib:22 \"Copyright(C) 2025 Wurth Elektronik eiSos GmbH & Co. KG\"; \"All Rights Reserved\" per license-audit.md section 5."
   },
   {
+   "source": "ltspice-yahoo-group",
+   "origin": "raw",
+   "models": 8488,
+   "models_in_committed_catalog": 24616,
+   "encrypted_models": 15,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source. library/raw/ltspice-yahoo-group/SOURCE.md: \"Licence: user-contributed files, mixed/unknown; private use (owner-authorised).\"."
+  },
+  {
    "source": "ltspice",
    "origin": "ltspice",
-   "models": 6364,
+   "models": 6313,
    "models_in_committed_catalog": 7642,
    "encrypted_models": 0,
    "status": "unknown",
@@ -76,7 +76,7 @@
   {
    "source": "infineon",
    "origin": "raw",
-   "models": 5878,
+   "models": 5382,
    "models_in_committed_catalog": 6417,
    "encrypted_models": 0,
    "status": "not-allowed",
@@ -86,7 +86,7 @@
   {
    "source": "kraus-spice-model-cd",
    "origin": "raw",
-   "models": 5333,
+   "models": 4604,
    "models_in_committed_catalog": 10625,
    "encrypted_models": 0,
    "status": "unknown",
@@ -96,9 +96,9 @@
   {
    "source": "ti-pspice",
    "origin": "raw",
-   "models": 4575,
+   "models": 3973,
    "models_in_committed_catalog": 13030,
-   "encrypted_models": 823,
+   "encrypted_models": 693,
    "status": "not-allowed",
    "licence": "Texas Instruments model terms, all rights reserved",
    "evidence": "library/raw/ti-pspice/SBAM350/ADS8168_TRANS.LIB:4 \"(C) Copyright 2018 Texas Instruments Incorporated. All rights reserved.\"; no grant of redistribution (.claude/agent-reports/license-audit.md section 5)."
@@ -106,7 +106,7 @@
   {
    "source": "vishay",
    "origin": "raw",
-   "models": 3271,
+   "models": 3241,
    "models_in_committed_catalog": 3693,
    "encrypted_models": 0,
    "status": "not-allowed",
@@ -116,7 +116,7 @@
   {
    "source": "gh-metacollin-LTspiceInfineonNMOSLibrary",
    "origin": "raw",
-   "models": 2588,
+   "models": 2510,
    "models_in_committed_catalog": 3615,
    "encrypted_models": 0,
    "status": "not-allowed",
@@ -136,7 +136,7 @@
   {
    "source": "bordodynov",
    "origin": "raw",
-   "models": 1829,
+   "models": 1737,
    "models_in_committed_catalog": 3894,
    "encrypted_models": 0,
    "status": "not-allowed",
@@ -156,7 +156,7 @@
   {
    "source": "smc-diodes",
    "origin": "raw",
-   "models": 1312,
+   "models": 1297,
    "models_in_committed_catalog": 1434,
    "encrypted_models": 0,
    "status": "unknown",
@@ -164,19 +164,9 @@
    "evidence": "No licence file or terms read for this source."
   },
   {
-   "source": "rawfix/cat",
-   "origin": "rawfix",
-   "models": 1097,
-   "models_in_committed_catalog": 1369,
-   "encrypted_models": 35,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "Models corrected or made by the project from datasheet values for vendor parts; the owner has not stated a licence for them."
-  },
-  {
    "source": "central-semi",
    "origin": "raw",
-   "models": 1080,
+   "models": 1052,
    "models_in_committed_catalog": 1249,
    "encrypted_models": 0,
    "status": "not-allowed",
@@ -184,18 +174,44 @@
    "evidence": "library/raw/central-semi/1SMB5.0A.LIB:27 \"Copyright(c) Symmetry Design Systems\"; license-audit.md section 5: \"Commercial Use or Resale Restricted by Symmetry License Agreement\"."
   },
   {
-   "source": "gh-DDD-FIT-CTU-CMOS-SPICE-Model-Collections",
-   "origin": "raw",
-   "models": 901,
-   "models_in_committed_catalog": 904,
+   "source": "rawfix/dsfix",
+   "origin": "rawfix",
+   "models": 988,
+   "models_in_committed_catalog": 0,
    "encrypted_models": 0,
-   "status": "allowed",
-   "licence": "BSD-style (NCSA-type) permission notice, Czech Technical University in Prague, 2019",
-   "evidence": "library/raw/gh-DDD-FIT-CTU-CMOS-SPICE-Model-Collections/LICENSE: \"Permission is hereby granted, free of charge ... to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies\"; conditions: keep the copyright notice and the disclaimers in source and in the documentation of a binary distribution; no use of the group's or the university's names to endorse.",
-   "notice": "Keep \"Copyright (c) 2019 Czech Technical University in Prague, Digital Design and Dependability Research Group\" and the disclaimer text in the web build notices; do not use the names to endorse.",
-   "texts": [
-    "texts/gh-DDD-FIT-CTU-CMOS-SPICE-Model-Collections/LICENSE.txt"
-   ]
+   "status": "not-allowed",
+   "licence": "the licence of the model each copy was made from (made_from)",
+   "evidence": "Vendor models with parameters corrected by the project from the datasheet: raw-fix/dsfix/<vendor>/<part>.lib and its .change.json. Each catalog row names its original (original.source, original.file). A corrected copy stays under the terms of its original, and no original is from an allowed source.",
+   "made_from": {
+    "infineon": 496,
+    "microcap-12": 202,
+    "gh-metacollin-LTspiceInfineonNMOSLibrary": 78,
+    "ltspice-yahoo-group": 62,
+    "ltspice": 46,
+    "kicad": 41,
+    "central-semi": 19,
+    "smc-diodes": 13,
+    "bordodynov": 8,
+    "vishay": 7,
+    "gl-forregister84-ltspice": 4,
+    "rawfix/audit": 3,
+    "community-reg": 2,
+    "gh-KSKelvin-Qspice": 2,
+    "kraus-spice-model-cd": 2,
+    "gh-GLuisF-LTspice": 1,
+    "gh-VicKoz-LTspice_Library": 1,
+    "ti-pspice": 1
+   }
+  },
+  {
+   "source": "rawfix/cat",
+   "origin": "rawfix",
+   "models": 800,
+   "models_in_committed_catalog": 1369,
+   "encrypted_models": 27,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "Models corrected or made by the project from datasheet values for vendor parts; the owner has not stated a licence for them."
   },
   {
    "source": "diotec",
@@ -208,9 +224,19 @@
    "evidence": "No licence file or terms read for this source."
   },
   {
+   "source": "community-reg",
+   "origin": "raw",
+   "models": 583,
+   "models_in_committed_catalog": 7129,
+   "encrypted_models": 0,
+   "status": "not-allowed",
+   "licence": "Collection holding Analog Devices files, all rights reserved",
+   "evidence": "library/raw/community-reg/aditmekka-LTspice-Library/cmp/standard.bjt:1 \"Copyright (c) 2000-2023 Analog Devices, Inc. All rights reserved.\""
+  },
+  {
    "source": "gh-FOSSEE-eSim",
    "origin": "raw",
-   "models": 689,
+   "models": 576,
    "models_in_committed_catalog": 875,
    "encrypted_models": 0,
    "status": "allowed",
@@ -228,39 +254,9 @@
    ]
   },
   {
-   "source": "ti-regulators",
-   "origin": "raw",
-   "models": 656,
-   "models_in_committed_catalog": 2787,
-   "encrypted_models": 223,
-   "status": "not-allowed",
-   "licence": "Texas Instruments model terms, all rights reserved",
-   "evidence": "library/raw/ti-regulators/LM1084/SNVM616_LM1084_ADJ_TRANS.lib:7 \"(C) Copyright 2014 Texas Instruments Incorporated. All rights reserved.\""
-  },
-  {
-   "source": "gh-GLuisF-LTspice",
-   "origin": "raw",
-   "models": 653,
-   "models_in_committed_catalog": 3454,
-   "encrypted_models": 3,
-   "status": "not-allowed",
-   "licence": "Collection of third-party files, all rights reserved",
-   "evidence": "library/raw/gh-GLuisF-LTspice/examples/Basso/BassoBook20100103/New2/BridgeRectifier.lib:1 \"Copyright (c) Ulesikov A.V. aka Skywarrior 2005. All rights reserved.\"; no repository licence file."
-  },
-  {
-   "source": "community-reg",
-   "origin": "raw",
-   "models": 611,
-   "models_in_committed_catalog": 7129,
-   "encrypted_models": 0,
-   "status": "not-allowed",
-   "licence": "Collection holding Analog Devices files, all rights reserved",
-   "evidence": "library/raw/community-reg/aditmekka-LTspice-Library/cmp/standard.bjt:1 \"Copyright (c) 2000-2023 Analog Devices, Inc. All rights reserved.\""
-  },
-  {
    "source": "gh-KSKelvin-Qspice",
    "origin": "raw",
-   "models": 567,
+   "models": 565,
    "models_in_committed_catalog": 6167,
    "encrypted_models": 0,
    "status": "not-allowed",
@@ -268,19 +264,29 @@
    "evidence": "library/raw/gh-KSKelvin-Qspice/LICENSE is GPL-3.0, but library/raw/gh-KSKelvin-Qspice/Symbols-KSKelvin/devices/library-external/Thyristor-GunthardKraus/Thyristor-behavorial.txt:33 \"Copyright OrCAD, Inc. 1998 All Rights Reserved.\"; the repository licence does not cover those files."
   },
   {
-   "source": "gh-peteut-spice-models",
+   "source": "ti-regulators",
    "origin": "raw",
-   "models": 566,
-   "models_in_committed_catalog": 2085,
-   "encrypted_models": 0,
+   "models": 554,
+   "models_in_committed_catalog": 2787,
+   "encrypted_models": 216,
    "status": "not-allowed",
-   "licence": "Zetex and other makers, all other rights reserved",
-   "evidence": "library/raw/gh-peteut-spice-models/diodes/diodes/diodes_schottky-diodes.txt:17-21 \"The copyright in these models and the designs embodied belong to Zetex Semiconductors plc ... may be used or copied intact ... for that purpose only. All other rights are reserved.\""
+   "licence": "Texas Instruments model terms, all rights reserved",
+   "evidence": "library/raw/ti-regulators/LM1084/SNVM616_LM1084_ADJ_TRANS.lib:7 \"(C) Copyright 2014 Texas Instruments Incorporated. All rights reserved.\""
+  },
+  {
+   "source": "gh-GLuisF-LTspice",
+   "origin": "raw",
+   "models": 507,
+   "models_in_committed_catalog": 3454,
+   "encrypted_models": 3,
+   "status": "not-allowed",
+   "licence": "Collection of third-party files, all rights reserved",
+   "evidence": "library/raw/gh-GLuisF-LTspice/examples/Basso/BassoBook20100103/New2/BridgeRectifier.lib:1 \"Copyright (c) Ulesikov A.V. aka Skywarrior 2005. All rights reserved.\"; no repository licence file."
   },
   {
    "source": "gh-VicKoz-LTspice_Library",
    "origin": "raw",
-   "models": 461,
+   "models": 459,
    "models_in_committed_catalog": 1125,
    "encrypted_models": 0,
    "status": "unknown",
@@ -290,7 +296,7 @@
   {
    "source": "kyocera-avx",
    "origin": "raw",
-   "models": 446,
+   "models": 445,
    "models_in_committed_catalog": 527,
    "encrypted_models": 0,
    "status": "not-allowed",
@@ -300,7 +306,7 @@
   {
    "source": "rawfix/audit",
    "origin": "rawfix",
-   "models": 446,
+   "models": 432,
    "models_in_committed_catalog": 0,
    "encrypted_models": 0,
    "status": "unknown",
@@ -308,19 +314,19 @@
    "evidence": "Models corrected or made by the project from datasheet values for vendor parts; the owner has not stated a licence for them."
   },
   {
-   "source": "gh-ra3xdh-qucs_s",
+   "source": "gh-peteut-spice-models",
    "origin": "raw",
-   "models": 370,
-   "models_in_committed_catalog": 386,
+   "models": 398,
+   "models_in_committed_catalog": 2085,
    "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "GPL-2.0 file in the repository, not accepted for the models (see evidence)",
-   "evidence": "library/raw/gh-ra3xdh-qucs_s/COPYING is GPL-2.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-ra3xdh-qucs_s/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+   "status": "not-allowed",
+   "licence": "Zetex and other makers, all other rights reserved",
+   "evidence": "library/raw/gh-peteut-spice-models/diodes/diodes/diodes_schottky-diodes.txt:17-21 \"The copyright in these models and the designs embodied belong to Zetex Semiconductors plc ... may be used or copied intact ... for that purpose only. All other rights are reserved.\""
   },
   {
    "source": "funet-spice",
    "origin": "raw",
-   "models": 291,
+   "models": 288,
    "models_in_committed_catalog": 376,
    "encrypted_models": 0,
    "status": "unknown",
@@ -328,34 +334,24 @@
    "evidence": "No licence file or terms read for this source."
   },
   {
-   "source": "gh-Torr250-LTspice",
+   "source": "gh-ra3xdh-qucs_s",
    "origin": "raw",
-   "models": 281,
-   "models_in_committed_catalog": 77,
+   "models": 277,
+   "models_in_committed_catalog": 386,
    "encrypted_models": 0,
    "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-Torr250-LTspice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+   "licence": "GPL-2.0 file in the repository, not accepted for the models (see evidence)",
+   "evidence": "library/raw/gh-ra3xdh-qucs_s/COPYING is GPL-2.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-ra3xdh-qucs_s/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
    "source": "wolfspeed",
    "origin": "raw",
-   "models": 280,
+   "models": 246,
    "models_in_committed_catalog": 314,
    "encrypted_models": 0,
    "status": "not-allowed",
    "licence": "Wolfspeed/Cree model terms",
    "evidence": "library/raw/wolfspeed/Wolfspeed_SPICE_Models/Schottkys/Wolfspeed E-Series Diodes Spice Models/Wolfspeed E4D E-Series Packaged SPICE Model Library.lib:26 \"Cree retains all copyrights and other intellectual property rights in the Model.\""
-  },
-  {
-   "source": "gh-mainster-LTspiceWorkspace",
-   "origin": "raw",
-   "models": 261,
-   "models_in_committed_catalog": 454,
-   "encrypted_models": 2,
-   "status": "not-allowed",
-   "licence": "Bee Technologies, all rights reserved",
-   "evidence": "library/raw/gh-mainster-LTspiceWorkspace/LTspice_galvo/njm4580_2.lib:4 \"All Rights Reserved Copyright (c) Bee Technologies Inc. 2007\""
   },
   {
    "source": "gh-smalcolmbrown-SuusiTubes",
@@ -368,21 +364,6 @@
    "evidence": "library/raw/gh-smalcolmbrown-SuusiTubes/LICENSE is CC0-1.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it)."
   },
   {
-   "source": "gh-mkghub-skywater130_fd_pr_models",
-   "origin": "raw",
-   "models": 181,
-   "models_in_committed_catalog": 103,
-   "encrypted_models": 0,
-   "status": "allowed",
-   "licence": "Apache-2.0 (SkyWater SKY130 PDK models)",
-   "evidence": "library/raw/gh-mkghub-skywater130_fd_pr_models/LICENSE (Apache License 2.0); a scan of the 531 model files: 460 carry a \"Copyright ... SkyWater PDK Authors\" header and none a maker \"all rights reserved\" line.",
-   "notice": "Apache-2.0: keep the SkyWater PDK Authors copyright and name the licence.",
-   "url": "https://github.com/mkghub/skywater130_fd_pr_models",
-   "texts": [
-    "texts/gh-mkghub-skywater130_fd_pr_models/LICENSE.txt"
-   ]
-  },
-  {
    "source": "torex",
    "origin": "raw",
    "models": 180,
@@ -393,35 +374,19 @@
    "evidence": "No licence file or terms read for this source."
   },
   {
-   "source": "apex-analog",
-   "origin": "raw",
-   "models": 179,
-   "models_in_committed_catalog": 294,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source."
-  },
-  {
-   "source": "gh-chrisklaus83188-sky130-ngspice-models",
+   "source": "gh-mainster-LTspiceWorkspace",
    "origin": "raw",
    "models": 172,
-   "models_in_committed_catalog": 168,
-   "encrypted_models": 0,
-   "status": "allowed",
-   "licence": "Apache-2.0 (SkyWater SKY130 PDK models)",
-   "evidence": "library/raw/gh-chrisklaus83188-sky130-ngspice-models/LICENSE (Apache License 2.0) and /NOTICE: \"Copyright 2020 The SkyWater PDK Authors. Licensed under the Apache License, Version 2.0\"; model content \"unmodified\" from the open_pdks build.",
-   "notice": "Apache-2.0: keep the copyright and the NOTICE text (SkyWater PDK Authors) and say the models are unmodified SKY130 PDK models.",
-   "url": "https://github.com/chrisklaus83188/sky130-ngspice-models",
-   "texts": [
-    "texts/gh-chrisklaus83188-sky130-ngspice-models/LICENSE.txt",
-    "texts/gh-chrisklaus83188-sky130-ngspice-models/NOTICE.txt"
-   ]
+   "models_in_committed_catalog": 454,
+   "encrypted_models": 2,
+   "status": "not-allowed",
+   "licence": "Bee Technologies, all rights reserved",
+   "evidence": "library/raw/gh-mainster-LTspiceWorkspace/LTspice_galvo/njm4580_2.lib:4 \"All Rights Reserved Copyright (c) Bee Technologies Inc. 2007\""
   },
   {
    "source": "onsemi-reg",
    "origin": "raw",
-   "models": 158,
+   "models": 157,
    "models_in_committed_catalog": 177,
    "encrypted_models": 95,
    "status": "not-allowed",
@@ -431,7 +396,7 @@
   {
    "source": "gh-mmessmore-LTSpice",
    "origin": "raw",
-   "models": 139,
+   "models": 137,
    "models_in_committed_catalog": 399,
    "encrypted_models": 0,
    "status": "unknown",
@@ -439,9 +404,19 @@
    "evidence": "No licence file or terms read for this source. library/raw/gh-mmessmore-LTSpice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
+   "source": "apex-analog",
+   "origin": "raw",
+   "models": 133,
+   "models_in_committed_catalog": 294,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source."
+  },
+  {
    "source": "gl-forregister84-ltspice",
    "origin": "raw",
-   "models": 114,
+   "models": 110,
    "models_in_committed_catalog": 1555,
    "encrypted_models": 0,
    "status": "unknown",
@@ -461,50 +436,12 @@
   {
    "source": "gh-jlsalvat-LTSpice",
    "origin": "raw",
-   "models": 57,
+   "models": 42,
    "models_in_committed_catalog": 481,
    "encrypted_models": 0,
    "status": "not-allowed",
    "licence": "GPL-3.0 repository holding third-party rights-reserved files",
    "evidence": "library/raw/gh-jlsalvat-LTSpice/LICENSE is GPL-3.0, but a scan of its 176 model files found 32 with \"all rights reserved\" and 13 naming Linear Technology; the repository licence does not cover them."
-  },
-  {
-   "source": "gh-gnucap-gnucap-models",
-   "origin": "raw",
-   "models": 50,
-   "models_in_committed_catalog": 72,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-gnucap-gnucap-models/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-eduardobehr-ngspice-lib",
-   "origin": "raw",
-   "models": 50,
-   "models_in_committed_catalog": 58,
-   "encrypted_models": 0,
-   "status": "allowed",
-   "licence": "MIT (Eduardo Eller Behr, 2022)",
-   "evidence": "library/raw/gh-eduardobehr-ngspice-lib/LICENSE (MIT, Copyright (c) 2022 Eduardo Eller Behr). The one maker file found, measurement/wattmeters/IDX_E120_L2.lib (header \"INFINEON TECHNOLOGIES AG\"), is excluded.",
-   "exclude_prefixes": [
-    "measurement/wattmeters/IDX_E120_L2.lib"
-   ],
-   "notice": "MIT: keep the copyright line and the permission notice.",
-   "url": "https://github.com/eduardobehr/ngspice-lib",
-   "texts": [
-    "texts/gh-eduardobehr-ngspice-lib/LICENSE.txt"
-   ]
-  },
-  {
-   "source": "gh-caiogsm-LTspice-Library",
-   "origin": "raw",
-   "models": 42,
-   "models_in_committed_catalog": 44,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-caiogsm-LTspice-Library/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
    "source": "gh-one-is-all-nvt4858hk-spice",
@@ -519,32 +456,12 @@
   {
    "source": "gh-deb-sandeep-LTSpiceKB",
    "origin": "raw",
-   "models": 39,
+   "models": 37,
    "models_in_committed_catalog": 173,
    "encrypted_models": 0,
    "status": "unknown",
    "licence": "MIT or similar permissive file in the repository, not accepted for the models (see evidence)",
    "evidence": "library/raw/gh-deb-sandeep-LTSpiceKB/LICENSE is MIT or similar permissive, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-deb-sandeep-LTSpiceKB/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "that-corp",
-   "origin": "raw",
-   "models": 35,
-   "models_in_committed_catalog": 36,
-   "encrypted_models": 0,
-   "status": "not-allowed",
-   "licence": "THAT Corporation macro-models, copyright protected",
-   "evidence": "library/raw/that-corp/thatcorp.com_wp-content_uploads_2020_11_THATMacroModels-Rev05.zip/THATMacroModels-Rev05/1606_Macro_02.lib:1 \"This information is protected under the United States copyright ...\""
-  },
-  {
-   "source": "gh-ejtagle-LTSpice-Models",
-   "origin": "raw",
-   "models": 27,
-   "models_in_committed_catalog": 2283,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source."
   },
   {
    "source": "gh-GarrettArm-ltspice_models",
@@ -557,14 +474,34 @@
    "evidence": "No licence file or terms read for this source."
   },
   {
-   "source": "gh-evenator-LTSpice-Libraries",
+   "source": "gh-ejtagle-LTSpice-Models",
    "origin": "raw",
    "models": 26,
+   "models_in_committed_catalog": 2283,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source."
+  },
+  {
+   "source": "gh-evenator-LTSpice-Libraries",
+   "origin": "raw",
+   "models": 25,
    "models_in_committed_catalog": 123,
    "encrypted_models": 0,
    "status": "unknown",
    "licence": "none found",
    "evidence": "No licence file or terms read for this source."
+  },
+  {
+   "source": "that-corp",
+   "origin": "raw",
+   "models": 23,
+   "models_in_committed_catalog": 36,
+   "encrypted_models": 0,
+   "status": "not-allowed",
+   "licence": "THAT Corporation macro-models, copyright protected",
+   "evidence": "library/raw/that-corp/thatcorp.com_wp-content_uploads_2020_11_THATMacroModels-Rev05.zip/THATMacroModels-Rev05/1606_Macro_02.lib:1 \"This information is protected under the United States copyright ...\""
   },
   {
    "source": "gl-fcassabois-my-ltspice-library",
@@ -579,7 +516,7 @@
   {
    "source": "gh-HenniePeters-LTSpice",
    "origin": "raw",
-   "models": 19,
+   "models": 17,
    "models_in_committed_catalog": 21,
    "encrypted_models": 0,
    "status": "unknown",
@@ -587,44 +524,22 @@
    "evidence": "No licence file or terms read for this source. library/raw/gh-HenniePeters-LTSpice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
-   "source": "gl-thierry.scalais-ce_lib",
-   "origin": "raw",
-   "models": 19,
-   "models_in_committed_catalog": 19,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "LGPL-3.0 file in the repository, not accepted for the models (see evidence)",
-   "evidence": "library/raw/gl-thierry.scalais-ce_lib/LICENSE is LGPL-3.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gl-thierry.scalais-ce_lib/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-SJTU-spice_model_collections",
+   "source": "gh-eduardobehr-ngspice-lib",
    "origin": "raw",
    "models": 12,
-   "models_in_committed_catalog": 22,
+   "models_in_committed_catalog": 58,
    "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source."
-  },
-  {
-   "source": "gl-josemarques-kcsl",
-   "origin": "raw",
-   "models": 10,
-   "models_in_committed_catalog": 25,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gl-josemarques-kcsl/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-nunobrum-spicelib",
-   "origin": "raw",
-   "models": 10,
-   "models_in_committed_catalog": 14,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "GPL-3.0 file in the repository, not accepted for the models (see evidence)",
-   "evidence": "library/raw/gh-nunobrum-spicelib/LICENSE is GPL-3.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-nunobrum-spicelib/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+   "status": "allowed",
+   "licence": "MIT (Eduardo Eller Behr, 2022)",
+   "evidence": "library/raw/gh-eduardobehr-ngspice-lib/LICENSE (MIT, Copyright (c) 2022 Eduardo Eller Behr). The one maker file found, measurement/wattmeters/IDX_E120_L2.lib (header \"INFINEON TECHNOLOGIES AG\"), is excluded.",
+   "exclude_prefixes": [
+    "measurement/wattmeters/IDX_E120_L2.lib"
+   ],
+   "notice": "MIT: keep the copyright line and the permission notice.",
+   "url": "https://github.com/eduardobehr/ngspice-lib",
+   "texts": [
+    "texts/gh-eduardobehr-ngspice-lib/LICENSE.txt"
+   ]
   },
   {
    "source": "gh-gsuberland-spice_models",
@@ -641,14 +556,14 @@
    ]
   },
   {
-   "source": "gh-thecowgoesmoo-SPICEyPedals",
+   "source": "gl-josemarques-kcsl",
    "origin": "raw",
-   "models": 8,
-   "models_in_committed_catalog": 34,
+   "models": 9,
+   "models_in_committed_catalog": 25,
    "encrypted_models": 0,
    "status": "unknown",
-   "licence": "MIT or similar permissive file in the repository, not accepted for the models (see evidence)",
-   "evidence": "library/raw/gh-thecowgoesmoo-SPICEyPedals/LICENSE is MIT or similar permissive, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-thecowgoesmoo-SPICEyPedals/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source. library/raw/gl-josemarques-kcsl/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
    "source": "gh-Assamber-LTSpiceLib",
@@ -671,16 +586,6 @@
    "evidence": "No licence file or terms read for this source."
   },
   {
-   "source": "gh-PavlosTzitzos-ltspice-circuits",
-   "origin": "raw",
-   "models": 7,
-   "models_in_committed_catalog": 26,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-PavlosTzitzos-ltspice-circuits/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
    "source": "gh-sergioibarra98-LibSpice",
    "origin": "raw",
    "models": 6,
@@ -689,6 +594,16 @@
    "status": "unknown",
    "licence": "CC0-1.0 file in the repository, not accepted for the models (see evidence)",
    "evidence": "library/raw/gh-sergioibarra98-LibSpice/LICENSE is CC0-1.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-sergioibarra98-LibSpice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-thecowgoesmoo-SPICEyPedals",
+   "origin": "raw",
+   "models": 6,
+   "models_in_committed_catalog": 34,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "MIT or similar permissive file in the repository, not accepted for the models (see evidence)",
+   "evidence": "library/raw/gh-thecowgoesmoo-SPICEyPedals/LICENSE is MIT or similar permissive, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-thecowgoesmoo-SPICEyPedals/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
    "source": "gl-preusmerlo-modelos_ltspice",
@@ -731,6 +646,16 @@
    "evidence": "No licence file or terms read for this source. library/raw/gh-Paggzor-LTSpiceXVII/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
+   "source": "gh-nunobrum-spicelib",
+   "origin": "raw",
+   "models": 4,
+   "models_in_committed_catalog": 14,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "GPL-3.0 file in the repository, not accepted for the models (see evidence)",
+   "evidence": "library/raw/gh-nunobrum-spicelib/LICENSE is GPL-3.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-nunobrum-spicelib/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
    "source": "gh-RuiNelson-SpiceModelCollection",
    "origin": "raw",
    "models": 4,
@@ -741,24 +666,24 @@
    "evidence": "No licence file or terms read for this source."
   },
   {
-   "source": "gh-vinsmith1-LTSpice",
+   "source": "gh-Torr250-LTspice",
    "origin": "raw",
    "models": 4,
-   "models_in_committed_catalog": 4,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "GPL-3.0 file in the repository, not accepted for the models (see evidence)",
-   "evidence": "library/raw/gh-vinsmith1-LTSpice/LICENSE is GPL-3.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-vinsmith1-LTSpice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-AcheronProject-acheron_ltspice",
-   "origin": "raw",
-   "models": 3,
-   "models_in_committed_catalog": 6,
+   "models_in_committed_catalog": 77,
    "encrypted_models": 0,
    "status": "unknown",
    "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-AcheronProject-acheron_ltspice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+   "evidence": "No licence file or terms read for this source. library/raw/gh-Torr250-LTspice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gl-thierry.scalais-ce_lib",
+   "origin": "raw",
+   "models": 4,
+   "models_in_committed_catalog": 19,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "LGPL-3.0 file in the repository, not accepted for the models (see evidence)",
+   "evidence": "library/raw/gl-thierry.scalais-ce_lib/LICENSE is LGPL-3.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gl-thierry.scalais-ce_lib/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
    "source": "gh-asmr-systems-asmr-spice",
@@ -781,94 +706,14 @@
    "evidence": "No licence file or terms read for this source. library/raw/gh-jfargentino-ltspice_lib/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
-   "source": "gh-MIPIthon-LTSpice_Simulation_Blocks",
+   "source": "gh-caiogsm-LTspice-Library",
    "origin": "raw",
-   "models": 3,
-   "models_in_committed_catalog": 4,
+   "models": 2,
+   "models_in_committed_catalog": 44,
    "encrypted_models": 0,
    "status": "unknown",
    "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-MIPIthon-LTSpice_Simulation_Blocks/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-fdmysterious-spice-library",
-   "origin": "raw",
-   "models": 3,
-   "models_in_committed_catalog": 3,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-fdmysterious-spice-library/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-PepperoniPingu-Ngspice-Op-Amp-Test",
-   "origin": "raw",
-   "models": 3,
-   "models_in_committed_catalog": 2,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-PepperoniPingu-Ngspice-Op-Amp-Test/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gl-i9e1-ngspice_models",
-   "origin": "raw",
-   "models": 2,
-   "models_in_committed_catalog": 10,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gl-i9e1-ngspice_models/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-INRIMQuantumElectricalMetrology-QHESpice",
-   "origin": "raw",
-   "models": 2,
-   "models_in_committed_catalog": 4,
-   "encrypted_models": 0,
-   "status": "allowed",
-   "licence": "MIT (INRIM Quantum Electrical Metrology, 2018)",
-   "evidence": "library/raw/gh-INRIMQuantumElectricalMetrology-QHESpice/LICENSE (MIT, Copyright (c) 2018 INRIM Quantum Electrical Metrology); the .sub files are the project's own quantum Hall resistor subcircuits.",
-   "notice": "MIT: keep the copyright line and the permission notice.",
-   "url": "https://github.com/INRIMQuantumElectricalMetrology/QHESpice",
-   "texts": [
-    "texts/gh-INRIMQuantumElectricalMetrology-QHESpice/LICENSE.txt"
-   ]
-  },
-  {
-   "source": "gh-Onemanue-LTspice_Library",
-   "origin": "raw",
-   "models": 2,
-   "models_in_committed_catalog": 3,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-Onemanue-LTspice_Library/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-TarkAudio-ltspiceModels",
-   "origin": "raw",
-   "models": 2,
-   "models_in_committed_catalog": 3,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "MIT or similar permissive file in the repository, not accepted for the models (see evidence)",
-   "evidence": "library/raw/gh-TarkAudio-ltspiceModels/LICENSE is MIT or similar permissive, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-TarkAudio-ltspiceModels/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-kitanokitsune-universal_opamp_for_ngspice",
-   "origin": "raw",
-   "models": 2,
-   "models_in_committed_catalog": 2,
-   "encrypted_models": 0,
-   "status": "allowed",
-   "licence": "MIT (kitanokitsune, 2026)",
-   "evidence": "library/raw/gh-kitanokitsune-universal_opamp_for_ngspice/LICENSE (MIT, Copyright (c) 2026 kitanokitsune); UniversalOpAmp4NGS.lib is the author's own universal model (header lines 1-6).",
-   "notice": "MIT: keep the copyright line and the permission notice.",
-   "url": "https://github.com/kitanokitsune/universal_opamp_for_ngspice",
-   "texts": [
-    "texts/gh-kitanokitsune-universal_opamp_for_ngspice/LICENSE.txt"
-   ]
+   "evidence": "No licence file or terms read for this source. library/raw/gh-caiogsm-LTspice-Library/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
    "source": "gh-NinjaNymo-NinjaSpice",
@@ -881,34 +726,64 @@
    "evidence": "No licence file or terms read for this source. library/raw/gh-NinjaNymo-NinjaSpice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
-   "source": "gh-SanathJ5-Basic-BJT-MOS-Models-LTspice",
+   "source": "gh-Onemanue-LTspice_Library",
+   "origin": "raw",
+   "models": 2,
+   "models_in_committed_catalog": 3,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source. library/raw/gh-Onemanue-LTspice_Library/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-PepperoniPingu-Ngspice-Op-Amp-Test",
    "origin": "raw",
    "models": 2,
    "models_in_committed_catalog": 2,
    "encrypted_models": 0,
    "status": "unknown",
    "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-SanathJ5-Basic-BJT-MOS-Models-LTspice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+   "evidence": "No licence file or terms read for this source. library/raw/gh-PepperoniPingu-Ngspice-Op-Amp-Test/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
-   "source": "gl-FedericoBeck-kicad-spice-model",
+   "source": "gh-TarkAudio-ltspiceModels",
+   "origin": "raw",
+   "models": 2,
+   "models_in_committed_catalog": 3,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "MIT or similar permissive file in the repository, not accepted for the models (see evidence)",
+   "evidence": "library/raw/gh-TarkAudio-ltspiceModels/LICENSE is MIT or similar permissive, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-TarkAudio-ltspiceModels/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-vinsmith1-LTSpice",
+   "origin": "raw",
+   "models": 2,
+   "models_in_committed_catalog": 4,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "GPL-3.0 file in the repository, not accepted for the models (see evidence)",
+   "evidence": "library/raw/gh-vinsmith1-LTSpice/LICENSE is GPL-3.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-vinsmith1-LTSpice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gl-i9e1-ngspice_models",
+   "origin": "raw",
+   "models": 2,
+   "models_in_committed_catalog": 10,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source. library/raw/gl-i9e1-ngspice_models/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-AcheronProject-acheron_ltspice",
    "origin": "raw",
    "models": 1,
    "models_in_committed_catalog": 6,
    "encrypted_models": 0,
    "status": "unknown",
-   "licence": "AGPL-3.0 file in the repository, not accepted for the models (see evidence)",
-   "evidence": "library/raw/gl-FedericoBeck-kicad-spice-model/LICENSE is AGPL-3.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gl-FedericoBeck-kicad-spice-model/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-jintonic-spice",
-   "origin": "raw",
-   "models": 1,
-   "models_in_committed_catalog": 3,
-   "encrypted_models": 0,
-   "status": "unknown",
    "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-jintonic-spice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+   "evidence": "No licence file or terms read for this source. library/raw/gh-AcheronProject-acheron_ltspice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
    "source": "gh-Arcticfusion-LTSpice-Resources",
@@ -921,16 +796,6 @@
    "evidence": "No licence file or terms read for this source. library/raw/gh-Arcticfusion-LTSpice-Resources/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
-   "source": "gh-sunnyiisc-Spice-Model-Collections",
-   "origin": "raw",
-   "models": 1,
-   "models_in_committed_catalog": 2,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source."
-  },
-  {
    "source": "gh-ArduinoMinas-ltspice-models",
    "origin": "raw",
    "models": 1,
@@ -939,16 +804,6 @@
    "status": "unknown",
    "licence": "none found",
    "evidence": "No licence file or terms read for this source. library/raw/gh-ArduinoMinas-ltspice-models/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-dopro17-ltspice_models",
-   "origin": "raw",
-   "models": 1,
-   "models_in_committed_catalog": 1,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "No licence file or terms read for this source. library/raw/gh-dopro17-ltspice_models/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
    "source": "gh-fakuivan-ltspice-models",
@@ -974,6 +829,16 @@
    "texts": [
     "texts/gh-jacksonriding-LTSpice-MCP1825_ADJ-Model/LICENSE.txt"
    ]
+  },
+  {
+   "source": "gh-jintonic-spice",
+   "origin": "raw",
+   "models": 1,
+   "models_in_committed_catalog": 3,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source. library/raw/gh-jintonic-spice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
    "source": "gh-lucajungnickel-LM13700-spice-model",
@@ -1006,6 +871,26 @@
    "evidence": "No licence file or terms read for this source. library/raw/gh-MohammedSciUp-PESDHC3D3V3U-model/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
+   "source": "gh-PavlosTzitzos-ltspice-circuits",
+   "origin": "raw",
+   "models": 1,
+   "models_in_committed_catalog": 26,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source. library/raw/gh-PavlosTzitzos-ltspice-circuits/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-sunnyiisc-Spice-Model-Collections",
+   "origin": "raw",
+   "models": 1,
+   "models_in_committed_catalog": 2,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source."
+  },
+  {
    "source": "gh-UpcakeMoms-TPS2490_ltspice",
    "origin": "raw",
    "models": 1,
@@ -1014,16 +899,6 @@
    "status": "unknown",
    "licence": "none found",
    "evidence": "No licence file or terms read for this source. library/raw/gh-UpcakeMoms-TPS2490_ltspice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
-  },
-  {
-   "source": "gh-Scydact-ltspice-model-index",
-   "origin": "raw",
-   "models": 0,
-   "models_in_committed_catalog": 40,
-   "encrypted_models": 0,
-   "status": "unknown",
-   "licence": "GPL-3.0 file in the repository, not accepted for the models (see evidence)",
-   "evidence": "library/raw/gh-Scydact-ltspice-model-index/LICENSE is GPL-3.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-Scydact-ltspice-model-index/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
    "source": "gh-aempirei-LTSpice-IV-Models",
@@ -1046,6 +921,22 @@
    "evidence": "No licence file or terms read for this source. library/raw/gh-Blade87-LTspice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
+   "source": "gh-chrisklaus83188-sky130-ngspice-models",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 168,
+   "encrypted_models": 0,
+   "status": "allowed",
+   "licence": "Apache-2.0 (SkyWater SKY130 PDK models)",
+   "evidence": "library/raw/gh-chrisklaus83188-sky130-ngspice-models/LICENSE (Apache License 2.0) and /NOTICE: \"Copyright 2020 The SkyWater PDK Authors. Licensed under the Apache License, Version 2.0\"; model content \"unmodified\" from the open_pdks build.",
+   "notice": "Apache-2.0: keep the copyright and the NOTICE text (SkyWater PDK Authors) and say the models are unmodified SKY130 PDK models.",
+   "url": "https://github.com/chrisklaus83188/sky130-ngspice-models",
+   "texts": [
+    "texts/gh-chrisklaus83188-sky130-ngspice-models/LICENSE.txt",
+    "texts/gh-chrisklaus83188-sky130-ngspice-models/NOTICE.txt"
+   ]
+  },
+  {
    "source": "gh-Cyrillinux-CD4017",
    "origin": "raw",
    "models": 0,
@@ -1054,6 +945,65 @@
    "status": "unknown",
    "licence": "GPL-2.0 file in the repository, not accepted for the models (see evidence)",
    "evidence": "library/raw/gh-Cyrillinux-CD4017/LICENSE is GPL-2.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-Cyrillinux-CD4017/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-DDD-FIT-CTU-CMOS-SPICE-Model-Collections",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 904,
+   "encrypted_models": 0,
+   "status": "allowed",
+   "licence": "BSD-style (NCSA-type) permission notice, Czech Technical University in Prague, 2019",
+   "evidence": "library/raw/gh-DDD-FIT-CTU-CMOS-SPICE-Model-Collections/LICENSE: \"Permission is hereby granted, free of charge ... to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies\"; conditions: keep the copyright notice and the disclaimers in source and in the documentation of a binary distribution; no use of the group's or the university's names to endorse.",
+   "notice": "Keep \"Copyright (c) 2019 Czech Technical University in Prague, Digital Design and Dependability Research Group\" and the disclaimer text in the web build notices; do not use the names to endorse.",
+   "texts": [
+    "texts/gh-DDD-FIT-CTU-CMOS-SPICE-Model-Collections/LICENSE.txt"
+   ]
+  },
+  {
+   "source": "gh-dopro17-ltspice_models",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 1,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source. library/raw/gh-dopro17-ltspice_models/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-fdmysterious-spice-library",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 3,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source. library/raw/gh-fdmysterious-spice-library/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-gnucap-gnucap-models",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 72,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source. library/raw/gh-gnucap-gnucap-models/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-INRIMQuantumElectricalMetrology-QHESpice",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 4,
+   "encrypted_models": 0,
+   "status": "allowed",
+   "licence": "MIT (INRIM Quantum Electrical Metrology, 2018)",
+   "evidence": "library/raw/gh-INRIMQuantumElectricalMetrology-QHESpice/LICENSE (MIT, Copyright (c) 2018 INRIM Quantum Electrical Metrology); the .sub files are the project's own quantum Hall resistor subcircuits.",
+   "notice": "MIT: keep the copyright line and the permission notice.",
+   "url": "https://github.com/INRIMQuantumElectricalMetrology/QHESpice",
+   "texts": [
+    "texts/gh-INRIMQuantumElectricalMetrology-QHESpice/LICENSE.txt"
+   ]
   },
   {
    "source": "gh-justinjradi-ltspice-models",
@@ -1066,6 +1016,76 @@
    "evidence": "No licence file or terms read for this source. library/raw/gh-justinjradi-ltspice-models/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   },
   {
+   "source": "gh-kitanokitsune-universal_opamp_for_ngspice",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 2,
+   "encrypted_models": 0,
+   "status": "allowed",
+   "licence": "MIT (kitanokitsune, 2026)",
+   "evidence": "library/raw/gh-kitanokitsune-universal_opamp_for_ngspice/LICENSE (MIT, Copyright (c) 2026 kitanokitsune); UniversalOpAmp4NGS.lib is the author's own universal model (header lines 1-6).",
+   "notice": "MIT: keep the copyright line and the permission notice.",
+   "url": "https://github.com/kitanokitsune/universal_opamp_for_ngspice",
+   "texts": [
+    "texts/gh-kitanokitsune-universal_opamp_for_ngspice/LICENSE.txt"
+   ]
+  },
+  {
+   "source": "gh-MIPIthon-LTSpice_Simulation_Blocks",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 4,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source. library/raw/gh-MIPIthon-LTSpice_Simulation_Blocks/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-mkghub-skywater130_fd_pr_models",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 103,
+   "encrypted_models": 0,
+   "status": "allowed",
+   "licence": "Apache-2.0 (SkyWater SKY130 PDK models)",
+   "evidence": "library/raw/gh-mkghub-skywater130_fd_pr_models/LICENSE (Apache License 2.0); a scan of the 531 model files: 460 carry a \"Copyright ... SkyWater PDK Authors\" header and none a maker \"all rights reserved\" line.",
+   "notice": "Apache-2.0: keep the SkyWater PDK Authors copyright and name the licence.",
+   "url": "https://github.com/mkghub/skywater130_fd_pr_models",
+   "texts": [
+    "texts/gh-mkghub-skywater130_fd_pr_models/LICENSE.txt"
+   ]
+  },
+  {
+   "source": "gh-SanathJ5-Basic-BJT-MOS-Models-LTspice",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 2,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source. library/raw/gh-SanathJ5-Basic-BJT-MOS-Models-LTspice/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-Scydact-ltspice-model-index",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 40,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "GPL-3.0 file in the repository, not accepted for the models (see evidence)",
+   "evidence": "library/raw/gh-Scydact-ltspice-model-index/LICENSE is GPL-3.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-Scydact-ltspice-model-index/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gh-SJTU-spice_model_collections",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 22,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "No licence file or terms read for this source."
+  },
+  {
    "source": "gh-wrochira-analog-computing-elements",
    "origin": "raw",
    "models": 0,
@@ -1074,6 +1094,16 @@
    "status": "unknown",
    "licence": "CC0-1.0 file in the repository, not accepted for the models (see evidence)",
    "evidence": "library/raw/gh-wrochira-analog-computing-elements/LICENSE is CC0-1.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gh-wrochira-analog-computing-elements/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
+  },
+  {
+   "source": "gl-FedericoBeck-kicad-spice-model",
+   "origin": "raw",
+   "models": 0,
+   "models_in_committed_catalog": 6,
+   "encrypted_models": 0,
+   "status": "unknown",
+   "licence": "AGPL-3.0 file in the repository, not accepted for the models (see evidence)",
+   "evidence": "library/raw/gl-FedericoBeck-kicad-spice-model/LICENSE is AGPL-3.0, but the provenance of the model files inside was not checked (a repository licence does not cover third-party models copied into it). library/raw/gl-FedericoBeck-kicad-spice-model/SOURCE.md: \"Licence: not checked; private use only (owner-authorised).\"."
   }
  ]
 }
