@@ -402,10 +402,9 @@ impl GenericWorker {
     pub fn run(&mut self, job: &GenericJob) -> GenericOut {
         let t0 = Instant::now();
         let mut o = GenericOut::base(job);
-        // an amplifier the catalog files as `other` gets the benches and families of its device class; the record keeps
-        // the catalog's kind
-        let class = crate::ic::gain::series_kind(&job.mpn).filter(|_| job.kind == "other");
-        let measured = class.map(|k| GenericJob { kind: k.into(), ..job.clone() });
+        // the record keeps the catalog's kind
+        let kind = measured_kind(job);
+        let measured = (kind != job.kind).then(|| GenericJob { kind: kind.into(), ..job.clone() });
         o.retry = self.run_flow(measured.as_ref().unwrap_or(job), &mut o);
         if let Some(r) = o.retry.clone() {
             o.reason = format!("retry: {r}; {}", o.reason);
@@ -1077,7 +1076,7 @@ pub struct RunCfg {
     pub mpn: Option<String>,
     /// Per-bench ngspice timeout (seconds).
     pub timeout: u64,
-    /// Driver watchdog per model attempt (seconds); 0 = `timeout * 6 + 30`.
+    /// Driver watchdog per model attempt (seconds); 0 = [`watchdog_secs`].
     pub job_timeout: u64,
     /// Free RAM floor in bytes; jobs are not started under it.
     pub min_free_ram: u64,
@@ -1559,6 +1558,22 @@ fn family_only_repair(job: &GenericJob, prev: &str, done: u32) -> Option<String>
     Some(if prev == "family" { "family-converted".into() } else { "family".into() })
 }
 
+/// The device class a model is measured as: an amplifier the catalog files as `other` gets the benches and families of its
+/// class.
+fn measured_kind(job: &GenericJob) -> &str {
+    if job.kind != "other" {
+        return &job.kind;
+    }
+    crate::ic::gain::series_kind(&job.mpn).unwrap_or("other")
+}
+
+/// Seconds one attempt may take: six benches at their limit. An amplifier has two more families before the network, with
+/// 45 s and 60 s of their own (LM386: killed before the network's turn).
+fn watchdog_secs(timeout: u64, kind: &str) -> u64 {
+    let families = if matches!(kind, "opamp" | "comparator") { 105 } else { 0 };
+    timeout.saturating_mul(6).saturating_add(30 + families)
+}
+
 /// Run one model with its retry ladder on this thread's worker process. The RAM gate is checked before every
 /// attempt. Returns the final record, with the attempts of every try merged.
 fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str)) -> GenericOut {
@@ -1600,7 +1615,7 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
         }
         let timeout = cfg.timeout.max(1).saturating_mul(1u64 << attempt.min(MAX_ATTEMPTS - 1)).min(900);
         let j = GenericJob { attempt, repair: repair.clone(), timeout, skip_families: skip_families.clone(), ..job.clone() };
-        let watchdog = if cfg.job_timeout > 0 { cfg.job_timeout } else { timeout.saturating_mul(6).saturating_add(30) };
+        let watchdog = if cfg.job_timeout > 0 { cfg.job_timeout } else { watchdog_secs(timeout, measured_kind(job)) };
         let res = dispatch(proc, exe, args, &j, Duration::from_secs(watchdog), cpu);
         match res {
             AttemptRes::Out(mut o) => {
@@ -2146,6 +2161,13 @@ mod tests {
         let (busy, _) = run("for /l %i in (1,1,400000) do @rem");
         assert!(clock > 0.5 && idle < 0.5 * clock, "idle {idle} s of {clock} s");
         assert!(busy > idle && busy > 0.05, "busy {busy} s, idle {idle} s");
+    }
+
+    #[test]
+    fn an_amplifier_has_time_for_its_own_families() {
+        // the follower probes and the pin search may take 45 s and 60 s before the network's first bench
+        assert!(watchdog_secs(20, "opamp") >= 150 + 105 && watchdog_secs(20, "comparator") == watchdog_secs(20, "opamp"));
+        assert_eq!(watchdog_secs(20, "diode"), 150);
     }
 
     #[test]
