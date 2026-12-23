@@ -19,6 +19,7 @@ use crate::math::CrMath as _;
 use crate::circuit::Part;
 
 mod bjt;
+pub mod bsim3;
 mod datasheet;
 mod diode;
 mod jfet;
@@ -40,6 +41,8 @@ pub fn is_vdmos(p: &Part) -> bool {
 pub fn mosfet(p: &Part) -> Box<dyn Device> {
     if is_vdmos(p) {
         Box::new(Vdmos::new(p))
+    } else if bsim3::is_bsim3(p) {
+        Box::new(bsim3::Bsim3::new(p))
     } else {
         Box::new(Mos::new(p))
     }

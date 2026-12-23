@@ -119,7 +119,24 @@ fn harmless(k: &str) -> bool {
 
 /// Map a model card. `mtype` upper case (D, NPN, ...), `kind` the catalog kind (diode, zener, led,
 /// schottky, npn, nmos, ...), `params` after AKO expansion.
+///
+/// A value that follows the temperature (`Rs={42.6+(TEMP-24)*0.81}`) is taken at 27 °C, the temperature of the card's
+/// other values, and the note names it.
 pub fn map_model(mtype: &str, kind: &str, params: &[Param], env: &HashMap<String, f64>) -> Mapped {
+    if env.contains_key("temp") || numeric_list(params, env).is_ok() {
+        return map_at(mtype, kind, params, env);
+    }
+    let mut at = env.clone();
+    at.extend([("temp".to_string(), 27.0), ("temper".to_string(), 27.0)]);
+    let mut m = map_at(mtype, kind, params, &at);
+    let follow: Vec<String> = params.iter().filter(|p| numeric_list(std::slice::from_ref(p), env).is_err()).map(|p| p.key.to_ascii_uppercase()).collect();
+    if m.class != "accurate-only" {
+        m.note = format!("{}{}Taken at 27 °C: {}.", m.note, if m.note.is_empty() { "" } else { " " }, follow.join(", "));
+    }
+    m
+}
+
+fn map_at(mtype: &str, kind: &str, params: &[Param], env: &HashMap<String, f64>) -> Mapped {
     let list = match numeric_list(params, env) {
         Ok(l) => l,
         Err(k) => return Mapped::accurate_only(format!("Parameter {} is an expression that depends on circuit parameters.", k.to_ascii_uppercase())),
@@ -397,6 +414,9 @@ const MOS_LIVE: &[&str] = &[
 
 fn map_mos(list: &[(String, f64)], m: &BTreeMap<String, f64>, mtype: &str) -> Mapped {
     let level = m.get("level").copied().unwrap_or(1.0);
+    if matches!(level as i64, 7 | 8 | 49) {
+        return map_bsim3(list, m, mtype);
+    }
     if !matches!(level as i64, 1..=3) || level.fract() != 0.0 {
         return Mapped::accurate_only(format!("MOSFET LEVEL={} is not in the live engine (levels 1-3). Simulate runs it in ngspice.", level));
     }
@@ -421,6 +441,26 @@ fn map_mos(list: &[(String, f64)], m: &BTreeMap<String, f64>, mtype: &str) -> Ma
     let vto = pass.p.get("vto").copied().unwrap_or(0.0);
     let dep = if pm { vto > 0.0 } else { vto < 0.0 };
     finish(ty, if dep { Some("dep") } else { Some("4pin") }, pass.p, vec![], &ignored_note(&pass.ignored, &format!("MOS level {level}")))
+}
+
+/// BSIM3v3 card: every parameter the live device has, under its ngspice name.
+fn map_bsim3(list: &[(String, f64)], m: &BTreeMap<String, f64>, mtype: &str) -> Mapped {
+    use bs_engine::devices::semi::bsim3::{known, Bsim3Model};
+    if let Some(why) = Bsim3Model::refused(|k| m.get(k).copied()) {
+        return Mapped::accurate_only(format!("BSIM3 card with {why} is not in the live engine. Simulate runs it in ngspice."));
+    }
+    let mut p = BTreeMap::new();
+    let mut ignored = vec![];
+    for (k, v) in list.iter().filter(|(k, v)| !metadata(k) && v.is_finite() && !matches!(k.as_str(), "m" | "mult")) {
+        let k = k.to_ascii_lowercase();
+        if known(&k) {
+            p.insert(k, *v);
+        } else if !ignored.contains(&k.to_ascii_uppercase()) {
+            ignored.push(k.to_ascii_uppercase());
+        }
+    }
+    p.insert("level".into(), 8.0);
+    finish(if mtype == "PMOS" { "pmos" } else { "nmos" }, Some("4pin"), p, vec![], &ignored_note(&ignored, "BSIM3"))
 }
 
 fn canon_vdmos(k: &str) -> &str {
@@ -469,6 +509,16 @@ mod tests {
     fn mapc(card: &str, kind: &str) -> Mapped {
         let (_, t, _, p) = parse_model_card(card).unwrap();
         map_model(&t, kind, &p, &HashMap::new())
+    }
+
+    /// GAP05SLT_220, BAS70H: values that follow the temperature stand at 27 °C, and the note names them.
+    #[test]
+    fn a_card_value_that_follows_the_temperature_is_taken_at_27_degrees() {
+        let m = mapc(".model GAP D(IS=14.067f N=1.376 Rs={42.6+(TEMP-24)*0.81} BV=9000 IBV=1m)", "schottky");
+        assert!((m.params["rs"] - 45.03).abs() < 1e-9 && m.note.contains("27 °C: RS."), "{m:?}");
+        let m = mapc(".model BAS D(is=3.22n n=1.018 BV=77 ibv={40n*exp((Temp-25)/12.5)} rs={20+100m*pwrs((temp-25),2)})", "schottky");
+        assert!((m.params["rs"] - 20.4).abs() < 1e-9 && (m.params["ibv"] / 40e-9 - (2.0f64 / 12.5).exp()).abs() < 1e-9, "{m:?}");
+        assert_eq!(mapc(".model D D(IS={ISX})", "diode").class, "accurate-only");
     }
 
     #[test]

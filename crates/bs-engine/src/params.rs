@@ -638,6 +638,14 @@ pub fn specs_of(part: &Part) -> Vec<Spec> {
                 _ => {}
             }
         }
+    } else if matches!(part.kind.as_str(), "nmos" | "pmos") && crate::devices::semi::bsim3::is_bsim3(part) {
+        for s in v.iter_mut() {
+            match s.key {
+                "level" => *s = range(s.key, 7.0, 49.0),
+                "tox" => *s = gt0(s.key),
+                _ => {}
+            }
+        }
     }
     if crate::devices::loss::applies(&part.kind, part.variant.as_deref()) {
         v.extend([range("loss_model", 0.0, 1.0), gt0("lm_vf"), ge0("lm_err"), gt0("lm_itest"), gt0("lm_vtest")]);
