@@ -209,7 +209,6 @@ impl Device for IndMatrix {
         let n = self.m.n;
         for k in 0..n {
             let br = self.br[k];
-            let i = cx.x[br];
             let row = &self.m.l[k * n..(k + 1) * n];
             let mut q = 0.0;
             for j in 0..n {
@@ -228,7 +227,6 @@ impl Device for IndMatrix {
             }
             cx.m[self.h[k * n + k]] -= self.m.r;
             cx.rhs[br] += cq - ag0 * q;
-            let _ = i;
         }
     }
 

@@ -16,6 +16,7 @@ pub mod equiv_multi;
 pub mod resolve;
 pub mod bench;
 pub mod expr;
+pub mod fit_error;
 pub mod generic;
 pub mod ic;
 pub mod info;

@@ -48,6 +48,7 @@
 //! `auto_equiv` column; it is "caught at run time" when no stored fit (params exact / approx) or equivalent record
 //! takes precedence, and "overridden" otherwise.
 
+use crate::fit_error::FitError;
 use crate::catalog::Catalog;
 use crate::equiv_multi;
 use serde_json::{json, Map, Value};
@@ -253,12 +254,12 @@ pub fn class_of(encrypted: bool, params: Option<&Value>, equiv: Option<&Value>, 
 /// Read the catalog's non-part list (`<dir>/non-parts.json`, `{non_parts: {<id>: <reason>}}`). A catalog without the
 /// file has no non-parts; a file that exists but cannot be read or has no `non_parts` object is an error (a broken
 /// list would silently move hundreds of models back to placeholder / none).
-pub fn load_non_parts(dir: &std::path::Path) -> Result<BTreeMap<String, String>, String> {
+pub fn load_non_parts(dir: &std::path::Path) -> Result<BTreeMap<String, String>, FitError> {
     let p = dir.join(NON_PARTS_FILE);
     let txt = match std::fs::read_to_string(&p) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(e) => return Err(format!("Cannot read {}: {e}.", p.display())),
+        Err(e) => return Err(format!("Cannot read {}: {e}.", p.display()).into()),
     };
     let v: Value = serde_json::from_str(&txt).map_err(|e| format!("{} is not JSON: {e}.", p.display()))?;
     let m = v.get("non_parts").and_then(Value::as_object).ok_or_else(|| format!("{} has no `non_parts` object.", p.display()))?;
@@ -627,7 +628,7 @@ impl FamAcc {
 }
 
 /// Cover the catalog kinds `kinds` (each kind read once; every model of the kinds asked for is covered).
-pub fn cover(cat: &Catalog, kinds: &[String]) -> Result<Cover, String> {
+pub fn cover(cat: &Catalog, kinds: &[String]) -> Result<Cover, FitError> {
     let mut out = Cover { catalog: cat.dir.clone(), ..Default::default() };
     let mut fam: BTreeMap<(usize, String, &'static str), FamAcc> = BTreeMap::new();
     let status_dir = cat.dir.join("model-status");
@@ -1218,12 +1219,12 @@ fn flag(opts: &[(String, String)], flags: &[String], name: &str) -> bool {
     flags.iter().any(|f| f == name) || opts.iter().any(|(k, v)| k == name && (v == "1" || v == "true" || v.is_empty()))
 }
 
-fn catalog(opts: &[(String, String)]) -> Result<Catalog, String> {
+fn catalog(opts: &[(String, String)]) -> Result<Catalog, FitError> {
     let dir = match opt(opts, &["catalog"]) {
         Some(d) => PathBuf::from(d),
         None => Catalog::find_default().ok_or("No ui/public/catalog/categories.json above the working directory. Pass --catalog <dir>.")?,
     };
-    Catalog::open(&dir)
+    Ok(Catalog::open(&dir)?)
 }
 
 fn kinds(cat: &Catalog, opts: &[(String, String)]) -> Vec<String> {

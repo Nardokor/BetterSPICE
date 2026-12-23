@@ -1,6 +1,7 @@
 //! Expression rewriting between dialects and a small evaluator for constant / rational-in-s
 //! expressions (LAPLACE transfer functions, numeric `.param` values).
 
+use crate::fit_error::FitError;
 use std::collections::HashMap;
 
 /// Dialect function mapping applied to an expression (text inside `{}` or a B-source right side).
@@ -439,20 +440,20 @@ impl Rational {
 
 /// Evaluate an expression to a rational function of `s` (with `allow_s`) or a constant, using the
 /// numeric parameters in `env` (lower-case names). Errors name the offending token.
-pub fn eval_rational(src: &str, env: &HashMap<String, f64>, allow_s: bool) -> Result<Rational, String> {
+pub fn eval_rational(src: &str, env: &HashMap<String, f64>, allow_s: bool) -> Result<Rational, FitError> {
     let toks = lex(src)?;
     let mut p = Parser { t: toks, i: 0, env, allow_s, depth: 0 };
     let r = p.expr()?;
     if p.i < p.t.len() {
-        return Err(format!("unexpected `{}`", p.t[p.i].text()));
+        return Err(format!("unexpected `{}`", p.t[p.i].text()).into());
     }
     Ok(r)
 }
 
 /// Evaluate a constant expression.
-pub fn eval_const(src: &str, env: &HashMap<String, f64>) -> Result<f64, String> {
+pub fn eval_const(src: &str, env: &HashMap<String, f64>) -> Result<f64, FitError> {
     let r = eval_rational(src.trim().trim_matches(|c| c == '{' || c == '}' || c == '\''), env, false)?;
-    r.constant().ok_or_else(|| "not a constant".to_string())
+    r.constant().ok_or_else(|| "not a constant".into())
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -480,7 +481,7 @@ impl Tok {
     }
 }
 
-fn lex(s: &str) -> Result<Vec<Tok>, String> {
+fn lex(s: &str) -> Result<Vec<Tok>, FitError> {
     let c: Vec<char> = s.chars().collect();
     let mut v = Vec::new();
     let mut i = 0;
@@ -518,7 +519,7 @@ fn lex(s: &str) -> Result<Vec<Tok>, String> {
             '(' | '{' => v.push(Tok::LP),
             ')' | '}' => v.push(Tok::RP),
             ',' => v.push(Tok::Comma),
-            _ => return Err(format!("unsupported character `{ch}`")),
+            _ => return Err(format!("unsupported character `{ch}`").into()),
         }
         i += 1;
     }
@@ -541,7 +542,7 @@ impl Parser<'_> {
     fn peek(&self) -> Option<&Tok> {
         self.t.get(self.i)
     }
-    fn expr(&mut self) -> Result<Rational, String> {
+    fn expr(&mut self) -> Result<Rational, FitError> {
         let mut a = self.term()?;
         while let Some(Tok::Op(c)) = self.peek().cloned() {
             if c != '+' && c != '-' {
@@ -553,7 +554,7 @@ impl Parser<'_> {
         }
         Ok(a)
     }
-    fn term(&mut self) -> Result<Rational, String> {
+    fn term(&mut self) -> Result<Rational, FitError> {
         let mut a = self.unary()?;
         while let Some(Tok::Op(c)) = self.peek().cloned() {
             if c != '*' && c != '/' {
@@ -565,7 +566,7 @@ impl Parser<'_> {
         }
         Ok(a)
     }
-    fn unary(&mut self) -> Result<Rational, String> {
+    fn unary(&mut self) -> Result<Rational, FitError> {
         // every nesting level goes through here: a pathological `((((...` must not overflow the stack
         self.depth += 1;
         if self.depth > MAX_NEST {
@@ -575,7 +576,7 @@ impl Parser<'_> {
         self.depth -= 1;
         r
     }
-    fn unary_inner(&mut self) -> Result<Rational, String> {
+    fn unary_inner(&mut self) -> Result<Rational, FitError> {
         if let Some(Tok::Op('-')) = self.peek() {
             self.i += 1;
             return Ok(self.unary()?.neg());
@@ -586,7 +587,7 @@ impl Parser<'_> {
         }
         self.power()
     }
-    fn power(&mut self) -> Result<Rational, String> {
+    fn power(&mut self) -> Result<Rational, FitError> {
         let base = self.primary()?;
         if let Some(Tok::Pow) = self.peek() {
             self.i += 1;
@@ -596,7 +597,7 @@ impl Parser<'_> {
                 return Ok(Rational::c(b.powf(e)));
             }
             if e.fract() != 0.0 || e.abs() > 32.0 {
-                return Err(format!("s raised to the non-integer power {e}"));
+                return Err(format!("s raised to the non-integer power {e}").into());
             }
             let mut r = Rational::c(1.0);
             for _ in 0..(e.abs() as i32) {
@@ -609,7 +610,7 @@ impl Parser<'_> {
         }
         Ok(base)
     }
-    fn primary(&mut self) -> Result<Rational, String> {
+    fn primary(&mut self) -> Result<Rational, FitError> {
         let t = self.peek().cloned().ok_or("expression ends early")?;
         self.i += 1;
         match t {
@@ -636,7 +637,7 @@ impl Parser<'_> {
                                 self.i += 1;
                                 break;
                             }
-                            _ => return Err(format!("bad arguments of {name}()")),
+                            _ => return Err(format!("bad arguments of {name}()").into()),
                         }
                     }
                     let c: Option<Vec<f64>> = args.iter().map(|a| a.constant()).collect();
@@ -662,7 +663,7 @@ impl Parser<'_> {
                         ("tanh", 1) => c[0].tanh(),
                         ("pwrs", 2) => c[0].signum() * c[0].abs().powf(c[1]),
                         ("limit", 3) => c[0].max(c[1].min(c[2])).min(c[1].max(c[2])),
-                        _ => return Err(format!("function {name}() is not supported here")),
+                        _ => return Err(format!("function {name}() is not supported here").into()),
                     };
                     return Ok(Rational::c(v));
                 }
@@ -672,9 +673,9 @@ impl Parser<'_> {
                 if name == "pi" {
                     return Ok(Rational::c(std::f64::consts::PI));
                 }
-                self.env.get(&name).map(|v| Rational::c(*v)).ok_or_else(|| format!("unknown parameter `{name}`"))
+                self.env.get(&name).map(|v| Rational::c(*v)).ok_or_else(|| format!("unknown parameter `{name}`").into())
             }
-            other => Err(format!("unexpected `{}`", other.text())),
+            other => Err(format!("unexpected `{}`", other.text()).into()),
         }
     }
 }
@@ -733,7 +734,7 @@ impl Sym {
             _ => Sym::E(format!("({}/{})", self.expr(), o.expr())),
         }
     }
-    fn call(name: &str, a: &[Sym]) -> Result<Sym, String> {
+    fn call(name: &str, a: &[Sym]) -> Result<Sym, FitError> {
         if let Some(c) = a.iter().map(|x| if let Sym::N(v) = x { Some(*v) } else { None }).collect::<Option<Vec<f64>>>() {
             let v = match (name, c.len()) {
                 ("sqrt", 1) => c[0].sqrt(),
@@ -749,7 +750,7 @@ impl Sym {
                 ("cos", 1) => c[0].cos(),
                 ("tan", 1) => c[0].tan(),
                 ("atan", 1) => c[0].atan(),
-                _ => return Err(format!("function {name}() is not supported here")),
+                _ => return Err(format!("function {name}() is not supported here").into()),
             };
             return Ok(Sym::N(v));
         }
@@ -760,7 +761,7 @@ impl Sym {
             ("pow", 2) => "pow",
             ("pwr", 2) => return Ok(Sym::E(format!("pow(abs({}),{})", a[0].expr(), a[1].expr()))),
             ("min" | "max", 2) => name,
-            _ => return Err(format!("function {name}() is not supported here")),
+            _ => return Err(format!("function {name}() is not supported here").into()),
         };
         Ok(Sym::E(format!("{f}({})", a.iter().map(|x| x.expr()).collect::<Vec<_>>().join(","))))
     }
@@ -839,12 +840,12 @@ impl SymRational {
 
 /// [`eval_rational`] with the names in `keep` (lower case: the open subcircuit's own parameters) left as names, so the
 /// coefficients are expressions that ngspice evaluates per instance. Other names come from `env` as numbers.
-pub fn eval_rational_sym(src: &str, env: &HashMap<String, f64>, keep: &std::collections::HashSet<String>) -> Result<SymRational, String> {
+pub fn eval_rational_sym(src: &str, env: &HashMap<String, f64>, keep: &std::collections::HashSet<String>) -> Result<SymRational, FitError> {
     let toks = lex(src)?;
     let mut p = SymParser { t: toks, i: 0, env, keep, depth: 0 };
     let r = p.expr()?;
     if p.i < p.t.len() {
-        return Err(format!("unexpected `{}`", p.t[p.i].text()));
+        return Err(format!("unexpected `{}`", p.t[p.i].text()).into());
     }
     Ok(r)
 }
@@ -861,7 +862,7 @@ impl SymParser<'_> {
     fn peek(&self) -> Option<&Tok> {
         self.t.get(self.i)
     }
-    fn expr(&mut self) -> Result<SymRational, String> {
+    fn expr(&mut self) -> Result<SymRational, FitError> {
         let mut a = self.term()?;
         while let Some(Tok::Op(c)) = self.peek().cloned() {
             if c != '+' && c != '-' {
@@ -873,7 +874,7 @@ impl SymParser<'_> {
         }
         Ok(a)
     }
-    fn term(&mut self) -> Result<SymRational, String> {
+    fn term(&mut self) -> Result<SymRational, FitError> {
         let mut a = self.unary()?;
         while let Some(Tok::Op(c)) = self.peek().cloned() {
             if c != '*' && c != '/' {
@@ -885,7 +886,7 @@ impl SymParser<'_> {
         }
         Ok(a)
     }
-    fn unary(&mut self) -> Result<SymRational, String> {
+    fn unary(&mut self) -> Result<SymRational, FitError> {
         self.depth += 1;
         if self.depth > MAX_NEST {
             return Err("expression has too many nested levels".into());
@@ -904,7 +905,7 @@ impl SymParser<'_> {
         self.depth -= 1;
         r
     }
-    fn power(&mut self) -> Result<SymRational, String> {
+    fn power(&mut self) -> Result<SymRational, FitError> {
         let base = self.primary()?;
         if let Some(Tok::Pow) = self.peek() {
             self.i += 1;
@@ -915,7 +916,7 @@ impl SymParser<'_> {
             }
             let Sym::N(e) = e else { return Err("s raised to a parameter power".into()) };
             if e.fract() != 0.0 || e.abs() > 32.0 {
-                return Err(format!("s raised to the non-integer power {e}"));
+                return Err(format!("s raised to the non-integer power {e}").into());
             }
             let mut r = SymRational::c(Sym::N(1.0));
             for _ in 0..(e.abs() as i32) {
@@ -928,7 +929,7 @@ impl SymParser<'_> {
         }
         Ok(base)
     }
-    fn primary(&mut self) -> Result<SymRational, String> {
+    fn primary(&mut self) -> Result<SymRational, FitError> {
         let t = self.peek().cloned().ok_or("expression ends early")?;
         self.i += 1;
         match t {
@@ -955,7 +956,7 @@ impl SymParser<'_> {
                                 self.i += 1;
                                 break;
                             }
-                            _ => return Err(format!("bad arguments of {name}()")),
+                            _ => return Err(format!("bad arguments of {name}()").into()),
                         }
                     }
                     return Sym::call(&name, &args).map(SymRational::c);
@@ -969,9 +970,9 @@ impl SymParser<'_> {
                 if name == "pi" {
                     return Ok(SymRational::c(Sym::N(std::f64::consts::PI)));
                 }
-                self.env.get(&name).map(|v| SymRational::c(Sym::N(*v))).ok_or_else(|| format!("unknown parameter `{name}`"))
+                self.env.get(&name).map(|v| SymRational::c(Sym::N(*v))).ok_or_else(|| format!("unknown parameter `{name}`").into())
             }
-            other => Err(format!("unexpected `{}`", other.text())),
+            other => Err(format!("unexpected `{}`", other.text()).into()),
         }
     }
 }

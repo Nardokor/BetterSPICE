@@ -23,6 +23,7 @@
 //! different reference). A part with a ground pin and a feedback pin is told from a floating-ADJ part by its output at
 //! two divider ratios (0.375: floating ADJ; 2.25: feedback to ground).
 
+use crate::fit_error::FitError;
 use super::*;
 use crate::bench::{Ana, Bench, Class, El, Src};
 use crate::ic;
@@ -90,6 +91,11 @@ fn eng3(x: f64) -> String {
 
 fn fail(msg: &str) -> NgFail {
     NgFail { kind: "run", message: msg.into(), deck_line: None, lines: vec![], fatal: false }
+}
+
+/// The pin that has `role`. The plans that ask for one were accepted with it.
+fn pin_of(roles: &[&str], role: &str) -> Result<usize, NgFail> {
+    roles.iter().position(|r| *r == role).ok_or_else(|| fail(&format!("regulator-pins: no pin has the role `{role}`")))
 }
 
 fn dbg(msg: &str) {
@@ -465,7 +471,7 @@ fn run_vendor(rig: &mut PinRig, b: &Bench) -> Result<Plot, NgFail> {
 }
 
 /// Run one bench on the engine part (the same elements and analysis).
-fn engine_plot(b: &Bench, ty: &str, variant: Option<&str>, params: &BTreeMap<String, f64>, map: &[usize]) -> Result<Plot, String> {
+fn engine_plot(b: &Bench, ty: &str, variant: Option<&str>, params: &BTreeMap<String, f64>, map: &[usize]) -> Result<Plot, FitError> {
     let json = b.bsc(ty, variant, params, map);
     let c = bs_engine::load(&json.to_string()).map_err(|d| format!("{}: {}", b.name, d.first().map(|x| x.message.clone()).unwrap_or_default()))?;
     let o = bs_engine::analysis::SimOptions { reltol: b.reltol, ..Default::default() };
@@ -483,7 +489,7 @@ fn engine_plot(b: &Bench, ty: &str, variant: Option<&str>, params: &BTreeMap<Str
                 El::V { name, src: Src::Ac(_), .. } => Some(name.clone()),
                 _ => None,
             });
-            let Some(src) = src else { return Err(format!("{}: no AC source", b.name)) };
+            let Some(src) = src else { return Err(format!("{}: no AC source", b.name).into()) };
             let w = bs_engine::analysis::ac_with(&c, &src, *f1, *f2, *ppd, &o).map_err(|d| format!("{}: {}", b.name, d.first().map(|x| x.message.clone()).unwrap_or_default()))?;
             p.x = w.f.clone();
             for s in &w.series {
@@ -499,7 +505,7 @@ fn engine_plot(b: &Bench, ty: &str, variant: Option<&str>, params: &BTreeMap<Str
                 p.c.insert(s.name.to_ascii_lowercase(), v);
             }
         }
-        _ => return Err(format!("{}: analysis not run on the engine", b.name)),
+        _ => return Err(format!("{}: analysis not run on the engine", b.name).into()),
     }
     Ok(p)
 }
@@ -892,11 +898,10 @@ fn reg_bench(plan: &Plan, name: &str, vin: Src, load: BenchLoad, ana: Ana, en_hi
             let s = if plan.neg { -1.0 } else { 1.0 };
             els.push(El::I { name: "ILOAD".into(), p: "vout".into(), n: "0".into(), dc: s * i, ac: false });
         }
-        BenchLoad::ISweep(i0, i1) => {
+        BenchLoad::ISweep(i0, _) => {
             let s = if plan.neg { -1.0 } else { 1.0 };
             els.push(El::R { name: "RL".into(), a: "vout".into(), b: "0".into(), r: 1e12 });
             els.push(El::I { name: "ILOAD".into(), p: "vout".into(), n: "0".into(), dc: s * i0, ac: false });
-            let _ = i1;
         }
     }
     els.extend(plan.setup_els(&nodes, en_high));
@@ -1331,7 +1336,7 @@ fn reg_params(plan: &Plan, m: &RegMeas, vref_nom: f64) -> BTreeMap<String, f64> 
 }
 
 /// Run a regulator bench set on the engine; Err (a String) is a convergence or build failure.
-fn run_engine(plan: &Plan, params: &BTreeMap<String, f64>, benches: &[Bench]) -> Result<BTreeMap<String, Plot>, String> {
+fn run_engine(plan: &Plan, params: &BTreeMap<String, f64>, benches: &[Bench]) -> Result<BTreeMap<String, Plot>, FitError> {
     let mut out = BTreeMap::new();
     for b in benches {
         out.insert(b.name.clone(), engine_plot(b, plan.ty, plan.variant, params, &plan.map)?);
@@ -1700,7 +1705,7 @@ fn fit_regulator(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Op
         let r = if v1 > 1e-6 { v2 / v1 } else { 0.0 };
         if (r - 2.25).abs() < 0.8 {
             // feedback pin referred to ground: adj5 with the ADJ pin on the divider tap
-            let (in_p, out_p, gnd_p, adj_p) = (roles.iter().position(|r| *r == "in").unwrap(), roles.iter().position(|r| *r == "out").unwrap(), roles.iter().position(|r| *r == "gnd").unwrap(), roles.iter().position(|r| *r == "adj").unwrap());
+            let (in_p, out_p, gnd_p, adj_p) = (pin_of(&roles, "in")?, pin_of(&roles, "out")?, pin_of(&roles, "gnd")?, pin_of(&roles, "adj")?);
             let en_p = roles.iter().position(|r| *r == "en");
             let map = vec![en_p.unwrap_or(in_p), in_p, gnd_p, out_p, adj_p];
             let vref = vnom / (1.0 + DIV.0 / DIV.1);
@@ -1716,16 +1721,16 @@ fn fit_regulator(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Op
     } else if has_adj {
         // floating ADJ, no ground pin (LM317 / LM337 / LT108x / AMS1117-ADJ): the 240/720 divider carries the
         // quiescent current into the output and sets Vout = vref (1 + 720/240) = 4 vref
-        let in_p = roles.iter().position(|r| *r == "in").unwrap();
-        let out_p = roles.iter().position(|r| *r == "out").unwrap();
-        let adj_p = roles.iter().position(|r| *r == "adj").unwrap();
+        let in_p = pin_of(&roles, "in")?;
+        let out_p = pin_of(&roles, "out")?;
+        let adj_p = pin_of(&roles, "adj")?;
         let en_p = roles.iter().position(|r| *r == "en");
         (true, vnom / (1.0 + DIV.1 / DIV.0), Some("adj3"), vec![adj_p, out_p, in_p], en_p, None)
     } else {
         // fixed output: gnd pin; en5 with EN, en_pg with EN and PG, neg3 negative, fixed3 positive
-        let in_p = roles.iter().position(|r| *r == "in").unwrap();
-        let out_p = roles.iter().position(|r| *r == "out").unwrap();
-        let gnd_p = roles.iter().position(|r| *r == "gnd").unwrap();
+        let in_p = pin_of(&roles, "in")?;
+        let out_p = pin_of(&roles, "out")?;
+        let gnd_p = pin_of(&roles, "gnd")?;
         let en_p = roles.iter().position(|r| *r == "en");
         let pg_p = roles.iter().position(|r| *r == "pg");
         if let Some(e) = en_p {
@@ -1770,20 +1775,20 @@ fn fit_regulator(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Op
     // EN: an enable that does not switch the output is not mapped (fixed / adjustable without EN)
     let mut plan = plan;
     if plan.en.is_some() && !(m.en_off && m.en_on) {
-        let in_p = plan.roles.iter().position(|r| *r == "in").unwrap();
-        let out_p = plan.roles.iter().position(|r| *r == "out").unwrap();
+        let in_p = pin_of(&plan.roles, "in")?;
+        let out_p = pin_of(&plan.roles, "out")?;
         let en_p = plan.roles.iter().position(|r| *r == "en");
         let gnd_p = plan.roles.iter().position(|r| *r == "gnd");
         plan.en = None;
         plan.map = match plan.variant {
             Some("adj5") => {
-                let adj_p = plan.roles.iter().position(|r| *r == "adj").unwrap();
+                let adj_p = pin_of(&plan.roles, "adj")?;
                 vec![in_p, in_p, gnd_p.unwrap_or(adj_p), out_p, adj_p]
             }
             Some("en_pg") | Some("en5") => {
                 let gnd_p = gnd_p.unwrap_or(in_p);
                 if plan.variant == Some("en_pg") {
-                    let pg = plan.roles.iter().position(|r| *r == "pg").unwrap();
+                    let pg = pin_of(&plan.roles, "pg")?;
                     vec![in_p, out_p, en_p.unwrap_or(in_p), pg, gnd_p]
                 } else {
                     vec![in_p, gnd_p, en_p.unwrap_or(in_p), gnd_p, out_p]
@@ -2192,9 +2197,9 @@ fn measure_ref(rig: &mut PinRig, plan: &RefPlan, why: &mut Option<String>) -> Re
 /// the forced current has nowhere to go and the output node runs away).
 fn fit_reference_series(job: &EquivJob, rig: &mut PinRig, pins: &[String], plan: &RefPlan, why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
     let Some(m) = measure_ref(rig, plan, why)? else { return Ok(None) };
-    let in_p = plan.roles.iter().position(|r| *r == "in").unwrap();
-    let out_p = plan.roles.iter().position(|r| *r == "out").unwrap();
-    let gnd_p = plan.roles.iter().position(|r| *r == "gnd").unwrap();
+    let in_p = pin_of(&plan.roles, "in")?;
+    let out_p = pin_of(&plan.roles, "out")?;
+    let gnd_p = pin_of(&plan.roles, "gnd")?;
     let regplan = Plan { roles: vec![], ty: "reg", variant: Some("ref"), map: vec![in_p, out_p, gnd_p], neg: false, divider: false, en: None, nc: None };
     let ilim_eff = m.ilim.unwrap_or(0.05);
     let load_stop = (0.95 * ilim_eff).clamp(0.002, 0.05);
@@ -2267,7 +2272,7 @@ fn fit_reference_series(job: &EquivJob, rig: &mut PinRig, pins: &[String], plan:
     params.insert("rout".into(), sig3(rout));
     params.insert("iq".into(), sig3((m.iin_nom - m.iout_nom).max(1e-7)));
     params.insert("ilim".into(), sig3(if let Some(il) = m.ilim { il.max(0.001) } else { 1.0 }));
-    let run = |params: &BTreeMap<String, f64>| -> Result<BTreeMap<String, Plot>, String> {
+    let run = |params: &BTreeMap<String, f64>| -> Result<BTreeMap<String, Plot>, FitError> {
         let mut out = BTreeMap::new();
         for b in &benches {
             out.insert(b.name.clone(), engine_plot(b, "reg", Some("ref"), params, &regplan.map)?);
@@ -2519,7 +2524,6 @@ fn fit_reference_shunt(job: &EquivJob, rig: &mut PinRig, pins: &[String], plan: 
         parts.push(format!("{name} {text} ({:.1} % of limit)", r * 100.0));
     };
     // output at the top point and the regulation (dynamic resistance) from two points
-    let mut e_pts: Vec<(f64, f64)> = vec![];
     for x in &vs {
         let mut els = vec![
             El::V { name: "VIN".into(), p: "vin".into(), n: "0".into(), src: Src::Dc(*x) },
@@ -2544,15 +2548,12 @@ fn fit_reference_shunt(job: &EquivJob, rig: &mut PinRig, pins: &[String], plan: 
             let eib = (v1 - eb) / RS_SHUNT;
             let ze = if eib > eia + 1e-9 { (eb - ea) / (eib - eia) } else { f64::INFINITY };
             bump("regulation", ((ze - zka) / zka).abs(), 1.0, format!("dynamic resistance {} vs {}", eng3(ze), eng3(zka)));
-            e_pts.push((v0, ea));
-            e_pts.push((v1, eb));
         }
         Err(e) => {
             *why = Some(format!("reference-shunt: the fitted block did not run: {e}"));
             return Ok(None);
         }
     }
-    let _ = e_pts;
     if !worst.is_finite() {
         worst = 9.0;
     }

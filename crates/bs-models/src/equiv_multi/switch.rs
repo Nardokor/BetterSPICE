@@ -44,6 +44,7 @@
 //! in limit). A power mux with a second supply input (VIN2) is fitted on its first input only; a part with more than one
 //! switch channel is left to the caller with a reason.
 
+use crate::fit_error::FitError;
 use super::*;
 use crate::bench::{Ana, Bench, El, Src};
 use crate::ng::Plot;
@@ -213,7 +214,7 @@ impl Plan {
 
 /// The wired plan of a pin list, or the reason the switch template does not take it. Decided from the pin names
 /// only: the bench decides whether the part turns on and whether RON/threshold/limit can be measured.
-fn plan_of(pins: &[String]) -> Result<Plan, String> {
+fn plan_of(pins: &[String]) -> Result<Plan, FitError> {
     let n = pins.len();
     let mut prim_in: Vec<usize> = vec![];
     let mut num_in: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
@@ -277,7 +278,7 @@ fn plan_of(pins: &[String]) -> Result<Plan, String> {
         && num_out.len() > 1
         && num_in.len() != num_out.len();
     if n_ch > 1 && !duplicate_package {
-        return Err(format!("multiple switch channels ({n_ch} outputs or enables); the switch template is one channel"));
+        return Err(format!("multiple switch channels ({n_ch} outputs or enables); the switch template is one channel").into());
     }
     if gnds.is_empty() {
         return Err("no ground pin (GND / VSS)".into());
@@ -355,7 +356,7 @@ fn plan_of(pins: &[String]) -> Result<Plan, String> {
             in_group = num_in.values().next().cloned().unwrap_or_default();
         } else if num_out.len() <= 1 {
             // power mux: the first input (lowest number) supplies the switch; the other inputs are tied to 0 V
-            let first = *num_in.keys().next().unwrap();
+            let Some(&first) = num_in.keys().next() else { return Err("no numbered input pin".into()) };
             in_group = num_in[&first].clone();
             for (k, g) in &num_in {
                 if *k != first {
@@ -363,7 +364,7 @@ fn plan_of(pins: &[String]) -> Result<Plan, String> {
                 }
             }
         } else {
-            return Err(format!("multiple switch inputs ({} inputs): not a single pass switch", num_in.len()));
+            return Err(format!("multiple switch inputs ({} inputs): not a single pass switch", num_in.len()).into());
         }
     } else if !vss.is_empty() {
         in_group = vss.clone();
@@ -390,14 +391,13 @@ fn plan_of(pins: &[String]) -> Result<Plan, String> {
     // enable: the highest-priority one; a single channel's EN1/ON1 counts as the plain enable
     let mut cands: Vec<(usize, bool, u8)> = en_plain.clone();
     if cands.is_empty() && en_num.len() == 1 {
-        let (i, low) = *en_num.values().next().unwrap();
-        cands.push((i, low, 9));
+        cands.extend(en_num.values().map(|&(i, low)| (i, low, 9)));
     }
     let Some(&(en, _, _)) = cands.iter().min_by_key(|(i, _, pri)| (*pri, *i)) else {
         return Err("no enable pin (ON / EN / EN_UVLO / STB): a power mux or a switch without an enable has no threshold to fit".into());
     };
     if ilims.len() > 1 {
-        return Err(format!("{} current-limit pins: not a single-channel switch", ilims.len()));
+        return Err(format!("{} current-limit pins: not a single-channel switch", ilims.len()).into());
     }
     let ilim = ilims.first().copied();
     let mut roles = vec![Role::Float; n];
@@ -428,8 +428,8 @@ fn plan_of(pins: &[String]) -> Result<Plan, String> {
         }
     }
     let (vin, vout, gnd) = (in_group[0], out_group[0], gnds[0]);
-    let (variant, map) = if ilim.is_some() {
-        ("efuse", vec![vin, vout, en, ilim.unwrap(), gnd])
+    let (variant, map) = if let Some(ilim) = ilim {
+        ("efuse", vec![vin, vout, en, ilim, gnd])
     } else {
         ("loadsw", vec![vin, vout, en, gnd])
     };
@@ -458,7 +458,7 @@ fn fail(msg: &str) -> NgFail {
 }
 
 /// Run a bench on the fitted engine block.
-fn engine_run(b: &Bench, variant: &str, params: &BTreeMap<String, f64>, map: &[usize]) -> Result<Plot, String> {
+fn engine_run(b: &Bench, variant: &str, params: &BTreeMap<String, f64>, map: &[usize]) -> Result<Plot, FitError> {
     let json = b.bsc("loadsw", Some(variant), params, map);
     let c = bs_engine::load(&json.to_string()).map_err(|d| format!("{}: {}", b.name, d.first().map(|x| x.message.clone()).unwrap_or_default()))?;
     let o = bs_engine::analysis::SimOptions { reltol: b.reltol, ..Default::default() };
@@ -472,7 +472,7 @@ fn engine_run(b: &Bench, variant: &str, params: &BTreeMap<String, f64>, map: &[u
                 p.v.insert(s.name.to_ascii_lowercase(), s.values.clone());
             }
         }
-        _ => return Err(format!("{}: only transient benches run on the engine", b.name)),
+        _ => return Err(format!("{}: only transient benches run on the engine", b.name).into()),
     }
     Ok(p)
 }
@@ -1197,8 +1197,8 @@ fn fit_switch_deck(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut 
         return Ok(None);
     }
     let mut pts: Vec<(f64, &AtSupply)> = vec![(v1, &m1)];
-    if let Some(m) = &m2 {
-        pts.push((v2.unwrap(), m));
+    if let (Some(m), Some(v)) = (&m2, v2) {
+        pts.push((v, m));
     }
     let mut score = Score::new();
 
@@ -1311,8 +1311,8 @@ fn fit_switch_deck(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut 
         if plan.gate {
             // a gate-input stage: both measured rises, and the t_rise fitted to their geometric mean
             let mut s = format!("10-90 % rise {} at {} V", eng3(m1.on.rise), v1);
-            if let Some(m) = &m2 {
-                s.push_str(&format!(", {} at {} V", eng3(m.on.rise), v2.unwrap()));
+            if let (Some(m), Some(v)) = (&m2, v2) {
+                s.push_str(&format!(", {} at {} V", eng3(m.on.rise), v));
             }
             format!("{s} (t_rise {})", eng3(t_rise))
         } else {

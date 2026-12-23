@@ -8,6 +8,7 @@
 //! Which way the enable works, whether the output is negative, and the order of three unnamed pins are found by trying:
 //! the engine runs the network in each of these circuits and the first that regulates is the one compared.
 
+use crate::fit_error::FitError;
 use super::network::{pct, Network};
 use super::switcher::{live_tran, network_of, proven, vendor_first, vendor_tran, Bench, Traces};
 use super::proof::Circuit;
@@ -288,7 +289,7 @@ pub fn try_linear(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &str)
     };
     let (net, ..) = match network_of(raw, conv, &job.kind, pins.len()) {
         Ok(x) => x,
-        Err(m) => return no(m),
+        Err(m) => return no(m.into()),
     };
     let t0 = Instant::now();
     let mut found: Option<(Plan, f64, Traces, [f64; 3])> = None;
@@ -317,7 +318,7 @@ pub fn try_linear(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &str)
                     if dbg {
                         eprintln!("linear[{}]: {:?} neg {} en {}: {m}", job.mpn, p.roles, p.neg, p.en_high);
                     }
-                    last = m;
+                    last = m.into();
                 }
             }
         }
@@ -335,7 +336,7 @@ pub fn try_linear(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &str)
         }
         let vendor = match vendor_first(raw, conv, dead, |d, m, mode| vendor_tran(&b, &plan.nets(), d, mode, m, T[4] * u, u / k, timeout * 2, &SIGNALS))? {
             Ok(w) => w,
-            Err(m) => return no(m),
+            Err(m) => return no(m.into()),
         };
         let (dv, di, when) = differences(&vendor, &live_run, T[4] * u, v[0]);
         err = (dv / LIMITS.0).max(di / LIMITS.1);
@@ -365,11 +366,11 @@ pub fn try_linear(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &str)
     );
     match proven(job, &net, &plan.bench(u).held(0.9 * T[0] * u).doc(&plan.nets(), &net), err, worst, "regulator circuit", &[format!("output {} V", sig(v[0])), format!("largest difference: {figures}")], detail) {
         Ok(o) => Ok(Some(o)),
-        Err(m) => no(m),
+        Err(m) => no(m.into()),
     }
 }
 
-fn live(net: &Network, p: &Plan, u: f64, step: f64, wall: Duration) -> Result<Traces, String> {
+fn live(net: &Network, p: &Plan, u: f64, step: f64, wall: Duration) -> Result<Traces, FitError> {
     live_tran(p.bench(u), &p.nets(), net, T[4] * u, u / step, wall, &SIGNALS)
 }
 

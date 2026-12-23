@@ -23,7 +23,7 @@ pub(super) fn apply(lines: Vec<String>) -> Vec<String> {
         if w == ".subckt" {
             stack.push(vec![l]);
         } else if w == ".ends" && !stack.is_empty() {
-            let mut b = body(stack.pop().unwrap(), &models);
+            let mut b = body(stack.pop().unwrap_or_default(), &models);
             b.push(l);
             match stack.last_mut() {
                 Some(up) => up.extend(b.into_iter().map(|x| format!("\u{1}{x}"))),

@@ -43,6 +43,7 @@
 //! current, OFF and re-enable times for the ideal diode). The limit is 5 % ([`LIMIT`]); a worse fit is returned with
 //! `over_limit` set and its real errors in `detail`.
 
+use crate::fit_error::FitError;
 use super::*;
 use crate::convert::convert;
 use crate::deck::{closure_full, Deck};
@@ -362,14 +363,14 @@ fn norm_name(s: &str) -> String {
 
 /// Load the vendor subcircuit: raw closure, converted deck and the inner subcircuit to instantiate (a converted TI
 /// deck wraps the parameterised model in a no-parameter subcircuit of the same name).
-pub fn load_vendor(job: &EquivJob, want: &[&str]) -> Result<Vendor, String> {
+pub fn load_vendor(job: &EquivJob, want: &[&str]) -> Result<Vendor, FitError> {
     let mut lib = Library::with_search(crate::catalog::default_search_dirs());
-    let Some(fid) = lib.load_file(&job.path) else { return Err(format!("cannot read {}", job.path.display())) };
+    let Some(fid) = lib.load_file(&job.path) else { return Err(format!("cannot read {}", job.path.display()).into()) };
     let def = lib
         .at_line(fid, job.line)
         .or_else(|| lib.find_subckt(&job.mpn, Some(fid)).map(DefRef::Subckt))
         .or_else(|| lib.subckts.iter().position(|s| s.file == fid && s.parent.is_none()).map(DefRef::Subckt));
-    let Some(def) = def else { return Err(format!("no subcircuit in {}", job.path.display())) };
+    let Some(def) = def else { return Err(format!("no subcircuit in {}", job.path.display()).into()) };
     let (sub, declared) = match def {
         DefRef::Subckt(i) => {
             let s = &lib.subckts[i];
@@ -379,15 +380,15 @@ pub fn load_vendor(job: &EquivJob, want: &[&str]) -> Result<Vendor, String> {
     };
     let raw = closure_full(&mut lib, def);
     if let Some((_, _, m)) = &raw.encrypted {
-        return Err(format!("encrypted vendor model: {m}"));
+        return Err(format!("encrypted vendor model: {m}").into());
     }
     if let Some((m, _, _)) = raw.missing.first() {
-        return Err(format!("`{m}` is used but defined nowhere"));
+        return Err(format!("`{m}` is used but defined nowhere").into());
     }
     let dialect = lib.files[fid].features.dialect().to_string();
     let conv = convert(&lib, &raw, &dialect);
     if let Some(d) = conv.unsupported() {
-        return Err(format!("converted deck cannot represent the model: {}", d.message));
+        return Err(format!("converted deck cannot represent the model: {}", d.message).into());
     }
     let native_name = conv.native_name(&sub).to_string();
     // the parameters passed on the X line: the model's own `Rsense` / `Rpwr` (declared on the raw subcircuit)
@@ -415,12 +416,12 @@ pub fn load_vendor(job: &EquivJob, want: &[&str]) -> Result<Vendor, String> {
             .map(|(n, _)| n.clone())
             .unwrap_or_else(|| native_name.clone())
     } else {
-        return Err(format!("the model does not declare the bench parameters {} (the power limit cannot be raised)", x_keys.join(", ")));
+        return Err(format!("the model does not declare the bench parameters {} (the power limit cannot be raised)", x_keys.join(", ")).into());
     };
     Ok(Vendor { native_name, native: conv.deck.clone(), raw, target, x_params })
 }
 
-fn bench_lines(els: &[El], xnets: &[String], nodes: &[String], target: &str, x_params: &[(String, String)]) -> Vec<String> {
+fn bench_lines(els: &[El], _xnets: &[String], nodes: &[String], target: &str, x_params: &[(String, String)]) -> Vec<String> {
     let mut l: Vec<String> = vec![
         ".options reltol=1e-3 abstol=1e-10 vntol=1e-5 gmin=1e-10 rshunt=1e12 itl1=1000 itl2=500 itl4=50 method=gear".into(),
         ".model NCH NMOS(level=1 vto=1.8 kp=30 lambda=0.01 IS=1e-12)".into(),
@@ -455,7 +456,6 @@ fn bench_lines(els: &[El], xnets: &[String], nodes: &[String], target: &str, x_p
             keys.push(format!("i({})", id.to_ascii_lowercase()));
         }
     }
-    let _ = xnets;
     l.push(format!(".save {}", keys.join(" ")));
     l
 }
@@ -480,7 +480,7 @@ fn short_tail(s: &str) -> String {
 /// those models set their comparators with PSpice `VSWITCH` `VT`/`VH` (OFF at 1.47 V +/- 0.16 V, reverse at
 /// 27 mV +/- 10 mV, nFGD at 302.5 mV +/- 95 mV), which the converted deck does not carry on this base (the converter
 /// reads `VON`/`VOFF` only), and the raw text is both correct and faster. The other path is the fallback.
-fn run_vendor(v: &Vendor, els: &[El], nodes: &[String], kind: Kind, timeout: Duration) -> Result<Plot, String> {
+fn run_vendor(v: &Vendor, els: &[El], nodes: &[String], kind: Kind, timeout: Duration) -> Result<Plot, FitError> {
     let tb = match kind {
         Kind::Ideal => (IDEAL_TSTEP, IDEAL_STOP, IDEAL_TMAX),
         _ => (HOT_TSTEP, HOT_STOP, HOT_TMAX),
@@ -507,7 +507,7 @@ fn run_vendor(v: &Vendor, els: &[El], nodes: &[String], kind: Kind, timeout: Dur
             Ok(p) => Ok(p),
             Err(e1) => match native() {
                 Ok(p) => Ok(p),
-                Err(e2) => Err(format!("raw: {}; converted: {}", short_tail(&e1.message), short_tail(&e2.message))),
+                Err(e2) => Err(format!("raw: {}; converted: {}", short_tail(&e1.message), short_tail(&e2.message)).into()),
             },
         }
     } else {
@@ -515,14 +515,14 @@ fn run_vendor(v: &Vendor, els: &[El], nodes: &[String], kind: Kind, timeout: Dur
             Ok(p) => Ok(p),
             Err(e1) => match raw() {
                 Ok(p) => Ok(p),
-                Err(e2) => Err(format!("converted: {}; raw: {}", short_tail(&e1.message), short_tail(&e2.message))),
+                Err(e2) => Err(format!("converted: {}; raw: {}", short_tail(&e1.message), short_tail(&e2.message)).into()),
             },
         }
     }
 }
 
 /// Run the fitted engine block on the same bench.
-fn run_engine(els: &[El], ens: &[&str; 11], variant: &str, params: &Value, stop: f64, tmax: f64) -> Result<Plot, String> {
+fn run_engine(els: &[El], ens: &[&str; 11], variant: &str, params: &Value, stop: f64, tmax: f64) -> Result<Plot, FitError> {
     let (b, _) = bsc(els, ens, variant, params);
     let c = bs_engine::load(&b.to_string()).map_err(|d| d.first().map(|x| x.message.clone()).unwrap_or_default())?;
     let o = bs_engine::analysis::SimOptions { reltol: 1e-3, ..Default::default() };
@@ -644,11 +644,10 @@ fn pv(p: &Plot, k: &str, t: f64) -> f64 {
 /// Gate charge current from the gate ramp: the slope of `V(GATE)` between 0.4 V and 1.4 V while the FET is still off
 /// (before its threshold) times the gate capacitor; `None` when the ramp is not found.
 fn gate_ramp_current(p: &Plot, cgate: f64, vgs: impl Fn(&Plot, f64) -> f64) -> Option<(f64, f64, f64)> {
-    let g = p.get("v(gate)")?;
+    p.get("v(gate)")?;
     let x = &p.x;
     // build the gate-source series from the closure (the gate relative to OUT or IN)
     let gs: Vec<f64> = x.iter().map(|&t| vgs(p, t)).collect();
-    let _ = g;
     let t1 = tcross(x, &gs, 0.4, EN_RAMP_START, true)?;
     let t2 = tcross(x, &gs, 1.4, t1, true)?;
     if t2 <= t1 {
@@ -672,7 +671,7 @@ pub fn measure_hot(p: &Plot, kind: Kind, has_fb: bool) -> Option<M> {
     let i1 = p.get("i(v1)")?;
     let rctrl = p.get("i(vctrl)")?;
     let vinc = p.get("v(vinc)")?;
-    let sense = p.get("v(sense)")?;
+    p.get("v(sense)")?;
     let mut m = M::default();
     m.vout = win_mean(x, out, 0.9 * t_end, t_end);
     m.i_peak = i1.iter().map(|v| v.abs()).fold(0.0, f64::max);
@@ -712,7 +711,6 @@ pub fn measure_hot(p: &Plot, kind: Kind, has_fb: bool) -> Option<M> {
     };
     // timer currents: the slope of V(TIMER) in the fault window times C_TIMER
     let vsense: Vec<f64> = x.iter().map(|&t| pv(p, "v(vinc)", t) - pv(p, "v(sense)", t)).collect();
-    let vds: Vec<f64> = x.iter().map(|&t| pv(p, "v(sense)", t) - pv(p, "v(out)", t)).collect();
     let (w0, w1) = match kind {
         Kind::HotCl => {
             // the current-limit plateau: where the shunt voltage is above 80 % of its peak
@@ -742,7 +740,6 @@ pub fn measure_hot(p: &Plot, kind: Kind, has_fb: bool) -> Option<M> {
         m.vs_lim = win_mean(x, &vsense, t1, t2);
         m.i_lim = win_mean(x, &i1.iter().map(|v| v.abs()).collect::<Vec<_>>(), t1, t2);
     }
-    let _ = (sense, vds);
     Some(m)
 }
 
@@ -752,7 +749,7 @@ pub fn measure_ideal(p: &Plot, has_fgd: bool) -> Option<M> {
     if x.len() < 50 {
         return None;
     }
-    let t_end = *x.last()?;
+    x.last()?;
     let out = p.get("v(out)")?;
     let i1 = p.get("i(v1)")?;
     let mut m = M::default();
@@ -772,7 +769,6 @@ pub fn measure_ideal(p: &Plot, has_fgd: bool) -> Option<M> {
     m.t_re = tcross(x, &gs, 0.06, 1.05e-3, true)?;
     m.v_en = m.v_off;
     m.fgd_off = if has_fgd { p.get("v(fgd)").map(|y| win_mean(x, y, 0.9e-3, 1.0e-3)).unwrap_or(0.0) } else { 0.0 };
-    let _ = t_end;
     Some(m)
 }
 
@@ -926,7 +922,7 @@ pub struct Fit {
 /// Fit one catalog entry: load the vendor model, run the bench, measure, fit the block parameters from the vendor
 /// run, run the block on the same bench and compare. `Err` is a load error (no ngspice run); `Ok(None)` with `why`
 /// is a part this bench does not fit or a run that failed.
-pub fn fit_entry(job: &EquivJob, pins: &[String], timeout_s: u64, why: &mut String) -> Result<Option<EquivOut>, String> {
+pub fn fit_entry(job: &EquivJob, pins: &[String], timeout_s: u64, why: &mut String) -> Result<Option<EquivOut>, FitError> {
     let Some(kind) = kind_of(pins) else {
         *why = "not an external-FET hot-swap or ideal-diode controller this bench covers".into();
         return Ok(None);
@@ -936,7 +932,7 @@ pub fn fit_entry(job: &EquivJob, pins: &[String], timeout_s: u64, why: &mut Stri
     let vendor = match load_vendor(job, want) {
         Ok(v) => v,
         Err(m) => {
-            *why = m;
+            *why = m.into();
             return Ok(None);
         }
     };
@@ -1001,9 +997,7 @@ pub fn fit_entry(job: &EquivJob, pins: &[String], timeout_s: u64, why: &mut Stri
 }
 
 /// The engine parameters of the record, fitted from the vendor run, and the text that names every figure.
-fn build_params(kind: Kind, mpn: &str, pins: &[String], plan: &Plan, v: &M) -> (Value, Value) {
-    let s: Vec<String> = pins.iter().map(|p| norm_pin(p)).collect();
-    let has = |n: &str| s.iter().any(|x| x == n);
+fn build_params(kind: Kind, _mpn: &str, _pins: &[String], plan: &Plan, v: &M) -> (Value, Value) {
     let mut p = serde_json::Map::new();
     let mut set = |k: &str, x: f64| {
         p.insert(k.into(), json!(sig4(x)));
@@ -1071,14 +1065,13 @@ fn build_params(kind: Kind, mpn: &str, pins: &[String], plan: &Plan, v: &M) -> (
             set("r_pgd_off", 100e6);
         }
     }
-    let _ = (mpn, has);
     let eq = json!({"type": "hsctl", "variant": if kind == Kind::Ideal { "ideal_diode" } else { "hotswap" }, "approx": true});
     (Value::Object(p), eq)
 }
 
 /// Build the record: the engine pin map, the error over the figures both runs give, the `how` and the long `detail`.
 #[allow(clippy::too_many_arguments)]
-fn combine(kind: Kind, mpn: &str, pins: &[String], plan: &Plan, map: &[usize; 11], v: &M, l: &M, p: &Value, eq: &Value, timeout_s: u64) -> Fit {
+fn combine(kind: Kind, _mpn: &str, _pins: &[String], plan: &Plan, map: &[usize; 11], v: &M, l: &M, p: &Value, eq: &Value, timeout_s: u64) -> Fit {
     let mut e = vec![];
     let mut items: Vec<(&'static str, f64, f64, f64, f64)> = vec![]; // (name, vendor, live, err, floor)
     let mut add = |name: &'static str, vendor: f64, live: f64, floor: f64| {
@@ -1179,7 +1172,7 @@ fn combine(kind: Kind, mpn: &str, pins: &[String], plan: &Plan, map: &[usize; 11
         "Pin map (engine pin -> subckt pin index, pins in catalog order): VIN {} GND {} GATE {} SENSE {} OUT {} EN {} TIMER {} PGD {} FB {} OVLO {} PWR {}.\n",
         map[0], map[1], map[2], map[3], map[4], map[5], map[6], map[7], map[8], map[9], map[10]
     ));
-    for (name, vendor, live, er, floor) in &items {
+    for (name, vendor, live, er, _) in &items {
         d.push_str(&format!(
             "{name}: vendor {:.6} / live {:.6} / error {:.2} %{}.\n",
             vendor,
@@ -1187,7 +1180,6 @@ fn combine(kind: Kind, mpn: &str, pins: &[String], plan: &Plan, map: &[usize; 11
             er * 100.0,
             if *er > limit { " (over the limit)" } else { "" }
         ));
-        let _ = floor;
     }
     d.push_str(&format!("Worst error {:.2} % against the limit {:.0} %{}.\n", err * 100.0, limit * 100.0, if over_limit { " (over the limit)" } else { "" }));
     match kind {
@@ -1218,7 +1210,6 @@ fn combine(kind: Kind, mpn: &str, pins: &[String], plan: &Plan, map: &[usize; 11
                     v.vs_lim * 1e3, v.i_lim, (v.vs_lim - v.ig_on / plan.k_cl).max(0.005) * 1e3, plan.k_cl * 1e3
                 ));
             }
-            let _ = mpn;
             d.push_str(&format!(
                 "Templates from the vendor model (not exercised by this bench): supply POR {:.1} V, over-voltage threshold {:.1} V with OVLO/OVP tied to ground, fault-timer trip {:.2} V and reset {:.1} V, retry {}, timer source {}, gate pull-down {:.1} mA ({:.0} mA in fault), power limit not modelled (PWR resistor {:.0} kOhm, Rpwr {:.0} kOhm on the X line).\n",
                 plan.v_por,
@@ -1235,7 +1226,6 @@ fn combine(kind: Kind, mpn: &str, pins: &[String], plan: &Plan, map: &[usize; 11
             d.push_str(&format!("Not measured: load step, short-circuit fault trip, over-voltage turn-off, power limit, temperature. Fit time budget {timeout_s} s per run.\n"));
         }
     }
-    let _ = pins;
     Fit { equiv: rec, err, limit, over_limit, how, detail: d }
 }
 
@@ -1271,7 +1261,7 @@ impl Family for HsCtlFamily {
                 Ok(None)
             }
             Err(m) => {
-                *why = Some(m);
+                *why = Some(m.into());
                 Ok(None)
             }
         }
@@ -1283,7 +1273,7 @@ impl Family for HsCtlFamily {
 
 /// One live start case: the fitted block in a live circuit around the record's `equiv`, the enable / OFF pin driven,
 /// the external FET and its gate capacitor in place; returns the end voltages and whether the simulation stopped.
-fn live_case(equiv: &Value, vendor_pins: &[String], load: f64, en: f64, vin: f64, kind: Kind, t_end: f64) -> Result<Value, String> {
+fn live_case(equiv: &Value, vendor_pins: &[String], load: f64, en: f64, vin: f64, kind: Kind, t_end: f64) -> Result<Value, FitError> {
     let mapv = equiv.get("pins").and_then(|v| v.as_array()).ok_or("the record has no pins")?;
     if mapv.len() != 11 {
         return Err("the record pins are not the 11-pin form".into());
@@ -1345,7 +1335,7 @@ fn live_case(equiv: &Value, vendor_pins: &[String], load: f64, en: f64, vin: f64
     let opts = bs_engine::analysis::SimOptions { rescue: false, ..Default::default() };
     let mut live = bs_engine::Live::new_with(&c, &opts).map_err(|d| d.first().map(|x| x.message.clone()).unwrap_or_default())?;
     let idx = |name: &str| nets.iter().position(|x| x == name);
-    let (i_out, i_gate, i_pgd, i_fgd, i_in, i_vinc) = (idx("out"), idx("gate"), idx("pgd"), idx("fgd"), idx("in"), idx("vinc"));
+    let (i_out, i_gate, i_pgd, i_fgd, i_in, _) = (idx("out"), idx("gate"), idx("pgd"), idx("fgd"), idx("in"), idx("vinc"));
     let steps = 40;
     let mut diags = 0usize;
     let mut diag0 = String::new();
@@ -1377,7 +1367,6 @@ fn live_case(equiv: &Value, vendor_pins: &[String], load: f64, en: f64, vin: f64
             break;
         }
     }
-    let _ = i_vinc;
     Ok(json!({
         "load": load, "en": en, "vin": vin, "t": round3(t_last),
         "vout": round3(vout), "vgs": round3(vgs), "vgs_max": round3(vgs_max),
@@ -1394,7 +1383,7 @@ fn round3(x: f64) -> f64 {
 /// (`Live::new_with`, `rescue: false`) with the enable / OFF pin off and on at a light (470 Ohm) and the full load;
 /// the off cases must stay quiet and the on cases must drive the gate and lift the output. For the ideal diode the
 /// OFF cases hold the body-diode drop (the FET is off, its source at IN), the on cases the enhanced-FET drop.
-pub fn live_start(equiv: &Value, pins: &[String]) -> Result<Value, String> {
+pub fn live_start(equiv: &Value, pins: &[String]) -> Result<Value, FitError> {
     let Some(kind) = kind_of(pins) else { return Err("not an hsctl part".into()) };
     let s: Vec<String> = pins.iter().map(|p| norm_pin(p)).collect();
     let has = |n: &str| s.iter().any(|x| x == n);

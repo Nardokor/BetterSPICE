@@ -28,6 +28,7 @@
 //!   (external reset, active high) are left open on the bench, their normal inactive state, and are not modelled in the
 //!   live block.
 
+use crate::fit_error::FitError;
 use super::*;
 use crate::bench::{Ana, Bench, El, Src};
 use crate::ng::Plot;
@@ -85,7 +86,7 @@ struct Plan {
     nodes: Vec<String>,
 }
 
-fn plan_of(pins: &[String]) -> Result<Plan, String> {
+fn plan_of(pins: &[String]) -> Result<Plan, FitError> {
     let mut vdd = vec![];
     let mut out = vec![];
     let mut gnd = vec![];
@@ -144,7 +145,7 @@ fn fail(msg: &str) -> NgFail {
 }
 
 /// Run a bench on the fitted engine block.
-fn engine_run(b: &Bench, ty: &str, variant: &str, params: &BTreeMap<String, f64>, map: &[usize]) -> Result<Plot, String> {
+fn engine_run(b: &Bench, ty: &str, variant: &str, params: &BTreeMap<String, f64>, map: &[usize]) -> Result<Plot, FitError> {
     let json = b.bsc(ty, Some(variant), params, map);
     let c = bs_engine::load(&json.to_string()).map_err(|d| format!("{}: {}", b.name, d.first().map(|x| x.message.clone()).unwrap_or_default()))?;
     let o = bs_engine::analysis::SimOptions { reltol: b.reltol, ..Default::default() };
@@ -171,7 +172,7 @@ fn engine_run(b: &Bench, ty: &str, variant: &str, params: &BTreeMap<String, f64>
                 p.v.insert(s.name.to_ascii_lowercase(), s.values.clone());
             }
         }
-        _ => return Err(format!("{}: analysis not run on the engine", b.name)),
+        _ => return Err(format!("{}: analysis not run on the engine", b.name).into()),
     }
     Ok(p)
 }
@@ -421,9 +422,9 @@ fn fit_detector(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Opt
         return Ok(None);
     };
     let window = trip.map(|t| t - release);
-    if let Some(w) = window {
+    if let (Some(w), Some(trip)) = (window, trip) {
         if w < 0.03 {
-            *why = Some(format!("detector: the released window is {:.0} mV (release {:.3} V, high-supply detection {:.3} V): no room for a threshold to fit", w * 1e3, release, trip.unwrap()));
+            *why = Some(format!("detector: the released window is {:.0} mV (release {:.3} V, high-supply detection {:.3} V): no room for a threshold to fit", w * 1e3, release, trip));
             return Ok(None);
         }
     }

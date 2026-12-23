@@ -191,7 +191,7 @@ pub fn try_driver(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &str)
     };
     let (net, ..): (Network, _, _, _) = match network_of(raw, conv, &job.kind, pins.len()) {
         Ok(x) => x,
-        Err(m) => return no(m),
+        Err(m) => return no(m.into()),
     };
     let t0 = Instant::now();
     let (mut found, mut last) = (None, String::new());
@@ -209,7 +209,7 @@ pub fn try_driver(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &str)
                 }
                 last = format!("{} edges of the high side and {} of the low side in two periods", g.edges[0].len(), g.edges[1].len());
             }
-            Err(m) => last = m,
+            Err(m) => last = m.into(),
         }
     }
     let Some((drive, mut live)) = found else { return no(format!("its gates do not switch in the live engine: {last}")) };
@@ -224,7 +224,7 @@ pub fn try_driver(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &str)
         }
         let vendor = match vendor_first(raw, conv, dead, |d, m, mode| vendor_tran(&b, &nets, d, mode, m, STOP, h, timeout * 4, &SIGNALS))? {
             Ok(w) => gates(&w, drive.vdd),
-            Err(m) => return no(m),
+            Err(m) => return no(m.into()),
         };
         let (dl, rel, abs) = differences(&vendor, &live, drive.vdd);
         if dbg {
@@ -256,7 +256,7 @@ pub fn try_driver(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &str)
     );
     match proven(job, &net, &bench(&nets, &drive).held(START).doc(&nets, &net), err, worst, "half bridge", &[format!("largest difference: {figures}")], detail) {
         Ok(o) => Ok(Some(o)),
-        Err(m) => no(m),
+        Err(m) => no(m.into()),
     }
 }
 

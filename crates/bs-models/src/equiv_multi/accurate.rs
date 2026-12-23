@@ -38,6 +38,7 @@
 //! run can keep it as a flagged candidate. Parts whose card cannot be measured or fitted return `Ok(None)` with the
 //! reason in `why`.
 
+use crate::fit_error::FitError;
 use crate::bench::{self, Ana, Bench, El, Src};
 use crate::deck::Deck;
 use crate::equiv::{lm, EquivJob, EquivOut};
@@ -80,7 +81,7 @@ impl Family for AccurateFamily {
         let card = match read_card(&job.kind, &deck, &model) {
             Ok(c) => c,
             Err(m) => {
-                *why = Some(m);
+                *why = Some(m.into());
                 return Ok(None);
             }
         };
@@ -253,7 +254,7 @@ impl RawFile {
 
     /// The `.subckt` / `M` line that instantiates the card with a geometry: the `M` line whose model token is `model`
     /// and that carries both `W` and `L`; a line inside a `.subckt` wins over a top-level one.
-    fn instance_size(&self, model: &str, line: usize) -> Option<Size> {
+    fn instance_size(&self, model: &str, _line: usize) -> Option<Size> {
         let want = model.trim().to_ascii_lowercase();
         let mut cands: Vec<(bool, usize, Size)> = Vec::new();
         let mut in_sub = false;
@@ -288,7 +289,6 @@ impl RawFile {
                 }
             }
         }
-        let _ = line;
         cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         cands.into_iter().next().map(|(_, _, s)| s)
     }
@@ -443,7 +443,7 @@ impl Geom {
                 lmin_src = "default";
             }
         }
-        let lmin = lmin.unwrap();
+        let lmin = lmin.unwrap_or(1e-7);
         let in_bin = lmin_src == "card" && lmax.is_some_and(|m| m > lmin) && card.name.rsplit_once('.').is_some_and(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
         let bin_w = num(&["wmin"]).zip(num(&["wmax"])).filter(|(a, b)| in_bin && *a > 0.0 && b > a);
         let lmax = lmax.filter(|m| *m > lmin).unwrap_or(10.0 * lmin);
@@ -796,7 +796,7 @@ fn param_keys(params: &[Param], keys: &[&str], env: &HashMap<String, f64>) -> Op
 
 /// Read the `.model` card of a deck: the one whose name is `model` (the converted deck may carry a renamed one),
 /// else the only MOS / BJT `.model` of the closure.
-fn read_card(kind: &str, deck: &Deck, model: &str) -> Result<Card, String> {
+fn read_card(kind: &str, deck: &Deck, model: &str) -> Result<Card, FitError> {
     let env = deck_env(&deck.lines);
     let cards = logical_model_cards(&deck.lines);
     let mut parsed: Vec<(String, String, Vec<Param>)> = Vec::new();
@@ -819,7 +819,7 @@ fn read_card(kind: &str, deck: &Deck, model: &str) -> Result<Card, String> {
         "VDMOS" => Body::Mos { pch, vdmos: true },
         "NMOS" | "PMOS" => Body::Mos { pch, vdmos: false },
         "NPN" | "PNP" | "LPNP" => Body::Bjt { pnp },
-        other => return Err(format!("{other} model is not a MOS or BJT transistor level")),
+        other => return Err(format!("{other} model is not a MOS or BJT transistor level").into()),
     };
     Ok(Card { body, mtype: mtype.clone(), name: name.clone(), params: params.clone(), env })
 }
@@ -833,7 +833,7 @@ fn value_idents(s: &str, out: &mut BTreeSet<String>) {
         if c.is_ascii_alphanumeric() || c == '_' {
             cur.push(c.to_ascii_lowercase());
         } else if !cur.is_empty() {
-            if !cur.chars().next().unwrap().is_ascii_digit() {
+            if !cur.starts_with(|c: char| c.is_ascii_digit()) {
                 out.insert(std::mem::take(&mut cur));
             } else {
                 cur.clear();
@@ -1101,7 +1101,7 @@ impl CardRig<'_> {
                 }
             }
         }
-        Err(last.unwrap())
+        Err(last.unwrap_or_else(|| NgFail { kind: "run", message: format!("{title}: no deck to run"), deck_line: None, lines: vec![], fatal: false }))
     }
 }
 
@@ -1437,7 +1437,7 @@ fn vd_params(v: &Vd) -> BTreeMap<String, f64> {
 
 /// One DC sweep of an engine MOS part on a measured curve's own x grid; the normalised drain current
 /// `Id = -I(VD)` at every measured x (interpolated when the grid differs).
-fn engine_mos_curve(params: &BTreeMap<String, f64>, curve: &Curve, vdmos: bool) -> Result<Vec<f64>, String> {
+fn engine_mos_curve(params: &BTreeMap<String, f64>, curve: &Curve, vdmos: bool) -> Result<Vec<f64>, FitError> {
     let n = curve.pts.len();
     if n < 2 {
         return Ok(vec![0.0; n]);
@@ -1475,7 +1475,7 @@ fn on_sweep(xs: &[f64], x: f64) -> f64 {
 }
 
 /// Every measured curve's engine current (same shape as `curves`).
-fn engine_mos_curves(params: &BTreeMap<String, f64>, curves: &[Curve], vdmos: bool) -> Result<Vec<Vec<f64>>, String> {
+fn engine_mos_curves(params: &BTreeMap<String, f64>, curves: &[Curve], vdmos: bool) -> Result<Vec<Vec<f64>>, FitError> {
     let mut out = Vec::with_capacity(curves.len());
     for c in curves {
         out.push(engine_mos_curve(params, c, vdmos)?);
@@ -1484,7 +1484,7 @@ fn engine_mos_curves(params: &BTreeMap<String, f64>, curves: &[Curve], vdmos: bo
 }
 
 /// One engine DC sweep: the swept scale and the named vectors (`I(VD)`, ...).
-fn engine_dc(bench: &Bench, ty: &str, variant: Option<&str>, params: &BTreeMap<String, f64>, names: &[&str]) -> Result<(Vec<f64>, Vec<Vec<f64>>), String> {
+fn engine_dc(bench: &Bench, ty: &str, variant: Option<&str>, params: &BTreeMap<String, f64>, names: &[&str]) -> Result<(Vec<f64>, Vec<Vec<f64>>), FitError> {
     let json = bench.bsc(ty, variant, params, &[0, 1, 2]);
     let circ = bs_engine::load(&json.to_string()).map_err(|d| d.first().map(|x| x.message.clone()).unwrap_or_default())?;
     let Ana::Dc { src, start, stop, step } = &bench.ana else { return Err("not a DC bench".into()) };
@@ -1549,7 +1549,7 @@ fn mos_residual(engine: &[Vec<f64>], curves: &[Curve]) -> Vec<f64> {
 }
 
 /// The bench errors of an engine part at one size: `(rms, worst, rds_err, rds_model, vth_model, ion_model)`.
-fn mos_error(params: &BTreeMap<String, f64>, meas: &MosSize, vdmos: bool) -> Result<SizeErr, String> {
+fn mos_error(params: &BTreeMap<String, f64>, meas: &MosSize, vdmos: bool) -> Result<SizeErr, FitError> {
     let eng = engine_mos_curves(params, &meas.curves, vdmos)?;
     let r = mos_residual(&eng, &meas.curves);
     let wsum: f64 = meas.curves.iter().map(|c| c.weight * c.pts.len() as f64).sum();
@@ -1589,8 +1589,8 @@ fn subsample(c: &Curve, target: usize) -> Curve {
     }
     let stride = (n - 1).div_ceil(target - 1);
     let mut pts: Vec<(f64, f64)> = c.pts.iter().step_by(stride).copied().collect();
-    if pts.last().map(|q| q.0) != c.pts.last().map(|q| q.0) {
-        pts.push(*c.pts.last().unwrap());
+    if let Some(end) = c.pts.last().filter(|e| pts.last().map(|q| q.0) != Some(e.0)) {
+        pts.push(*end);
     }
     Curve { fixed: c.fixed, transfer: c.transfer, pts, weight: c.weight }
 }
@@ -1655,7 +1655,7 @@ const REFIT_RATIO: f64 = 0.2;
 /// rule) and the reference width is the first size's `W`. `card` is the card's own level-3 start when it has one
 /// (`card_start_m3`), tried first and alone when it already fits the curves. Returns the rounded record set, the
 /// engine parameters and the measured error of every size with that set (the series rule is the same one the fit used).
-fn fit_l3(sizes: &[MosSize], geom: &Geom, extras: &[Vec<(String, f64)>], series_scaled: bool, card: Option<M3>) -> Result<(M3, L3Set, Vec<SizeErr>, f64, f64), String> {
+fn fit_l3(sizes: &[MosSize], geom: &Geom, extras: &[Vec<(String, f64)>], series_scaled: bool, card: Option<M3>) -> Result<(M3, L3Set, Vec<SizeErr>, f64, f64), FitError> {
     let first = sizes.first().ok_or("no size was measured")?;
     let w_ref = first.w;
     let l_ref = first.l;
@@ -1742,7 +1742,7 @@ fn fit_l3(sizes: &[MosSize], geom: &Geom, extras: &[Vec<(String, f64)>], series_
     }
     let (x, _) = best.ok_or("the fit found no finite error from any start")?;
     // the set as it is stored (rounded) and its measured error at every size: vto, kp, theta, nsub, kappa, vmax, rd, rs
-    let judge = |x: &[f64]| -> Result<(M3, Vec<SizeErr>, f64), String> {
+    let judge = |x: &[f64]| -> Result<(M3, Vec<SizeErr>, f64), FitError> {
         let m = m3_decode(x);
         let r = M3 { vto: sig(m.vto), kp: sig(m.kp), theta: sig(m.theta), nsub: sig(m.nsub), kappa: sig(m.kappa), vmax: sig(m.vmax), rd: sig(m.rd), rs: sig(m.rs) };
         let mut per = Vec::new();
@@ -2285,14 +2285,13 @@ fn fit_mos(job: &EquivJob, card: &Card, geom: &Geom, rig: &mut PinRig, raw: &Raw
         }
         rig.dead |= false;
         benches.push(meas[0].bench.clone());
-        let (r, set, per, ratio, worst_pt) = match fit_l3(&meas, geom, &extras, true, None) {
+        let (r, set, per, _, _) = match fit_l3(&meas, geom, &extras, true, None) {
             Ok(f) => f,
             Err(m) => {
                 *why = Some(format!("accurate-no-fit: no level-3 set over the measured sizes: {m}"));
                 return Ok(None);
             }
         };
-        let _ = (worst_pt, ratio);
         let mut record = BTreeMap::new();
         record.insert("level".into(), 3.0);
         record.insert("vto".into(), if pch { sig(-r.vto) } else { r.vto });
@@ -2322,7 +2321,10 @@ fn fit_mos(job: &EquivJob, card: &Card, geom: &Geom, rig: &mut PinRig, raw: &Raw
         return Ok(Some(mos_equiv(job, pch, out, &per, &meas, &benches, false, &card.mtype, why)));
     }
     // 2b. discrete card: measure at its size and fit level 3 at that size
-    let size = size.unwrap();
+    let Some(size) = size else {
+        *why = Some("accurate-no-size: the card has no size to measure at".into());
+        return Ok(None);
+    };
     let sz = size.dut();
     let mut cr = card_rig(&deck, rig.mode, model.to_string(), DeviceLine::Mos4, sz.clone(), rig.timeout);
     let mut meas = match measure_mos_size(&mut cr, card, geom, pch, false) {
@@ -2583,7 +2585,7 @@ fn thin_indices(n: usize, target: usize) -> Vec<usize> {
     }
     let stride = (n - 1).div_ceil(target - 1);
     let mut v: Vec<usize> = (0..n).step_by(stride).collect();
-    if *v.last().unwrap() != n - 1 {
+    if v.last() != Some(&(n - 1)) {
         v.push(n - 1);
     }
     v

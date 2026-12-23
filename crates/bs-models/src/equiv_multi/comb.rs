@@ -31,6 +31,7 @@
 //!    their own in `.op`, must give the table again. An output that is released for every pattern, or a level that is not a logic level,
 //!    refuses the part.
 
+use crate::fit_error::FitError;
 use super::*;
 
 /// Most input pins whose 2^n patterns are measured.
@@ -659,14 +660,14 @@ pub fn fit_table_delay(delays: &[MeasuredEdge], offs: &[f64; 6], tr: f64, family
     Some(DelayFit { tr, tpd, edges: valid.len(), fitted, rel, abs, slowest, other_rel, measured, live, live_slow, floor, family_default, over_limit: !within })
 }
 
-fn levels(dn: &[Vec<(f64, f64)>], up: &[Vec<(f64, f64)>], vdd: f64) -> Result<Vec<Vec<L3>>, String> {
+fn levels(dn: &[Vec<(f64, f64)>], up: &[Vec<(f64, f64)>], vdd: f64) -> Result<Vec<Vec<L3>>, FitError> {
     let mut t = vec![];
     for (e, (r1, r2)) in dn.iter().zip(up).enumerate() {
         let mut row = vec![];
         for (o, (a, b)) in r1.iter().zip(r2).enumerate() {
             match lvl3(a.0, b.0, vdd) {
                 Some(l) => row.push(l),
-                None => return Err(format!("output {} is {:.2} V against 47 kOhm to ground and {:.2} V against 47 kOhm to the supply (not a logic level) at input pattern {e}", o + 1, a.0, b.0)),
+                None => return Err(format!("output {} is {:.2} V against 47 kOhm to ground and {:.2} V against 47 kOhm to the supply (not a logic level) at input pattern {e}", o + 1, a.0, b.0).into()),
             }
         }
         t.push(row);
@@ -701,7 +702,6 @@ fn walk(rig: &mut PinRig, c: &CombPins, vdd: f64, t: f64, seq: &[u32]) -> Result
             if k == 0 {
                 line.push_str(&body);
                 src.push(std::mem::take(&mut line));
-                src.last_mut().unwrap().push_str("");
             } else {
                 src.push(format!("+ {body}"));
             }
@@ -725,7 +725,7 @@ fn walk(rig: &mut PinRig, c: &CombPins, vdd: f64, t: f64, seq: &[u32]) -> Result
 }
 
 /// Measure the table of a combinational part. Ok(Err(why)) when the part is not one.
-pub fn measure_comb(rig: &mut PinRig, names: &[String], vdd: f64, tag: &str) -> Result<Result<CombTable, String>, NgFail> {
+pub fn measure_comb(rig: &mut PinRig, names: &[String], vdd: f64, tag: &str) -> Result<Result<CombTable, FitError>, NgFail> {
     let mut found = match find_outputs(rig, names, vdd, 50e-9, 50.0) {
         Ok(f) => f,
         Err(e) if e.fatal || rig.dead => return Err(e),
@@ -744,7 +744,7 @@ pub fn measure_comb(rig: &mut PinRig, names: &[String], vdd: f64, tag: &str) -> 
     let mut rounds = 0;
     let c = loop {
         let Some(c) = comb_pins(names, &found) else {
-            return Ok(Err(format!("comb-pins: {} signal pins, {} look like outputs", drive_pins(names).len(), found.len())));
+            return Ok(Err(format!("comb-pins: {} signal pins, {} look like outputs", drive_pins(names).len(), found.len()).into()));
         };
         // a wide truth table runs one transient over every input pattern (4096 patterns at 12 inputs), a 3n-pattern walk
         // over them again and the backward sweep: a slow vendor model needs more than the 10 s bench timeout for those
@@ -777,21 +777,21 @@ pub fn measure_comb(rig: &mut PinRig, names: &[String], vdd: f64, tag: &str) -> 
         // a transistor-level open-collector model (74141) charges its output capacitance through the 47 kOhm pull-up:
         // the 1.8 us step it needs for that is still short, so a slow table goes one step further (10.8 us)
         if tries >= 4 || t > 20e-6 {
-            return Ok(Err(format!("comb-slow: the outputs are still moving at the end of a {} ns step", (t * 1e9) as u64)));
+            return Ok(Err(format!("comb-slow: the outputs are still moving at the end of a {} ns step", (t * 1e9) as u64).into()));
         }
         t *= 6.0;
         dn = staircase(rig, &c, vdd, t, false, false)?.0;
     }
     let lv = match levels(&dn, &up, vdd) {
         Ok(l) => l,
-        Err(m) => return Ok(Err(format!("comb-level: {m}"))),
+        Err(m) => return Ok(Err(format!("comb-level: {m}").into())),
     };
     // backwards: a part with memory gives another table
     let rdn = staircase(rig, &c, vdd, t, false, true)?.0;
     let rup = staircase(rig, &c, vdd, t, true, true)?.0;
     let rlv = match levels(&rdn, &rup, vdd) {
         Ok(l) => l,
-        Err(m) => return Ok(Err(format!("comb-level: {m}"))),
+        Err(m) => return Ok(Err(format!("comb-level: {m}").into())),
     };
     let n = 1usize << ni;
     // the reverse run sees pattern n - 1 - e at step e
@@ -802,7 +802,7 @@ pub fn measure_comb(rig: &mut PinRig, names: &[String], vdd: f64, tag: &str) -> 
         }
     }
     if diff > 0 {
-        return Ok(Err(format!("comb-memory: the table differs in {diff} of {n} patterns when the patterns are run backwards")));
+        return Ok(Err(format!("comb-memory: the table differs in {diff} of {n} patterns when the patterns are run backwards").into()));
     }
     // a random walk over the patterns, each visited about three times in a different order: the levels must be the table's
     {
@@ -817,7 +817,7 @@ pub fn measure_comb(rig: &mut PinRig, names: &[String], vdd: f64, tag: &str) -> 
         let w = match walk(rig, &c, vdd, t, &seq) {
             Ok(w) => w,
             Err(e) if e.fatal || rig.dead => return Err(e),
-            Err(e) => return Ok(Err(format!("comb-walk: {}", e.message.chars().take(120).collect::<String>()))),
+            Err(e) => return Ok(Err(format!("comb-walk: {}", e.message.chars().take(120).collect::<String>()).into())),
         };
         let mut bad = 0;
         for (k, &e) in seq.iter().enumerate() {
@@ -830,23 +830,23 @@ pub fn measure_comb(rig: &mut PinRig, names: &[String], vdd: f64, tag: &str) -> 
             }
         }
         if bad > 0 {
-            return Ok(Err(format!("comb-memory: {bad} of {} output readings in a random walk over the patterns differ from the table (the outputs depend on the order: a counter, latch or one-shot)", len * no)));
+            return Ok(Err(format!("comb-memory: {bad} of {} output readings in a random walk over the patterns differ from the table (the outputs depend on the order: a counter, latch or one-shot)", len * no).into()));
         }
     }
     // an output that does not depend on the inputs at all is a counter or register that did not move in the short steps
     for o in 0..no {
         if (1..n).all(|e| lv[e][o] == lv[0][o]) {
-            return Ok(Err(format!("comb-const: output pin {} has the same level for every pattern (a clocked part whose state never moved, or a pin that is not an output)", names[c.outputs[o]])));
+            return Ok(Err(format!("comb-const: output pin {} has the same level for every pattern (a clocked part whose state never moved, or a pin that is not an output)", names[c.outputs[o]]).into()));
         }
     }
     // a clock-like input: the part is sequential whatever the short bench saw
     if let Some(&k) = c.inputs.iter().find(|&&k| clock_name(&names[k])) {
-        return Ok(Err(format!("comb-clock: input pin {} is a clock", names[k])));
+        return Ok(Err(format!("comb-clock: input pin {} is a clock", names[k]).into()));
     }
     // an output that is never driven, or never changes at all
     for o in 0..no {
         if (0..n).all(|e| lv[e][o] == L3::Z) {
-            return Ok(Err(format!("comb-hiz: output pin {} is released for every pattern", names[c.outputs[o]])));
+            return Ok(Err(format!("comb-hiz: output pin {} is released for every pattern", names[c.outputs[o]]).into()));
         }
     }
     // eight patterns on their own, in .op (BSPICE_COMB_DUMP: 24, and the raw voltages are appended to that file for the live-view proof)
@@ -868,7 +868,7 @@ pub fn measure_comb(rig: &mut PinRig, names: &[String], vdd: f64, tag: &str) -> 
         for o in 0..no {
             let l = lvl3(a[o], b[o], vdd);
             if l != Some(lv[e as usize][o]) {
-                return Ok(Err(format!("comb-op: pattern {e:0w$b}: output {} is {:?} on its own but {:?} in the table run", o + 1, l, lv[e as usize][o], w = ni)));
+                return Ok(Err(format!("comb-op: pattern {e:0w$b}: output {} is {:?} on its own but {:?} in the table run", o + 1, l, lv[e as usize][o], w = ni).into()));
             }
         }
     }
@@ -876,7 +876,7 @@ pub fn measure_comb(rig: &mut PinRig, names: &[String], vdd: f64, tag: &str) -> 
     let delays = match measure_delay(rig, names, &c, &lv, vdd) {
         Ok(d) => d,
         Err(e) if e.fatal || rig.dead => return Err(e),
-        Err(e) => return Ok(Err(format!("comb-delay: {}", e.message.chars().take(120).collect::<String>()))),
+        Err(e) => return Ok(Err(format!("comb-delay: {}", e.message.chars().take(120).collect::<String>()).into())),
     };
     let mut tt = vec![false; n * no];
     let mut zt = vec![false; n * no];
@@ -894,7 +894,7 @@ pub fn measure_comb(rig: &mut PinRig, names: &[String], vdd: f64, tag: &str) -> 
         }
     }
     if delays.is_empty() {
-        return Ok(Err(format!("comb-delay: no output edge responded to an input step in {} patterns (the delay cannot be measured)", n)));
+        return Ok(Err(format!("comb-delay: no output edge responded to an input step in {} patterns (the delay cannot be measured)", n).into()));
     }
     Ok(Ok(CombTable { pins: c, tt, zt, step: t, tri, delays }))
 }
@@ -910,9 +910,8 @@ pub fn comb_record(job: &EquivJob, t: &CombTable, names: &[String], vdd: f64, fa
     let (ni, no) = (c.inputs.len(), c.outputs.len());
     let variant = format!("lut{ni}x{no}{}", if powered { "_p" } else { "" });
     let mut pins: Vec<usize> = c.inputs.iter().chain(&c.outputs).copied().collect();
-    if powered {
-        pins.push(c.vcc.unwrap());
-        pins.push(c.gnd.unwrap());
+    if let (Some(vcc), Some(gnd)) = (c.vcc, c.gnd) {
+        pins.extend([vcc, gnd]);
     }
     let mut p = Map::new();
     p.insert("tt".into(), json!(hex_bits(&t.tt)));

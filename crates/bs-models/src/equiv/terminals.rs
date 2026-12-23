@@ -10,6 +10,7 @@
 //!
 //! The benches and limits are those of the two-terminal parts (`equiv.rs`).
 
+use crate::fit_error::FitError;
 use super::*;
 use crate::equiv_multi::Family;
 use crate::equiv_multi::PinRig;
@@ -111,7 +112,7 @@ const DIODE_REVERSE: [(f64, f64, f64); 3] = [(0.0, -60.0, -1.0), (-60.0, -600.0,
 /// A diode the pin names already announce: the I-V curve, the diode fit and the zero-bias capacitance of the two-terminal
 /// bench, without its looks for a clamp and a passive part (they allow a model 4 s, and a thermal SiC model takes longer
 /// for one operating point). Ok(Err(reason)) when it conducts the wrong way or misses the diode limit.
-fn measure_diode(job: &EquivJob, rig: &mut Rig) -> Result<Result<EquivOut, String>, NgFail> {
+fn measure_diode(job: &EquivJob, rig: &mut Rig) -> Result<Result<EquivOut, FitError>, NgFail> {
     let c = zero_bias_c(rig);
     let mut iv = Iv::default();
     for branch in [&DIODE_FORWARD[..], &DIODE_REVERSE[..]] {
@@ -139,7 +140,7 @@ fn measure_diode(job: &EquivJob, rig: &mut Rig) -> Result<Result<EquivOut, Strin
         f.how += &format!(", CJ0 {}F at zero bias", eng(c));
     }
     if f.err > MAX_I_ERR {
-        return Ok(Err(format!("the best diode is off by {:.0} % in current between 1 mA and 100 mA", f.err * 100.0)));
+        return Ok(Err(format!("the best diode is off by {:.0} % in current between 1 mA and 100 mA", f.err * 100.0).into()));
     }
     Ok(Ok(EquivOut::fitted(job, f)))
 }

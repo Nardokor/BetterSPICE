@@ -9,6 +9,7 @@
 //! maps when one reading reproduces every sample. Pins the unit has no counterpart for (carry, borrow, terminal count) are left
 //! open in the bench and in the live block, and the record says so.
 
+use crate::fit_error::FitError;
 use super::*;
 use bs_engine::devices::ext::digital::{cnt_step, sr_oe, sr_step, CntCfg, CntSpec, SrCfg, SrSpec};
 
@@ -967,10 +968,10 @@ pub struct RegCheck {
 }
 
 /// Measure a counter or shift register. Ok(Err(why)) when no reading of the pins reproduces the vendor model.
-pub fn measure_reg(rig: &mut PinRig, names: &[String], rp: &RegPins, vdd: f64) -> Result<Result<RegCheck, String>, NgFail> {
+pub fn measure_reg(rig: &mut PinRig, names: &[String], rp: &RegPins, vdd: f64) -> Result<Result<RegCheck, FitError>, NgFail> {
     // the clock idles at the level its controls need (see `idle_high`); a part the bench cannot read that way is tried the other way
     let first = rp.idle_high();
-    let mut last = Err(String::new());
+    let mut last = Err(FitError::default());
     for hi in if rp.clock_count() == 2 { vec![true] } else { vec![first, !first] } {
         let mut r2 = rp.clone();
         r2.hi = Some(hi);
@@ -982,7 +983,7 @@ pub fn measure_reg(rig: &mut PinRig, names: &[String], rp: &RegPins, vdd: f64) -
     Ok(last)
 }
 
-fn measure_reg_at(rig: &mut PinRig, names: &[String], rp: &RegPins, vdd: f64) -> Result<Result<RegCheck, String>, NgFail> {
+fn measure_reg_at(rig: &mut PinRig, names: &[String], rp: &RegPins, vdd: f64) -> Result<Result<RegCheck, FitError>, NgFail> {
     let flip = flippable(rp);
     let guess: Vec<bool> = flip.iter().map(|&k| guess_idle(&rp.ins[k])).collect();
     let cands = candidates(rp);
@@ -1048,7 +1049,7 @@ fn measure_reg_at(rig: &mut PinRig, names: &[String], rp: &RegPins, vdd: f64) ->
     Ok(Err(if late {
         "a reading matches but the model's clock-to-output delay is not measurable within 400 ns, too slow for the 0.3 us sampling of the bench".into()
     } else if best_activity > 0 {
-        format!("a reading matches but the pseudo-random run changed the state only {best_activity} times, too few to decide")
+        format!("a reading matches but the pseudo-random run changed the state only {best_activity} times, too few to decide").into()
     } else {
         "no reading (clock edge, modulus, synchronous or asynchronous clear / load, polarity of the controls) reproduces the outputs of the vendor model over 70 pseudo-random clock slots".into()
     }))

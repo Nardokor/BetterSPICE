@@ -374,7 +374,7 @@ impl Family for IgbtFamily {
                     Ok(o) => Ok(Some(o)),
                     // a real candidate that misses its limit: the generic run can keep it and flag it
                     Err(m) => {
-                        *why = Some(m);
+                        *why = Some(m.into());
                         Ok(Some(igbt::igbt_record_any(job, order, &f, &data)))
                     }
                 },
@@ -443,7 +443,7 @@ impl Family for CombFamily {
         match r {
             Ok(Ok(t)) => Ok(Some(comb::comb_record(job, &t, pins, vdd, fam))),
             Ok(Err(m)) => {
-                note(why, m);
+                note(why, m.into());
                 Ok(None)
             }
             Err(e) => {

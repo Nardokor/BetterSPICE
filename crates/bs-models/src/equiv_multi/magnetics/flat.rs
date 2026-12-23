@@ -8,6 +8,7 @@
 //! `LTRA` `.model` (`R`, `L`, `C`, `G`, `LEN`). Anything else (diodes, transistors, sources, switches, behavioural
 //! sources) is refused, and the caller lets the other families try.
 
+use crate::fit_error::FitError;
 use crate::deck::Deck;
 use crate::parse::{parse_model_card, parse_subckt_header, Param};
 use std::collections::HashMap;
@@ -184,7 +185,7 @@ fn param_lines<'a>(lines: impl IntoIterator<Item = &'a String>, env: &mut HashMa
 
 /// A number or a constant expression, with nested `{...}` groups (numparam) written out first; the same evaluator the
 /// network family uses (arithmetic first, then the engine's expression grammar for the rest).
-fn eval(v: &str, env: &HashMap<String, f64>) -> Result<f64, String> {
+fn eval(v: &str, env: &HashMap<String, f64>) -> Result<f64, FitError> {
     if let Some(x) = crate::text::spice_num(v) {
         return Ok(x);
     }
@@ -197,20 +198,20 @@ fn eval(v: &str, env: &HashMap<String, f64>) -> Result<f64, String> {
     let e = crate::expr::fix_booleans(&t, &mut rules);
     let e = crate::expr::rewrite_functions(&e, &mut rules, &mut bad);
     if !bad.is_empty() {
-        return Err(format!("not a constant (`{}`)", shorten(&t)));
+        return Err(format!("not a constant (`{}`)", shorten(&t)).into());
     }
     let e = map_idents(&e, &|id| env.get(id).filter(|x| x.is_finite()).map(|x| spnum(*x)));
     let e = spice_numbers(&e);
     let prog = bs_engine::devices::bsrc::Prog::compile(&e, 0, 0).map_err(|_| format!("not a constant (`{}`)", shorten(&t)))?;
     if prog.uses_time || !prog.pins.is_empty() || prog.senses > 0 {
-        return Err(format!("not a constant (`{}`)", shorten(&t)));
+        return Err(format!("not a constant (`{}`)", shorten(&t)).into());
     }
     let (mut grad, mut stack, mut gs) = (vec![], vec![], vec![]);
     let x = bs_engine::devices::bsrc::eval(&prog, &[], 0.0, &mut grad, &mut stack, &mut gs);
     if x.is_finite() {
         Ok(x)
     } else {
-        Err(format!("not a constant (`{}`)", shorten(&t)))
+        Err(format!("not a constant (`{}`)", shorten(&t)).into())
     }
 }
 
@@ -439,7 +440,7 @@ fn map_idents(s: &str, f: &dyn Fn(&str) -> Option<String>) -> String {
 }
 
 /// The `.func` calls of `s` written out (their bodies with the arguments in place), nested calls too.
-fn inline_funcs(s: &str, funcs: &HashMap<String, Func>, depth: usize) -> Result<String, String> {
+fn inline_funcs(s: &str, funcs: &HashMap<String, Func>, depth: usize) -> Result<String, FitError> {
     if funcs.is_empty() {
         return Ok(s.to_string());
     }
@@ -467,7 +468,7 @@ fn inline_funcs(s: &str, funcs: &HashMap<String, Func>, depth: usize) -> Result<
                 let (args, close) = call_args(s, j).ok_or_else(|| format!("an unclosed call of .func {name}"))?;
                 let args: Vec<String> = if args.len() == 1 && args[0].is_empty() { vec![] } else { args };
                 if args.len() != f.args.len() {
-                    return Err(format!(".func {name} called with {} arguments for its {}", args.len(), f.args.len()));
+                    return Err(format!(".func {name} called with {} arguments for its {}", args.len(), f.args.len()).into());
                 }
                 let body = map_idents(&f.body, &|id| f.args.iter().position(|a| a == id).map(|k| format!("({})", args[k])));
                 out.push('(');
@@ -500,7 +501,7 @@ fn reads_circuit(s: &str) -> bool {
 }
 
 /// `{...}` groups: a constant one becomes its number (numparam), one that reads the circuit its parenthesised text.
-fn braces(s: &str, env: &HashMap<String, f64>) -> Result<String, String> {
+fn braces(s: &str, env: &HashMap<String, f64>) -> Result<String, FitError> {
     let Some(open) = s.find('{') else { return Ok(s.to_string()) };
     let mut d = 0i32;
     let mut close = None;
@@ -620,7 +621,7 @@ struct Flat<'a> {
 }
 
 impl Flat<'_> {
-    fn node(&self, n: &str, map: &HashMap<String, String>, prefix: &str, env: &HashMap<String, f64>) -> Result<String, String> {
+    fn node(&self, n: &str, map: &HashMap<String, String>, prefix: &str, env: &HashMap<String, f64>) -> Result<String, FitError> {
         // a node chosen by an LTspice conditional: {if(DY,-1,22)} in the raw text, {((DY) ? (-1) : (22))} after
         // the converter's if->ternary rule
         let owned;
@@ -641,7 +642,7 @@ impl Flat<'_> {
             return Ok(GND_NODE.to_string());
         }
         if self.globals.contains(&n) {
-            return Err(format!("it uses the global node `{n}` inside the model"));
+            return Err(format!("it uses the global node `{n}` inside the model").into());
         }
         if n.starts_with("$g_") {
             return Ok(n);
@@ -651,7 +652,7 @@ impl Flat<'_> {
 
     /// A parameter value as a number: `spice_num` / expressions, and a trailing `/m` or `/ft` unit (`723NH/m` in an
     /// LTRA `.model` card) ignored.
-    fn ev(&self, v: &str, env: &HashMap<String, f64>) -> Result<f64, String> {
+    fn ev(&self, v: &str, env: &HashMap<String, f64>) -> Result<f64, FitError> {
         match eval(v, env) {
             Ok(x) => Ok(x),
             Err(e) => {
@@ -667,7 +668,7 @@ impl Flat<'_> {
 
     /// Value of an R / C / L: the first plain token, or `r=` / `c=` / `l=` / `value=`; with `m=` divided (R, L) or
     /// multiplied (C); LTspice `Rser` / `Rpar` / `Cpar` returned beside it.
-    fn rcl(&self, letter: char, rest: &[String], env: &HashMap<String, f64>, scope: &[String]) -> Result<Rcl, String> {
+    fn rcl(&self, letter: char, rest: &[String], env: &HashMap<String, f64>, scope: &[String]) -> Result<Rcl, FitError> {
         let (mut vals, kv) = split_inst(rest);
         if vals.len() == 2 && kv.iter().any(|(k, _)| k == "tc") && crate::text::spice_num(&vals[1]).is_some() {
             vals.pop();
@@ -683,7 +684,7 @@ impl Flat<'_> {
             let mname = vals.remove(k).to_ascii_lowercase();
             let (mtype, params) = self.model_params(&mname, scope, 0)?;
             if !matches!((letter, mtype.as_str()), ('r', "R" | "RES") | ('c', "C" | "CAP") | ('l', "L" | "IND")) {
-                return Err(format!("{} model {mname} of type {mtype}", letter.to_ascii_uppercase()));
+                return Err(format!("{} model {mname} of type {mtype}", letter.to_ascii_uppercase()).into());
             }
             let nums = crate::map::numeric(&params, env).map_err(|k| format!("{} model {mname}: {k} is not a constant", letter.to_ascii_uppercase()))?;
             let tnom = nums.get("tnom").or_else(|| nums.get("t_measured")).copied().unwrap_or(27.0);
@@ -693,12 +694,12 @@ impl Flat<'_> {
                 match k.as_str() {
                     "tc1" | "tc2" | "tce" | "tnom" | "t_measured" | "t_abs" | "kf" | "af" | "noisy" => {}
                     "r" | "c" | "l" => scale = *v,
-                    _ => return Err(format!("{} model {mname} parameter {k}", letter.to_ascii_uppercase())),
+                    _ => return Err(format!("{} model {mname} parameter {k}", letter.to_ascii_uppercase()).into()),
                 }
             }
             if dt != 0.0 {
                 if nums.contains_key("tce") {
-                    return Err(format!("{} model {mname}: an exponential temperature coefficient away from TNOM", letter.to_ascii_uppercase()));
+                    return Err(format!("{} model {mname}: an exponential temperature coefficient away from TNOM", letter.to_ascii_uppercase()).into());
                 }
                 if letter != 'l' {
                     scale *= 1.0 + nums.get("tc1").copied().unwrap_or(0.0) * dt + nums.get("tc2").copied().unwrap_or(0.0) * dt * dt;
@@ -707,7 +708,7 @@ impl Flat<'_> {
         }
         let txt = kv.iter().find(|(k, _)| k == key || k == "value").map(|(_, v)| v.clone()).or_else(|| vals.first().cloned()).ok_or_else(|| format!("a {} without a value", letter.to_ascii_uppercase()))?;
         if vals.len() > 1 {
-            return Err(format!("{} `{}` carries a model or extra values", letter.to_ascii_uppercase(), rest.join(" ")));
+            return Err(format!("{} `{}` carries a model or extra values", letter.to_ascii_uppercase(), rest.join(" ")).into());
         }
         let mut x = self.ev(&txt, env).map_err(|_| format!("the {} value `{txt}` is not a constant", letter.to_ascii_uppercase()))? * scale;
         let mut out = Rcl { val: x, ..Default::default() };
@@ -716,29 +717,29 @@ impl Flat<'_> {
                 "m" | "mult" => {
                     let m = eval(v, env).map_err(|_| format!("m={v} is not a constant"))?;
                     if m <= 0.0 {
-                        return Err(format!("m={v}"));
+                        return Err(format!("m={v}").into());
                     }
                     x = if letter == 'c' { x * m } else { x / m };
                 }
                 "rser" | "rpar" | "cpar" => {
                     let y = self.ev(v, env).map_err(|_| format!("{k}={v} is not a constant"))?;
                     if y < 0.0 || !y.is_finite() {
-                        return Err(format!("{k}={v}"));
+                        return Err(format!("{k}={v}").into());
                     }
                     match k.as_str() {
                         "rser" => out.rser = y,
                         "rpar" if letter != 'r' => out.rpar = y,
                         "cpar" if letter == 'l' => out.cpar = y,
-                        _ => return Err(format!("{} parameter `{k}`", letter.to_ascii_uppercase())),
+                        _ => return Err(format!("{} parameter `{k}`", letter.to_ascii_uppercase()).into()),
                     }
                 }
                 "ic" | "tc" | "tc1" | "tc2" | "tce" | "tnom" | "temp" | "dtemp" | "t_abs" | "t_measured" => {}
                 k if k == key || k == "value" => {}
-                _ => return Err(format!("{} parameter `{k}`", letter.to_ascii_uppercase())),
+                _ => return Err(format!("{} parameter `{k}`", letter.to_ascii_uppercase()).into()),
             }
         }
         if !x.is_finite() || x < 0.0 {
-            return Err(format!("{} = {x}", letter.to_ascii_uppercase()));
+            return Err(format!("{} = {x}", letter.to_ascii_uppercase()).into());
         }
         out.val = x;
         // LTspice reads Rser=0 / Rpar=0 / Cpar=0 as "not there"
@@ -766,12 +767,12 @@ impl Flat<'_> {
     }
 
     /// The `.model` parameters with an `AKO:` base folded in (base first, the card's own after).
-    fn model_params(&self, name: &str, scope: &[String], depth: usize) -> Result<(String, Vec<Param>), String> {
+    fn model_params(&self, name: &str, scope: &[String], depth: usize) -> Result<(String, Vec<Param>), FitError> {
         let card = self.model_card(name, scope).ok_or_else(|| format!("no .model {name}"))?;
         let (_, mtype, ako, params) = parse_model_card(card).ok_or_else(|| format!("the .model card of {name} does not read"))?;
         let Some(base) = ako else { return Ok((mtype.to_ascii_uppercase(), params)) };
         if depth > 4 {
-            return Err(format!("AKO chain of {name} too deep"));
+            return Err(format!("AKO chain of {name} too deep").into());
         }
         let (bt, mut bp) = self.model_params(&base.to_ascii_lowercase(), scope, depth + 1)?;
         bp.extend(params);
@@ -779,23 +780,23 @@ impl Flat<'_> {
     }
 
     /// An `O` line's `LTRA` `.model`: R, L, C, G per unit length and LEN.
-    fn ltra_of(&self, mname: &str, scope: &[String], env: &HashMap<String, f64>) -> Result<(f64, f64, f64, f64, f64), String> {
+    fn ltra_of(&self, mname: &str, scope: &[String], env: &HashMap<String, f64>) -> Result<(f64, f64, f64, f64, f64), FitError> {
         let (mtype, params) = self.model_params(mname, scope, 0)?;
         if mtype != "LTRA" {
-            return Err(format!("lossy line model {mname} of type {mtype} (only LTRA is translated)"));
+            return Err(format!("lossy line model {mname} of type {mtype} (only LTRA is translated)").into());
         }
-        let get = |key: &str| -> Result<Option<f64>, String> {
+        let get = |key: &str| -> Result<Option<f64>, FitError> {
             let Some(p) = params.iter().rev().find(|p| p.key == key) else { return Ok(None) };
             let Some(v) = &p.value else { return Ok(None) };
-            self.ev(v, env).map(Some).map_err(|_| format!("LTRA model {mname}: {key} = {v} is not a constant"))
+            self.ev(v, env).map(Some).map_err(|_| format!("LTRA model {mname}: {key} = {v} is not a constant").into())
         };
         let (r, l, c, g, len) = (get("r")?.unwrap_or(0.0), get("l")?, get("c")?, get("g")?.unwrap_or(0.0), get("len")?.unwrap_or(1.0));
-        let (Some(l), Some(c)) = (l, c) else { return Err(format!("LTRA model {mname} has no L or C")) };
+        let (Some(l), Some(c)) = (l, c) else { return Err(format!("LTRA model {mname} has no L or C").into()) };
         if !(l > 0.0 && c > 0.0) {
-            return Err(format!("LTRA model {mname}: L = {l} H/m and C = {c} F/m must be above 0"));
+            return Err(format!("LTRA model {mname}: L = {l} H/m and C = {c} F/m must be above 0").into());
         }
         if !(r >= 0.0 && g >= 0.0 && len > 0.0) || ![r, g, len].iter().all(|x| x.is_finite()) {
-            return Err(format!("LTRA model {mname}: R = {r}, G = {g}, LEN = {len} are not usable"));
+            return Err(format!("LTRA model {mname}: R = {r}, G = {g}, LEN = {len} are not usable").into());
         }
         Ok((r, l, c, g, len))
     }
@@ -835,15 +836,15 @@ impl Flat<'_> {
                 }
                 return Err(mag(self, format!("the `{d}` card inside the subcircuit")));
             }
-            let letter = first.chars().next().unwrap().to_ascii_lowercase();
+            let Some(letter) = first.chars().next().map(|c| c.to_ascii_lowercase()) else { continue };
             let need = |n: usize| -> Result<(), FlatErr> { if toks.len() < n { Err(FlatErr::new(format!("a short card `{l}`"), hint)) } else { Ok(()) } };
             let short = |m: String| FlatErr::new(m, hint);
             match letter {
                 'r' | 'c' | 'l' => {
                     need(4)?;
-                    let (a, b) = (self.node(&toks[1], map, prefix, &env).map_err(|m| short(m))?, self.node(&toks[2], map, prefix, &env).map_err(|m| short(m))?);
-                    let vals: Result<Vec<String>, String> = toks[3..].iter().map(|t| if t.contains('(') { inline_funcs(t, funcs, 0) } else { Ok(t.clone()) }).collect();
-                    let x = self.rcl(letter, &vals.map_err(|m| short(m))?, &env, &scope).map_err(|m| short(m))?;
+                    let (a, b) = (self.node(&toks[1], map, prefix, &env).map_err(|m| short(m.into()))?, self.node(&toks[2], map, prefix, &env).map_err(|m| short(m.into()))?);
+                    let vals: Result<Vec<String>, FitError> = toks[3..].iter().map(|t| if t.contains('(') { inline_funcs(t, funcs, 0) } else { Ok(t.clone()) }).collect();
+                    let x = self.rcl(letter, &vals.map_err(|m| short(m.into()))?, &env, &scope).map_err(|m| short(m.into()))?;
                     self.els.push(match letter {
                         'r' => Mel::R { a, b, r: x.val },
                         'c' => Mel::C { a, b, c: x.val, rser: x.rser, rpar: x.rpar },
@@ -883,8 +884,8 @@ impl Flat<'_> {
                 't' => {
                     self.has_t = true;
                     need(5)?;
-                    let nodes: Result<Vec<String>, String> = toks[1..5].iter().map(|t| self.node(t, map, prefix, &env)).collect();
-                    let n = nodes.map_err(|m| short(m))?;
+                    let nodes: Result<Vec<String>, FitError> = toks[1..5].iter().map(|t| self.node(t, map, prefix, &env)).collect();
+                    let n = nodes.map_err(|m| short(m.into()))?;
                     let (vals, kv) = split_inst(&toks[5..]);
                     if !vals.is_empty() {
                         return Err(short(format!("the line `{}` carries values without keys", shorten(l))));
@@ -909,11 +910,11 @@ impl Flat<'_> {
                 'o' => {
                     self.has_o = true;
                     need(6)?;
-                    let nodes: Result<Vec<String>, String> = toks[1..5].iter().map(|t| self.node(t, map, prefix, &env)).collect();
-                    let n = nodes.map_err(|m| short(m))?;
+                    let nodes: Result<Vec<String>, FitError> = toks[1..5].iter().map(|t| self.node(t, map, prefix, &env)).collect();
+                    let n = nodes.map_err(|m| short(m.into()))?;
                     // a `.model` name is scoped by the subcircuit that defines it, not by the instance path
                     let mname = toks[5].to_ascii_lowercase();
-                    let (r, l, c, g, len) = self.ltra_of(&mname, &scope, &env).map_err(|m| short(m))?;
+                    let (r, l, c, g, len) = self.ltra_of(&mname, &scope, &env).map_err(|m| short(m.into()))?;
                     self.has_o = true;
                     self.els.push(Mel::O { a: n[0].clone(), b: n[1].clone(), c: n[2].clone(), d: n[3].clone(), r, l, c_per: c, g, len });
                 }
@@ -940,7 +941,7 @@ impl Flat<'_> {
                     let iname = toks[0].to_ascii_lowercase();
                     let mut cmap: HashMap<String, String> = HashMap::new();
                     for (p, n) in child.pins.iter().zip(&args) {
-                        cmap.insert(p.to_ascii_lowercase(), self.node(n, map, prefix, &env).map_err(|m| short(m))?);
+                        cmap.insert(p.to_ascii_lowercase(), self.node(n, map, prefix, &env).map_err(|m| short(m.into()))?);
                     }
                     let mut cenv = self.global_env();
                     for p in &child.params {

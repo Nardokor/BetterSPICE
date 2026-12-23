@@ -9,6 +9,7 @@
 //! when unknown. A node that is both driven and read that way gets ngspice's bidirectional bridge: the same levels behind
 //! 20 Ohm, at most 20 mA, and the reading cell sees the driver's own state. A tri-state one is refused by name.
 
+use crate::fit_error::FitError;
 use std::collections::{HashMap, HashSet};
 
 use bs_engine::devices::dnet::{Cell, In, Net};
@@ -69,7 +70,7 @@ pub fn model_of(card: &str) -> Option<String> {
 
 impl Card {
     /// Read the card's ports; `node` resolves a name. Err when a port has a form without a digital meaning.
-    pub fn read(card: &str, ty: &str, nums: HashMap<String, f64>, mut node: impl FnMut(&str) -> Result<String, String>) -> Result<Card, String> {
+    pub fn read(card: &str, ty: &str, nums: HashMap<String, f64>, mut node: impl FnMut(&str) -> Result<String, String>) -> Result<Card, FitError> {
         let spaced = card.replace('[', " [ ").replace(']', " ] ").replace('~', " ~ ").replace(',', " ").replace('(', " ").replace(')', " ");
         let tok: Vec<&str> = spaced.split_whitespace().collect();
         let body = tok.get(1..tok.len().saturating_sub(1)).unwrap_or(&[]);
@@ -82,7 +83,7 @@ impl Card {
                 "]" => ports.push(open.take().ok_or("a ] without its [")?),
                 "~" => inv = true,
                 "%d" | "%v" => {}
-                p if p.starts_with('%') => return Err(format!("a port of type {p}")),
+                p if p.starts_with('%') => return Err(format!("a port of type {p}").into()),
                 n => {
                     let port = (if n.eq_ignore_ascii_case("null") { None } else { Some(node(n)?) }, std::mem::take(&mut inv));
                     match &mut open {
@@ -141,7 +142,7 @@ pub struct Built {
 pub const BIDI_I: &str = "min(max((v(2)-v(3))/20,-0.02),0.02)";
 
 /// Join the cards. `analog`: every node an analog element or a box pin uses.
-pub fn build(cards: &[Card], analog: &HashSet<String>) -> Result<Built, String> {
+pub fn build(cards: &[Card], analog: &HashSet<String>) -> Result<Built, FitError> {
     let mut nd = Nodes::default();
     let mut lines: Vec<String> = vec![];
     let mut pins: Vec<String> = vec![];
@@ -167,12 +168,12 @@ pub fn build(cards: &[Card], analog: &HashSet<String>) -> Result<Built, String> 
         let g = |k: &str, d: f64| c.nums.get(k).copied().unwrap_or(d);
         let short = |s: &str| format!("a {} card with {s}", c.ty);
         if matches!(c.ty.as_str(), "adc_bridge" | "dac_bridge") {
-            let [a, b] = &c.ports[..] else { return Err(short("the wrong number of ports")) };
+            let [a, b] = &c.ports[..] else { return Err(short("the wrong number of ports").into()) };
             if a.len() != b.len() {
-                return Err(short("vectors of different length"));
+                return Err(short("vectors of different length").into());
             }
             for (i, o) in a.iter().zip(b) {
-                let (Some(i), Some(o)) = (&i.0, &o.0) else { return Err(short("an open port")) };
+                let (Some(i), Some(o)) = (&i.0, &o.0) else { return Err(short("an open port").into()) };
                 if c.ty == "adc_bridge" {
                     let k = nd.id(o);
                     nd.driven[k] = true;
@@ -197,7 +198,7 @@ pub fn build(cards: &[Card], analog: &HashSet<String>) -> Result<Built, String> 
         }
         let (el, keys, ni, no) = gate(&c.ty).ok_or_else(|| short("no live part"))?;
         if c.ports.len() != ni + no {
-            return Err(short("the wrong number of ports"));
+            return Err(short("the wrong number of ports").into());
         }
         let mut t = vec![el.to_string()];
         for p in c.ports[..ni].iter().flatten() {
@@ -212,9 +213,9 @@ pub fn build(cards: &[Card], analog: &HashSet<String>) -> Result<Built, String> 
         }
         t.push(">".into());
         for p in &c.ports[ni..] {
-            let [(n, inv)] = &p[..] else { return Err(short("a vector output")) };
+            let [(n, inv)] = &p[..] else { return Err(short("a vector output").into()) };
             if *inv {
-                return Err(short("an inverted output"));
+                return Err(short("an inverted output").into());
             }
             t.push(match n {
                 None => "-".into(),
@@ -412,7 +413,7 @@ fn pulse_order(n: usize) -> Vec<usize> {
 /// The vendor model in ngspice and the record in the live engine on the same input pulses: one input changes at a time in
 /// [`pulse_order`], and every driven pin is compared just before the next change. Inputs come through 100 Ohm,
 /// a pin that is also an output through 1 kOhm, and an output sits on 10 kOhm to 2.5 V, which shows a released output.
-pub fn drive_check(rig: &mut PinRig, net: &Network, names: &[String]) -> Result<Result<Driven, String>, NgFail> {
+pub fn drive_check(rig: &mut PinRig, net: &Network, names: &[String]) -> Result<Result<Driven, FitError>, NgFail> {
     let s = sides(net);
     let name = |k: usize| names.get(k).cloned().unwrap_or_else(|| (k + 1).to_string());
     let held: Vec<Option<f64>> = (0..net.npins).map(|k| rail(&name(k))).collect();
@@ -482,8 +483,8 @@ pub fn drive_check(rig: &mut PinRig, net: &Network, names: &[String]) -> Result<
     };
     let mut d = Driven { inputs: ins.len(), outputs: outs.len(), ..Default::default() };
     for &k in &outs {
-        let Some(yv) = p.get(&format!("v(p{k})")) else { return Ok(Err(format!("ngspice gave no voltage for pin {}", name(k)))) };
-        let Some(yl) = live.get(&format!("V(Q{k})")) else { return Ok(Err(format!("the live engine gave no voltage for pin {}", name(k)))) };
+        let Some(yv) = p.get(&format!("v(p{k})")) else { return Ok(Err(format!("ngspice gave no voltage for pin {}", name(k)).into())) };
+        let Some(yl) = live.get(&format!("V(Q{k})")) else { return Ok(Err(format!("the live engine gave no voltage for pin {}", name(k)).into())) };
         let (mut lo, mut hi) = (f64::INFINITY, f64::NEG_INFINITY);
         for n in 1..=slots {
             let t = (n as f64 - 0.02) * slot;
@@ -502,7 +503,7 @@ pub fn drive_check(rig: &mut PinRig, net: &Network, names: &[String]) -> Result<
 }
 
 /// The record on the same bench in the live engine.
-fn live_run(net: &Network, load: &dyn Fn(usize) -> (Option<usize>, f64, f64), pts: &[Vec<(f64, f64)>], stop: f64, step: f64) -> Result<bs_engine::types::Waves, String> {
+fn live_run(net: &Network, load: &dyn Fn(usize) -> (Option<usize>, f64, f64), pts: &[Vec<(f64, f64)>], stop: f64, step: f64) -> Result<bs_engine::types::Waves, FitError> {
     let (mut parts, mut labels): (Vec<Value>, Vec<Value>) = (vec![], vec![]);
     let mut x = 0;
     let mut place = |id: String, ty: &str, nets: Vec<String>, p: Value| {
@@ -532,7 +533,7 @@ fn live_run(net: &Network, load: &dyn Fn(usize) -> (Option<usize>, f64, f64), pt
     let doc = json!({"bsc": 1, "name": "digital network", "parts": parts, "wires": [], "labels": labels});
     let first = |d: Vec<bs_engine::Diag>| d.first().map(|d| d.message.chars().take(140).collect::<String>()).unwrap_or_default();
     let c = bs_engine::load(&doc.to_string()).map_err(|d| format!("the live engine refuses the record: {}", first(d)))?;
-    bs_engine::analysis::tran(&c, stop, step).map_err(|d| format!("the live engine does not run the input pulses: {}", first(d)))
+    bs_engine::analysis::tran(&c, stop, step).map_err(|d| format!("the live engine does not run the input pulses: {}", first(d)).into())
 }
 
 #[cfg(test)]

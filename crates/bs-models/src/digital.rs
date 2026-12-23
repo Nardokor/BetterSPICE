@@ -27,6 +27,7 @@
 //!
 //! RAM/ROM, PLDs (`pland` ... with JEDEC files), `adc`/`dac` U-devices and `stim` stay unsupported.
 
+use crate::fit_error::FitError;
 use crate::deck::Deck;
 use crate::parse::{parse_model_card, parse_subckt_header, split_tokens};
 use crate::text::{fmt_num, spice_num};
@@ -565,15 +566,15 @@ fn sel_of(params: &[(String, String)]) -> u8 {
 }
 
 /// Lower one U card into cells and drivers of `sc`. Returns the rule id.
-fn lower_one(line: &str, k: usize, models: &HashMap<String, (String, HashMap<String, f64>)>, sc: &mut Scope) -> Result<String, String> {
+fn lower_one(line: &str, k: usize, models: &HashMap<String, (String, HashMap<String, f64>)>, sc: &mut Scope) -> Result<String, FitError> {
     match lower_one_x(line, k, models, sc, false) {
         // Xyce U devices name one DIG model; its .model may live in another file
-        Err(e) if e == "nodes" => lower_one_x(line, k, models, sc, true),
+        Err(e) if e == "nodes".into() => lower_one_x(line, k, models, sc, true),
         r => r,
     }
 }
 
-fn lower_one_x(line: &str, k: usize, models: &HashMap<String, (String, HashMap<String, f64>)>, sc: &mut Scope, single_model: bool) -> Result<String, String> {
+fn lower_one_x(line: &str, k: usize, models: &HashMap<String, (String, HashMap<String, f64>)>, sc: &mut Scope, single_model: bool) -> Result<String, FitError> {
     let name = line.split_whitespace().next().unwrap_or("U").to_string();
     let (prim, args, tail) = primitive(line.trim_start()).ok_or("parse")?;
     if unsupported_primitive(&prim) {
@@ -955,7 +956,7 @@ fn add_gate(sc: &mut Scope, cx: &Ctx, name: &str, mtype: &'static str, ins: &[St
 
 /// `STIM(1,n) dpwr dgnd node io  t0 v0  t1 v1 ...` (one-bit stimulus, e.g. a power-on clear) ->
 /// a PWL source and an adc_bridge. Labels, REPEAT and multi-bit values stay unsupported.
-fn lower_stim(name: &str, args: &[usize], tail: &str, k: usize, models: &HashMap<String, (String, HashMap<String, f64>)>, sc: &mut Scope) -> Result<String, String> {
+fn lower_stim(name: &str, args: &[usize], tail: &str, k: usize, models: &HashMap<String, (String, HashMap<String, f64>)>, sc: &mut Scope) -> Result<String, FitError> {
     if args.first().copied().unwrap_or(1) != 1 {
         return Err("multi-bit stim".into());
     }
@@ -1164,7 +1165,7 @@ fn sections(text: &str) -> (String, Vec<(String, String)>) {
     (head, secs)
 }
 
-fn lower_logicexp(name: &str, args: &[usize], tail: &str, k: usize, models: &HashMap<String, (String, HashMap<String, f64>)>, sc: &mut Scope) -> Result<String, String> {
+fn lower_logicexp(name: &str, args: &[usize], tail: &str, k: usize, models: &HashMap<String, (String, HashMap<String, f64>)>, sc: &mut Scope) -> Result<String, FitError> {
     let (head, secs) = sections(tail);
     let (toks, params) = u_tokens(&head);
     let (ni, no) = (*args.first().ok_or("args")?, *args.get(1).ok_or("args")?);
@@ -1306,7 +1307,7 @@ fn rise_fall(ds: &[(String, f64)]) -> (f64, f64, f64, f64) {
     (r, f, ze, ez)
 }
 
-fn lower_pindly(name: &str, args: &[usize], tail: &str, k: usize, models: &HashMap<String, (String, HashMap<String, f64>)>, sc: &mut Scope) -> Result<String, String> {
+fn lower_pindly(name: &str, args: &[usize], tail: &str, k: usize, models: &HashMap<String, (String, HashMap<String, f64>)>, sc: &mut Scope) -> Result<String, FitError> {
     let (head, secs) = sections(tail);
     let (toks, params) = u_tokens(&head);
     let np = *args.first().ok_or("args")?;
@@ -1677,7 +1678,7 @@ fn lt_val(v: &str) -> String {
     format!("{{{v}}}")
 }
 
-fn lower_lta(line: &str, k: usize, sc: &mut Scope) -> Result<String, String> {
+fn lower_lta(line: &str, k: usize, sc: &mut Scope) -> Result<String, FitError> {
     let ty = lt_adevice_type(line).ok_or("type")?;
     let toks = split_tokens(line);
     let name = toks[0].clone();

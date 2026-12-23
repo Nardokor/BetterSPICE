@@ -31,10 +31,10 @@ pub(super) fn drop_islands(net: &mut Network) {
     let mut at = 0;
     let number: Vec<usize> = on.iter().map(|&x| { at += x as usize; at.saturating_sub(1) }).collect();
     let mut k = keep.iter();
-    net.units.retain(|_| *k.next().unwrap());
+    net.units.retain(|_| k.next() == Some(&true));
     if net.dmodel.len() == keep.len() {
         let mut k = keep.iter();
-        net.dmodel.retain(|_| *k.next().unwrap());
+        net.dmodel.retain(|_| k.next() == Some(&true));
     }
     for p in net.units.iter_mut().flat_map(|u| u.pins.iter_mut()) {
         *p = number[*p];

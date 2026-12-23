@@ -6,6 +6,7 @@
 //! `cgdmax`, `a`), the drain junction (`cbd`, `pb`, `mj`) and `rg` beside them, and the finished part is measured in the
 //! engine on the same benches. [`verdict`] decides whether it gets them.
 
+use crate::fit_error::FitError;
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
@@ -179,7 +180,7 @@ fn vendor(rig: &mut PinRig, live: &Live, thermal: bool, open: &[String]) -> Resu
 }
 
 /// The finished live part in the engine, on the same benches.
-fn engine(live: &Live, p: &Set, plan: &Plan, near: f64) -> Result<Figures, String> {
+fn engine(live: &Live, p: &Set, plan: &Plan, near: f64) -> Result<Figures, FitError> {
     let part = |pins: [[i32; 2]; 3]| {
         let mut u = json!({ "id": "U1", "type": live.ty, "pins": pins, "p": p });
         if let Some(v) = &live.variant {
@@ -205,7 +206,7 @@ fn engine(live: &Live, p: &Set, plan: &Plan, near: f64) -> Result<Figures, Strin
             json!({ "id": "G", "type": "gnd", "pins": [[0, 8]] }),
             part([[8, 0], [0, 0], [0, 8]]),
         ], json!([{ "name": "id", "at": [12, 4] }, { "name": "ig", "at": [4, 4] }]))?;
-        let of = |src: &str, node: &str| -> Result<f64, String> {
+        let of = |src: &str, node: &str| -> Result<f64, FitError> {
             let a = bs_engine::analysis::ac(&c, src, F_CAP, 1.1 * F_CAP, 10).map_err(first)?;
             let s = a.series.iter().find(|s| s.name.eq_ignore_ascii_case(node)).ok_or("no sense voltage in the AC run")?;
             Ok((10f64.powf(s.mag_db[0] / 20.0) * s.phase_deg[0].to_radians().sin()).abs() / (w * r))
@@ -233,7 +234,7 @@ fn engine(live: &Live, p: &Set, plan: &Plan, near: f64) -> Result<Figures, Strin
 
 /// Drain currents of the live part over gate and drain voltages, forward and reverse: what the record's threshold, KP and
 /// lambda give.
-fn dc_currents(live: &Live, p: &Set) -> Result<Vec<f64>, String> {
+fn dc_currents(live: &Live, p: &Set) -> Result<Vec<f64>, FitError> {
     let sgn = if live.ty == "pmos" { -1.0 } else { 1.0 };
     let vto = live.params.get("vto").copied().unwrap_or(0.0).abs();
     let mut out = vec![];
@@ -470,9 +471,8 @@ pub fn worker_main() -> i32 {
         let Ok(j) = serde_json::from_str::<CapsJob>(&line) else { continue };
         w.live = Some(j.live);
         let o = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.run(&j.job))).unwrap_or_else(|_| EquivOut::rejected(&j.job, "panic", "the bench panicked on this model"));
-        let _ = writeln!(out, "@@{}", serde_json::to_string(&o).unwrap_or_default());
-        let _ = out.flush();
-        if w.dead {
+        let told = writeln!(out, "@@{}", serde_json::to_string(&o).unwrap_or_default()).and_then(|()| out.flush());
+        if w.dead || told.is_err() {
             return 3;
         }
     }
@@ -498,7 +498,7 @@ pub fn cmd(opts: &[(String, String)], flags: &[String]) -> i32 {
                 println!("models caps: {m}");
                 0
             }
-            Err(e) => fail(e),
+            Err(e) => fail(e.into()),
         };
     }
     let (Some(ids), Some(out)) = (opt("ids"), opt("out").map(std::path::PathBuf::from)) else { return fail("pass --ids <file> and --out <folder>.".into()) };
@@ -514,7 +514,9 @@ pub fn cmd(opts: &[(String, String)], flags: &[String]) -> i32 {
     let resume = flags.iter().any(|f| f == "resume");
     let limit = Duration::from_secs(opt("job-timeout").and_then(|s| s.parse().ok()).unwrap_or(120));
     let workers: usize = opt("jobs").and_then(|s| s.parse().ok()).unwrap_or(2);
-    let _ = std::fs::create_dir_all(&out);
+    if let Err(e) = std::fs::create_dir_all(&out) {
+        return fail(format!("cannot create {}: {e}.", out.display()));
+    }
     let file = out.join("records.jsonl");
     let done: std::collections::HashSet<String> = if resume {
         std::fs::read_to_string(&file).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter_map(|v| v["id"].as_str().map(String::from)).collect()
@@ -607,8 +609,9 @@ pub fn cmd(opts: &[(String, String)], flags: &[String]) -> i32 {
     let mut groups = BTreeMap::new();
     for o in rx {
         n += 1;
-        let _ = writeln!(f, "{}", serde_json::to_string(&o).unwrap_or_default());
-        let _ = f.flush();
+        if let Err(e) = writeln!(f, "{}", serde_json::to_string(&o).unwrap_or_default()).and_then(|()| f.flush()) {
+            return fail(format!("cannot write {}: {e}.", file.display()));
+        }
         let group = o.equiv.as_ref().and_then(|e| e["group"].as_str()).unwrap_or("not measured").to_string();
         println!("models caps: [{n}/{total}] id={} mpn={} {group} ms={} {}", o.id, o.mpn, o.ms, o.reason.lines().next().unwrap_or(""));
         *groups.entry(group).or_insert(0usize) += 1;

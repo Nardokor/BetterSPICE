@@ -43,14 +43,19 @@ fn to_js<T: serde::Serialize>(v: &T) -> JsValue {
 }
 
 fn set(o: &Object, k: &str, v: &JsValue) {
-    let _ = Reflect::set(o, &JsValue::from_str(k), v);
+    put(o, &JsValue::from_str(k), v);
+}
+
+/// Sets a property of an object made here. It cannot fail: only a frozen object or a proxy refuses one.
+fn put(o: &JsValue, k: &JsValue, v: &JsValue) {
+    let _ = Reflect::set(o, k, v);
 }
 
 /// Build the thrown error from a list of diags (any serializable Diag shape).
 fn engine_error(diags_json: &str, first_message: &str) -> JsValue {
     let e = js_sys::Error::new(first_message);
     e.set_name("EngineError");
-    let _ = Reflect::set(&e, &JsValue::from_str("diags"), &parse_js(diags_json));
+    put(&e, &JsValue::from_str("diags"), &parse_js(diags_json));
     e.into()
 }
 
@@ -168,9 +173,9 @@ mod imp {
                 && self.extra_objs.iter().zip(&f.extra).all(|(o, v)| o.1.len() == v.len())
         }
         fn fill(&mut self, f: &e::Frame) {
-            let _ = Reflect::set(&self.obj, &self.k_t, &JsValue::from_f64(f.t));
-            let _ = Reflect::set(&self.obj, &self.k_dt, &JsValue::from_f64(f.dt));
-            let _ = Reflect::set(&self.obj, &self.k_iters, &JsValue::from_f64(f.iters as f64));
+            put(&self.obj, &self.k_t, &JsValue::from_f64(f.t));
+            put(&self.obj, &self.k_dt, &JsValue::from_f64(f.dt));
+            put(&self.obj, &self.k_iters, &JsValue::from_f64(f.iters as f64));
             self.node_v.copy_from(&f.node_v);
             self.flat.clear();
             for p in &f.pin_i {
@@ -186,7 +191,7 @@ mod imp {
                 self.extra_buf.clear();
                 for ((po, keys), vals) in self.extra_objs.iter().zip(&f.extra) {
                     for (k, &v) in keys.iter().zip(vals) {
-                        let _ = Reflect::set(po, k, &JsValue::from_f64(v));
+                        put(po, k, &JsValue::from_f64(v));
                         self.extra_buf.push(v);
                     }
                 }
@@ -209,15 +214,15 @@ mod imp {
         fn fill(&self, r: &e::Report) -> JsValue {
             let o = &self.obj;
             let k = &self.keys;
-            let _ = Reflect::set(o, &k[0], &JsValue::from_f64(r.steps as f64));
-            let _ = Reflect::set(o, &k[1], &JsValue::from_f64(r.rejected as f64));
-            let _ = Reflect::set(o, &k[2], &JsValue::from_f64(r.t));
-            let _ = Reflect::set(o, &k[3], &JsValue::from_f64(r.advanced));
-            let _ = Reflect::set(o, &k[4], &JsValue::from_bool(r.budget_hit));
-            let _ = Reflect::set(o, &k[5], &JsValue::from_f64(r.wall_ms));
-            let _ = Reflect::set(o, &k[6], &JsValue::from_bool(r.stopped));
+            put(o, &k[0], &JsValue::from_f64(r.steps as f64));
+            put(o, &k[1], &JsValue::from_f64(r.rejected as f64));
+            put(o, &k[2], &JsValue::from_f64(r.t));
+            put(o, &k[3], &JsValue::from_f64(r.advanced));
+            put(o, &k[4], &JsValue::from_bool(r.budget_hit));
+            put(o, &k[5], &JsValue::from_f64(r.wall_ms));
+            put(o, &k[6], &JsValue::from_bool(r.stopped));
             let d: JsValue = if r.diags.is_empty() { Array::new().into() } else { to_js(&r.diags) };
-            let _ = Reflect::set(o, &k[7], &d);
+            put(o, &k[7], &d);
             o.clone().into()
         }
     }
@@ -715,7 +720,7 @@ mod imp {
                 if s.is_zero() {
                     fl.push(&JsValue::from_str("zero"));
                 }
-                let _ = Reflect::set(&arr.get(k as u32), &JsValue::from_str("flags"), &fl);
+                put(&arr.get(k as u32), &JsValue::from_str("flags"), &fl);
             }
         }
         Ok(js)
@@ -1173,9 +1178,9 @@ pub fn quick_model(kind: &str, fields_json: &str) -> Result<JsValue, JsValue> {
         Err(d) => {
             let err = js_sys::Error::new(&format!("{} {}", d.message, d.fix));
             err.set_name("QuickModelError");
-            let _ = Reflect::set(&err, &JsValue::from_str("field"), &JsValue::from_str(&d.field));
-            let _ = Reflect::set(&err, &JsValue::from_str("code"), &JsValue::from_str(d.code));
-            let _ = Reflect::set(&err, &JsValue::from_str("fix"), &JsValue::from_str(&d.fix));
+            put(&err, &JsValue::from_str("field"), &JsValue::from_str(&d.field));
+            put(&err, &JsValue::from_str("code"), &JsValue::from_str(d.code));
+            put(&err, &JsValue::from_str("fix"), &JsValue::from_str(&d.fix));
             Err(err.into())
         }
     }
@@ -1247,7 +1252,7 @@ pub fn import_file(bytes: &[u8], name: &str, options: Option<String>, extra_name
             let first = d.first().map(|x| format!("{} {}", x.message, x.fix)).unwrap_or_else(|| format!("{name} could not be imported."));
             let e = js_sys::Error::new(&first);
             e.set_name("ImportError");
-            let _ = Reflect::set(&e, &JsValue::from_str("diags"), &to_js(&d));
+            put(&e, &JsValue::from_str("diags"), &to_js(&d));
             Err(e.into())
         }
     }

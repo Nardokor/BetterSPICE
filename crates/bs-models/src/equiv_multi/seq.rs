@@ -7,6 +7,7 @@
 //! hypothesis (rising or falling clock edge, latch open while the enable is high or low), what every output does after every
 //! clock edge; then each set / reset pin is asserted by itself with the clock idle and must force the output.
 
+use crate::fit_error::FitError;
 use super::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -646,7 +647,7 @@ fn judge(p: &Plot, sp: &SeqPins, vdd: f64, neg: bool, held: &[bool], want_async:
 
 /// Measure a flip-flop / latch package; the controls are tried at their guessed idle levels first, then at the other
 /// combinations. Ok(Err(why)) when no setting gives the behaviour.
-pub fn measure_seq(rig: &mut PinRig, names: &[String], sp: &SeqPins, vdd: f64) -> Result<Result<SeqCheck, String>, NgFail> {
+pub fn measure_seq(rig: &mut PinRig, names: &[String], sp: &SeqPins, vdd: f64) -> Result<Result<SeqCheck, FitError>, NgFail> {
     let guess: Vec<bool> = sp.ctl.iter().map(|c| c.idle).collect();
     let want_async = sp.units.iter().any(|u| u.set.is_some() || u.rst.is_some());
     let mut main_only: Option<SeqCheck> = None;
@@ -681,7 +682,7 @@ pub fn measure_seq(rig: &mut PinRig, names: &[String], sp: &SeqPins, vdd: f64) -
         SeqKind::D => "a D flip-flop that captures D on one clock edge and holds it",
         SeqKind::Latch => "a D latch that follows D while the enable is open and holds it while closed",
     };
-    Ok(Err(format!("no setting of its control pins makes it {what} (16 clocks, pseudo-random data)")))
+    Ok(Err(format!("no setting of its control pins makes it {what} (16 clocks, pseudo-random data)").into()))
 }
 
 // ------------------------------------------------------------------------------------------------------ record
@@ -766,21 +767,20 @@ pub fn seq_record(job: &EquivJob, sp: &SeqPins, c: &SeqCheck, names: &[String], 
         let mut pins: Vec<usize> = un.data.clone();
         pins.push(sp.clk);
         if use_set {
-            pins.push(sp.ctl[un.set.unwrap()].pin);
+            pins.extend(un.set.map(|k| sp.ctl[k].pin));
         }
         if use_rst {
-            pins.push(sp.ctl[un.rst.unwrap()].pin);
+            pins.extend(un.rst.map(|k| sp.ctl[k].pin));
         }
         if let Some(o) = oe_pin {
             pins.push(o);
         }
         pins.push(un.q);
         if sp.units.iter().all(|u| u.qn.is_some()) {
-            pins.push(un.qn.unwrap());
+            pins.extend(un.qn);
         }
         if powered {
-            pins.push(vcc.unwrap());
-            pins.push(gnd.unwrap());
+            pins.extend([vcc, gnd].into_iter().flatten());
         }
         units.push(json!({ "type": "gate", "variant": variant, "p": p.clone(), "pins": pins }));
     }

@@ -124,7 +124,14 @@ fn dump_deck(lines: &[String], mode: Mode) {
     let Some(d) = std::env::var_os("BSPICE_NG_DUMP") else { return };
     let k = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = format!("{}-{k:05}-{}.cir", std::process::id(), if mode == Mode::Ltpsa { "ltpsa" } else { "native" });
-    let _ = std::fs::write(std::path::Path::new(&d).join(name), lines.join("\n") + "\n");
+    dump_file(&std::path::Path::new(&d).join(name), &(lines.join("\n") + "\n"));
+}
+
+/// A file somebody asked for by hand (`BSPICE_*_DUMP`): the run goes on without it, and says so.
+pub(crate) fn dump_file(path: &std::path::Path, text: &str) {
+    if let Err(e) = std::fs::write(path, text) {
+        eprintln!("cannot write {}: {e}", path.display());
+    }
 }
 
 /// Load `lines` (title first; `.end` appended when missing) in `mode` and run its analysis.

@@ -31,6 +31,7 @@
 
 mod flat;
 
+use crate::fit_error::FitError;
 use super::family::Family;
 use super::{HowText, PinRig};
 use crate::equiv::{EquivJob, EquivOut};
@@ -143,7 +144,7 @@ impl Nodes {
     }
 
     /// Index of a node name; `usize::MAX` for the ground until [`Nodes::finish`] fixes it.
-    fn idx(&mut self, name: &str) -> Result<usize, String> {
+    fn idx(&mut self, name: &str) -> Result<usize, FitError> {
         if name == GND_NODE {
             self.gnd_used = true;
             return Ok(usize::MAX);
@@ -164,14 +165,14 @@ impl Nodes {
         Ok(k)
     }
 
-    fn node(&self, name: &str, gnd: usize) -> Result<usize, String> {
+    fn node(&self, name: &str, gnd: usize) -> Result<usize, FitError> {
         if name == GND_NODE {
             return Ok(gnd);
         }
         if let Some(p) = name.strip_prefix("pin:") {
-            return self.pins.iter().position(|x| x == p).ok_or_else(|| format!("the node `{name}` is not one of the subcircuit pins"));
+            return self.pins.iter().position(|x| x == p).ok_or_else(|| format!("the node `{name}` is not one of the subcircuit pins").into());
         }
-        self.map.get(name).copied().ok_or_else(|| format!("node `{name}` was not assigned"))
+        self.map.get(name).copied().ok_or_else(|| format!("node `{name}` was not assigned").into())
     }
 
     fn nint(&self) -> usize {
@@ -248,7 +249,7 @@ fn rank1_coeffs(k: &[f64], m: usize) -> Option<Vec<f64>> {
 }
 
 /// Translate a flattened model into engine units.
-pub fn build(flat: &FlatNet) -> Result<MagNet, String> {
+pub fn build(flat: &FlatNet) -> Result<MagNet, FitError> {
     // inductors, by name
     let mut inds: Vec<Ind> = vec![];
     let mut ind_by_name: HashMap<String, usize> = HashMap::new();
@@ -260,13 +261,12 @@ pub fn build(flat: &FlatNet) -> Result<MagNet, String> {
     }
     // couplings between inductors that carry inductance; a zero-valued inductor is a short and decouples
     let mut kmap: HashMap<(usize, usize), f64> = HashMap::new();
-    let mut vacuous = 0usize;
     for m in &flat.elements {
         let Mel::K { refs, k, .. } = m else { continue };
         let mut rr: Vec<usize> = vec![];
         for r in refs {
             let Some(&i) = ind_by_name.get(r) else {
-                return Err(format!("the coupling card names `{r}`, which is not an inductor of the model"));
+                return Err(format!("the coupling card names `{r}`, which is not an inductor of the model").into());
             };
             if !(inds[i].l > 0.0) || rr.contains(&i) {
                 continue;
@@ -274,7 +274,6 @@ pub fn build(flat: &FlatNet) -> Result<MagNet, String> {
             rr.push(i);
         }
         if !(kind_ok(*k)) || rr.len() < 2 {
-            vacuous += 1;
             continue;
         }
         for x in 0..rr.len() {
@@ -282,7 +281,7 @@ pub fn build(flat: &FlatNet) -> Result<MagNet, String> {
                 let (i, j) = if rr[x] < rr[y] { (rr[x], rr[y]) } else { (rr[y], rr[x]) };
                 match kmap.get(&(i, j)) {
                     Some(&old) if (old - *k).abs() > 1e-9 => {
-                        return Err(format!("two coupling cards couple `{}` and `{}` with different coefficients ({old} and {k})", inds[i].name, inds[j].name));
+                        return Err(format!("two coupling cards couple `{}` and `{}` with different coefficients ({old} and {k})", inds[i].name, inds[j].name).into());
                     }
                     _ => {
                         kmap.insert((i, j), *k);
@@ -392,7 +391,6 @@ pub fn build(flat: &FlatNet) -> Result<MagNet, String> {
     let nint = nodes.nint();
     let gnd = nodes.gnd_index();
     let mut net = MagNet { npins: flat.pins.len(), nodes: nint, k_sets: coupled.len(), ..Default::default() };
-    let _ = vacuous;
 
     // ---- elements
     let mut emit_res = |net: &mut MagNet, a: usize, b: usize, r: f64| {
@@ -409,7 +407,7 @@ pub fn build(flat: &FlatNet) -> Result<MagNet, String> {
         net.n_cap += 1;
     };
     // an inductor on its own: `ind` with dcr / rp / cp; a zero-valued one is a short (ngspice reads L = 0 as a 0 V short)
-    let emit_free_ind = |net: &mut MagNet, nodes: &Nodes, gnd: usize, ind: &Ind| -> Result<(), String> {
+    let emit_free_ind = |net: &mut MagNet, nodes: &Nodes, gnd: usize, ind: &Ind| -> Result<(), FitError> {
         let (a, b) = (nodes.node(&ind.a, gnd)?, nodes.node(&ind.b, gnd)?);
         if !(ind.l > 0.0) {
             net.units.push(Unit { ty: "vdc", p: Map::from_iter([("v".to_string(), json!(0.0))]), pins: vec![a, b] });
@@ -452,7 +450,7 @@ pub fn build(flat: &FlatNet) -> Result<MagNet, String> {
                 }
             }
             Mel::L { name, .. } => {
-                let Some(&i) = ind_by_name.get(name) else { return Err(format!("inductor `{name}` was lost")) };
+                let Some(&i) = ind_by_name.get(name) else { return Err(format!("inductor `{name}` was lost").into()) };
                 let Some(&ci) = comp_of.get(&i) else {
                     emit_free_ind(&mut net, &nodes, gnd, &inds[i])?;
                     continue;
@@ -467,7 +465,7 @@ pub fn build(flat: &FlatNet) -> Result<MagNet, String> {
                     .members
                     .iter()
                     .map(|&k| Ok((nodes.node(&inds[k].a, gnd)?, nodes.node(&inds[k].b, gnd)?)))
-                    .collect::<Result<_, String>>()?;
+                    .collect::<Result<_, FitError>>()?;
                 for (pos, &k) in c.members.iter().enumerate() {
                     let (ta, tb) = terminals[pos];
                     if inds[k].rpar > 0.0 {
@@ -487,7 +485,7 @@ pub fn build(flat: &FlatNet) -> Result<MagNet, String> {
                         let v = coef[pos] * (inds[k].l / lref).sqrt();
                         let n = v.abs();
                         if !(n > 0.0) || !n.is_finite() {
-                            return Err(format!("winding `{}` of a one-core set comes out with {n} turns", inds[k].name));
+                            return Err(format!("winding `{}` of a one-core set comes out with {n} turns", inds[k].name).into());
                         }
                         let llk = (1.0 - coef[pos] * coef[pos]).max(0.0) * inds[k].l;
                         let mut w = Map::new();
@@ -561,7 +559,7 @@ pub fn build(flat: &FlatNet) -> Result<MagNet, String> {
             Mel::O { a, b, c: c2, d, r, l, c_per, g, len } => {
                 let (ia, ib, ic, id) = (nodes.node(a, gnd)?, nodes.node(b, gnd)?, nodes.node(c2, gnd)?, nodes.node(d, gnd)?);
                 if !(*l > 0.0 && *c_per > 0.0 && *len > 0.0) {
-                    return Err(format!("a lossy line with L = {l}, C = {c_per}, LEN = {len}"));
+                    return Err(format!("a lossy line with L = {l}, C = {c_per}, LEN = {len}").into());
                 }
                 let z0 = (*l / *c_per).sqrt();
                 let td = *len * (*l * *c_per).sqrt();
@@ -786,7 +784,7 @@ fn describe(net: &MagNet, names: &[String]) -> String {
 
 /// The engine-side workbench around the record (`{type: "multi", ...}`): V1 drives pin `a` through `BENCH_R`, pin
 /// `b` is grounded, the other pins are either open on 1 GOhm (`short == false`) or grounded (`short == true`).
-fn bench_circuit(equiv: &Value, npins: usize, a: usize, b: usize, short: bool) -> Result<bs_engine::Circuit, String> {
+fn bench_circuit(equiv: &Value, npins: usize, a: usize, b: usize, short: bool) -> Result<bs_engine::Circuit, FitError> {
     let pinout: Vec<String> = (0..npins).map(|k| format!("P{k}:l")).collect();
     let mut parts: Vec<Value> = vec![];
     let mut labels: Vec<Value> = vec![];
@@ -824,7 +822,7 @@ fn bench_circuit(equiv: &Value, npins: usize, a: usize, b: usize, short: bool) -
         }
     }
     let doc = json!({"bsc": 1, "name": "magnetics bench", "parts": parts, "wires": [], "labels": labels});
-    bs_engine::load(&doc.to_string()).map_err(|d| format!("the live engine refuses the record: {}", d.first().map(|d| d.message.clone()).unwrap_or_default()))
+    bs_engine::load(&doc.to_string()).map_err(|d| format!("the live engine refuses the record: {}", d.first().map(|d| d.message.clone()).unwrap_or_default()).into())
 }
 
 fn eng_err(d: Vec<bs_engine::Diag>) -> String {
@@ -890,7 +888,7 @@ fn cx_mag(c: &(f64, f64)) -> f64 {
 /// Run the vendor model and the live engine on the same bench and compare the pin currents. A pair/config in which
 /// ngspice itself cannot solve the vendor model (a zero-resistance DC loop of an ideal line with the other pins
 /// grounded) is skipped and counted; the others are compared.
-fn check(rig: &mut PinRig, net: &MagNet, names: &[String], equiv: &Value) -> Result<Checked, CheckFail> {
+fn check(rig: &mut PinRig, net: &MagNet, _names: &[String], equiv: &Value) -> Result<Checked, CheckFail> {
     let npins = net.npins;
     let rshunt = !net.dc_refs.is_empty();
     let (prs, all) = pairs(net, MAX_PAIRS);
@@ -927,7 +925,6 @@ fn check(rig: &mut PinRig, net: &MagNet, names: &[String], equiv: &Value) -> Res
         return Err(CheckFail::Msg(msg));
     }
     rig.nodes = vec!["0".into(); npins];
-    let _ = names;
     Ok(out)
 }
 
@@ -947,7 +944,7 @@ fn check_config(rig: &mut PinRig, net: &MagNet, equiv: &Value, a: usize, b: usiz
     let xv = xv.clone();
     let xmax = xv.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
     // ---------------- engine: bs-engine on the record
-    let c = bench_circuit(equiv, npins, a, b, short).map_err(CheckFail::Msg)?;
+    let c = bench_circuit(equiv, npins, a, b, short).map_err(|e| CheckFail::Msg(e.into()))?;
     let w = bs_engine::analysis::dc_sweep(&c, "V1", -VMAX, VMAX, step).map_err(|d| CheckFail::Msg(format!("the live engine's DC sweep: {}", eng_err(d))))?;
     let Some(yv) = w.get("I(R1)") else { return Err(CheckFail::Msg("no I(R1) in the live engine's DC sweep".into())) };
     if yv.values.len() != xv.len() {
@@ -971,7 +968,7 @@ fn check_config(rig: &mut PinRig, net: &MagNet, equiv: &Value, a: usize, b: usiz
     let Some(xc) = ac.cget("i(vmp)") else { return Err(CheckFail::Msg("no i(vmp) in the vendor AC sweep".into())) };
     let xc = xc.clone();
     let xmaxc = xc.iter().map(cx_mag).fold(0.0_f64, f64::max);
-    let c = bench_circuit(equiv, npins, a, b, short).map_err(CheckFail::Msg)?;
+    let c = bench_circuit(equiv, npins, a, b, short).map_err(|e| CheckFail::Msg(e.into()))?;
     let acr = bs_engine::analysis::ac(&c, "V1", AC_F1, AC_F2, AC_PPD).map_err(|d| CheckFail::Msg(format!("the live engine's AC sweep: {}", eng_err(d))))?;
     let Some(vpa) = acr.get("V(PA)") else { return Err(CheckFail::Msg("no V(PA) in the live engine's AC sweep".into())) };
     if vpa.mag_db.len() != xc.len() {
@@ -1147,7 +1144,7 @@ fn try_magnetics(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut O
     }
     let equiv = equiv_value(&net);
     if let Some(p) = std::env::var_os("BSPICE_MAG_DUMP") {
-        let _ = std::fs::write(p, serde_json::to_string_pretty(&equiv).unwrap_or_default());
+        crate::ng::dump_file(std::path::Path::new(&p), &serde_json::to_string_pretty(&equiv).unwrap_or_default());
     }
     let c = match check(rig, &net, names, &equiv) {
         Ok(c) => c,

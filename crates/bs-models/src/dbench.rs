@@ -403,7 +403,7 @@ pub fn validate_logic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, con
     }
     o.m.insert("toggles".into(), toggles as f64);
     if !tpds.is_empty() {
-        tpds.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        tpds.sort_by(f64::total_cmp);
         o.m.insert("tpd".into(), tpds[tpds.len() / 2]);
     }
     let mut notes = vec![format!("{} inputs, {} outputs", inputs.len(), outputs.len()), format!("{:.0} % of output samples at logic levels", levels_ok * 100.0), format!("{toggles} output transitions")];
@@ -511,28 +511,24 @@ pub fn validate_timer(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, con
             role.entry(r).or_insert(i);
         }
     }
-    for need in ["gnd", "vcc", "trig", "out", "thr", "dis"] {
-        if !role.contains_key(need) {
-            return None;
-        }
-    }
     let n = |r: &str| role.get(r).map(|&i| node(i));
+    let (gnd, vcc, trig, out, thr, dis) = (n("gnd")?, n("vcc")?, n("trig")?, n("out")?, n("thr")?, n("dis")?);
     let mut els = vec![v("VBSCC", "bsvcc", "0", Src::Dc(VCC))];
-    els.push(r("RBSG", &n("gnd").unwrap(), "0", 1e-3));
-    els.push(r("RBSV", &n("vcc").unwrap(), "bsvcc", 1e-3));
-    els.push(r("RBSA", "bsvcc", &n("dis").unwrap(), 1e3));
-    els.push(r("RBSB", &n("dis").unwrap(), &n("thr").unwrap(), 1e4));
-    if n("trig") != n("thr") {
-        els.push(r("RBST", &n("trig").unwrap(), &n("thr").unwrap(), 1e-3));
+    els.push(r("RBSG", &gnd, "0", 1e-3));
+    els.push(r("RBSV", &vcc, "bsvcc", 1e-3));
+    els.push(r("RBSA", "bsvcc", &dis, 1e3));
+    els.push(r("RBSB", &dis, &thr, 1e4));
+    if trig != thr {
+        els.push(r("RBST", &trig, &thr, 1e-3));
     }
-    els.push(El::C { name: "CBST".into(), a: n("thr").unwrap(), b: "0".into(), c: 10e-9 });
+    els.push(El::C { name: "CBST".into(), a: thr, b: "0".into(), c: 10e-9 });
     if let Some(rs) = n("reset") {
         els.push(r("RBSR", &rs, "bsvcc", 1e-3));
     }
     if let Some(cv) = n("cv") {
         els.push(El::C { name: "CBSCV".into(), a: cv, b: "0".into(), c: 10e-9 });
     }
-    els.push(r("RBSO", &n("out").unwrap(), "0", 1e4));
+    els.push(r("RBSO", &out, "0", 1e4));
     let used: Vec<usize> = role.values().copied().collect();
     for i in 0..pins.len() {
         if !used.contains(&i) {
@@ -550,7 +546,7 @@ pub fn validate_timer(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, con
         return Some(o);
     }
     let Some(p) = plots.and_then(|v| v.into_iter().next()) else { return Some(o) };
-    let out = format!("v({})", n("out").unwrap());
+    let out = format!("v({out})");
     let Some(y) = p.get(&out) else { return Some(o) };
     // rising crossings of VCC/2 after the first period (start-up)
     let mut rises = vec![];

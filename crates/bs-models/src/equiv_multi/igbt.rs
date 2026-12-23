@@ -7,6 +7,7 @@
 //! both curves through the engine's own equations (level-1 channel, diode drop); the record keeps the RMS of the log error as `err`.
 //! Capacitances are not measured (the live block's Cgs and Cgd stay zero), and the record says so.
 
+use crate::fit_error::FitError;
 use super::*;
 
 /// Largest RMS error of ln(Ic) over both curves for a fit to be kept (0.5 = currents off by a factor 1.65 on average).
@@ -328,9 +329,9 @@ pub fn igbt_fit_problem(f: &IgbtFit) -> Option<String> {
     (f.rms > MAX_IGBT_RMS).then(|| format!("igbt-no-fit: the best engine IGBT is off by {:.2} (RMS of ln Ic) over the transfer and output curves (limit {MAX_IGBT_RMS})", f.rms))
 }
 
-pub fn igbt_record(job: &EquivJob, order: [usize; 3], f: &IgbtFit, d: &IgbtData) -> Result<EquivOut, String> {
+pub fn igbt_record(job: &EquivJob, order: [usize; 3], f: &IgbtFit, d: &IgbtData) -> Result<EquivOut, FitError> {
     match igbt_fit_problem(f) {
-        Some(m) => Err(m),
+        Some(m) => Err(m.into()),
         None => Ok(igbt_record_any(job, order, f, d)),
     }
 }

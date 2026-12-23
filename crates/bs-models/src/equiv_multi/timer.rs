@@ -13,6 +13,7 @@
 //! DIP-8 555 and DIP-14 556 pinouts (and the 8 standard pins of the 10-pin STMicro packages). A subcircuit with
 //! another pin order (no names, no standard numbering) is not this family's part and falls through.
 
+use crate::fit_error::FitError;
 use super::family::Family;
 use super::*;
 use bs_engine::analysis;
@@ -77,8 +78,7 @@ fn role_word(name: &str) -> Option<(R, Option<u8>)> {
     // a trailing unit digit (1 or 2) names a half of a 556
     let mut unit = None;
     if s.len() > 1 && (s.ends_with('1') || s.ends_with('2')) {
-        let last = s.pop().unwrap();
-        unit = last.to_digit(10).map(|d| d as u8);
+        unit = s.pop().and_then(|c| c.to_digit(10)).map(|d| d as u8);
     }
     let mut base = s;
     if !known(&base) {
@@ -222,7 +222,9 @@ fn dual_layout(names: &[String]) -> Option<Layout> {
     let mut m = [0usize; 14];
     if by_number {
         for (k, n) in numeric.iter().enumerate() {
-            m[(n.unwrap() - 1) as usize] = k;
+            if let Some(n) = n {
+                m[(n - 1) as usize] = k;
+            }
         }
     } else if by_position {
         for (k, x) in m.iter_mut().enumerate() {
@@ -342,7 +344,7 @@ fn run_reason(title: &str, f: &NgFail) -> String {
 }
 
 /// The vendor model's astable: the half on `map` runs RA / RB / C at VCC; every other pin is open.
-fn vendor_astable(rig: &mut PinRig, n: usize, map: &[usize; 8], used: &[usize], ra: f64, rb: f64, ct: f64, title: &str) -> Result<Result<Meas, String>, NgFail> {
+fn vendor_astable(rig: &mut PinRig, n: usize, map: &[usize; 8], used: &[usize], ra: f64, rb: f64, ct: f64, title: &str) -> Result<Result<Meas, FitError>, NgFail> {
     set_half_nodes(rig, n, map);
     let mut src = vec![
         format!("VS vs 0 DC {VCC}"),
@@ -365,17 +367,17 @@ fn vendor_astable(rig: &mut PinRig, n: usize, map: &[usize; 8], used: &[usize], 
             if f.fatal || rig.dead {
                 return Err(f);
             }
-            return Ok(Err(run_reason(title, &f)));
+            return Ok(Err(run_reason(title, &f).into()));
         }
     };
-    let Some(y) = p.get("v(out)") else { return Ok(Err(format!("{title}: the output pin does not move"))) };
+    let Some(y) = p.get("v(out)") else { return Ok(Err(format!("{title}: the output pin does not move").into())) };
     let (r, f) = edges(&p.x, y, 0.5 * VCC, TWIN);
     if r.len() < 4 {
-        return Ok(Err(format!("{title}: OUT does not oscillate ({} rising edges after {:.1} ms)", r.len(), TWIN * 1e3)));
+        return Ok(Err(format!("{title}: OUT does not oscillate ({} rising edges after {:.1} ms)", r.len(), TWIN * 1e3).into()));
     }
     match from_edges(&p.x, y, &r, &f, TWIN) {
         Some(m) => Ok(Ok(m)),
-        None => Ok(Err(format!("{title}: OUT has no complete period ({} rises, {} falls)", r.len(), f.len()))),
+        None => Ok(Err(format!("{title}: OUT has no complete period ({} rises, {} falls)", r.len(), f.len()).into())),
     }
 }
 
@@ -383,8 +385,8 @@ fn vendor_astable(rig: &mut PinRig, n: usize, map: &[usize; 8], used: &[usize], 
 /// through a resistor to ground; TRIG is high (no trigger), THR low (no threshold), RESET high, OUT and DIS open.
 /// `V = Vth Rload / (Rload + Rth)` with `Rth = (2/3) rdiv`, and the supply current is `iq` plus the current the
 /// divider itself draws from VCC: `rdiv` and `iq` follow.
-fn vendor_ops(rig: &mut PinRig, n: usize, map: &[usize; 8], used: &[usize], title: &str) -> Result<Result<(f64, f64), String>, NgFail> {
-    let run_op = |rig: &mut PinRig, map: &[usize; 8], nodes: [&str; 8], rload: f64| -> Result<Result<Plot, String>, NgFail> {
+fn vendor_ops(rig: &mut PinRig, n: usize, map: &[usize; 8], used: &[usize], title: &str) -> Result<Result<(f64, f64), FitError>, NgFail> {
+    let run_op = |rig: &mut PinRig, map: &[usize; 8], nodes: [&str; 8], rload: f64| -> Result<Result<Plot, FitError>, NgFail> {
         rig.nodes = (0..n).map(|k| format!("nc{k}")).collect();
         for (e, &pin) in map.iter().enumerate() {
             rig.nodes[pin] = nodes[e].to_string();
@@ -405,7 +407,7 @@ fn vendor_ops(rig: &mut PinRig, n: usize, map: &[usize; 8], used: &[usize], titl
                 if f.fatal || rig.dead {
                     return Err(f);
                 }
-                Ok(Err(run_reason(title, &f)))
+                Ok(Err(run_reason(title, &f).into()))
             }
         }
     };
@@ -419,8 +421,8 @@ fn vendor_ops(rig: &mut PinRig, n: usize, map: &[usize; 8], used: &[usize], titl
         Ok(p) => p,
         Err(m) => return Ok(Err(m)),
     };
-    let Some(vctl) = cv(&p) else { return Ok(Err(format!("{title}: no CTRL in the divider operating point"))) };
-    let (rdiv, rload) = if (0.02..vth * 0.995).contains(&vctl) {
+    let Some(vctl) = cv(&p) else { return Ok(Err(format!("{title}: no CTRL in the divider operating point").into())) };
+    let (rdiv, _) = if (0.02..vth * 0.995).contains(&vctl) {
         ((1.5 * 10e3 * (vth - vctl) / vctl).clamp(100.0, 3e6), 10e3)
     } else if vctl < 0.02 {
         (3e6, 10e3)
@@ -435,11 +437,10 @@ fn vendor_ops(rig: &mut PinRig, n: usize, map: &[usize; 8], used: &[usize], titl
             _ => (1e6, 1e3),
         }
     };
-    let Some(isup) = isup(&p) else { return Ok(Err(format!("{title}: no supply current in the divider operating point"))) };
+    let Some(isup) = isup(&p) else { return Ok(Err(format!("{title}: no supply current in the divider operating point").into())) };
     // the current the divider draws from VCC through its first resistor (VCC - VCTRL) / rdiv
     let vctl = cv(&p).unwrap_or(vth);
     let iq = (isup - (VCC - vctl) / rdiv).max(0.0);
-    let _ = rload;
     Ok(Ok((rdiv, iq)))
 }
 
@@ -755,7 +756,7 @@ fn params_json(p: &Params) -> Value {
 /// Fit one half: measure both astables and the operating point, then fit the engine's `timer555`. Both duty benches
 /// are fitted when the model is a clean 555 at both; otherwise (e.g. a model whose timing changes with the duty) the
 /// 52 % bench is fitted alone and the second bench is reported next to it.
-fn fit_half(rig: &mut PinRig, n: usize, map: &[usize; 8], used: &[usize]) -> Result<Result<HalfFit, String>, NgFail> {
+fn fit_half(rig: &mut PinRig, n: usize, map: &[usize; 8], used: &[usize]) -> Result<Result<HalfFit, FitError>, NgFail> {
     let dbg = std::env::var_os("BSPICE_EQUIV_DEBUG").is_some();
     let m1 = match vendor_astable(rig, n, map, used, RA1, RB1, CT1, "timer astable")? {
         Ok(m) => m,

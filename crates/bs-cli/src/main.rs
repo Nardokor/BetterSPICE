@@ -497,10 +497,9 @@ fn cmd_report_problem(args: &Args) -> ExitCode {
         true
     } else if std::io::stdin().is_terminal() {
         print!("Send it? Type yes to send: ");
-        let _ = std::io::Write::flush(&mut std::io::stdout());
+        let shown = std::io::Write::flush(&mut std::io::stdout()).is_ok();
         let mut line = String::new();
-        let _ = std::io::stdin().read_line(&mut line);
-        matches!(line.trim().to_ascii_lowercase().as_str(), "yes" | "y")
+        shown && std::io::stdin().read_line(&mut line).is_ok() && matches!(line.trim().to_ascii_lowercase().as_str(), "yes" | "y")
     } else {
         false
     };
@@ -1290,11 +1289,9 @@ fn cmd_export_spice(args: &Args) -> ExitCode {
         return usage_err("`--hier` is a switch: write `--hier` (it takes no value)");
     }
     let hier = args.flags.iter().any(|f| f == "hier");
-    let text = match read(file) {
-        Ok(t) => t,
-        Err(c) => return c,
-    };
-    let _ = &text;
+    if let Err(c) = read(file) {
+        return c;
+    }
     match bs_cli::sim::export_spice_path_with(Path::new(file), hier) {
         Ok(net) => match args.opt(&["o", "out"]) {
             Some(p) if refuse_overwrite(file, p).is_some() => ExitCode::from(1),

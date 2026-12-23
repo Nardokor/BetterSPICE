@@ -1,6 +1,7 @@
 //! `bspice models caps --merge` and `--undo`: the measured capacitances into the `model-params` records of a copy of the
 //! catalogue, and out again.
 
+use crate::fit_error::FitError;
 use super::*;
 
 /// The end of the JSON object that opens at `t[at]`, one past its closing brace.
@@ -56,7 +57,7 @@ fn params_end(rec: &str) -> Option<usize> {
 
 /// The record with the capacitances of one measured part, or with the reason it has none. Only new keys go in, behind the
 /// record's own: a record that already holds one of them is refused. `caps.added` names them for [`take_back`].
-fn add_to(rec: &str, out: &Value) -> Result<String, String> {
+fn add_to(rec: &str, out: &Value) -> Result<String, FitError> {
     let v: Value = serde_json::from_str(rec).map_err(|e| format!("it is not JSON: {e}"))?;
     if v.get("caps").is_some() {
         return Err("it already has a capacitance entry".into());
@@ -75,7 +76,7 @@ fn add_to(rec: &str, out: &Value) -> Result<String, String> {
     } else {
         let p = v["params"].as_object().filter(|p| !p.is_empty()).ok_or("it has no parameters")?;
         if let Some(k) = add.keys().find(|k| p.contains_key(*k)) {
-            return Err(format!("it already sets {k}"));
+            return Err(format!("it already sets {k}").into());
         }
         caps.insert("added".into(), json!(add.keys().collect::<Vec<_>>()));
         let text = Value::Object(add).to_string();
@@ -103,7 +104,7 @@ fn take_back(rec: &str) -> Option<String> {
 
 /// `--merge <run>` puts the results of a run into the `model-params` of `dir`, `--undo` takes them out again. Every other
 /// byte of a file stays, and the file is replaced once the new one is written.
-pub(super) fn edit_store(dir: &std::path::Path, run: Option<&std::path::Path>) -> Result<String, String> {
+pub(super) fn edit_store(dir: &std::path::Path, run: Option<&std::path::Path>) -> Result<String, FitError> {
     let mut got: BTreeMap<String, Value> = BTreeMap::new();
     if let Some(r) = run {
         let f = r.join("records.jsonl");

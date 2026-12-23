@@ -8,6 +8,7 @@
 //! Type `fault`: the vendor model misses a connection, so it never works; the source says which.
 //! Common `-`: the model uses node 0. Tie: `2=0` holds pin 2 at 0 V. Clocked: `yes 1` pulses pin 1.
 
+use crate::fit_error::FitError;
 use super::network::{pct, spice_subckt, spnum, Network};
 use super::{nofail, PinRig};
 use crate::ng::NgFail;
@@ -71,10 +72,10 @@ impl Driven {
     }
 }
 
-fn parse(line: &str) -> Result<(&str, Row), String> {
+fn parse(line: &str) -> Result<(&str, Row), FitError> {
     let c: Vec<&str> = line.split('\t').map(str::trim).collect();
     if c.len() != 15 || c[14].is_empty() {
-        return Err(format!("{} columns, or no source", c.len()));
+        return Err(format!("{} columns, or no source", c.len()).into());
     }
     if c[2] == "fault" {
         return Ok((c[0], Row { fault: Some(c[14].into()), ..Default::default() }));
@@ -85,7 +86,7 @@ fn parse(line: &str) -> Result<(&str, Row), String> {
     let clock = match c[13].strip_prefix("yes") {
         Some(p) => p.split(',').map(|p| pin(p.trim())).collect::<Result<Vec<_>, _>>()?,
         None if c[13] == "no" => vec![],
-        None => return Err(format!("clocked {}", c[13])),
+        None => return Err(format!("clocked {}", c[13]).into()),
     };
     let mut control = c[8].split(',').map(|p| pin(p.trim())).collect::<Result<Vec<_>, _>>()?;
     // a clock pin is pulsed, also when the row lists it as an input
@@ -94,8 +95,8 @@ fn parse(line: &str) -> Result<(&str, Row), String> {
         "-" => vec![],
         t => t
             .split(',')
-            .map(|x| x.split_once('=').ok_or_else(|| format!("tie {x}")).and_then(|(p, v)| Ok((pin(p.trim())?, num(v.trim())?))))
-            .collect::<Result<Vec<_>, String>>()?,
+            .map(|x| x.split_once('=').ok_or_else(|| FitError::from(format!("tie {x}"))).and_then(|(p, v)| Ok((pin(p.trim())?, num(v.trim())?))))
+            .collect::<Result<Vec<_>, FitError>>()?,
     };
     let kind = c[2].to_ascii_lowercase();
     let gate = kind.contains("thyristor") && !kind.contains("mos-controlled") || kind.starts_with("triac");

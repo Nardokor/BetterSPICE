@@ -10,6 +10,7 @@
 //! The engine runs first. It is quick, it finds the output the unknown reference sets, and a part that does not regulate
 //! costs no ngspice run.
 
+use crate::fit_error::FitError;
 use super::network::{self, pct, spnum, Network};
 use super::proof::Circuit;
 use super::*;
@@ -530,7 +531,7 @@ pub fn differences(vendor: &Figures, live: &Figures) -> [f64; 4] {
 pub(super) type Traces = (Vec<f64>, Vec<Vec<f64>>);
 
 /// The engine transient of `net` with its pins on `nets` of the bench, stopped after `wall`. A signal is `V(net)` or `I(part)`.
-pub(super) fn live_tran(b: Bench, nets: &[String], net: &Network, stop: f64, tmax: f64, wall: Duration, signals: &[&str]) -> Result<Traces, String> {
+pub(super) fn live_tran(b: Bench, nets: &[String], net: &Network, stop: f64, tmax: f64, wall: Duration, signals: &[&str]) -> Result<Traces, FitError> {
     let doc = b.doc(nets, net);
     let first = |d: Vec<bs_engine::Diag>| d.first().map(|x| x.message.clone()).unwrap_or_default();
     let c = bs_engine::load(&doc.to_string()).map_err(first)?;
@@ -544,9 +545,9 @@ pub(super) fn live_tran(b: Bench, nets: &[String], net: &Network, stop: f64, tma
     });
     let w = run_state::owned(owner, || tran_with(&c, stop, tmax, &SimOptions { reltol: 1e-3, ..Default::default() }));
     drop(tx);
-    let _ = guard.join();
+    guard.join().map_err(|_| "the time guard of the live run stopped")?;
     let w = w.map_err(first)?;
-    let ys: Result<Vec<Vec<f64>>, String> = signals.iter().map(|n| w.series.iter().find(|s| s.name.eq_ignore_ascii_case(n)).map(|s| s.values.clone()).ok_or_else(|| format!("no {n} in the live run"))).collect();
+    let ys: Result<Vec<Vec<f64>>, FitError> = signals.iter().map(|n| w.series.iter().find(|s| s.name.eq_ignore_ascii_case(n)).map(|s| s.values.clone()).ok_or_else(|| FitError::from(format!("no {n} in the live run")))).collect();
     Ok((w.t.clone(), ys?))
 }
 
@@ -591,7 +592,7 @@ fn waves((t, y): Traces) -> Vec<Wave> {
 }
 
 /// The engine transient of `net` in the converter, stopped after `wall`.
-pub fn run_live(plan: &Plan, net: &Network, run: &Run, wall: Duration) -> Result<Vec<Wave>, String> {
+pub fn run_live(plan: &Plan, net: &Network, run: &Run, wall: Duration) -> Result<Vec<Wave>, FitError> {
     let sig = signals(plan);
     live_tran(plan.bench(run), &plan.nets(), net, run.stop, run.tmax, wall, &sig.iter().map(|x| x.as_str()).collect::<Vec<_>>()).map(waves)
 }
@@ -604,7 +605,7 @@ pub fn run_vendor(plan: &Plan, deck: &Deck, mode: Mode, model: &str, run: &Run, 
 
 /// The network of a part: from the vendor's text, or from the converted deck when the text holds something only that
 /// writes as elements (an LTspice A device). With the deck and the model name it came from.
-pub(super) fn network_of<'a>(raw: (&'a Deck, &'a str), conv: Option<(&'a Deck, &'a str)>, kind: &str, npins: usize) -> Result<(Network, &'a Deck, &'a str, bool), String> {
+pub(super) fn network_of<'a>(raw: (&'a Deck, &'a str), conv: Option<(&'a Deck, &'a str)>, kind: &str, npins: usize) -> Result<(Network, &'a Deck, &'a str, bool), FitError> {
     let mut why = vec![];
     for (d, m, lt) in [Some((raw.0, raw.1, true)), conv.map(|(d, m)| (d, m, false))].into_iter().flatten() {
         match network::translate_in(d, m, kind, lt) {
@@ -614,7 +615,7 @@ pub(super) fn network_of<'a>(raw: (&'a Deck, &'a str), conv: Option<(&'a Deck, &
         }
     }
     why.dedup();
-    Err(why.join(". "))
+    Err(why.join(". ").into())
 }
 
 /// `deck` with the default of the model's parameter `key` set to `val`, when the model has it. TI's transient models carry
@@ -658,7 +659,7 @@ const TOO_SLOW: &str = "the live engine is too slow for it";
 
 /// The start of the compared runs: the output (both of them) the part settles at in the live engine, and its lowest
 /// switching frequency. The first filter with steady switching counts, else the steadier one.
-fn settle(plan: &Plan, net: &Network, topology: Topology, vin: f64, low: bool, share: f64, wall: Duration) -> Result<(Run, f64), String> {
+fn settle(plan: &Plan, net: &Network, topology: Topology, vin: f64, low: bool, share: f64, wall: Duration) -> Result<(Run, f64), FitError> {
     let t0 = Instant::now();
     let mut best: Option<(f64, Run, f64)> = None;
     let mut last = String::new();
@@ -722,7 +723,7 @@ fn settle(plan: &Plan, net: &Network, topology: Topology, vin: f64, low: bool, s
     match best {
         Some((_, run, freq)) => Ok((run, freq)),
         None if last.is_empty() => Err(TOO_SLOW.into()),
-        None => Err(format!("it does not settle in the live engine with {} A ({last})", sig(if topology == Topology::Buck { share } else { 0.2 * share }))),
+        None => Err(format!("it does not settle in the live engine with {} A ({last})", sig(if topology == Topology::Buck { share } else { 0.2 * share })).into()),
     }
 }
 
@@ -743,7 +744,7 @@ pub fn try_switcher(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &st
     };
     let (net, from, name, lt) = match network_of(raw, conv, &job.kind, pins.len()) {
         Ok(x) => x,
-        Err(m) => return no(m),
+        Err(m) => return no(m.into()),
     };
     // both runs start at the operating point when the model offers it
     let steady = |d: &Deck, m: &str| with_default(d, m, "STEADY_STATE", "1");
@@ -757,8 +758,8 @@ pub fn try_switcher(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &st
         let run = Run { topology: Topology::Buck, vin: 12.0, low: false, vout: 1.2, vout2: 1.2, load: 1.0, filter: 0, t_step: 1.0, stop: 400e-6, tmax: 40e-9 };
         let b = plan.bench(&run);
         let file = std::path::Path::new(&dir).join(&job.id);
-        let _ = std::fs::write(file.with_extension("cir"), format!("{}\nXDUT {} {name}\n", b.spice.join("\n"), plan.nets().join(" ")));
-        let _ = std::fs::write(file.with_extension("bsc"), b.doc(&plan.nets(), &net_s).to_string());
+        crate::ng::dump_file(&file.with_extension("cir"), &format!("{}\nXDUT {} {name}\n", b.spice.join("\n"), plan.nets().join(" ")));
+        crate::ng::dump_file(&file.with_extension("bsc"), &b.doc(&plan.nets(), &net_s).to_string());
     }
     let mut miss = vec![];
     let mut found = None;
@@ -778,7 +779,7 @@ pub fn try_switcher(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &st
                 Ok(x) => x,
                 Err(m) => {
                     // a small part may only start with the small load (TPS62170 and LM43600 are 500 mA parts)
-                    let slow = m == TOO_SLOW;
+                    let slow = m == TOO_SLOW.into();
                     miss.push(format!("{t:?} from {vin} V: {m}"));
                     if slow {
                         break;
@@ -818,7 +819,7 @@ pub fn try_switcher(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &st
             run_vendor(&plan, d, mode, m, &run, left)
         })? {
             Ok(w) => read(&w, &run),
-            Err(m) => return no(m),
+            Err(m) => return no(m.into()),
         };
         // the larger difference of the outputs, figure by figure
         let mut d = [0.0f64; 4];
@@ -878,12 +879,12 @@ pub fn try_switcher(job: &EquivJob, raw: (&Deck, &str), conv: Option<(&Deck, &st
     );
     match proven(job, &net, &plan.bench(&run).held(0.0).doc(&plan.nets(), &net), max / LIMIT, max, &format!("{circuit} converter"), &[figures], detail) {
         Ok(o) => Ok(Some(o)),
-        Err(m) => no(m),
+        Err(m) => no(m.into()),
     }
 }
 
 /// The first deck the vendor model runs in: the converted one, then the vendor's text. `Ok(Err)`: neither ran, with the reason.
-pub(super) fn vendor_first<T>(raw: (&Deck, &str), conv: Option<(&Deck, &str)>, dead: &mut bool, mut run: impl FnMut(&Deck, &str, Mode) -> Result<T, NgFail>) -> Result<Result<T, String>, NgFail> {
+pub(super) fn vendor_first<T>(raw: (&Deck, &str), conv: Option<(&Deck, &str)>, dead: &mut bool, mut run: impl FnMut(&Deck, &str, Mode) -> Result<T, NgFail>) -> Result<Result<T, FitError>, NgFail> {
     let mut fails = vec![];
     for (d, m, mode) in conv.map(|(d, m)| (d, m, Mode::Native)).into_iter().chain([(raw.0, raw.1, Mode::Ltpsa)]) {
         match run(d, m, mode) {
@@ -897,17 +898,17 @@ pub(super) fn vendor_first<T>(raw: (&Deck, &str), conv: Option<(&Deck, &str)>, d
             Err(f) => fails.push(format!("{mode:?}: {}", f.message.chars().take(90).collect::<String>())),
         }
     }
-    Ok(Err(format!("the vendor model does not run in it ({})", fails.join(". "))))
+    Ok(Err(format!("the vendor model does not run in it ({})", fails.join(". ")).into()))
 }
 
 /// The record of a network proven in a circuit, when that circuit (`doc`) starts in the live view and is fast enough for
 /// it. `err` is the worst difference over its limit, `max` the worst difference.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn proven(job: &EquivJob, net: &Network, doc: &Value, err: f64, max: f64, circuit: &str, figures: &[String], detail: String) -> Result<EquivOut, String> {
+pub(super) fn proven(job: &EquivJob, net: &Network, doc: &Value, err: f64, max: f64, circuit: &str, figures: &[String], detail: String) -> Result<EquivOut, FitError> {
     match network::live_cost_in(doc) {
         Ok(c) if network::live_over_budget(&c) => return Err("the network is too slow for the live view".into()),
         Ok(_) => {}
-        Err(m) => return Err(format!("the live start fails: {m}")),
+        Err(m) => return Err(format!("the live start fails: {m}").into()),
     }
     let mut ht = HowText::new(format!("Measured on the vendor model in a {circuit}"));
     ht.figure(format!("the vendor's own network, {} elements", net.units.len()));
