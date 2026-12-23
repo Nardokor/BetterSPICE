@@ -20,7 +20,7 @@ fn pot_r_end_default() {
 }
 
 fn sync_buck(ron_ls: &str) -> f64 {
-    // ron_ls acts in the switching form (ripple = 1); the averaged model has no low-side switch
+    // ron_ls carries the current in the switching form (ripple = 1); the averaged one takes it into the loss only
     let p = if ron_ls.is_empty() { r#"{"ripple":1}"#.to_string() } else { format!(r#"{{"ripple":1,"ron_ls":{ron_ls}}}"#) };
     let c = net_var(
         &[

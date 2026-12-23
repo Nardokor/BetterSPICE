@@ -4434,6 +4434,13 @@ export class JFdLim {
     });
   }
 }
+/** ext/common.rs FdLim::settled: whether a block's currents at the solution `v` are those of the last linearisation point
+ *  `v0`, within 0.1 % and `abs` A (the node voltages alone leave the current of a stiff output microamperes off). */
+export function fdSettled(v: number[], v0: number[], abs: number, f: (v: number[], i: number[]) => void): boolean {
+  const a = new Array(v.length).fill(0), b = new Array(v.length).fill(0);
+  f(v, a); f(v0, b);
+  return a.every((x, k) => Math.abs(x - b[k]) <= 1e-3 * Math.max(Math.abs(x), Math.abs(b[k])) + abs);
+}
 const LDO_PINS: Record<string, string[]> = {
   fixed3: ['IN', 'GND', 'OUT'], adj3: ['ADJ', 'OUT', 'IN'], en5: ['IN', 'GND', 'EN', 'NC', 'OUT'], en_pg: ['IN', 'OUT', 'EN', 'PG', 'GND'],
   neg3: ['GND', 'IN', 'OUT'], ams1117: ['GND', 'OUT', 'IN'], adj5: ['EN', 'IN', 'GND', 'OUT', 'ADJ'],
@@ -4480,6 +4487,7 @@ class Ldo extends Dev {
       venOn: num('ven_on', 1), rout, rdo: Math.max((vdo - vdo0) / ilim, 1e-3), vdo0, ilim, iq: num('iq', 50e-6), iadj: num('iadj', 50e-6), lnr: num('lnr', 0) * 1e-3,
       vinNom: num('vin_nom', vset + vdo + 1), tf: tc === 0 && tc2 === 0 ? 1 : 1 + 1e-6 * (tc * dT + tc2 * dT * dT),
       psrr: has('psrr_db') ? Math.pow(10, -num('psrr_db', 60) / 20) : null, ifold: has('ifold') ? Math.max(0, num('ifold', 0)) : null, lp,
+      gdis: 1 / Math.max(num('rdis', 1e6), 1), gen: 1 / Math.max(num('ren', 1e6), 1), lnrDc: num('lnr_dc', 0) > 0.5 && has('psrr_db'), lowIq: has('rdis'),
       tauPsrr: 1 / (2 * Math.PI * Math.max(num('psrr_fc', 1 / (2 * Math.PI * 1e-3)), 1e-9)),
     };
     this.tss = Math.max(0, num('tss', 0));
@@ -4501,7 +4509,8 @@ class Ldo extends Dev {
     const vin = s * vin0, vout = s * vout0, vr = s * vrefN;
     let target = p.adj || p.gadj ? p.vref : p.vset;
     if (p.tf !== 1) target *= p.tf;
-    if (p.lnr !== 0) target += p.lnr * (vin - vr - p.vinNom);
+    // lnr_dc: the line regulation acts on the averaged input (power.rs ldo_i)
+    if (p.lnr !== 0) target += p.lnr * ((p.lnrDc && Number.isFinite(lpIn) ? lpIn : vin - vr) - p.vinNom);
     if (p.psrr !== null && Number.isFinite(lpIn)) target += p.psrr * ((vin - vr) - lpIn);
     // power good against the final regulated value, not the soft-start ramp (power.rs ldo_i)
     const pgTarget = target;
@@ -4518,7 +4527,7 @@ class Ldo extends Dev {
     const isink = Math.min(1e-3, 0.05 * p.ilim);
     const ovp = p.gadj ? 0 : 1e-2 * posW(vout - vr - target - 0.05, 0.01);
     const iq = p.iq * (posW(vin - vr, 0.2) - posW(vin - vr - 1, 0.2));
-    const ipd = 1e-6 * (vout - vr);
+    const ipd = p.gdis * (vout - vr);
     const wsp = 0.01 * isink;
     let ip: number, isrc: number, isnk: number;
     if (p.adj) {
@@ -4528,7 +4537,7 @@ class Ldo extends Dev {
       ip = src - snk; isrc = src; isnk = 0 - snk;
     } else {
       ip = en * (smax2(ipr, -isink, 0.1 * isink) - ovp);
-      isrc = ip * sigmoid(ip / wsp); isnk = ip - isrc;
+      isrc = p.lowIq ? ip * smoothstep01(1 + ip / wsp) : ip * sigmoid(ip / wsp); isnk = ip - isrc;
     }
     i[0] = s * (isrc + iq);
     i[1] = -s * ip + s * ipd;
@@ -4551,7 +4560,7 @@ class Ldo extends Dev {
   stampA(c: Ctx) {
     if (!this.ok) return;
     const nd = this.nodes();
-    if (this.P.hasEn) stG(c, nd[3], nd[2], 1e-6);
+    if (this.P.hasEn) stG(c, nd[3], nd[2], this.P.gen);
     if (this.nc >= 0) stG(c, this.n[this.nc], nd[2], 1e-9);
     if (this.P.lp) { const tp = 2 * Math.PI; stG(c, nd[5], nd[2], this.cap1.k(c) / (tp * this.P.lp.fp1)); stG(c, nd[6], nd[2], this.cap2.k(c) / (tp * this.P.lp.fp2)); }
   }
@@ -4573,7 +4582,13 @@ class Ldo extends Dev {
   update(c: Ctx) {
     if (!this.ok) return 0;
     const d = fdMoved(c, this.nodes(), this.lv);
-    return this.fd.limited ? Math.max(d, 1) : d;
+    if (this.fd.limited) return Math.max(d, 1);
+    // power.rs Ldo::converged: the currents too, to 1 nA for a part that sets rdis, to 50 nA at another's operating point
+    if (d === 0 && (this.P.lowIq || c.dc)) {
+      const lp = c.dc ? NaN : this.lpIn, ss = this.ss(c.t, !!c.dc);
+      if (!fdSettled(this.nodes().map(k => nv(c, k)), this.lv, this.P.lowIq ? 1e-9 : 5e-8, (v, o) => this.cur(v, o, lp, ss))) return 1;
+    }
+    return d;
   }
   accept(c: Ctx) {
     if (!this.ok) { this.pinI = this.n.map(() => 0); return; }
@@ -4591,7 +4606,7 @@ class Ldo extends Dev {
     }
     const pin = this.n.map(() => 0);
     for (let k = 0; k < 5; k++) if (this.pins[k] >= 0 && this.pins[k] < pin.length) pin[this.pins[k]] += i[k];
-    if (this.P.hasEn) { const ie = (v[3] - v[2]) * 1e-6; pin[this.pins[3]] += ie; pin[this.pins[2]] -= ie; }
+    if (this.P.hasEn) { const ie = (v[3] - v[2]) * this.P.gen; pin[this.pins[3]] += ie; pin[this.pins[2]] -= ie; }
     if (this.nc >= 0) { const ie = (nv(c, this.n[this.nc]) - v[2]) * 1e-9; pin[this.nc] += ie; pin[this.pins[2]] -= ie; }
     this.pinI = pin;
   }

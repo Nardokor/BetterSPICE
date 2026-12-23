@@ -25,12 +25,12 @@ function doc(parts, dt) {
   return { bsc: 1, name: 't', parts: P, wires: [], labels: L, probes: [], ...(dt ? { sim: { dt } } : {}) };
 }
 
-function outAt(d, t) {
+function outAt(d, t, net = 'out') {
   const e = new JsEngine();
   assert.deepEqual(e.load(d).filter(x => x.severity === 'error'), []);
   e.advance(t, 5000);
   const f = e.frame();
-  const l = d.labels.find(l => l.name === 'out');
+  const l = d.labels.find(l => l.name === net);
   return f.nodeV[f.netOfPoint.get(l.at.join(','))];
 }
 
@@ -83,4 +83,46 @@ test('JS engine: the PSRR corner moves with psrr_fc, and a reference has PSRR on
   assert.ok(Math.abs(lslow - (5 + Math.exp(-0.3 / 1.5901549))) < 0.06, `ldo corner 100 Hz: ${lslow}`);
   const lfast = ldo({ psrr_db: 0, psrr_fc: 1e5 });
   assert.ok(Math.abs(lfast - 5) < 0.03, `ldo corner 100 kHz: ${lfast}`);
+});
+
+test('JS ldo: rdis and ren are the resistances to ground at OUT and EN', () => {
+  // the part is off (EN low): 1 V through 1 Mohm into OUT, and into an open EN
+  const o = p => dcOut([['V1', 'vdc', null, { v: 5 }, ['in', '0']], ['V2', 'vdc', null, { v: 1 }, ['up', '0']], ['U1', 'ldo', 'en5', { vset: 3.3, ...p }, ['in', '0', '0', 'nc', 'out']], ['RU', 'res', null, { r: 1e6 }, ['up', 'out']]]);
+  assert.ok(Math.abs(o({}) - 0.5) < 0.01, `default 1 Mohm: ${o({})}`);
+  assert.ok(Math.abs(o({ rdis: 1e9 }) - 0.999) < 0.01, `rdis 1 Gohm: ${o({ rdis: 1e9 })}`);
+  const e = p => dcOut([['V1', 'vdc', null, { v: 5 }, ['in', '0']], ['V2', 'vdc', null, { v: 0.9 }, ['up', '0']], ['U1', 'ldo', 'en5', { vset: 3.3, ...p }, ['in', '0', 'out', 'nc', 'reg']], ['RU', 'res', null, { r: 1e6 }, ['up', 'out']]]);
+  assert.ok(Math.abs(e({}) - 0.45) < 0.01, `default EN 1 Mohm: ${e({})}`);
+  assert.ok(Math.abs(e({ ren: 1e9 }) - 0.899) < 0.01, `ren 1 Gohm: ${e({ ren: 1e9 })}`);
+});
+
+test('JS ldo: lnr_dc keeps the line regulation out of a fast input change', () => {
+  // 5 mV/V, PSRR 60 dB with its corner at 100 Hz, input step 9 -> 10 V: 20 us after it the output has moved by the PSRR
+  // term alone (1 mV less the start of the average), 5 mV later by the line regulation
+  const run = (p, t) => outAt(doc([['V1', 'vpwl', null, { points: [[0, 9], [1e-4, 9], [1.0001e-4, 10]] }, ['in', '0']], ['U1', 'ldo', 'fixed3', { vset: 5, lnr: 5, vin_nom: 9, psrr_db: 60, psrr_fc: 100, ...p }, ['in', '0', 'out']], ['RL', 'res', null, { r: 1000 }, ['out', '0']]], 5e-6), t);
+  const base = run({ lnr_dc: 1 }, 0.9e-4);
+  assert.ok(run({ lnr_dc: 1 }, 1.2e-4) - base < 1.5e-3, 'with lnr_dc');
+  assert.ok(run({}, 1.2e-4) - base > 5e-3, 'without');
+  assert.ok(Math.abs(run({ lnr_dc: 1 }, 0.03) - base - 5e-3) < 3e-4, 'settled');
+});
+
+test('JS buckic sync: the averaged loss weights both switches by the duty', () => {
+  // 12 V -> 1.2 V at 10 A, 21 and 8 mohm: 100 A2 x 9.3 mohm = 0.93 W; the input current stands across 1 mohm
+  const d = doc([['V1', 'vdc', null, { v: 12 }, ['s', '0']], ['RS', 'res', null, { r: 1e-3 }, ['s', 'in']],
+    ['U1', 'buckic', 'sync', { vref: 1.2, ilim: 15, ron_hs: 0.021, ron_ls: 0.008, iq: 0, ss_time: 1e-4 }, ['in', 'sw', '0', 'out', 'in', 'bst', 'pg']],
+    ['L1', 'ind', null, { l: 1e-6 }, ['sw', 'out']], ['C1', 'cap', null, { c: 1e-4 }, ['out', '0']], ['IL', 'idc', null, { i: 10 }, ['0', 'out']]], 1e-5);
+  const pin = 12 * (outAt(d, 0.03, 's') - outAt(d, 0.03, 'in')) / 1e-3;
+  assert.ok(Math.abs(pin - 12.93) < 0.03, `input ${pin} W`);
+});
+
+test('JS buckic: an unloaded output regulates and the input draws the supply current', () => {
+  // 1.8 V into the 22.5 kohm divider (80 uA), limit 5.5 A, iq 4 uA; a second smooth floor left 275 uA and the output ran up to
+  // VIN. The input current stands across 10 kohm: (81.8 uA x 1.8 / 4.64) + 4 uA = 35.7 uA
+  for (const [variant, pins] of [['async', ['in', 'sw', '0', 'fb', 'en', 'bst']], ['sync', ['in', 'sw', '0', 'fb', 'en', 'bst', 'pg']], ['module', ['in', 'sw', '0', 'fb', 'en', 'bst']]]) {
+    const d = doc([['V1', 'vdc', null, { v: 5 }, ['s', '0']], ['RS', 'res', null, { r: 1e4 }, ['s', 'in']], ['VE', 'vdc', null, { v: 5 }, ['en', '0']],
+      ['U1', 'buckic', variant, { ilim: 5.5, iq: 4e-6 }, pins], ['L1', 'ind', null, { l: 1e-5 }, ['sw', 'out']], ['C1', 'cap', null, { c: 2.2e-5 }, ['out', '0']],
+      ['R1', 'res', null, { r: 12500 }, ['out', 'fb']], ['R2', 'res', null, { r: 1e4 }, ['fb', '0']]], 1e-5);
+    assert.ok(Math.abs(outAt(d, 1e-4) - 1.8) < 0.005, `${variant} output ${outAt(d, 1e-4)}`);
+    const i = (5 - outAt(d, 1e-4, 'in')) / 1e4;
+    assert.ok(Math.abs(i - 35.7e-6) < 1.2e-6, `${variant} input ${i}`);
+  }
 });

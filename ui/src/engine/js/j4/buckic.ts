@@ -1,7 +1,7 @@
 // buckic: the buck converter IC, crates/bs-engine/src/devices/ext/power.rs BuckIc line for line (variants async and
 // module: VIN SW GND FB EN BST, sync: the same and PG). Averaged current mode: the SW pin sources the inductor current
 // I = clamp(kp (vref - V(FB)) + C, -ilim_neg, ilim) while V(SW) stays below dmax V(IN) (the headroom a 10 S source), the
-// input draws I V(SW) / V(IN) plus the I^2 ron loss, C the state of an internal integrator node (tau dC/dt = vref - V(FB),
+// input draws I V(SW) / V(IN) plus the I^2 R loss (sync: ron_hs and ron_ls weighted by the duty), C the state of an internal integrator node (tau dC/dt = vref - V(FB),
 // tau 0.5 ms, 0.05 ms in the switching form) with its anti-windup between -0.1 and 1.1 ilim. With ripple = 1 the transient
 // switches at fsw instead: a clock tick turns the high side (ron_hs, VIN to SW) on, the peak current kp e + C or dmax
 // turns it off, sync adds the low side (ron_ls) after the dead time and the body diodes; the operating point is the
@@ -9,30 +9,31 @@
 // starts with the soft start done), EN has 1 MOhm to VIN, BST 1 MOhm to SW, PG is open drain (50 ohm) until
 // V(FB) > 0.92 vref, the supply draws iq tanh(V / 0.2). The SW and integrator voltages are step limited (common.rs FdLim).
 import type { BscPart } from '../../types';
-import { Dev, Edge, nv, stG, stI, at, row, ag0, qhist, recState, fdStamp, JFdLim, smin2, smax2, type Ctx, type LteRec, type ParamSpec } from '../devices';
+import { Dev, Edge, nv, stG, stI, at, row, ag0, qhist, recState, fdStamp, JFdLim, fdSettled, smin2, smax2, type Ctx, type LteRec, type ParamSpec } from '../devices';
 import type { DevCtor } from './index';
 import { num, pos } from '../j1/common';
 
 const VARIANTS = ['async', 'sync', 'module'];
-interface BuckP { ron: number; dmax: number; kp: number; ilim: number; ineg: number }
+interface BuckP { ron: number; ronOff: number; dmax: number; kp: number; ilim: number; ineg: number; lsDiode: boolean }
 const clamp01 = (x: number) => (x > 1 ? 1 : x < 0 ? 0 : x);
 
 /** power.rs buck_core: (switch current, duty) at the block voltages [VIN, SW, GND, C, FB] */
 function buckCore(p: BuckP, en: number, vr: number, v: ArrayLike<number>): [number, number] {
   const vin = v[0] - v[2], vsw = v[1] - v[2], c = v[3], vfb = v[4] - v[2];
   const e = vr - vfb, w = 1e-4 * p.ilim;
-  const ic = smin2(smax2(p.kp * e + c, -p.ineg, w), p.ilim, w);
+  const ic = smin2(p.kp * e + c, p.ilim, w);
   const head = 10 * (p.dmax * vin - vsw);
   const i = en * smax2(smin2(ic, head, w), -p.ineg, w);
   return [i, clamp01(vsw / Math.max(vin, 0.1))];
 }
 /** power.rs buck_i: the averaged block's currents into [VIN, SW, GND, C, FB] */
 function buckI(p: BuckP, en: number, vr: number, v: ArrayLike<number>, i: { [k: number]: number }) {
-  const [isrc] = buckCore(p, en, vr, v);
+  const [isrc, duty] = buckCore(p, en, vr, v), ron = p.ronOff + duty * (p.ron - p.ronOff);
   const vin = Math.max(v[0] - v[2], 0.1), vsw = v[1] - v[2], vinRaw = v[0] - v[2];
   const ibd = pos(vsw - vinRaw - 0.5, 0.05) / 0.1;
-  i[1] = -isrc + 1e-6 * vsw + ibd;
-  i[0] = isrc * Math.max(vsw, 0) / vin + isrc * isrc * p.ron / vin - ibd;
+  const ibl = p.lsDiode ? pos(-vsw - 0.5, 0.05) / 0.1 : 0;
+  i[1] = -isrc + 1e-6 * vsw + ibd - ibl;
+  i[0] = isrc * Math.max(vsw, 0) / vin + isrc * isrc * ron / vin - ibd;
   i[2] = -(i[0] + i[1]);
   const c = v[3], w = 1e-3 * p.ilim;
   i[3] = 10 * (pos(c - 1.1 * p.ilim, w) - pos(-0.1 * p.ilim - p.ineg - c, w));
@@ -56,7 +57,7 @@ class BuckIc extends Dev {
   spec: ParamSpec = {};
   nl = true; iter = true; perStep = true; rust = true;
   ok = true; built = false;
-  pv: BuckP = { ron: 0.1, dmax: 0.95, kp: 2, ilim: 3, ineg: 0 };
+  pv: BuckP = { ron: 0.1, ronOff: 0.1, dmax: 0.95, kp: 2, ilim: 3, ineg: 0, lsDiode: false };
   fd = new JFdLim([[1, 2], [3, 2]], 1); fdV: number[] = [0, 0, 0, 0, 0]; fdFresh = false;
   vref = 0.8; ss = 1e-3; venOn = 1.2; iq = 0.5e-3; hasPg = false; hasBst = false;
   enOn = false; tEn = 0; enE = new Edge(0, 1e-6); tAcc = 0;
@@ -75,7 +76,7 @@ class BuckIc extends Dev {
     // a value set on a built part rebuilds it with its state (live.rs set_param: a part without update rebuilds, save /
     // restore keep the converter from soft-starting again)
     const prev = this.built ? this.save() : null;
-    this.pv = { ron: num(p, 'ron_hs', 0.1), dmax: num(p, 'dmax', 0.95), kp: num(p, 'kp', 2), ilim: num(p, 'ilim', 3), ineg: num(p, 'ilim_neg', 0) };
+    this.pv = { ron: num(p, 'ron_hs', 0.1), ronOff: v === 'sync' ? num(p, 'ron_ls', 0.08) : num(p, 'ron_hs', 0.1), dmax: num(p, 'dmax', 0.95), kp: num(p, 'kp', 2), ilim: num(p, 'ilim', 3), ineg: num(p, 'ilim_neg', 0), lsDiode: v !== 'async' };
     this.fd = new JFdLim([[1, 2], [3, 2]], 1); this.fdFresh = false;
     this.hasPg = this.n.length > 6;
     this.hasBst = this.n[5] !== this.n[1];
@@ -173,6 +174,12 @@ class BuckIc extends Dev {
     }
     const v = nv(c, n[0]) - nv(c, n[2]), th = Math.tanh(v / 0.2), gq = this.iq * (1 - th * th) / 0.2;
     stG(c, n[0], n[2], gq); stI(c, n[0], n[2], this.iq * th - gq * v);
+  }
+  /** power.rs BuckIc::converged: the operating point ends on settled currents, to 50 nA */
+  converged(c: Ctx) {
+    if (!this.ok || !c.dc) return true;
+    const p = this.pv, en = this.enE.value(c.t), vr = this.vrefAt(c.t);
+    return fdSettled(this.nodes().map(k => nv(c, k)), this.fdV, 5e-8, (v, i) => buckI(p, en, vr, v, i));
   }
   event(c: Ctx) {
     if (!this.ok || c.dc) return false;

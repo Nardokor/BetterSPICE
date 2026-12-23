@@ -939,7 +939,20 @@ impl FdLim {
             fine: false,
         }
     }
-    pub fn load<F: FnMut(&[f64], &mut [f64])>(&mut self, cx: &mut LoadCtx, mut f: F) {
+    /// Whether the block's currents at the solution `x` are those of the last linearization, within 0.1 % and `abs` A. The
+    /// node voltages alone settle to 0.1 %: behind a stiff output (50 S) the currents are then still microamperes off.
+    pub fn settled<F: FnMut(&[f64], &mut [f64])>(&self, x: &[f64], abs: f64, mut f: F) -> bool {
+        let v: Vec<f64> = self.nodes.iter().map(|&n| x[n]).collect();
+        let mut i = vec![0.0; v.len()];
+        f(&v, &mut i);
+        i.iter().zip(&self.i0).all(|(a, b)| (a - b).abs() <= 1e-3 * a.abs().max(b.abs()) + abs)
+    }
+    pub fn load<F: FnMut(&[f64], &mut [f64])>(&mut self, cx: &mut LoadCtx, f: F) {
+        self.load_from(cx, None, f)
+    }
+    /// `load` with the voltage of one block node set for the linearization point (`from`: block index, volts): a first guess
+    /// for an iterate that the solver's own cannot give. The solve goes on from there.
+    pub fn load_from<F: FnMut(&[f64], &mut [f64])>(&mut self, cx: &mut LoadCtx, from: Option<(usize, f64)>, mut f: F) {
         let n = self.nodes.len();
         for (k, &node) in self.nodes.iter().enumerate() {
             self.v[k] = cx.x[node];
@@ -985,6 +998,10 @@ impl FdLim {
             }
             self.v[a] = self.v[r] + dl;
             self.last[k] = dl;
+        }
+        if let Some((k, v)) = from {
+            self.v[k] = v;
+            cx.noncon = true;
         }
         for x in self.i0.iter_mut() {
             *x = 0.0;

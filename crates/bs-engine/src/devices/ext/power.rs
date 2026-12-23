@@ -93,7 +93,7 @@ pub fn specs(kind: &str) -> Option<Vec<Spec>> {
         "ldo" => vec![
             any("vset"), ge0("vdo"), ge0("vdo0"), gt0("ilim"), ge0("iq"), gt0("vref"), ge0("iadj"), ge0("ven_on"), ge0("psrr_db"), gt0("psrr_fc"), gt0("rout"), gt0("gm"),
             any("lnr"), any("vin_nom"), any("tc"), any("tc2"), range("temp", -273.0, 1000.0), range("tnom", -273.0, 1000.0), ge0("en"), ge0("en_fc"),
-            ge0("tss"), ge0("ifold"), gt0("fu"), gt0("rol"), gt0("fp2"), ge0("neg"),
+            gt0("rdis"), gt0("ren"), range("lnr_dc", 0.0, 1.0), ge0("tss"), ge0("ifold"), gt0("fu"), gt0("rol"), gt0("fp2"), ge0("neg"),
         ],
         "buckic" => vec![gt0("vref"), gt0("fsw"), gt0("ilim"), gt0("ron_hs"), gt0("ron_ls"), ge0("ss_time"), range("dmax", 0.05, 1.0), ge0("ven_on"), ge0("iq"), range("ripple", 0.0, 1.0), gt0("kp"), ge0("deadtime"), ge0("ilim_neg")],
         "loadsw" => vec![gt0("ron"), gt0("t_rise"), gt0("ilim"), gt0("k_ilim"), ge0("von"), ge0("von_hys"), range("en_low", 0.0, 1.0), range("von_ref", 0.0, 1.0), ge0("iq"), range("qod", 0.0, 1.0), gt0("t_flt")],
@@ -157,11 +157,21 @@ struct LdoP {
     /// factor of the set voltage, PSRR (the output follows the input ripple by this ratio), foldback current, and the
     /// output-capacitor loop (fixed variants only: DC gain a0, poles fp1 and fp2, open-loop output resistance rol)
     lnr: f64,
+    /// `lnr_dc`: with a PSRR, the line regulation acts on the averaged input, so a ripple sees the PSRR alone. Both act on
+    /// the direct input otherwise, and a 0.02 %/V part of 82 dB then rejects only 64 dB at every frequency.
+    lnr_dc: bool,
     vin_nom: f64,
     tf: f64,
     psrr: Option<f64>,
     ifold: Option<f64>,
     lp: Option<LdoLoop>,
+    /// OUT to REF inside the part (S, 1 / `rdis`: the feedback divider and the output discharge) and EN to REF (S,
+    /// 1 / `ren`: an open EN is low); 1 Mohm each unless set. At 3.3 V the 1 Mohm alone draws 3.3 uA, eight times the
+    /// whole supply current of a 0.42 uA regulator.
+    gdis: f64,
+    gen: f64,
+    /// `rdis` is set: the input current of a light load is exact
+    low_iq: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -193,7 +203,8 @@ fn ldo_i(p: &LdoP, v: &[f64], i: &mut [f64], lp_in: f64, ss: f64) {
         target *= p.tf;
     }
     if p.lnr != 0.0 {
-        target += p.lnr * (vin - vr - p.vin_nom);
+        let vi = if p.lnr_dc && lp_in.is_finite() { lp_in } else { vin - vr };
+        target += p.lnr * (vi - p.vin_nom);
     }
     if let Some(ps) = p.psrr {
         if lp_in.is_finite() {
@@ -241,9 +252,9 @@ fn ldo_i(p: &LdoP, v: &[f64], i: &mut [f64], lp_in: f64, ss: f64) {
     // quiescent current ramps in smoothly over the first volt (no kink at IN = REF, where an
     // unpowered regulator on a floating island sits)
     let iq = p.iq * (ramp2(vin - vr, 0.2).0 - ramp2(vin - vr - 1.0, 0.2).0);
-    // internal feedback divider / active discharge: 1 Mohm OUT -> REF, so a disabled or
+    // internal feedback divider / active discharge: `rdis` (1 Mohm) OUT -> REF, so a disabled or
     // unpowered regulator still defines OUT (LP5907-style output discharge)
-    let ipd = 1e-6 * (vout - vr);
+    let ipd = p.gdis * (vout - vr);
     // the sourced part comes from IN, the sunk part goes to REF (never back into IN: an
     // unpowered IN on a weak net would otherwise be driven by the sink current)
     // (zero at ip = 0: no phantom current circulating IN -> REF at zero load)
@@ -261,7 +272,9 @@ fn ldo_i(p: &LdoP, v: &[f64], i: &mut [f64], lp_in: f64, ss: f64) {
         (src - snk, src, 0.0 - snk)
     } else {
         let ip = en * (smax(ipr, -isink, 0.1 * isink) - ovp);
-        let isrc = ip * sigmoid(ip / wsp);
+        // a part that sets `rdis` counts its input current in fractions of a microampere: all of a sourced current comes
+        // from IN there (the sigmoid leaves up to 3 uA of the first 50 uA to REF)
+        let isrc = if p.low_iq { ip * smoothstep(1.0 + ip / wsp) } else { ip * sigmoid(ip / wsp) };
         (ip, isrc, ip - isrc)
     };
     // currents into the part: IN gives isrc + iq, OUT takes ip, REF takes iq - isnk (adj: iadj out of ADJ)
@@ -333,6 +346,9 @@ pub struct Ldo {
     p2: usize,
     cap1: Cap2,
     cap2: Cap2,
+    /// the mode and soft-start factor of the last load, for `converged`
+    dc_solve: bool,
+    ss_solve: f64,
     /// every key but the temperature and the self-heating ones, as built (see `update`)
     sig: String,
 }
@@ -405,10 +421,14 @@ impl Ldo {
             iq: p.num("iq", 50e-6),
             iadj: p.num("iadj", 50e-6),
             lnr: p.num("lnr", 0.0) * 1e-3,
+            lnr_dc: p.num("lnr_dc", 0.0) > 0.5 && p.has("psrr_db"),
             vin_nom: p.num("vin_nom", p.num("vset", if var == "neg3" { 5.0 } else { 3.3 }).abs() + vdo + 1.0),
             tf: ldo_tf(p),
             psrr: p.has("psrr_db").then(|| 10f64.cr_powf(-p.num("psrr_db", 60.0) / 20.0)),
             ifold: p.has("ifold").then(|| p.num("ifold", 0.0).max(0.0)),
+            gdis: 1.0 / p.num("rdis", 1e6).max(1.0),
+            gen: 1.0 / p.num("ren", 1e6).max(1.0),
+            low_iq: p.has("rdis"),
             lp: if p.has("fu") && !adj && !gadj {
                 let rout = p.num("rout", 0.02);
                 let rol = p.num("rol", 100.0).max(rout * 1.0001);
@@ -448,6 +468,8 @@ impl Ldo {
             p2: 0,
             cap1: Cap2::default(),
             cap2: Cap2::default(),
+            dc_solve: true,
+            ss_solve: 1.0,
             sig: ldo_sig(p),
         }))
     }
@@ -476,7 +498,7 @@ impl Device for Ldo {
         if self.p.psrr.is_some() {
             self.lag = PsrrLag::new(s, &nodes, self.nets[0], self.nets[2], self.tau_psrr);
         }
-        // EN input: 1 Mohm to the reference so an open EN is defined (low)
+        // EN input: `ren` (1 Mohm) to the reference so an open EN is defined (low)
         self.en_g = G2::new(s, self.nets[3], self.nets[2]);
         if let Some((_, n, g)) = self.nc.as_mut() {
             *g = G2::new(s, *n, self.nets[2]);
@@ -487,6 +509,7 @@ impl Device for Ldo {
         // a DC solve is the steady state (input low-pass = input): no ripple term, as for `reg`
         let lp = if cx.mode == crate::engine::Mode::Dc { f64::NAN } else { self.lp_in };
         let ss = self.ss(cx.t, cx.mode == crate::engine::Mode::Dc);
+        (self.dc_solve, self.ss_solve) = (cx.mode == crate::engine::Mode::Dc, ss);
         self.fd.load(cx, |v, i| ldo_i(&p, v, i, lp, ss));
         if let Some(l) = p.lp {
             let tp = 2.0 * std::f64::consts::PI;
@@ -494,11 +517,21 @@ impl Device for Ldo {
             self.cap2.load(cx, 1.0 / (tp * l.fp2));
         }
         if self.p.has_en {
-            self.en_g.conductance(cx, 1e-6);
+            self.en_g.conductance(cx, self.p.gen);
         }
         if let Some((_, _, g)) = &self.nc {
             g.conductance(cx, 1e-9);
         }
+    }
+    /// The currents are settled too: behind the output's 50 S the node voltages alone left the supply current of an unloaded
+    /// part microamperes off. To 1 nA for a part that sets `rdis` (its supply current counts in fractions of a microampere),
+    /// to 50 nA at the operating point of any other.
+    fn converged(&self, x: &[f64]) -> bool {
+        if !self.p.low_iq && !self.dc_solve {
+            return true;
+        }
+        let (p, lp, ss) = (self.p, if self.dc_solve { f64::NAN } else { self.lp_in }, self.ss_solve);
+        self.fd.settled(x, if self.p.low_iq { 1e-9 } else { 5e-8 }, |v, i| ldo_i(&p, v, i, lp, ss))
     }
     fn noise(&self, _x: &[f64], out: &mut Vec<crate::noise::NoiseSrc>) {
         if self.en > 0.0 && !self.p.gadj {
@@ -591,7 +624,7 @@ impl Device for Ldo {
             }
         }
         if let (true, Some(e), Some(r)) = (self.p.has_en, self.pins[3], self.pins[2]) {
-            let ie = (x[self.nets[3]] - x[self.nets[2]]) * 1e-6;
+            let ie = (x[self.nets[3]] - x[self.nets[2]]) * self.p.gen;
             out[e] += ie;
             out[r] -= ie;
         }
@@ -612,40 +645,50 @@ impl Device for Ldo {
 #[derive(Clone, Copy, Debug)]
 struct BuckP {
     ron: f64,
+    /// on-resistance the inductor current meets while the high side is off, in the averaged form's loss: `ron_ls` for
+    /// `sync`, `ron_hs` for the others (whose diode stands outside the part)
+    ron_off: f64,
     dmax: f64,
     kp: f64,
     ilim: f64,
     /// forced-PWM negative (sink) current limit, A; 0 = the inductor current never reverses (PFM / diode emulation)
     ineg: f64,
+    /// the low-side switch is in the part (`sync`, `module`): its body diode holds SW of a disabled part near ground
+    ls_diode: bool,
 }
 
 /// Averaged current-mode buck. Nodes: VIN, SW, GND, C (integrator), FB.
 /// The switch node sources the inductor current I = clamp(kp e + C, -ineg, ilim)
 /// (e = vref - V(FB)) as long as V(SW) stays below dmax V(IN); the input
-/// draws I V(SW) / V(IN) (+ I^2 ron / V(IN) losses), so power balances.
+/// draws I V(SW) / V(IN) (+ I^2 R / V(IN) losses, R = the two switches weighted by the duty), so power balances.
 fn buck_core(p: &BuckP, en: f64, vr: f64, v: &[f64]) -> (f64, f64) {
     let (vin, vsw, vg, c, vfb) = (v[0] - v[2], v[1] - v[2], v[2], v[3], v[4] - v[2]);
     let _ = vg;
     let e = vr - vfb;
     let w = 1e-4 * p.ilim;
-    let ic = smin(smax(p.kp * e + c, -p.ineg, w), p.ilim, w);
+    let ic = smin(p.kp * e + c, p.ilim, w);
     // compliance: V(SW) cannot exceed dmax V(IN): the headroom acts as a 10 S source
     // impedance (the old sigmoid let a lightly loaded output in dropout rise above VIN)
     let head = 10.0 * (p.dmax * vin - vsw);
+    // one smooth floor: a second one here added w / 2 (275 uA at a 5.5 A limit), and a lighter load than that let the
+    // output run up to VIN
     let i = en * smax(smin(ic, head, w), -p.ineg, w);
     (i, (vsw / vin.max(0.1)).clamp(0.0, 1.0))
 }
 
 fn buck_i(p: &BuckP, en: f64, vr: f64, v: &[f64], i: &mut [f64]) {
-    let (isrc, _) = buck_core(p, en, vr, v);
+    let (isrc, duty) = buck_core(p, en, vr, v);
+    let ron = p.ron_off + duty * (p.ron - p.ron_off);
     let vin = (v[0] - v[2]).max(0.1);
     let vsw = v[1] - v[2];
     // 1 uS SW -> GND (switch-node leakage): a disabled buck still defines SW and its output
     // high-side body diode SW -> VIN (0.1 ohm beyond 0.5 V): SW cannot float above VIN
     let vin_raw = v[0] - v[2];
     let ibd = ramp2(vsw - vin_raw - 0.5, 0.05).0 / 0.1;
-    i[1] = -isrc + 1e-6 * vsw + ibd;
-    i[0] = isrc * vsw.max(0.0) / vin + isrc * isrc * p.ron / vin - ibd;
+    // low-side body diode GND -> SW: a load that pulls at a disabled output meets it, not kilovolts below ground
+    let ibl = if p.ls_diode { ramp2(-vsw - 0.5, 0.05).0 / 0.1 } else { 0.0 };
+    i[1] = -isrc + 1e-6 * vsw + ibd - ibl;
+    i[0] = isrc * vsw.max(0.0) / vin + isrc * isrc * ron / vin - ibd;
     i[2] = -(i[0] + i[1]);
     // anti-windup: the integrator state (amps) is held within -0.1 .. 1.1 ilim by 10 S beyond
     // a hyperbolic knee; in dropout (Vout setpoint above dmax VIN) or with no load it used to
@@ -699,6 +742,8 @@ pub struct BuckIc {
     t_en: f64,
     en_e: Edge,
     t_acc: f64,
+    /// enable factor and reference of the last operating-point load, for `converged`; none after a transient load
+    dc_load: Option<(f64, f64)>,
     diags: Vec<Diag>,
     /// switching form in the transient (`ripple` = 1): peak current mode at fsw
     ripple: bool,
@@ -723,7 +768,7 @@ impl BuckIc {
         Ok(Box::new(BuckIc {
             id: p.id.clone(),
             nets: p.nets.clone(),
-            pv: BuckP { ron: p.num("ron_hs", 0.1), dmax: p.num("dmax", 0.95), kp: p.num("kp", 2.0), ilim: p.num("ilim", 3.0), ineg: p.num("ilim_neg", 0.0) },
+            pv: BuckP { ron: p.num("ron_hs", 0.1), ron_off: if var == "sync" { p.num("ron_ls", 0.08) } else { p.num("ron_hs", 0.1) }, dmax: p.num("dmax", 0.95), kp: p.num("kp", 2.0), ilim: p.num("ilim", 3.0), ineg: p.num("ilim_neg", 0.0), ls_diode: var != "async" },
             fd: FdLim::default(),
             dnode: 0,
             st: 0,
@@ -740,6 +785,7 @@ impl BuckIc {
             t_en: 0.0,
             en_e: Edge::new(0.0, 1e-6),
             t_acc: 0.0,
+            dc_load: None,
             diags: Vec::new(),
             ripple: p.num("ripple", 0.0) > 0.5,
             sync: var == "sync",
@@ -832,6 +878,7 @@ impl Device for BuckIc {
         let en = self.en_e.value(cx.t);
         let p = self.pv;
         let vr = self.vref_at(cx.t, cx.dc());
+        self.dc_load = cx.dc().then_some((en, vr));
         if self.ripple && !cx.dc() {
             let (sh, sl, rl, sy) = (self.hs.value(cx.t), self.ls.value(cx.t), self.ron_ls, self.sync);
             self.fd.load(cx, |v, i| buck_sw_i(&p, rl, sy, sh, sl, v, i));
@@ -869,6 +916,12 @@ impl Device for BuckIc {
         let gq = self.iq * (1.0 - th * th) / 0.2;
         self.sup.conductance(cx, gq);
         self.sup.current(cx, self.iq * th - gq * v);
+    }
+    /// The operating point ends on settled currents, to 50 nA: the current command moves 2 A per volt of the feedback, so
+    /// node voltages settled to 0.1 % left the supply current of an unloaded converter hundreds of microamperes off.
+    fn converged(&self, x: &[f64]) -> bool {
+        let p = self.pv;
+        self.dc_load.map_or(true, |(en, vr)| self.fd.settled(x, 5e-8, |v, i| buck_i(&p, en, vr, v, i)))
     }
     fn event(&self, a: &AcceptCtx) -> bool {
         if a.dc {
@@ -1060,6 +1113,9 @@ pub struct LoadSw {
     in_limit_since: Option<f64>,
     t_flt: f64,
     tripped: bool,
+    /// drop of the pass element (s V(IN) - V(OUT)) at the last accepted point, and the turn-on fraction of the last load
+    drop: f64,
+    s_load: f64,
 }
 
 impl LoadSw {
@@ -1105,6 +1161,8 @@ impl LoadSw {
             in_limit_since: None,
             t_flt: p.num("t_flt", 1e-3),
             tripped: false,
+            drop: 0.0,
+            s_load: 0.0,
         }))
     }
     fn node(&self, k: usize) -> usize {
@@ -1156,7 +1214,12 @@ impl Device for LoadSw {
     fn load(&mut self, cx: &mut LoadCtx) {
         let s = self.ramp(cx.t);
         let p = self.pv;
-        self.fd.load(cx, |v, i| lsw_i(&p, s, v, i));
+        // on the ramp the output follows s V(IN) within a drop of microvolts (12 mA x 2.7 mohm). A step that moves s V(IN) by
+        // more began on the flat side of the pass element, so an output without a capacitor took 2 ns steps through a
+        // millisecond ramp. Begin at the drop of the last point.
+        let from = (!cx.dc() && s != self.s_load && s > 0.0 && s < 1.0 && self.drop > 0.0).then(|| (1, s * cx.x[self.node(self.pins[0])] - self.drop));
+        self.s_load = s;
+        self.fd.load_from(cx, from, |v, i| lsw_i(&p, s, v, i));
         if self.qod {
             // quick output discharge 100 ohm while off
             self.gq.conductance(cx, (1.0 - s) / 100.0 + 1e-12);
@@ -1181,6 +1244,7 @@ impl Device for LoadSw {
     }
     fn accept(&mut self, a: &AcceptCtx) -> bool {
         self.t_acc = a.t;
+        self.drop = self.ramp(a.t) * a.x[self.node(self.pins[0])] - a.x[self.node(self.pins[1])];
         let lv = self.on_level(a.x);
         let mut ch = false;
         if lv != self.on {

@@ -506,7 +506,9 @@ pub(crate) fn export_ldo(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String
     // target
     let mut tg = if tf != 1.0 { format!("{}*{}", q(vset), num(tf)) } else { q(vset) };
     if lnr != 0.0 {
-        tg.push_str(&format!(" + {}*(V({vi}) - {})", q(lnr), q(vin_nom)));
+        // lnr_dc: the line regulation acts on the averaged input, as the engine
+        let vl = if psrr.is_some() && p.num("lnr_dc", 0.0) > 0.5 { nd("lp") } else { vi.clone() };
+        tg.push_str(&format!(" + {}*(V({vl}) - {})", q(lnr), q(vin_nom)));
     }
     if let Some(ps) = psrr {
         let lp = nd("lp");
@@ -568,8 +570,14 @@ pub(crate) fn export_ldo(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String
     let ip2 = nd("ip");
     out.push_str(&format!("{} {ip2} 0 V = {enf}*({} - {ovp})\n", bx("ip"), smax_w(&ip, &q(-isink), &num(0.1 * isink))));
     let iqe = format!("{}*({} - {})", num(iq), ramp2(&format!("V({vi})"), 0.2), ramp2(&format!("V({vi}) - 1"), 0.2));
-    let ipd = format!("1e-6*V({vo})");
-    let isrc = format!("(V({ip2})*{})", sigmoid(&format!("V({ip2})/{}", num(0.01 * isink))));
+    let ipd = format!("{}*V({vo})", num(1.0 / p.num("rdis", 1e6).max(1.0)));
+    // power.rs ldo_i: with `rdis` set all of a sourced current comes from IN
+    let isrc = if p.has("rdis") {
+        let u = format!("min(max(1 + V({ip2})/{}, 0), 1)", num(0.01 * isink));
+        format!("(V({ip2})*{u}*{u}*(3 - 2*{u}))")
+    } else {
+        format!("(V({ip2})*{})", sigmoid(&format!("V({ip2})/{}", num(0.01 * isink))))
+    };
     // currents into IN, OUT and the reference (which returns whatever the two others take)
     out.push_str(&format!("{} {pin} {pref} I = {}*({isrc} + {iqe})\n", bx("in"), q(s)));
     out.push_str(&format!("{} {pout} {pref} I = {}*(-V({ip2}) + {ipd})\n", bx("out"), q(s)));
@@ -579,7 +587,7 @@ pub(crate) fn export_ldo(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String
         out.push_str(&format!("{} {g} {pref} I = ((1 - {good})/50 + 1e-9)*({} - {vr})\n", bx("pg"), sp_v(g)));
     }
     if let Some(e) = &pen {
-        out.push_str(&format!("{} {e} {pref} 1e6\n", elem(&format!("{id}_en"), 'R')));
+        out.push_str(&format!("{} {e} {pref} {}\n", elem(&format!("{id}_en"), 'R'), num(p.num("ren", 1e6).max(1.0))));
     }
     if let Some(c) = &pnc {
         out.push_str(&format!("{} {c} {pref} 1e9\n", elem(&format!("{id}_nc"), 'R')));

@@ -73,7 +73,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `faust-render.test.mjs` | The Faust tab's Render: the relative RMS difference as `verify-faust` measures it, and every audio example `verify-faust` checks with its defaults, compiled by libfaust and rendered by faustwasm on the circuit's own sources (bs-wasm `faustDrive`), within 1e-6 of the export's model run in Rust. Against the transient analysis, the program is as far from it as the model (skipped without the WASM package). |
 | `faust-compile.test.mjs` | The page's Faust compiler (`src/faust`) is the version the export is tested with, compiles every golden export with `-double` with the inputs and outputs its header announces, gives the export's live controls as sliders, and names the line of a compile error. |
 | `js-ind-matrix.test.mjs` | JS fallback against the Rust engine: coupled inductors with a full inductance matrix. |
-| `ldo-ext.test.mjs` | The regulator and reference fields of the inspector, and the same options in the JS fallback. |
+| `ldo-ext.test.mjs` | The regulator and reference fields of the inspector, and the same options in the JS fallback, and the loss of its averaged converter. |
 | `live-fault.test.mjs` | Fail this part in the live view: the modes a part offers and the circuit the live engine runs. |
 | `fail-rates.test.mjs` | The failure estimate's rates table: groups, share and rate edits, CSV import, Property, Fails at and hours. |
 | `failure.test.mjs` | The Failure estimate views read the engine's FMEA report: table, filters, estimate per measurement, cascade chain. |

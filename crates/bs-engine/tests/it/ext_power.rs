@@ -147,6 +147,56 @@ fn buck_regulates_with_the_external_divider() {
 }
 
 #[test]
+fn sync_buck_loss_weights_both_switches_by_the_duty() {
+    // 12 V -> 1.2 V at 10 A, 21 mohm high side, 8 mohm low side: the inductor current is 90 % of the time in the low
+    // side, so the loss is 100 A2 x 9.3 mohm. The averaged form took 21 mohm all the time, 2.1 W instead of 0.93 W.
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":12}"#),
+            ("U1", "buckic", &["in", "sw", "0", "fb", "in", "", ""], r#"{"vref":1.2,"ilim":15,"ron_hs":0.021,"ron_ls":0.008,"iq":0}"#),
+            ("L1", "ind", &["sw", "fb"], r#"{"l":1e-6}"#),
+            ("C1", "cap", &["fb", "0"], r#"{"c":1e-4}"#),
+            ("IL", "idc", &["0", "fb"], r#"{"i":10}"#),
+        ],
+        &[("U1", "sync")],
+    );
+    let op = analysis::op(&c).unwrap_or_else(|d| panic!("{d:#?}"));
+    let k = op.part_ids.iter().position(|p| p == "U1").unwrap();
+    let loss = 12.0 * op.pin_i[k][0] + v(&op, "sw") * op.pin_i[k][1];
+    assert!((loss - 0.93).abs() < 0.01, "loss {loss} W");
+}
+
+#[test]
+fn unloaded_buck_regulates_and_draws_its_own_supply_current() {
+    // 5 V -> 1.8 V into its 22.5 kohm divider (80 uA), limit 5.5 A, iq 4 uA. The current command ran through two smooth
+    // floors that left 275 uA: the output rose to 4.75 V and the input drew 209 uA. Node voltages settled to 0.1 % left
+    // the input current tens of microamperes off as well.
+    for var in ["async", "sync", "module"] {
+        let mut pins = vec!["in", "sw", "0", "fb", "en", ""];
+        if var == "sync" {
+            pins.push("");
+        }
+        let c = net_var(
+            &[
+                ("V1", "vdc", &["in", "0"], r#"{"v":5}"#),
+                ("VE", "vdc", &["en", "0"], r#"{"v":5}"#),
+                ("U1", "buckic", &pins, r#"{"ilim":5.5,"iq":4e-6}"#),
+                ("L1", "ind", &["sw", "out"], r#"{"l":1e-5}"#),
+                ("C1", "cap", &["out", "0"], r#"{"c":2.2e-5}"#),
+                ("R1", "res", &["out", "fb"], r#"{"r":12500}"#),
+                ("R2", "res", &["fb", "0"], r#"{"r":10000}"#),
+            ],
+            &[("U1", var)],
+        );
+        let op = analysis::op(&c).unwrap_or_else(|d| panic!("{var} {d:#?}"));
+        assert!(close(v(&op, "out"), 1.8, 1e-3), "{var} OUT {}", v(&op, "out"));
+        let i = -op.pin_i[op.part_ids.iter().position(|p| p == "V1").unwrap()][0];
+        // 80 uA x 1.8 / 5 through the converter, 4 uA of its own, 1 uS at SW
+        assert!((i - 33.5e-6).abs() < 1e-6, "{var} input current {i}");
+    }
+}
+
+#[test]
 fn buck_module_fpwm_sinks_with_ilim_neg() {
     // output precharged to 5 V above a 3.3 V setpoint, no load: a PFM / diode-emulation buck (ilim_neg 0) cannot pull
     // it down; a forced-PWM one (LMR51450FN: -2.5 A negative limit) sinks it back to 3.3 V
@@ -169,6 +219,27 @@ fn buck_module_fpwm_sinks_with_ilim_neg() {
     assert!(v0 > 4.9 && imin0 > -0.01, "PFM: {v0} V, {imin0} A");
     let (v1, imin1) = run(2.5);
     assert!(close(v1, 3.3, 5e-3) && imin1 < -0.1 && imin1 > -2.6, "FPWM: {v1} V, {imin1} A");
+}
+
+#[test]
+fn efuse_ramps_into_a_resistor_in_ordinary_steps() {
+    // 2.7 mohm, 12 V, 1 kohm and no capacitor: 1.6 ms up, 1.6 ms down. The ramp down took 2 ns steps, 23 us of it 5,000 points.
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["in", "0"], r#"{"v":12}"#),
+            ("VE", "vpulse", &["en", "0"], r#"{"v1":0,"v2":2,"delay":1e-4,"rise":1e-6,"fall":1e-6,"width":3e-3,"period":1}"#),
+            ("U1", "loadsw", &["in", "out", "en", "il", "0"], r#"{"ron":0.0027,"von":1.2,"k_ilim":1494,"t_rise":1.6e-3,"qod":0}"#),
+            ("RI", "res", &["il", "0"], r#"{"r":182}"#),
+            ("RL", "res", &["out", "0"], r#"{"r":1000}"#),
+        ],
+        &[("U1", "efuse")],
+    );
+    let w = analysis::tran(&c, 6e-3, 6e-6).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert!(w.t.len() < 5000, "{} points", w.t.len());
+    let mid = 3.1e-3 + 0.8e-3;
+    assert!((wave_at(&w, "V(out)", mid) - 6.0).abs() < 0.1, "half way down {}", wave_at(&w, "V(out)", mid));
+    assert!((wave_at(&w, "V(out)", 0.9e-3) - 6.0).abs() < 0.1, "half way up {}", wave_at(&w, "V(out)", 0.9e-3));
+    assert!(wave_at(&w, "V(out)", 5.5e-3).abs() < 0.01);
 }
 
 #[test]

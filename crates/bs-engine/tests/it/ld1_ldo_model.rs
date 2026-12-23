@@ -5,6 +5,9 @@
 //!   (and PG high) with EN 0.4 V below the threshold.
 //! - Soft start: PG compares OUT with the final value, not the ramp; the target is 0 while the input is down (it was the
 //!   full target until the input first came up, so the output followed a rising input before the ramp).
+//! - Quiescent current: `rdis` and `ren` set the resistances to ground at OUT and EN. The fixed 1 Mohm at OUT made a 0.42 uA
+//!   regulator draw 3.7 uA.
+//! - `lnr_dc`: a line regulation and a PSRR together keep the datasheet's PSRR at 1 kHz.
 use crate::common;
 use bs_engine::analysis;
 use common::*;
@@ -159,4 +162,57 @@ fn ldo_enable_crossing_lands_the_step() {
     // off below EN 1 V (= IN here), on above
     assert!(wave_at(&w, "V(out)", 0.95e-3) < 0.01);
     assert!(wave_at(&w, "V(out)", 1.2e-3) > 0.8);
+}
+
+#[test]
+fn ldo_quiescent_current_is_iq_with_rdis_and_ren_set() {
+    // iq 0.42 uA, 3.3 V out, no load. Before the two keys the 1 Mohm at OUT added 3.3 uA to the input current and the
+    // 1 Mohm at EN drew 5 uA from the enable source, whatever the parameters said.
+    let run = |p: &str| {
+        let c = net_var(
+            &[("V1", "vdc", &["in", "0"], r#"{"v":5}"#), ("VE", "vdc", &["en", "0"], r#"{"v":5}"#), ("U1", "ldo", &["in", "0", "en", "nc", "out"], p), ("CO", "cap", &["out", "0"], r#"{"c":1e-6}"#)],
+            &[("U1", "en5")],
+        );
+        let op = analysis::op(&c).unwrap_or_else(|d| panic!("{d:#?}"));
+        assert!(close(v(&op, "out"), 3.3, 1e-3), "OUT {}", v(&op, "out"));
+        let i = |id: &str| -op.pin_i[op.part_ids.iter().position(|p| p == id).unwrap()][0];
+        (i("V1"), i("VE"))
+    };
+    let (iin, ien) = run(r#"{"vset":3.3,"iq":0.42e-6,"rdis":1e9,"ren":1e9}"#);
+    assert!((iin - 0.42e-6).abs() < 0.02e-6, "input current {iin}");
+    // 5 nA through `ren` plus the solver's 1 nS at a source
+    assert!(ien < 1.1e-8, "enable current {ien}");
+    // a load of 5 uA at OUT comes from IN as well: 3.5 uA of 5.42 did
+    let (iin, _) = run(r#"{"vset":3.3,"iq":0.42e-6,"rdis":660e3,"ren":1e9}"#);
+    assert!((iin - 5.42e-6).abs() < 0.03e-6, "input current at 5 uA {iin}");
+    // unset: 1 Mohm each, 3.3 uA at OUT (1.9 of them from IN, the block's sink takes its share from REF)
+    let (iin, ien) = run(r#"{"vset":3.3,"iq":0.42e-6}"#);
+    assert!(iin > 2e-6, "input current {iin}");
+    assert!((ien - 5e-6).abs() < 0.05e-6, "enable current {ien}");
+}
+
+#[test]
+fn ldo_line_regulation_and_psrr_are_both_the_datasheet_figure() {
+    // 0.6 mV/V (0.02 %/V of 3 V) and 82 dB at 1 kHz: added on the direct input they gave 63 dB at every frequency
+    let run = |dc: u8| {
+        let p = format!(r#"{{"vset":3.0,"lnr":0.6,"vin_nom":4,"psrr_db":82,"psrr_fc":33,"lnr_dc":{dc}}}"#);
+        let ckt = |vin: &str| {
+            net_var(
+                &[("V1", "vdc", &["in", "0"], vin), ("U1", "ldo", &["in", "0", "out"], &p), ("RL", "res", &["out", "0"], r#"{"r":300}"#)],
+                &[("U1", "fixed3")],
+            )
+        };
+        let (f, m) = ac_out(&ckt(r#"{"v":4}"#));
+        let at = |fk: f64| m[f.iter().position(|&x| (x / fk - 1.0).abs() < 0.05).unwrap()];
+        let o = |vin: &str| v(&analysis::op(&ckt(vin)).unwrap(), "out");
+        (at(1e3), at(1.0), o(r#"{"v":5}"#) - o(r#"{"v":4}"#))
+    };
+    let (k1, _, dv) = run(0);
+    assert!((k1 + 63.3).abs() < 0.5, "without lnr_dc: {k1} dB");
+    assert!((dv - 0.6e-3).abs() < 1e-5, "{dv}");
+    let (k1, one, dv) = run(1);
+    assert!((k1 + 82.0).abs() < 1.0, "with lnr_dc: {k1} dB");
+    // at 1 Hz the output follows the line regulation, 0.6 mV/V
+    assert!((one + 64.4).abs() < 0.5, "1 Hz: {one} dB");
+    assert!((dv - 0.6e-3).abs() < 1e-5, "{dv}");
 }

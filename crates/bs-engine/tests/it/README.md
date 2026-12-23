@@ -57,7 +57,7 @@ The modules of the one `it` test binary of the engine. `crates/bs-engine/tests/i
 | `ext_osc.rs` | xtal / resonator (BVD) and xo modules (DEVICES_EXT A14-A16). |
 | `ext_perf.rs` | Live-view throughput with a mix of ext devices (run: cargo test --release --test ext_perf -- --ignored --nocapture). |
 | `ext_pins.rs` | Engine pin tables of every ext type / variant against the editor's pin tables |
-| `ext_power.rs` | ldo, buckic, loadsw, ws2812 (DEVICES_EXT B3, B5, B6). |
+| `ext_power.rs` | ldo, buckic, loadsw, ws2812 (DEVICES_EXT B3, B5, B6). The averaged converter loss of both switches. |
 | `ext_power2.rs` | boostic, charger, batprot, psu_module, hbridge2, stepdrv (DEVICES_EXT B3, B5). |
 | `ext_prot.rs` | bridge, diode2, esd, tvs_bi, crd, scr, triac, diac, mov, gdt (DEVICES_EXT B2). |
 | `ext_reg.rs` | Counter and shift-register units (`gate` variants `cnt<N>`, `sr<N>`) as the `equiv` of a subcircuit, as `bspice models equiv` stores them. |
@@ -101,7 +101,7 @@ The modules of the one `it` test binary of the engine. `crates/bs-engine/tests/i
 | `iso_parts.rs` | Isolating parts have two grounds (0.7.1): the isolated DC/DC (`reg` kind `iso`, pins in, out, gnd, gnd2) and the |
 | `jump_breakpoint.rs` | The "jump" step (a state that must jump: Newton fails down to the minimum step, then one backward-Euler step of the |
 | `kcl.rs` | KCL at every approximate-class part: pin currents sum to zero (or the |
-| `ld1_ldo_model.rs` | LD1 (0.9.0 hunt): the regulator model against its documentation, ngspice on the export and datasheet behaviour. |
+| `ld1_ldo_model.rs` | LD1 (0.9.0 hunt): the regulator model against its documentation, ngspice on the export and datasheet behaviour. Supply current of a micropower part, line regulation next to a PSRR. |
 | `ld1_pid_op.rs` | LD1 (0.9.0 hunt): the `pid` block's operating point is the loop's steady state. The DC solve took one sample of the |
 | `leakage_node.rs` | W_LEAKAGE_NODE: a node whose operating point is set by leakage (gmin) only. |
 | `led_tempco.rs` | 0.8.1: an LED's forward voltage falls with temperature. The level-1 diode's IS(T) law with the silicon EG (1.11 eV) made |
