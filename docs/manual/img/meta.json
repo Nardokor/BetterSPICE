@@ -1120,6 +1120,16 @@
    "w": 850,
    "h": 460,
    "errors": []
+  },
+  "generic-tag": {
+   "w": 280,
+   "h": 610,
+   "errors": []
+  },
+  "faust-tab": {
+   "w": 1000,
+   "h": 456,
+   "errors": []
   }
  },
  "regions": {
@@ -2850,6 +2860,7 @@
     "all-pass-phase-shifter-op-amp-90-degrees.bsc",
     "audio-envelope-follower.bsc",
     "audio-mixer-three-inputs.bsc",
+    "bad-monkey-overdrive-jfet-gyrator-eq.bsc",
     "balanced-line-receiver-difference-amplifier-hum-rejection.bsc",
     "baxandall-bass-treble-tone-control-op-amp.bsc",
     "class-ab-complementary-emitter-follower-diode-bias.bsc",
@@ -2857,6 +2868,7 @@
     "class-d-btl-speaker-amplifier-li-ion-powered.bsc",
     "diode-soft-limiter.bsc",
     "guitar-pickup-volume-tone-controls-resonance-sweep.bsc",
+    "harmonic-percolator-germanium-silicon-fuzz.bsc",
     "headphone-amplifier-buffer.bsc",
     "headphone-amplifier-single-ended-output-coupling-capacitor.bsc",
     "jfet-guitar-input-buffer.bsc",
@@ -2869,6 +2881,7 @@
     "p-channel-jfet-voltage-controlled-attenuator-volume.bsc",
     "pot-dual-log-stereo-volume-control.bsc",
     "pot-dual-pan-control-mono-to-stereo.bsc",
+    "rat-distortion-lm308-diode-clipper.bsc",
     "speaker-crossover-lc-2way.bsc",
     "tremolo-lfo-multiplier.bsc",
     "twin-t-notch-filter-50-hz-hum-remover.bsc",

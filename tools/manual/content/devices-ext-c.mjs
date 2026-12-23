@@ -24,6 +24,7 @@ ${params([['Logic family', 'family', '', 'hc (cd4000 for 4017, 4040, 4060, 4511)
 <h3>Single gates</h3>
 ${facts('gate', 'U', 'buf, inv, buf_st, inv_st: in, out. tri_buf, tri_inv: in, oe (active low), out. 2-input: in1, in2, out. 3, 4 and 8-input: in1 …, out. Variants ending _p add VCC, GND.', 'and2 to and8, nand2 to nand8, or2 to or8, nor2 to nor8, xor2, xnor2, buf, inv, buf_st, inv_st, tri_buf, tri_inv, each also with _p', 'approximate')}
 <p>Placed with ${k('Alt+G')}. Without _p the gate is powered from its <code>vcc</code> parameter and switches relative to ground, with no clamps and no supply current.</p>
+<p>A vendor logic part without a gate of its own here runs live as a truth-table unit, <code>lut&lt;inputs&gt;x&lt;outputs&gt;</code> (1.3.0): the table, the delay and the edge time are measured on the vendor model. Open-drain and three-state outputs release the net where the table says. You do not place it from the library: it comes with the vendor part.</p>
 <h3>74xx and 4000-series packages</h3>
 ${facts('logic', 'U', 'The package pins in order, VCC and GND included.', 'see the table', 'approximate')}
 <p>Placed with ${k('Alt+L')}. Every package simulates its full function, with its pins in package order.</p>

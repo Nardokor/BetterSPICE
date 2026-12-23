@@ -419,6 +419,29 @@ with `--resume` reruns even unchanged records. `--all` selects every catalog ent
 live record yet are run. New jobs are not started while the machine has less than 6 GB free RAM (`--min-free-gb`):
 the run prints a waiting line and resumes when memory is free again.
 
+## What runs in the live view
+
+Simulate runs the vendor model. The live view runs the first of these that is within its limit, and the app shows a tag
+with the stored error (`ui/src/panels/library/generic.ts`).
+
+| Kind of part | What runs live | Compared with the vendor model |
+|---|---|---|
+| Diodes, transistors, MOSFETs, JFETs | The vendor's parameters. A card only ngspice reads: a fit on MOS level 3, VDMOS or BJT | The curves at the working points |
+| Capacitors, inductors, ferrites, varistors | `cap`, `ind`, `res` or `mov`. A varistor is measured from a current drive | Impedance over frequency, or voltage against current |
+| Transformers, coupled inductors | The vendor's network with its full inductance matrix (`ind_matrix`) | DC and AC at every pin |
+| Coax and transmission lines | `tline`, with SPICE's DC rule where the model uses it (`ltra_dc`) | DC and AC at every pin |
+| Op-amps, comparators | `opamp`, `comparator` | Each figure against its own limit |
+| Linear regulators, references | The vendor's network when it converts, else `ldo`, `reg` or `vref` | Dropout, current limit, line and load regulation, PSRR, enable |
+| Switching regulators | A cycle-by-cycle controller | Start-up, line and load steps, frequency, ripple |
+| Load switches, eFuses | `loadsw`, `efuse` | On resistance, threshold, hysteresis, rise time, current limit |
+| Voltage detectors, supervisors | `supervisor` | Thresholds and delay |
+| TI current-sense amplifiers | `csa`, gain from the part number | The gain |
+| Logic, registers, counters, timers | A gate, a sequential block, `timer555` or a measured truth table | Every row, the delay and the edges |
+| Encrypted models | A model built from the datasheet. The encrypted file is never opened | The datasheet figures |
+| Anything else | A load on every pin (`nport`), tag **Loads pins only** | Resistance and supply current |
+
+The browser version runs these models in Simulate too, because it holds no vendor model files.
+
 ## Live-view cover (`bspice models live-cover`)
 
 `bspice models live-cover [--json FILE] [--kind K|all] [--catalog DIR]` classifies every catalog model by what the

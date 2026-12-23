@@ -86,6 +86,40 @@ ${bullets([
   'A switching circuit can have edges faster than the engine\'s steps. The moving average then cannot split the loss between the parts. The ledger tests for this, and when a test fails the panel says <i>Not measurable at this timebase</i> with the reason and shows no losses or efficiency. A slower timebase or <b>Instant</b> still works. The flyback example is such a case.',
   'The power on a wire is relative to ground. Transformers and chokes show the power they take as stored change, because their stored energy is not modelled.',
 ])}
+<h3>Loss model</h3>
+<p>A MOSFET, an IGBT or a diode can run as an ideal switch that adds up its own losses from the figures of its datasheet (1.3.0). Use it to compare parts and frequencies in a converter without a vendor model. Select the part and set <b>Loss model</b> to Yes. The fields of the analog model give way to these, and come back when you set it to No.</p>
+${tbl(['Field', 'Key', 'Unit', 'Parts', 'What to enter'], [
+  ['<b>Rds(on)</b>', '<code>lm_ron</code>', 'Ω', 'MOSFET', 'On resistance at the working temperature. It holds for both current directions.'],
+  ['<b>Vce(sat)</b>', '<code>lm_vce</code>', 'V', 'IGBT', 'Drop at the test current.'],
+  ['<b>Forward voltage</b>, <b>Body diode Vf</b>, <b>Freewheel diode Vf</b>', '<code>lm_vf</code>', 'V', 'Diode, MOSFET, IGBT with a diode', 'Drop of the diode at the test current.'],
+  ['<b>Slope resistance</b>', '<code>lm_rd</code>', 'Ω', 'IGBT, diode', 'Rise of the drop with current. Default: 2 % of the drop at the test current.'],
+  ['<b>Turn-on energy</b>, <b>Turn-off energy</b>', '<code>lm_eon</code>, <code>lm_eoff</code>', 'J', 'MOSFET, IGBT', 'Energy of one turn-on and one turn-off.'],
+  ['<b>Recovery energy</b>', '<code>lm_err</code>', 'J', 'All', 'Energy the diode loses when it is turned off. 0 for a Schottky diode or a GaN part.'],
+  ['<b>Test current</b>, <b>Test voltage</b>', '<code>lm_itest</code>, <code>lm_vtest</code>', 'A, V', 'All', 'Where the datasheet gives the energies. Take the point nearest to your circuit.'],
+], 'fields')}
+<p>A field you leave alone takes the part's own <b>Rds(on)</b>, <b>Vce(sat)</b> or forward voltage when it has one. Everything else starts at the typical value of its class:</p>
+${tbl(['Class', 'Drop', 'Eon', 'Eoff', 'Err', 'At'], [
+  ['Power MOSFET, N', '25 mΩ, body diode 1.3 V', '29 µJ', '5.3 µJ', '2.9 µJ', '25 A, 28 V'],
+  ['Power MOSFET, P', '60 mΩ, body diode 1.3 V', '15 µJ', '14 µJ', '2.4 µJ', '16 A, 28 V'],
+  ['SiC MOSFET', '60 mΩ, body diode 4.8 V', '60 µJ', '20 µJ', '12 µJ', '13.2 A, 400 V'],
+  ['GaN transistor', '7 mΩ, reverse 1.7 V', '1.5 µJ', '0.6 µJ', '0', '16 A, 50 V'],
+  ['Small MOSFET, N', '2 Ω, body diode 0.9 V', '30 nJ', '30 nJ', '30 nJ', '0.2 A, 30 V'],
+  ['Small MOSFET, P', '5 Ω, body diode 0.9 V', '20 nJ', '20 nJ', '20 nJ', '0.13 A, 30 V'],
+  ['IGBT', '1.5 V, freewheel diode 1.65 V', '310 µJ', '460 µJ', '60 µJ', '20 A, 400 V'],
+  ['Rectifier diode', '1 V', '', '', '200 µJ', '1 A, 400 V'],
+  ['Fast diode', '1.2 V', '', '', '10 µJ', '1 A, 400 V'],
+  ['Signal diode', '1 V', '', '', '0.2 nJ', '10 mA, 20 V'],
+  ['Schottky diode', '0.45 V', '', '', '0', '1 A, 20 V'],
+])}
+<p><b>How it counts.</b> Conduction loss is voltage times current while the part conducts. Every switching event adds the energy from the datasheet, scaled with the current and the voltage it really switched: E = E<sub>test</sub> · (I / I<sub>test</sub>) · (V / V<sub>test</sub>). The switch pays for turn-on and turn-off, and the diode pays for its recovery, so one commutation is counted once. A switch that turns on into its own conducting diode costs nothing.</p>
+${tbl(['Where you read it', 'What it shows'], [
+  ['Live values of the part', '<b>Switch</b> On or Off, <b>Total loss</b>, <b>Conduction loss</b> and <b>Switching loss</b> in W over the last switching period, <b>Turn-on energy</b>, <b>Turn-off energy</b> and <b>Recovery energy</b> of the last event, the totals since the start, and the junction temperature when the part has a thermal resistance.'],
+  ['A probe', 'Right-click the part and choose Probe a physical quantity. Signals: <code>@M1[p_loss]</code>, <code>p_cond</code>, <code>p_sw</code>, <code>e_on</code>, <code>e_off</code>, <code>e_rr</code>, <code>e_cond</code>, <code>e_sw</code> and <code>tj</code>.'],
+  ['Energy view', 'A row <b>Switching loss</b>. The ideal circuit does not deliver this power, so it stands beside the balance. The heat of the part and the efficiency include it.'],
+  ['Measurements', '<b>Loss</b> gives the average over a window, with limits. Pick a part, or leave it empty for the sum of all of them.'],
+])}
+<p>Simulate runs the circuit in the BetterSPICE engine with the losses. When a vendor model takes the run to ngspice, the part is an ideal switch without losses there, and a note says <i>Read the losses in the live view.</i> A Faust program cannot hold a loss model. A capacitor straight across the switch adds no turn-on loss, and Rds(on) does not follow the gate voltage or the temperature.</p>
+${example('What costs more, conduction or switching', ['Open the example <b>Buck converter losses, 48 V to 12 V, 5 A</b> and run it.', 'Select M1 and read its live values.', 'Press ' + k('Alt+E') + ' to see the heat on the parts.', 'Halve the width and the period of VG1 for 200 kHz.'], 'At 100 kHz M1 loses 1.86 W: 1.69 W by switching and 0.17 W by conduction. D1 loses 3.12 W, nearly all of it in its 0.8 V drop. At 200 kHz the switching loss of M1 doubles to 3.4 W and its conduction loss stays the same.')}
 <h3>Tolerance band</h3>
 <p>${m('View', 'Tolerance band')} (also in the scope menu under Display, off by default) shades, around each scope trace, the range it takes with the parts at the ends of their tolerance: resistors 1 %, capacitors 10 % and inductors 20 % unless a part says otherwise. Extra live engines, one per corner and each in its own worker, follow every edit and the timebase and never run ahead of the trace. Every corner runs when they fit (up to 8, or 16 with <b>every corner</b>), otherwise the two extremes, and the label in the scope header says which, for example <b>Band 4 of 4 corners</b>. The corners are those <code>bspice app tolerance --mode worst</code> picks, and the trace itself does not change. The band stays off, with its reason in the label, with Balanced or Fast quality, while the MCU debugger is used, or when the machine has too few free workers or memory.</p>
 ${fig('tol-band-scope', 'The tolerance band on an RC charge and discharge: each trace is shaded over the range its four corners take. The label at the right of the scope header says how many corners run.')}
@@ -93,7 +127,7 @@ ${fig('tol-band-scope', 'The tolerance band on an RC charge and discharge: each 
 <p>In the desktop app a circuit with 100 parts or more runs the live view on the native engine, about 1.4x as fast as WebAssembly on a 578-part board, with the same frames bit for bit. The status bar then reads <b>Live MNA · native</b>. Smaller circuits, the browser viewer and a board with the tolerance band on stay on WebAssembly.</p>
 ${fig('statusbar-native', 'The status bar of an RC ladder of 151 parts: the live view runs on the native engine.')}
 <h3>Live equals Simulate</h3>
-<p>Set the live timebase to Simulate's step and the live view gives the same numbers as Simulate, to the last digit, on every step up to and including the stop time (the stop time is the live run's last breakpoint, as in Simulate). This was checked on all 1,000 examples.</p>
+<p>Set the live timebase to Simulate's step and the live view gives the same numbers as Simulate, to the last digit, on every step up to and including the stop time (the stop time is the live run's last breakpoint, as in Simulate). Both use the integration method of the Simulation setup, Gear and Backward Euler included (1.3.0). Every example is checked this way.</p>
 <h3>Energy view and the scope history</h3>
 <p>With the run paused, move the scope's playhead back through the history and Energy view shows that moment: its figures and colours follow the playhead, like the wires. Clear the playhead to go back to live.</p>
 <h3>Drawing</h3>
@@ -132,8 +166,8 @@ ${fig('voltage-colours', 'Orange and blue voltage colours of the Classic look: o
 <h3>How the live engine works</h3>
 <p>The live engine is a circuit solver, not an animation. It writes the circuit as equations by modified nodal analysis (MNA), turns capacitors and inductors into companion models for each timestep, and solves the nonlinear parts by Newton iteration. It's compiled to WebAssembly so it keeps up with your edits.</p>
 <p>It is the engine Simulate uses, and the two agree: the first live step is exactly the first step of Simulate, and at the same step the live view reproduces Simulate bit for bit. Both use the Simulation setup's integration method. The live view's gmin is always 1 pS. When the setup asks for another, the live view shows a <code>W_LIVE_SETUP</code> note.</p>
-<p>A vendor subcircuit runs in Simulate. In the live view it runs on its fitted stand-in where it has one: the four UC3843 examples run live on the <code>uc384x</code> controller with a TL431 and an opto fitted to the vendor models, and are checked against the vendor models in Simulate. A vendor part with no stand-in, such as TI's averaged PWM models, has its pins open in the live view, and its message says it is accurate-only.</p>
-<p>A vendor power inductor runs in the live view as an inductor fitted to its model. For the 1,293 Vishay inductors of the catalogue (IHLP and the other families), the fit also holds the inductance against current that the vendor model gives, measured with a 100 A current ramp and stored as a <b>lisat</b> curve (0.8.1). The inductance then falls with current in the live view as it does in Simulate, so a converter that drives one into saturation shows it while you draw. For an IHLP 4.7 µH part the stored curve follows the vendor model within 0.3 % up to three times its 50 % saturation current.</p>
+<p>A vendor subcircuit runs in Simulate. In the live view it runs on its fitted stand-in where it has one: the four UC3843 examples run live on the <code>uc384x</code> controller with a TL431 and an opto fitted to the vendor models, and are checked against the vendor models in Simulate. A vendor part with no stand-in, such as TI's averaged PWM models, has its pins open in the live view, and its message says it is accurate-only. From 1.3.0 far more kinds run live (${ref('catalogue#What runs in the live view')}), and a tag names the error of the fit (${ref('library#The Generic tag')}).</p>
+<p>A vendor power inductor runs in the live view as an inductor fitted to its model. For the 1,293 Vishay inductors of the catalog (IHLP and the other families), the fit also holds the inductance against current that the vendor model gives, measured with a 100 A current ramp and stored as a <b>lisat</b> curve (0.8.1). The inductance then falls with current in the live view as it does in Simulate, so a converter that drives one into saturation shows it while you draw. For an IHLP 4.7 µH part the stored curve follows the vendor model within 0.3 % up to three times its 50 % saturation current.</p>
 `;
 
 // ------------------------------------------------------------------ probes and scopes
@@ -468,11 +502,12 @@ ${bullets([
   '<b>PSpice LAPLACE blocks</b> take the coefficients each instance sets, and a leading denominator coefficient of 0 runs the lower-order transfer function, as PSpice does. ngspice has no LAPLACE source, so the conversion runs from the start.',
   '<b>PSpice voltage-controlled switches</b> keep their off resistance: a 1 TΩ ROFF stays 1 TΩ. Before 0.8.0 it ran as 17.6 MΩ, which made the clamps of TI op-amps leak.',
   '<b>Op-amp pins by name.</b> An op-amp model whose pin names give each of in+, in-, out, V+ and V- once is placed by those names, so the MAX4091 buffers as it should.',
+  '<b>Panel switches.</b> Every contact of a switch goes to ngspice as a resistor at the lever position in the schematic: the on resistance when closed, the off resistance when open (1.3.0).',
   '<b>Gear from the start.</b> The mains flyback and the boost PFC examples run Gear from the start, because their trapezoidal run always rang and was run again with Gear.',
 ])}
 ${tip('Large vendor models.', 'A transient with many vendor subcircuits, for example five op-amps and fifteen current-sense amplifiers, takes about 30 seconds in ngspice. The progress bar shows how far it has got.')}
 <h3>PSpice for encrypted models</h3>
-<p>About 18 000 models in the catalogue are encrypted by Cadence, mostly Texas Instruments parts. ngspice can't read them, but PSpice for TI can. When the circuit contains one and PSpice for TI is installed, Simulate runs the whole circuit in PSpice, hidden, and reads the result back.</p>
+<p>About 18 000 models in the catalog are encrypted by Cadence, mostly Texas Instruments parts. ngspice can't read them, but PSpice for TI can. When the circuit contains one and PSpice for TI is installed, Simulate runs the whole circuit in PSpice, hidden, and reads the result back.</p>
 ${tbl(['Limit', 'Why', 'What to do'], [
   ['One run at a time', 'PSpice for TI runs one simulation per Windows session.', 'Wait for a run to finish, or close your own PSpice window, before pressing Simulate.'],
   ['At most four probed signals', 'The free PSpice for TI keeps at most four traces.', 'Probe the four signals you need. The run repeats with the ones you choose. The full Cadence PSpice has no such limit (point <code>BSPICE_PSPICE</code> to it).'],
@@ -735,6 +770,7 @@ ${tbl(['Measurement', 'What it reads'], [
   ['Ripple', 'Peak to peak after a start time. Set From past the start-up.'],
   ['Delay between signals', 'From the first signal crossing its middle level to the second signal crossing it.'],
   ['Efficiency', 'Average output power over average input power, in percent. Both are expressions of probe labels, for example <code>"Vout"*"Iout"</code> over <code>-"Vin"*"Iin"</code>.'],
+  ['Loss', 'Average loss in W of a part with a loss model (' + ref('live#Loss model') + '). Empty: the sum of all of them. Transient only.'],
   ['Gain at, phase at', 'An AC result at one frequency.'],
   ['-3 dB frequency, unity-gain frequency', 'An AC result.'],
   ['Phase margin, gain margin', 'An AC result that is a loop gain. A loop whose low-frequency phase starts near 180 degrees is handled.'],
@@ -745,7 +781,7 @@ ${tbl(['Measurement', 'What it reads'], [
 ${fig('ref-kept', 'An RC charge after the capacitor was changed: the first run kept as the dashed reference, and the readout with the difference to it.')}
 <h3>Waveform math</h3>
 <p><b>Math</b> in the Transient plot toolbar (beside <b>Keep as reference</b>) works out new traces from the run's signals. The number on the button is how many math traces are drawn. Click it for the <b>Templates</b> menu: A − B, A × B (power), d/dt, Integral, FFT, Low-pass, Absolute value, RMS window, <b>Type an expression…</b> and <b>Show Math panel</b>. A template adds a row with V(OUT) filled in: change it to the signal you want. Right-click a trace and pick <b>Add math…</b> to start a row with that trace.</p>
-<p>The Math panel opens under the toolbar. Each row is M1, M2 … = an expression, with its unit (V × A = W, d/dt of a voltage = V/s), a switch to hide or show it and a bin to delete it. Signals are written V(OUT) or I(RF), other rows by name (M1). Functions are suggested as you type, and a row that cannot be worked out shows why in one line under it. The <b>×</b> closes the panel and the traces stay. Click a math trace's name in the legend to open its row.</p>
+<p>The Math panel opens under the toolbar. Each row is M1, M2 … = an expression, with its unit (V × A = W, d/dt of a voltage = V/s), a switch to hide or show it and a bin to delete it. Signals are written V(OUT) or I(RF), other rows by name (M1). A name with spaces works inside the brackets, as the list offers it: <code>V(V3 PIN 1)</code>. A probe you named answers to its own name: INP or <code>V(INP)</code> (1.3.0). Functions are suggested as you type, and a row that cannot be worked out shows why in one line under it. The <b>×</b> closes the panel and the traces stay. Click a math trace's name in the legend to open its row.</p>
 <ul>
 <li><code>d/dt(x)</code>: the slope, per second (the engine's derivative, correct on uneven time steps).</li>
 <li><code>integ(x)</code>: the area under x from the start of the run (A·s for a current).</li>

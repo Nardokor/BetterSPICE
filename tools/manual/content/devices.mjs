@@ -208,7 +208,7 @@ ${tbl(['Source', 'What it sets'], [
 ])}
 <p>Shared instance parameters: <code>temp</code> (°C, default 27, the ngspice default), <code>dtemp</code> (offset from the circuit temperature), <code>tnom</code> (the temperature the model was measured at, default 27), <code>mult</code> (parallel devices), and <code>area</code> for diodes, BJTs and JFETs. Variants such as rectifier or darlington only change the symbol, except where the text says otherwise.</p>
 ${dev({ name: 'Diode', type: 'diode', key: 'D', pins: 'anode, cathode', prefix: 'D', variants: 'rectifier, signal, schottky, zener, tvs, varactor, switching, fast (symbols). The bidirectional TVS is a separate model.' },
-  '<p>The ngspice junction diode: forward current IS (e<sup>V/(N·Vt)</sup> - 1), reverse breakdown at BV matched to IBV, series resistance, depletion and diffusion charge. A part placed from the library starts with is = 1 nA and n = 1.8.</p>',
+  '<p>The ngspice junction diode: forward current IS (e<sup>V/(N·Vt)</sup> - 1), reverse breakdown at BV matched to IBV, series resistance, depletion and diffusion charge. A part placed from the library starts with is = 1 nA and n = 1.8.</p><p>' + `From 1.3.0 a rectifier, fast, signal or Schottky diode can also run as an ideal switch with the losses of its datasheet (${ref('live#Loss model')}).` + '</p>',
   [['Saturation current', 'is', 'A', '10 fA', '> 0', SRC.all + ', card', 'Alias js.'],
    ['Emission coefficient', 'n', '', '1', '> 0', SRC.q + ', card', ''],
    ['Series resistance', 'rs', 'Ω', '0', '≥ 0', SRC.q + ', card', ''],
@@ -256,7 +256,7 @@ ${dev({ name: 'Bipolar transistor (NPN, PNP)', type: 'npn, pnp', key: 'Q / Shift
    ['Temperature model', 'eg, xti, xtb, tlev, tlevc and the t… coefficients', '', 'eg 1.11 eV, xti 3, others 0', '', SRC.card, '']],
   '<p>Not implemented: excess phase (ptf) and self-heating. Typical values shown for a new NPN: is 6.7 fA, bf 200, vaf 74 V, cje 4.5 pF, cjc 3.6 pF. PNP: is 1.4 fA, bf 180, vaf 18.7 V.</p>')}
 ${dev({ name: 'MOSFET (N, P)', type: 'nmos, pmos', key: 'M / Shift+M', pins: 'd, g, s, and optionally b', prefix: 'M', variants: 'enh, dep, 4pin, power, gan, sic' },
-  `<p>The ngspice MOSFET levels 1, 2 and 3, and the VDMOS model for power devices. With three pins the bulk is tied to the source. Variants that change the behaviour:</p>
+  `<p>The ngspice MOSFET levels 1, 2 and 3, and the VDMOS model for power devices. With three pins the bulk is tied to the source. From 1.3.0 a MOSFET can also run as an ideal switch with the losses of its datasheet (${ref('live#Loss model')}). Variants that change the behaviour:</p>
 ${bullets(['<b>dep</b>: depletion mode, the threshold sign is flipped.', '<b>power</b>, <b>gan</b>, <b>sic</b>: a body diode from source to drain. A new part of these variants runs the VDMOS model with the values of a real part of its class (below), a part saved before with level 1 and bodyDiode on.', '<b>4pin</b>: the symbol with the bulk pin.', '<b>vdmos</b> (from a vendor card or the file): the VDMOS model instead of level 1 to 3.'])}
 <p><b>Where the engine deliberately differs from ngspice.</b> A level 2 card with <code>vmax</code> (velocity saturation) and no <code>nfs</code>: between the flat-band voltage <code>vbin</code> and the threshold voltage ngspice solves a quartic for the saturation voltage whose root goes negative, and the channel then conducts a falling current although there is no inversion charge. A card with vto 0.72 V and gamma 0.94 V<sup>½</sup> (vbin is then slightly below 0) conducts 47 µA at Vgs = 0 in ngspice. BetterSPICE holds the saturation voltage at zero there, so the device is off below its threshold, as the equations and the physics require (a CMOS output with its n-channel off reaches the supply rail: 5.000 V where ngspice shows 4.964 V). Above the threshold both give the same current to five digits. A level 2 part run in ngspice itself (a vendor-model Simulate, <code>bspice ngspice</code>) still shows ngspice's own sub-threshold current. The check is the known-difference entry of <code>verification/circuits/semi/mos_cmos_l2_tran</code> (<code>PASS!</code> in the verify list, ${ref('verify')}).</p>
 <p>A plain MOSFET with no card uses level 1 with vto = ±2 V, kp = 0.1 A/V² and lambda = 0.01 /V. If <code>rds_on</code> is set and kp isn’t, kp = 1 / (rds_on · (10 - |vto|)), so rds_on is the on-resistance at 10 V of gate drive.</p>
@@ -297,7 +297,7 @@ ${dev({ name: 'JFET (N, P)', type: 'njf, pjf', key: 'J', pins: 'd, g, s', prefix
    ['Gate junction', 'is, n', 'A, -', '10 fA, 1', '', SRC.card, ''],
    ['Temperature', 'tcv, vtotc, bex, betatce, xti, eg', '', '0, eg 1.11', '', SRC.card, '']])}
 ${dev({ name: 'IGBT', type: 'igbt', pins: 'c, g, e', prefix: 'Q', cls: 'approximate' },
-  '<p>A behavioural IGBT: an N-channel MOSFET behind a collector diode that gives the saturation knee. It has no reverse conduction: add an antiparallel diode for a co-pack.</p>',
+  '<p>A behavioural IGBT: an N-channel MOSFET behind a collector diode that gives the saturation knee. It has no reverse conduction by itself: set <b>Anti-parallel diode</b> to Yes for a co-pack. ' + `From 1.3.0 an IGBT can also run as an ideal switch with the losses of its datasheet (${ref('live#Loss model')}).` + '</p>',
   [['Threshold', 'vth', 'V', '5', 'any. Slider 1 to 10 V.', SRC.insp, ''], ['Transconductance', 'kp', 'A/V²', '1', '> 0', SRC.insp, ''], ['V_CE(sat)', 'vce_sat', 'V', '1.5', '≥ 0', SRC.insp, 'On-state voltage scale at about 1 A.'], ['Gate capacitances', 'cgs, cgd', 'F', '0 (placed with 0.9 nF, 0.2 nF)', '≥ 0', SRC.file, 'A new IGBT gets the values of a 600 V, 20 A part (IKW20N60T: C_ies 1.1 nF, Q_G 120 nC at 480 V). cgd is the mean C_res over the collector swing, so the gate charge is right (112 nC). Package inductance is drawn as inductors.']])}
 `;
 
@@ -348,14 +348,15 @@ ${dev({ name: 'Power block', type: 'reg', key: 'B', pins: 'in, out, gnd (iso: in
    ['Current limit', 'ilim', 'A', '1', '> 0', SRC.insp, ''],
    ['Output resistance', 'rout', 'Ω', '0.05', '> 0', SRC.insp, 'Load regulation.'],
    ['Quiescent current', 'iq', 'A', '1 mA', '≥ 0', SRC.insp, ''],
-   ['PSRR', 'psrr_db', 'dB', '60', '≥ 0', SRC.insp, 'LDO ripple rejection.'],
+   ['PSRR', 'psrr_db', 'dB', '60 (reference: off)', '≥ 0', SRC.insp, 'LDO and reference: ripple rejection above the PSRR corner.'],
+   ['PSRR corner', 'psrr_fc', 'Hz', '159', '> 0', SRC.insp, 'LDO and reference. Below the corner the rejection improves 20 dB per decade. A flat datasheet curve is a corner below 100 Hz.'],
    ['Efficiency', 'eff', '', '0.9', '0.01 to 1', SRC.insp, 'Switchers. Input power = output power / eff.'],
    ['Switching frequency', 'fsw', 'Hz', '500 kHz', '> 0', SRC.insp, 'Ripple frequency.'],
    ['Ripple', 'ripple', '', '0.02', '≥ 0', SRC.insp, 'Peak to peak, as a fraction of the output.'],
    ['Response time', 'tau', 's', '20 µs', '> 0', SRC.insp, 'Output lag.'],
    ['Charge pump gain', 'mult', '', '-1 (2 for doubler)', '', SRC.file, ''],
    ['UVLO', 'uvlo', 'V', '1', '', SRC.file, 'Input voltage for full operation.']],
-  '<p>Typical values shown per kind: LDO vset 3.3 V, vdo 250 mV, iq 55 µA, ilim 750 mA, PSRR 65 dB. Buck and buck-boost 5 V, boost 12 V, eff 0.9, fsw 500 kHz, ilim 2 A.</p>')}
+  '<p>Typical values shown per kind: LDO vset 3.3 V, vdo 250 mV, iq 55 µA, ilim 750 mA, PSRR 65 dB. Buck and buck-boost 5 V, boost 12 V, eff 0.9, fsw 500 kHz, ilim 2 A.</p>' + example('Ripple rejection against frequency', ['Place a power block of kind <b>ldo</b> with a 9 V sine source on its input and a 50 Ω load. Set PSRR to 60 dB.', 'Run an AC sweep from 1 Hz to 100 kHz with that source and read OUT.', 'Set PSRR corner to 16 kHz and run again.'], 'With the default corner OUT is 60 dB below the input from 1.6 kHz up, 63 dB at 159 Hz and 80 dB at 16 Hz. With the corner at 16 kHz it is 80 dB below at 1.6 kHz and 63 dB at 16 kHz.'))}
 <h3>Mixed-signal building blocks</h3>
 <p>The blocks below measure every voltage relative to their own <b>gnd</b> pin. Their digital inputs switch at <b>vth</b> (default half of vhi) with hysteresis <b>hyst</b> (default 2 % of vhi) and load their net with 1 GΩ. Their outputs are <b>vhi</b> (default 5 V) behind <b>rout</b> with smooth edges of <b>tr</b> (default 10 ns). Sample instants and edges are exact breakpoints. They all show in the logic analyzer.</p>
 ${params([['Output high', 'vhi', 'V', '5', 'any', SRC.insp, ''], ['Input threshold', 'vth', 'V', 'vhi / 2', 'any', SRC.insp, ''], ['Input hysteresis', 'hyst', 'V', '2 % of vhi', '≥ 0', SRC.insp, ''], ['Output resistance', 'rout', 'Ω', '50 (1 for DAC, S/H, PID, filter, LUT)', '> 0', SRC.insp, ''], ['Edge time', 'tr', 's', '10 ns', '> 0', SRC.insp, '']])}

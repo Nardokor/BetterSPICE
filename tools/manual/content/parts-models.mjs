@@ -42,7 +42,7 @@ ${fig('model-compare', 'The Library tab with three MOSFET models ticked: their c
 <p>Each row of the Library tab has a tick box on its left. Tick two or three models and the right side becomes <b>Compare N models</b>:</p>
 ${bullets([
   '<b>Curves</b>, one colour per model: forward current against forward voltage for diodes, Zeners, Schottkys and LEDs, drain current against gate voltage and Rds(on) against gate voltage for MOSFETs, and current gain against collector current for BJTs.',
-  '<b>Lines</b> are the live-view model of each part, drawn from its fitted parameters with the SPICE device equations. <b>Dots</b> are the catalogue’s bench results, measured on the vendor model itself in ngspice. Where the two agree, the live view behaves like the vendor model. A model with no fitted parameters shows its dots only. A MOSFET card above level 1 has no square-law line.',
+  '<b>Lines</b> are the live-view model of each part, drawn from its fitted parameters with the SPICE device equations. <b>Dots</b> are the catalog’s bench results, measured on the vendor model itself in ngspice. Where the two agree, the live view behaves like the vendor model. A model with no fitted parameters shows its dots only. A MOSFET card above level 1 has no square-law line.',
   '<b>Key figures</b> side by side, with the condition of each row under its name (Vf at 1 mA, hFE at 10 mA and so on).',
   '<b>Assign</b> on a model’s line assigns it. <b>Remove</b> takes a model out of the comparison and <b>Clear</b> ends it. A fourth tick box stays greyed until you remove one.',
 ])}

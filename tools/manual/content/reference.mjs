@@ -115,7 +115,7 @@ ${code(`{ "bssym": 1, "id": "ap2112", "name": "AP2112 LDO", "body": [-3, -2, 3, 
 const TOOLS = [
   ['open_circuit', 'path or json', 'Opens a circuit, like File, Open.'], ['get_circuit', '', 'The circuit, the file, the selection and the view.'],
   ['save_circuit', 'path', 'Saves it.'], ['apply', 'ops', 'Applies a list of edits as one undo step.'],
-  ['add_part', 'type, id, at, rot, mirror, variant, pins, p', 'Places a part. With p.modelId it takes the catalogue model\'s live values.'],
+  ['add_part', 'type, id, at, rot, mirror, variant, pins, p', 'Places a part. With p.modelId it takes the catalog model\'s live values.'],
   ['add_wire', 'a, b, via', 'Draws a wire. A diagonal becomes two segments.'], ['set_param', 'id, key, value', 'Sets a parameter, the variant or the designator.'],
   ['delete', 'ids', 'Deletes elements.'], ['move', 'ids, dx, dy', 'Moves elements, wires follow.'],
   ['select', 'ids', 'Selects in your view (app only).'], ['view_focus', 'ids or points', 'Pans your view there, unless you turned Follow AI off (app only).'],
@@ -133,6 +133,7 @@ const TOOLS = [
   ['list_examples', 'query, category, offset, limit', 'The example circuits.'], ['open_example', 'path or name, newTab', 'Opens an example as an unsaved copy, in a new tab unless the current one is empty.'],
   ['import_file', 'path or name and base64, flat, addSupplies, open', 'Imports a KiCad or EasyEDA Pro file.'],
   ['get_report', 'out, fftProbe, maxChars', 'Writes the HTML report and returns its text.'], ['verify_circuit', '', 'Compares the engine with ngspice on this circuit.'], ['export_faust', 'method, source, outputs, controls, sr, oversample, opamps, solver, out', 'Writes the circuit as a Faust program (.dsp).'],
+  ['report_problem', 'text, kind, circuit, contact, log, send', 'Shows what a problem report or a suggestion would hold. With send it asks you first, and goes only when you accept.'],
   ['get_events', '', 'Events since the last call: edits, selection, view, simulation state, diagnostics, activity.'],
 ];
 export const agents = () => `
@@ -215,6 +216,7 @@ ${tbl(['Command', 'Options', 'What it does'], [
   ['<code>dc &lt;file&gt;</code>', '--source, --start, --stop, --step, --out', 'DC sweep of a source.'],
   ['<code>render &lt;file&gt;</code>', '--png (required), --scale (20)', 'A PNG picture of the schematic.'],
   ['<code>export-spice &lt;file&gt;</code>', '-o', 'An ngspice netlist, every model parameter written out.'],
+  ['<code>report-problem --text &lt;file&gt;</code>', '--kind, --circuit, --contact, --log, --send', 'Reports a problem or suggests a feature. Prints what would be sent and asks (' + ref('window#Report a problem') + ').'],
   ['<code>export-faust &lt;file&gt;</code>', '--method, --source, --output, --controls, --sr, --iters, --oversample, --opamps, --solver, --fmax, --list, -o', 'A Faust program (.dsp) of an audio circuit: sos (small-signal), dk (nonlinear, pots as sliders) or wdf (wave digital filter).'],
   ['<code>verify-faust &lt;folder|file&gt;</code>', '', 'Checks each Faust export against the engine (AC, transient, slider positions). Exit 1 on any failure.'],
   ['<code>ngspice &lt;netlist&gt;</code>', '--analysis, --out', 'Runs a netlist in the bundled ngspice.'],
@@ -231,7 +233,7 @@ ${tbl(['Command', 'Options', 'What it does'], [
   ['<code>parts quick &lt;kind&gt; key=value…</code>', '', 'Fits model parameters to datasheet numbers.'],
   ['<code>parts quick defaults &lt;type&gt; [variant]</code>', '', 'The typical values of a device type.'],
   ['<code>tline-calc &lt;variant&gt; key=value…</code>', '--diff, or &lt;file&gt; --part', 'The transmission line calculator.'],
-  ['<code>models …</code>', '', 'The model catalogue tools (' + ref('catalogue#Commands for the catalogue') + ').'],
+  ['<code>models …</code>', '', 'The model catalog tools (' + ref('catalogue#Commands for the catalog') + ').'],
   ['<code>mcp</code>', '', 'The MCP server for AI agents.'],
   ['<code>serve</code>', '--port (47800)', 'The control API without a window, for the browser version.'],
   ['<code>help</code>, <code>version</code>', '', 'Usage and version.'],
@@ -276,7 +278,7 @@ ${tbl(['Variable', 'Meaning', 'Default'], [
   ['<code>BSPICE_EXAMPLES</code>', 'The folder of example circuits.', 'examples next to the app.'],
   ['<code>BSPICE_PARTS</code>', 'The folder of part files for the command line.', 'parts, searched upward.'],
   ['<code>BSPICE_MODELS</code>', 'Folders, separated by semicolons, searched first for the vendor model library.', 'The repository, %APPDATA%\\BetterSPICE\\models, the working folder.'],
-  ['<code>BETTERSPICE_CATALOG</code>', 'The model catalogue folder.', 'ui\\public\\catalog, searched upward.'],
+  ['<code>BETTERSPICE_CATALOG</code>', 'The model catalog folder.', 'ui\\public\\catalog, searched upward.'],
   ['<code>BSPICE_THREADS</code>', 'Threads for bspice and the app’s native engines: <code>auto</code> or a number. 1 is sequential. <code>--threads</code> and the app’s Threads menu override it.', 'auto: every core but one.'],
   ['<code>BSPICE_LOAD_THREADS</code>', 'Threads for the device load of one run: a number. Without it a run uses up to 4 when its device load takes more than about 9 µs a step, else one. The result is the same on any number.', 'automatic'],
   ['<code>BSPICE_NO_FMA</code>', '<code>1</code> makes the math library take its plain path on processors with AVX2 and FMA too. The result is the same bits, only slower. For checks.', 'off'],
@@ -286,8 +288,8 @@ ${tbl(['Variable', 'Meaning', 'Default'], [
 ${tbl(['Variable', 'Meaning'], [
   ['<code>BSPICE_NGSPICE_ECHO</code>', 'Print every ngspice output line to standard error.'],
   ['<code>BSPICE_PSPICE_KEEP</code>', 'Keep the PSpice run folders.'], ['<code>BSPICE_PSPICE_DEBUG</code>', 'Print PSpice\'s dialogs when it hangs.'],
-  ['<code>BSPICE_PSPICE_TIMEOUT</code>', 'Seconds per circuit when the catalogue is checked in PSpice (60).'],
-  ['<code>BSPICE_MODELS_DEBUG</code>, <code>BSPICE_MODELS_DUMP</code>', 'Folders to keep failing, or all, test decks of the catalogue check.'],
+  ['<code>BSPICE_PSPICE_TIMEOUT</code>', 'Seconds per circuit when the catalog is checked in PSpice (60).'],
+  ['<code>BSPICE_MODELS_DEBUG</code>, <code>BSPICE_MODELS_DUMP</code>', 'Folders to keep failing, or all, test decks of the catalog check.'],
   ['<code>BSPICE_SEARCH_DEBUG</code>', 'A file for the log of the pin search.'], ['<code>BSPICE_RESOLVE_TRACE</code>', 'Trace how model dependencies are found.'],
   ['<code>BSPICE_VENDOR_DUMP</code>', 'A folder for verify-vendor decks.'],
 ])}

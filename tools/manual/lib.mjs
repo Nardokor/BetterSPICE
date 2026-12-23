@@ -64,7 +64,7 @@ export const CROP = {
   'symbol-editor': DIALOG_SYM, 'symbol-pins': DIALOG_SYM, 'console-code': [280, 84, 1320, 890],
   placing: [290, 250, 960, 280], 'voltage-colours': [290, 250, 990, 330], 'context-menu': [700, 280, 600, 450], 'scope-menu': [740, 620, 480, 375],
   overview: [700, 400, 580, 340], palette: [470, 130, 640, 600], examples: [280, 84, 800, 880], 'my-parts': [0, 84, 280, 890],
-  'import-report': [380, 280, 830, 440], 'import-cir': [390, 180, 820, 640], 'import-multisim': [390, 120, 820, 760], 'import-altium': [390, 120, 820, 760], 'bypass-canvas': [400, 360, 520, 340], 'analysis-step-corners': AREA, 'analysis-step-temp': AREA, 'export-image': [300, 170, 1000, 660], about: [530, 305, 540, 390], 'export-netlist': [880, 84, 400, 70],
+  'import-report': [380, 280, 830, 440], 'import-cir': [390, 180, 820, 640], 'import-multisim': [390, 120, 820, 760], 'import-altium': [390, 120, 820, 760], 'bypass-canvas': [400, 360, 520, 340], 'analysis-step-corners': AREA, 'analysis-step-temp': AREA, 'export-image': [300, 170, 1000, 660], about: [530, 305, 540, 390], 'export-netlist': [180, 120, 1240, 760],
   'tol-ac': [0, 0, 1000, 740], 'tol-worst': [0, 0, 1000, 760], 'meas-ac': [0, 0, 1000, 890], 'fit-y': [0, 180, 1000, 244], 'console-filter': [280, 185, 1000, 239], 'diag-tab': [280, 185, 1000, 239],
   'key-figures': DIALOG_MODEL, 'share-dialog': [470, 265, 660, 475], 'long-run-notice': [0, 0, 1000, 230],
   'mcu-blink-run': AREA, 'mcu-uart-run': AREA, 'mcu-warn-float': AREA, 'mcu-warn-i2c': AREA, 'insp-presets': [1280, 84, 320, 640],

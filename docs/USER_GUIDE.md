@@ -1,6 +1,6 @@
 # BetterSPICE user guide
 
-This guide covers what works in the build of BetterSPICE 1.2.0 (December 2026). The sections were checked against the
+This guide covers what works in the build of BetterSPICE 1.3.0 (December 2026). The sections were checked against the
 app. When something is known to be broken, the guide names it.
 
 The BetterSPICE website is **https://bspicesim.com**: a simplified live demo that runs in the browser (**Try it**,
@@ -43,6 +43,11 @@ leaves the computer until you press Send. The result line then says the report w
 not. **Copy the report** and **Open the issue page** (a GitHub issue with the text filled in) send nothing by themselves.
 The report goes to report.bspicesim.com, is read only by the developer and is deleted from the service once it is on the
 developer's PC ([PRIVACY.md](PRIVACY.md)).
+
+**From the command line** (1.3.0): `bspice report-problem --text report.md` builds the same report. Add `--circuit <file.bsc>`,
+`--log` or `--contact <address>` to put those in, and `--kind suggestion` for a wish. It prints every field and asks before
+it sends. `--send` sends without the question, and a script without `--send` sends nothing. An AI agent has the tool
+`report_problem`, which shows you the report and goes only when you accept.
 
 **Suggest a feature.** **Help > Suggest a feature** (directly under Report a problem) sends a wish to the developer the same
 way. Write what you would like in one line and what it would help you do below it. **Add pictures (up to 3)** takes PNG,
@@ -1467,7 +1472,8 @@ to start a row with that trace.
 
 The Math panel opens under the toolbar. Each row is M1, M2 … = an expression, with its unit (V × A = W, d/dt of a
 voltage = V/s), a switch to hide or show it and a bin to delete it. Signals are written V(OUT) or I(RF), other rows by
-name (M1). Functions are suggested as you type, and a row that cannot be worked out shows why in one line under it.
+name (M1). A name with spaces works inside the brackets, `V(V3 PIN 1)`, and a probe you named INP answers to INP and
+`V(INP)` (1.3.0). Functions are suggested as you type, and a row that cannot be worked out shows why in one line under it.
 The **×** closes the panel and the traces stay. Click a math trace's name in the legend to open its row.
 
 - `d/dt(x)`: the slope, per second (the engine's derivative, correct on uneven time steps).
@@ -1510,6 +1516,22 @@ live network (a few dozen use elements the live engines do not run) says which e
 keep their second pole and open-drain comparators switch at the vendor model's delay, so both follow Simulate more
 closely ([VERIFICATION.md](VERIFICATION.md)).
 
+**The Generic tag** (1.3.0). A vendor part runs live on a model of BetterSPICE's own: a fit to the vendor model, a logic
+block with the same truth table or a model built from the datasheet. The library list, **Assign model**, the Inspector header
+and the pinned live card show a tag for it:
+
+| Tag | What it means |
+|---|---|
+| **Generic 0.7 %** | The largest error of the fit against the vendor model |
+| **Generic** | No error is stored, or you changed a value of the part. A logic block with the same truth table reads this too |
+| **Loads pins only** | The part loads its pins. Its function does not run live |
+| no tag | The model runs with the vendor's own numbers, or the part has no vendor model |
+
+Simulate runs the vendor model in the desktop app and the generic model in the web app. From 1.3.0 most kinds have a live
+model: regulators, references, load switches, voltage detectors, op-amps, comparators, logic, registers, timers,
+transformers, coax lines, varistors and TI current-sense amplifiers. [MODELS.md](MODELS.md#what-runs-in-the-live-view) has
+the list per kind.
+
 **Datasheet checked marks.** A model whose key figures were compared with the maker's datasheet carries a mark in the
 library, the Inspector and **Assign model**: checked, or flagged with the figure that differs and the sheet's value. The
 library's **Datasheet checked** chip shows only those. A flag is shown only after it was confirmed on the sheet's
@@ -1518,7 +1540,7 @@ reads "Checked against the series datasheet" with the series code. A model witho
 the agent tool `model_info` give the same record.
 
 **Not parts.** Helper sub-models, process cards, generic behavioural blocks and test benches that came with the vendor
-libraries are no longer listed, searched or counted as parts (the catalog holds 160,784 vendor models, 1.2.0). A saved circuit that
+libraries are no longer listed, searched or counted as parts (the catalog holds 160,784 vendor models, 1.3.0). A saved circuit that
 names one still opens and runs as before.
 
 ### How Simulate runs vendor models
@@ -1961,7 +1983,7 @@ edits the same document you see, with the same operations as your own clicks.
   From 0.7.0 the export also writes comparators, the 555 and 556 timers, regulators of every kind, LDOs, supercapacitors,
   three-terminal capacitors, ferrite beads, crystals, resonators and varistors, with the datasheet fields they carry.
   Each one is checked against ngspice. From 0.8.0 the voltage-controlled switch exports with the engine's own smooth
-  law and is compared point by point. Relays, manual switches, motors, self-heating thermal parts, memories and
+  law and is compared point by point. From 1.3.0 panel switches export at the position they have in the schematic. Relays, motors, self-heating thermal parts, memories and
   microcontrollers have no netlist equivalent and are still listed in the comment. For a circuit with a vendor model,
   `bspice export-spice` writes the netlist Simulate runs (see section 5). From 1.2.0
   `bspice export-spice f.bsc --hier -o out.cir` keeps the sheets instead of flattening them: one `.subckt` per sheet
@@ -2220,7 +2242,7 @@ outside fonts, scripts or analytics.
 **https://app.bspicesim.com** is the whole editor in a browser tab, free, with nothing to install: the library, the
 Inspector, the live view, Simulate and the analyses on the built-in engine (WebAssembly), the calculators, the examples,
 import, export, reports, share links and Help > Report a problem. What needs the desktop app: ngspice and PSpice for
-vendor subcircuits (the web app runs their fitted live-view stand-ins), the native live engine for heavy boards, native
+vendor subcircuits (the web app lists every model and runs it on a generic model, with the error on its tag), the native live engine for heavy boards, native
 Open and Save (the web app uses the browser's file picker and downloads), recent files, file associations, reloading a
 file changed on disk, the agent connection on port 47800 (the web app has **Help > Connect Claude…** instead) and
 updates (a tab says when a newer build is published and reloads without losing unsaved work).

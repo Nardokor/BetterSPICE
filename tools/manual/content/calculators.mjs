@@ -98,7 +98,7 @@ ${tbl(['Part', 'What it is'], [
   ['Warnings', 'Each gives the fact, the number and the fix: <i>Use R ≥ 330 Ω (10 % margin) or a current sink.</i>'],
   ['Parts lists', 'What to order: the label on the left, the value on the right, the figures that matter in orange. <b>Copy</b> copies it as a line of text.'],
   ['Tables and plots', 'Tables have a highlighted row (the chosen pair, the worst corner). Plots draw the curves with a legend line, dashed for a second case, limit lines in red, bands for a spread and markers at the working point.'],
-  ['Source tags', 'A small label after a figure says where it comes from: <b>model</b> (green, read from the vendor SPICE model), <b>datasheet</b> (blue), <b>header</b> (purple, from the model file’s header, its description or the case code) and <b>est.</b> (amber, an estimate). A figure the catalogue doesn’t have shows <i>not in catalog</i> and is never guessed.'],
+  ['Source tags', 'A small label after a figure says where it comes from: <b>model</b> (green, read from the vendor SPICE model), <b>datasheet</b> (blue), <b>header</b> (purple, from the model file’s header, its description or the case code) and <b>est.</b> (amber, an estimate). A figure the catalog doesn’t have shows <i>not in catalog</i> and is never guessed.'],
 ])}
 <h3>Full screen</h3>
 ${fig('calc-adv-buck', 'The buck and boost stage in full screen: every input group in the left column and every card of the Advanced view at once.')}

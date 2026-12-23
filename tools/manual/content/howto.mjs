@@ -344,6 +344,19 @@ T('howto-sim', 'See where the power goes in a circuit', ['energy', 'power flow',
   ],
   seeAlso: `${ref('live#Energy view')}.`,
 }),
+T('howto-sim', 'Estimate the losses of a converter', ['switching loss', 'conduction loss', 'loss model', 'Eon', 'Eoff', 'efficiency from datasheet'], {
+  goal: 'See what a MOSFET, IGBT or diode loses, from its datasheet and without a vendor model.',
+  steps: [
+    'Select the switch and set <b>Loss model</b> to Yes.' + see('The Inspector shows the on state, the switching energies and the test point.'),
+    'Copy Rds(on) or Vce(sat), the turn-on and turn-off energy, and the current and voltage they were measured at.',
+    'Do the same for the diode, with its forward voltage and recovery energy.',
+    'Run the circuit and select the part.' + see('Its live values show the conduction and the switching loss.'),
+    'Add the measurement <b>Loss</b> with a limit to keep it.',
+  ],
+  result: 'The losses follow the current, the voltage and the frequency of the circuit. ' + k('Alt+E') + ' shows them on the parts.',
+  ifNot: [['The switching loss reads 0', 'The part turns on or off without current or voltage across it. A switch that turns on into its own conducting diode costs nothing.'], ['A part keeps switching', 'Its gate is driven from ground while its source moves. Drive the gate from the source.']],
+  seeAlso: `${ref('live#Loss model')}, ${ref('live#Energy view')}.`,
+}),
 T('howto-sim', 'Fix a run that will not converge', ['did not converge', 'E_NEWTON', 'E_SINGULAR', 'E_TIMESTEP', 'halted', 'convergence', 'Gear'], {
   goal: 'Get a run past a Newton or time step failure and keep the fix.',
   steps: [
@@ -563,12 +576,26 @@ T('howto-io', 'Send a circuit to someone who has no BetterSPICE', ['share', 'lin
 T('howto-io', 'Export a netlist for another simulator', ['netlist', 'ngspice', 'cir', 'LTspice', 'SPICE export'], {
   goal: 'Write the circuit as a SPICE netlist that ngspice runs.',
   steps: [
-    'Press ' + k('Ctrl+Alt+N') + '.' + see('A message says where the <code>.cir</code> file went and how many symbol-only parts were left out.'),
+    'Press ' + k('Ctrl+Alt+N') + '.' + see('The dialog shows the netlist and names the symbol-only parts that were left out.'),
+    'Press <b>Export .cir</b> and pick a folder.',
     'Run it with <code>bspice ngspice file.cir</code>, or in ngspice.',
   ],
   result: 'Hierarchical sheets are flattened and every model parameter is written out. Behavioural parts that ngspice has no equivalent for become comments.',
   ifNot: [['<code>E_EXPORT</code>', 'The message gives the first problems and their fixes. The rest are in Diagnostics.']],
   seeAlso: `${ref('export#Export SPICE netlist')}, ${ref('files')}.`,
+}),
+T('howto-io', 'Listen to an audio circuit', ['Faust', 'audio', 'guitar', 'hear', 'WAV', 'play a circuit', 'effect pedal'], {
+  goal: 'Hear a filter, an amplifier or a pedal, and turn its pots while it plays.',
+  before: 'A voltage source at the input and a voltage probe at the output.',
+  steps: [
+    'Choose ' + m('File', 'Export Faust program (.dsp)…') + '.' + see('The program is on the right. Its method, inputs and outputs are on the left.'),
+    'Press <b>Listen</b>.' + see('The Faust tab opens in the bottom dock.'),
+    'Pick a signal: a sine, a file or <b>Live</b> for a guitar.',
+    'Press <b>Play</b> and move a slider.',
+  ],
+  result: 'The pot in the schematic moves with the slider. <b>Save WAV</b> keeps the sound, and <b>Render</b> compares the program with the transient analysis.',
+  ifNot: [['It is too quiet', 'Raise <b>Monitor</b>. It starts at −20 dB per volt.'], ['It howls', 'A live input hears the speakers. Use headphones.']],
+  seeAlso: `${ref('export#The Faust tab')}.`,
 }),
 T('howto-io', 'Run simulations from a script', ['command line', 'bspice', 'batch', 'CI', 'automation', 'headless'], {
   goal: 'Check and simulate circuits without the window, for scripts and build servers.',

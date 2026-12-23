@@ -176,7 +176,7 @@ ${fieldT([
   ['θJC', '°C/W', '0.9', 'Editing it scales the four stages to sum to it.'],
   ['Interface', '', 'Grease, Phase change, Gap pad, Mica + grease, Dry metal, <b>Typed</b>', 'Group <i>Interface (TIM)</i>, heatsink only. A material gives θCS = t/(kA) + Rc/A from its thickness, k and contact resistance (grease 25 µm, 0.8 W/mK).'],
   ['θCS', '°C/W', '0.5', 'Typed interface.'],
-  ['θSA natural, ΔT 75', '°C/W', '3.0', 'Group <i>Heatsink</i>: the catalogue rating at a 75 °C rise.'],
+  ['θSA natural, ΔT 75', '°C/W', '3.0', 'Group <i>Heatsink</i>: the catalog rating at a 75 °C rise.'],
   ['Mass (aluminium)', 'g', '80', 'For the warm-up time.'],
   ['θSA forced, datasheet, at air speed, Your air speed', '°C/W, m/s, m/s', '1.2, 2, 2', 'Forced air.'],
   ['Base width, length, thickness, spreading', 'mm', '50, 60, 4, <b>In θSA</b>', 'Add spreading adds the base spreading resistance.'],
@@ -190,7 +190,7 @@ ${resT([
   ['Case Tc', ''],
   ['Heatsink, Board under part, or Inside ambient', 'Its temperature, with what flows into it.'],
   ['P limit', 'The continuous power for the design limit.'],
-  ['θSA needed, Copper needed, or θJA used', 'With the catalogue equivalent at ΔT 75 °C, or the air speed, or the 2 oz and 1 oz copper per layer.'],
+  ['θSA needed, Copper needed, or θJA used', 'With the catalog equivalent at ΔT 75 °C, or the air speed, or the 2 oz and 1 oz copper per layer.'],
   ['Total θ', 'Rise over average power.'],
   ['Warm-up or Swing', 'The mount’s time constant, or the Tj swing per pulse.'],
   ['θCS or Vias', 'The interface, or the vias and their θ.'],
@@ -204,14 +204,14 @@ ${checkT([
   ['D2 rectifier on the sink', 'Tj · its max', '25 °C under it', 'Within it', 'Over'],
   ['Heatsink surface', 'Ts', '60 °C or less', 'Hotter: guard it', ''],
   ['Interface vs package', 'θCS · θJC', 'θCS ≤ θJC', 'Up to 2 × θJC', 'More'],
-  ['Sink ΔT vs catalogue 75 °C', 'ΔT', '40 °C or more', 'Less: θSA is worse than the catalogue', ''],
+  ['Sink ΔT vs catalog 75 °C', 'ΔT', '40 °C or more', 'Less: θSA is worse than the catalog', ''],
   ['Board next to the part', 'Ts · FR-4 105 °C', '105 °C or less', '130 °C or less', 'More'],
 ])}
 ${msgT([
   ['Tj 188 °C is above the 150 °C maximum. Use θSA ≤ 0.97 °C/W, a better interface or forced air.', 'Over the maximum on a heatsink. On a PCB: <i>Board limit … Add copper and vias or use a heatsink.</i> In free air: <i>Add a heatsink.</i>'],
   ['Tj 24 °C above the 125 °C design limit.', 'Over the design limit.'],
   ['θCS … °C/W is above θJC … °C/W. Use grease or phase change on a flat heatsink, or a thinner pad.', 'The interface dominates.'],
-  ['Heatsink rise 52 °C. Catalogue natural-convection θSA is for ΔT 75 °C, so θSA is 9 % higher here (included).', 'A rise under 40 °C... or any rise below 75 °C that changes θSA.'],
+  ['Heatsink rise 52 °C. Catalog natural-convection θSA is for ΔT 75 °C, so θSA is 9 % higher here (included).', 'A rise under 40 °C... or any rise below 75 °C that changes θSA.'],
   ['ΔTj … °C per pulse. Repeated swings fatigue the die attach and bond wires. Lower the pulse power or add thermal mass near the die.', 'A swing over 40 °C.'],
   ['D2 rectifier: Tj … °C, above its 175 °C limit.', 'A shared part over its limit.'],
 ])}
@@ -221,7 +221,7 @@ ${btnT([
   ['Apply θ', 'With a diode, LED, transistor, regulator or op-amp selected: rth_jc, rth_ca, tamb and cth on it, so its self-heating gives the same Tj.'],
 ])}
 ${linkT([['Power dissipated, Ambient temperature, Junction limit', 'Power, Ambient outside, Tj design limit'], ['θJC, θCS, θSA', 'θJC, typed θCS, θSA natural ΔT 75']])}
-${example('A TO-220 sharing a heatsink', ['Open Heatsink and junction, press <b>Advanced</b>: 12 W, TO-220, natural air, 3 °C/W at ΔT 75, 40 °C plus 10 °C in the box, a 4 W rectifier on the same heatsink.', 'Press <b>Place thermal network</b>.'], 'Tj 119.3 °C, Tc 108.5 °C, the heatsink at 102.5 °C with 16 W in 3.28 °C/W (its θ at a 52 °C rise), power limit 13.4 W, θSA needed 3.64 °C/W (3.41 in the catalogue), warm-up 236 s. The rectifier runs at 110.6 °C. <i>Heatsink surface</i> is amber (guard it). V(TJ) reads 119.3 °C and passes.')}
+${example('A TO-220 sharing a heatsink', ['Open Heatsink and junction, press <b>Advanced</b>: 12 W, TO-220, natural air, 3 °C/W at ΔT 75, 40 °C plus 10 °C in the box, a 4 W rectifier on the same heatsink.', 'Press <b>Place thermal network</b>.'], 'Tj 119.3 °C, Tc 108.5 °C, the heatsink at 102.5 °C with 16 W in 3.28 °C/W (its θ at a 52 °C rise), power limit 13.4 W, θSA needed 3.64 °C/W (3.41 in the catalog), warm-up 236 s. The rectifier runs at 110.6 °C. <i>Heatsink surface</i> is amber (guard it). V(TJ) reads 119.3 °C and passes.')}
 ${example('A D2PAK on copper', ['Set <b>Mount</b> to <b>PCB copper</b>: 2.5 W, 6.45 cm² of 2 oz on two layers, nine vias.'], 'Tj 148.8 °C with θ board 38.6 °C/W and a power limit of 1.76 W. It needs 13.5 cm² of 2 oz per layer (15.8 cm² of 1 oz). <i>Board next to the part</i> fails at 147 °C against the 105 °C FR-4 limit.')}
 <p><b>Sources.</b> JEDEC JESD51-1 and TI SPRA953 for the thermal ladder, Incropera for the annular fin, Lee, Song, Au and Moran (1995) for spreading, Abramowitz and Stegun 9.8 for the Bessel functions. Interface and thick-film figures are typical and marked to be replaced by yours. The tests check the ladder, the (ΔT/75)<sup>−0.25</sup> scaling, θCS for grease (0.42 °C/W on 1.1 cm²), the Foster stack, and the placed network against bspice.</p>
 `;

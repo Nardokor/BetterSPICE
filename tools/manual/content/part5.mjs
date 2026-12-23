@@ -28,7 +28,7 @@ ${steps([
   'Maps the symbol\'s pins to the device\'s pins and checks that every net still has the same pins as in the source.',
   'Keeps parts it can\'t match as boxes with their pins, so the drawing is complete.',
   'Adds a DC source for each supply rail named like a voltage (for example <code>+3V3</code>) that nothing drives, so the board can run.',
-  'Where a part names a vendor model in the project, keeps it for Simulate and fits the live model from the catalogue model of the same name.',
+  'Where a part names a vendor model in the project, keeps it for Simulate and fits the live model from the catalog model of the same name.',
 ])}
 <p>A bare resistor value from KiCad or EasyEDA, such as <code>500</code>, is 500 Ω. The three-digit marking code (<code>104</code> = 100 nF) is read on capacitors only. An <code>.epro</code> that holds an entry over 256 MB is refused at once with a short message, before anything is unpacked.</p>
 ${fig('import-cir', 'The Import report of a SPICE netlist dropped on the window.')}
@@ -44,7 +44,7 @@ ${tbl(['Item', 'Meaning'], [
   ['Joined with ~ labels, Nets merged', 'Nets joined by name, as the source tool did.'],
   ['Not recognised (placed as boxes)', 'Shown first. Each part with its symbol and the reason.'],
   ['Errors', 'Shown first, red: problems that stopped part of the import, counted in the summary line, such as <i>"0 warnings, 1 error"</i>.'],
-  ['Warnings', 'Amber: importer diagnostics with their codes and fixes, and <code>I_MODEL_FIT</code> where live values came from a catalogue model.'],
+  ['Warnings', 'Amber: importer diagnostics with their codes and fixes, and <code>I_MODEL_FIT</code> where live values came from a catalog model.'],
   ['Recognised', 'Each part: reference, symbol, device type and variant, value, model, confidence, pin map and the rule that matched it.'],
   ['Skipped, Added supplies, Sheets', 'What was left out, which sources were added, and the sheet structure.'],
 ])}
@@ -68,8 +68,8 @@ ${fields([
 ])}
 <p>The file is named after the circuit, for example <code>rc-filter.svg</code> or <code>rc-filter@2x.png</code>. A PNG is at most 16 384 px on a side, and a sheet too large for 4x is exported at the largest scale that fits, with a message. An empty sheet gives <i>"Nothing to export: the sheet is empty."</i></p>
 <h3>Export SPICE netlist</h3>
-${fig('export-netlist', 'Export SPICE netlist confirms where the file went.')}
-<p>${m('File', 'Export SPICE netlist…')} (${k('Ctrl+Alt+N')}) writes the circuit as an ngspice netlist (<code>.cir</code>), with hierarchical sheets flattened. Parts that are only a symbol are left out and the message counts them. It also names sheets left out because their contents aren't loaded. From 0.7.0 it also writes comparators, the 555 and 556 timers, regulators of every kind, LDOs, supercapacitors, three-terminal capacitors, ferrite beads, crystals, resonators and varistors with the datasheet fields they carry, each checked against ngspice. From 0.8.0 the voltage-controlled switch exports with the engine's own smooth law and is compared point by point. Relays, manual switches, motors, self-heating thermal parts, memories and microcontrollers have no netlist equivalent. From 1.1.0 the file is the deck Simulate runs: a line that the run leaves out of model text, such as a <code>.control</code> block, is a <code>* left out:</code> comment in it too. For a circuit with a vendor model, <code>bspice export-spice</code> writes the netlist Simulate runs, with the vendor libraries in their namespaces. If the export fails, the message gives the first problems with their fixes and the rest go to Diagnostics as <code>E_EXPORT</code>.</p>
+${fig('export-netlist', 'Export SPICE netlist: the format on the left, the netlist on the right.')}
+<p>${m('File', 'Export SPICE netlist…')} (${k('Ctrl+Alt+N')}) shows the circuit as an ngspice netlist and saves it as <code>.cir</code>. <b>Flat</b> merges the sheets. <b>Hierarchical</b> writes one <code>.subckt</code> for each sheet. <b>Written</b> counts the lines and transistors, and names the parts that were left out. <b>Copy</b> puts the netlist on the clipboard and <b>Export .cir</b> saves it. Parts that are only a symbol are left out and the message counts them. It also names sheets left out because their contents aren't loaded. From 0.7.0 it also writes comparators, the 555 and 556 timers, regulators of every kind, LDOs, supercapacitors, three-terminal capacitors, ferrite beads, crystals, resonators and varistors with the datasheet fields they carry, each checked against ngspice. From 0.8.0 the voltage-controlled switch exports with the engine's own smooth law and is compared point by point. From 1.3.0 panel switches export at the position they have in the schematic. Relays, motors, self-heating thermal parts, memories and microcontrollers have no netlist equivalent. From 1.1.0 the file is the deck Simulate runs: a line that the run leaves out of model text, such as a <code>.control</code> block, is a <code>* left out:</code> comment in it too. For a circuit with a vendor model, <code>bspice export-spice</code> writes the netlist Simulate runs, with the vendor libraries in their namespaces. If the export fails, the message gives the first problems with their fixes and the rest go to Diagnostics as <code>E_EXPORT</code>.</p>
 <p>The example <code>basics/rc-charge.bsc</code> exports as:</p>
 ${code(`* RC charge and discharge
 * exported by bs-engine for ngspice
@@ -92,7 +92,43 @@ ${tbl(['Option', 'What it does'], [
   ['Port solver', '<b>Newton</b>, <b>Table</b> or <b>Omega</b>. Table and Omega run several times faster.'],
   ['Oversampling', '2 to 8 sub-steps per sample, for fewer aliases.'],
 ])}
-<p>Pots and variable parts become sliders in a dk program. <b>Copy</b> puts the program on the clipboard. <b>Export .dsp</b> saves it. CLI: <code>bspice export-faust f.bsc -o f.dsp</code>. Agents: the <code>export_faust</code> tool.</p>
+<p>Pots and variable parts become sliders in a dk program. <b>Compile</b> compiles the program in the app and shows the time, the number of inputs and outputs and the sliders, or the error with its line. <b>Listen</b> opens the Faust tab (below). <b>Copy</b> puts the program on the clipboard. <b>Export .dsp</b> saves it. Germanium transistors, with their leakage and a base resistance that follows the current, run as in the simulator (1.3.0). CLI: <code>bspice export-faust f.bsc -o f.dsp</code>. Agents: the <code>export_faust</code> tool.</p>
+<h3>The Faust tab</h3>
+<p>From 1.3.0 you can hear a circuit without leaving the app. <b>Listen</b> in the Export Faust dialog hands the program to the <b>Faust</b> tab of the bottom dock. <b>Play</b> compiles it, runs it offline for one second as a check, then plays it. A program that gives a value that is not a number, or more than 1 kV, is not played: lower the input level. The browser version has the same tab.</p>
+${fig('faust-tab', 'The Faust tab with the RAT distortion: the signal, the outputs, a slider for each pot and a render against the transient analysis.')}
+${tbl(['Control', 'What it does'], [
+  ['<b>Play</b>, <b>Stop</b>', 'Starts and stops the sound. The line beside it reads <i>Loading the Faust compiler…</i>, <i>Compiling…</i>, <i>Checking the program offline…</i>, then <i>Playing at 48000 Hz</i>. A dk program is exported again at the rate of your audio device.'],
+  ['<b>Signal</b>', 'What goes into the circuit (next table).'],
+  ['<b>Level (peak)</b>, <b>Full scale</b>', 'The input level in volts, 0.0001 to 100 V. For a file and a live input it is the voltage at full scale.'],
+  ['<b>Inputs</b>', 'Shown with two or more inputs: tick the ones that get the signal.'],
+  ['<b>Outputs</b>, <b>Left</b> and <b>Right</b>', 'Which output goes to which speaker.'],
+  ['<b>Monitor</b>', 'Loudness, in dB per volt of the output, from −60 to 0. It starts at −20. The speakers are clamped at full scale.'],
+  ['<b>Peak</b>', 'The peak voltage of the left and right output. With a live input also the input peak in percent of full scale.'],
+  ['Sliders', 'One for each pot or variable part of the program. They show after the first Play. A slider moves the part in the schematic too, and turning the pot in the schematic moves the slider.'],
+  ['<b>Render</b>', 'Draws the program against the transient analysis (below).'],
+  ['<b>Save WAV</b>', 'Runs the program offline on this input and saves every output as a channel of a 32-bit float WAV file, 1.0 = 1 V: 5 s, or the whole file. Not for a live input.'],
+  ['<b>Close</b>', 'Closes the tab and releases the audio device.'],
+], 'fields')}
+${tbl(['Signal', 'What plays'], [
+  ['<b>Sine</b>', 'A sine at the frequency you set, 1 Hz to 20 kHz.'],
+  ['<b>Sweep</b>', '20 Hz to 20 kHz in 4 s, logarithmic, in a loop.'],
+  ['<b>Noise</b>', 'White noise, a loop of 2 s.'],
+  ['<b>Impulses</b>', 'Two a second.'],
+  ['<b>File</b>', 'An audio file in a loop, its channels mixed to one. WAV, FLAC, MP3, OGG, M4A and AAC, as far as the system reads them.'],
+  ['<b>Circuit</b>', 'The circuit\'s own input sources over its simulation time, in volts, in a loop. A source that holds still becomes a 1 kHz sine of 1 V.'],
+  ['<b>Live</b>', 'A microphone or an audio interface, for example a guitar. Pick the input and, on a two-channel interface, <b>Both, mixed</b>, <b>First</b> or <b>Second</b>. The system asks once for the microphone. The tab shows the latency.'],
+], 'fields')}
+${caution('Use headphones with a live input.', 'Speakers near the microphone feed the program back into itself. Set <b>Full scale</b> to the voltage your input gives at its loudest. When the input clips, the peak shows a warning: lower the gain of the interface.')}
+<p><b>Edit while it plays.</b> Change a part and the app exports, compiles and checks the program again, then fades it in over 20 ms. The sliders keep their positions. When the changed circuit can no longer be exported, the last program goes on and a line says why. With another circuit in front the line reads <i>not following: another circuit is open</i>.</p>
+<p><b>Render</b> runs the program on the circuit's own sources and draws three curves: the program, the model the export works with, and the transient analysis. The legend gives the relative RMS difference of each pair, as <code>bspice verify-faust</code> measures it. For dk and wdf it names the tolerance. <b>Clear</b> removes the plot.</p>
+${tbl(['Message', 'What to do'], [
+  ['<i>Faust compile error at line N</i>', 'Change the method or the options in Export Faust, then press Listen again. With your own edits, look at that line.'],
+  ['<i>The program gave a value that is not a number while it played, so its output is muted.</i>', 'Lower the input level and press Play again.'],
+  ['<i>The circuit no longer exports</i>', 'The line names the part. Undo the change or pick another method.'],
+  ['<i>The browser keeps its echo cancellation on</i>', 'The input is not the signal as it is. Turn the effect off in the browser or the system, or use the desktop app.'],
+  ['<i>could not be read as audio</i>', 'Save the file as WAV and pick it again.'],
+])}
+${example('Hear a distortion pedal', ['Open the example <b>RAT distortion</b> (Audio).', 'Choose ' + m('File', 'Export Faust program (.dsp)…') + ', set <b>Op-amps</b> to <b>Clip at the rails</b> and press <b>Listen</b>.', 'Set <b>Left</b> and <b>Right</b> to OUT, choose <b>Sine</b> with 220 Hz and 0.1 V, and press <b>Play</b>.', 'Move the slider <b>DIST</b>.'], 'The tone gets harsher as you turn it up, and the pot in the schematic moves with the slider. <b>Render</b> compares the program with the transient analysis. With <b>Linear</b> op-amps the two differ, because the op-amp of a RAT clips.')}
 <h3>Generate report</h3>
 <p>${m('File', 'Generate report…')} (${k('Ctrl+Shift+G')}) opens a short dialog. Tick the sections you want and press <b>Generate</b>. The file is one HTML page with the fonts inside it, so it opens the same offline. On screen it follows the app\'s theme. Printed to PDF it is always on white paper, with a page break before each section and no plot cut by a page edge. The plots are vector graphics, so they stay sharp at any zoom and in print.</p>
 ${fig('report-dialog', 'The Generate report dialog: one tick box per section, which sections have a result, and Run what is missing.', '', { width: 105 })}
@@ -278,7 +314,7 @@ ${tbl(['Set (1.2.0)', 'Circuits', 'Analyses', 'Signals', 'Result'], [
 <p><b>Not comparable is not a failure.</b> A comparison with ngspice fails only when ngspice has the function, a model or element for the part, and the results disagree. Parts ngspice cannot simulate, such as the microcontroller, ctrl scripts and behavioural blocks with no ngspice element, are checked on BetterSPICE's own result against a closed form or a datasheet window instead. 162 of the circuits are checked that way, and the run notes <i>closed-form checks on bs-engine's result (no ngspice reference for these parts)</i>. A run that compares nothing says SKIP with the reason and exits with 1, never <i>0 / 0 pass</i>. A circuit with vendor models is compared with the deck Simulate runs, and a switching one is measured by its steady state (the means of the last quarter, the switching frequency and the duty).</p>
 <h3>The beta test suite</h3>
 <p>One runner checks a build before a release: <code>python tools/test/run_tier.py quick</code>, <code>prerelease</code> or <code>weekly</code>. Its entries cover verify and the parameter circuits, the live view against Simulate (about 6,350 checks) and the native engine against WebAssembly bit for bit, about 1,100 checks in the real app with 84 screenshot baselines and 25 import fixtures, edge cases and fuzzers for the command line, MCP and the file readers, the update path on a mock server, Linux in WSL, and the Rust and UI test suites. A skip is never counted as a pass, and a failing check of a known bug names the bug. <code>tools/test/README.md</code> describes the tiers and how to run one entry.</p>
-<h3>The model catalogue</h3>
+<h3>The model catalog</h3>
 <p>Every model in the library was run before it was listed. ${ref('catalogue')} explains how: each model is placed in a test circuit for its kind, run in ngspice (or PSpice for encrypted models), and checked for sensible behaviour. Models that can't run in any engine aren't in the app.</p>
 <h3>Comparison with ngspice and LTspice</h3>
 <p><code>docs/ROBUSTNESS.md</code> counts how often each simulator reads a netlist and runs it to the end. The same netlists, 1,061 analyses from 271 verification circuits and 193 example circuits, went through BetterSPICE and ngspice 47 on 16 November 2026. BetterSPICE ran 1,060 of them to the end with its convergence rescue switched off (<code>bspice --rescue off</code>), which is the same footing as ngspice and LTspice, and all 1,061 with it on: the rescue fired once. ngspice did not finish 8. LTspice 26.1.1 was not run again for this release. Its column holds the runs of 8 November 2026 for the 678 analyses whose netlist is byte for byte the same as then, and it could not read 3 of them, because they use ngspice-only parameters.</p>

@@ -21,7 +21,7 @@ export const dscCounts = DSC;
 const BROKEN = (() => { const f = path.join(root, 'library', 'broken', 'catalog', '_summary.json'); try { return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : null; } catch { return null; } })();
 
 export const catalogue = () => `
-<p class="lead">The catalog holds ${fmt(CAT.total)} vendor models (the catalog of 1.2.0). Every one was run before it was listed, and a model that cannot run in any engine isn’t in the app.</p>
+<p class="lead">The catalog holds ${fmt(CAT.total)} vendor models (the catalog of 1.3.0). Every one was run before it was listed, and a model that cannot run in any engine isn’t in the app.</p>
 <h3>Datasheet status of a model</h3>
 <p>Every model in the library shows where it stands against its maker’s datasheet. Of the ${fmt(CAT.total)} models, ${fmt(DSC.checked)} were compared with their datasheet and ${fmt(DSC.unverified)} were not yet.</p>
 ${tbl(['Tag', 'Means', 'Where it shows'], [
@@ -30,6 +30,25 @@ ${tbl(['Tag', 'Means', 'Where it shows'], [
   ['<b>Corrected from datasheet</b>', 'The vendor’s file was wrong against its datasheet and was rewritten. Hover the tag to see the vendor file it replaced. The vendor’s original stays as it was; the library lists the corrected copy.', 'Library rows, the model dialog'],
 ])}
 <p>${fmt(DSC.corrected)} models carry <b>Corrected from datasheet</b>. The Datasheet checked filter shows only the checked ones.</p>
+<h3>What runs in the live view</h3>
+<p>Simulate runs the vendor model. The live view runs the closest model BetterSPICE has for the part, made from the vendor model or the datasheet. From 1.3.0 most kinds have one:</p>
+${tbl(['Kind of part', 'What runs live', 'What was compared with the vendor model'], [
+  ['Diodes, transistors, MOSFETs, JFETs', 'The vendor\'s own parameters. A card only ngspice can read gets a fit on its measured curves.', 'The curves at the working points'],
+  ['Capacitors, inductors, ferrites, varistors', 'A capacitor with ESR and ESL, an inductor with DCR and saturation, or a varistor measured from a current drive', 'Impedance over frequency, or voltage against current'],
+  ['Transformers and coupled inductors', 'The vendor\'s own network with its full inductance matrix', 'DC and AC at every pin'],
+  ['Coax and transmission lines', 'A line with its impedance, delay and loss', 'DC and AC at every pin'],
+  ['Op-amps and comparators', 'An op-amp with gain-bandwidth, phase margin, slew rate, offset, bias current, swing and supply current, or a comparator with its output levels and delay', 'Each of these figures'],
+  ['Linear regulators and references', 'The vendor\'s network where it converts, else a regulator with dropout, current limit, line and load regulation, PSRR and enable', 'Each of these figures'],
+  ['Switching regulators', 'A controller that switches cycle by cycle, with its error amplifier, compensation, current limit, soft start, enable and undervoltage lockout', 'Start-up, line and load steps, frequency and ripple'],
+  ['Load switches and eFuses', 'A switch with on resistance, enable threshold, hysteresis, rise time and current limit', 'Each of these figures'],
+  ['Voltage detectors and supervisors', 'A supervisor with detection and release threshold, delay and output type', 'The thresholds and the delay'],
+  ['Current-sense amplifiers (TI)', 'A current-sense amplifier with the gain of the part number', 'The gain'],
+  ['Logic, registers, counters and timers', 'A gate, a register, a counter, a timer or a measured truth table', 'Every row of the table, the delay and the edges'],
+  ['Encrypted models', 'A model built from the figures of the datasheet. The encrypted file is never opened.', 'The datasheet figures'],
+  ['Anything else', 'A load on every pin. The tag reads <b>Loads pins only</b>.', 'The resistance and the supply current'],
+])}
+<p>The tag on the part names the largest error (${ref('library#The Generic tag')}). To look at one model from a terminal, <code>bspice models show &lt;part&gt;</code> prints its live parameters. <code>bspice models live-cover</code> counts the whole catalog.</p>
+${example('Find a part that runs live', ['Type <code>tlv90</code> in the library search.', 'Compare the tags of the rows and place the TLV9022.', 'Give it 5 V, a sine on one input and 2.5 V on the other, and probe the output with a pull-up.'], 'The tag gives the largest error of the live model. The output switches as the sine passes 2.5 V, in the live view and in Simulate.')}
 <h3>Where the models come from</h3>
 ${tbl(['Source', 'What it is', 'Models'], [
   ['Vendor downloads (<code>library/raw</code>)', 'Model files from manufacturers\' websites (TI, Analog Devices, Infineon, Vishay, Murata, Würth, Rohm, Nexperia, onsemi and many more) and curated community collections, each folder with a SOURCE.md naming where and when it came from.', fmt(CAT.sources?.raw?.count)],
@@ -64,7 +83,7 @@ ${tbl(['Kind', 'Test', 'What is measured'], [
 ])}
 <p>Runs that do not converge are retried with gentler solver settings. Discrete models (<code>.model</code> cards) are also run in BetterSPICE\'s own engine and compared point by point with ngspice.</p>
 <h3>How models are filed</h3>
-<p>The catalogue files each model under the kind of part it is. Zener and TVS diodes are filed as Zeners even when their subcircuit holds only plain diodes. In the library, the TVS families (SMAJ, SMBJ, P6KE, 1.5KE, SMF, TPSMx, Würth WE-TVS and others) are listed under <b>Protection › TVS</b>, ESD diodes (ESDxx, PESD) under <b>Protection › ESD</b>, and the rest under <b>Diodes › Zener</b>. Tantalum, polymer and niobium oxide capacitor models (AVX TAJ, TPS, TCJ, NOJ) are listed under <b>Passives › Capacitors</b> and not as diodes. Power MOSFETs whose vendor model calls an inner subcircuit (Infineon OptiMOS, CoolMOS and CoolSiC) are listed under <b>Transistors › MOSFET</b>.</p>
+<p>The catalog files each model under the kind of part it is. Zener and TVS diodes are filed as Zeners even when their subcircuit holds only plain diodes. In the library, the TVS families (SMAJ, SMBJ, P6KE, 1.5KE, SMF, TPSMx, Würth WE-TVS and others) are listed under <b>Protection › TVS</b>, ESD diodes (ESDxx, PESD) under <b>Protection › ESD</b>, and the rest under <b>Diodes › Zener</b>. Tantalum, polymer and niobium oxide capacitor models (AVX TAJ, TPS, TCJ, NOJ) are listed under <b>Passives › Capacitors</b> and not as diodes. Power MOSFETs whose vendor model calls an inner subcircuit (Infineon OptiMOS, CoolMOS and CoolSiC) are listed under <b>Transistors › MOSFET</b>.</p>
 ${fig('library-protection', 'The Protection family of the library, with its TVS and ESD groups.', 'narrow', { crop: false })}
 <h3>Status</h3>
 ${tbl(['Status', 'Dot in the library', 'Meaning', 'Models'], [
@@ -73,7 +92,7 @@ ${tbl(['Status', 'Dot in the library', 'Meaning', 'Models'], [
   ['Verified in PSpice', 'green', 'Cadence-encrypted, runs in PSpice for TI. Simulate runs it in PSpice.', fmt(S.p)],
   ['Replaced', 'red, with "replaced by"', 'Doesn’t run, but a working model of the same part stands in for it.', fmt(S.replaced)],
 ])}
-<p>A model whose file has a problem the catalogue check found, such as a missing include, shows a red dot with the reason. Fit classes in the model dialog: <b>exact</b> (the live engine uses the vendor card with ngspice\'s equations), <b>approx</b> (a behavioural fit from the measurements, with its error), <b>accurate-only</b> (Simulate only).</p>
+<p>A model whose file has a problem the catalog check found, such as a missing include, shows a red dot with the reason. Fit classes in the model dialog: <b>exact</b> (the live engine uses the vendor card with ngspice\'s equations), <b>approx</b> (a behavioural fit from the measurements, with its error), <b>accurate-only</b> (Simulate only).</p>
 <h3>Dialects and conversion</h3>
 <p>Vendor models are written for PSpice, LTspice, HSPICE, TINA and Micro-Cap. Each is tried as written first. If ngspice rejects it, BetterSPICE converts it to native ngspice syntax, one definition at a time, and records which rules it used. Some of the rules:</p>
 ${tbl(['Construct', 'Becomes'], [
@@ -88,7 +107,7 @@ ${tbl(['Construct', 'Becomes'], [
 ])}
 <p>When Simulate has to use the converted text, a warning names it. Constructs with no ngspice equivalent (for example a PSpice Chebyshev filter or a delay in a Laplace function) make the model fail with that reason.</p>
 <h3>PSpice for encrypted models</h3>
-<p>Many Texas Instruments models are encrypted by Cadence, readable only by PSpice. BetterSPICE never decrypts them. On the desktop, with PSpice for TI installed, the catalogue check ran each one in PSpice, hidden, through the same test circuits, and fitted the live simulation from the results. Simulate runs a circuit with such a model in PSpice (${ref('accurate#PSpice for encrypted models')}). Models encrypted for other simulators (LTspice encrypted files, HSPICE <code>.protect</code>) cannot run in either engine.</p>
+<p>Many Texas Instruments models are encrypted by Cadence, readable only by PSpice. BetterSPICE never decrypts them. On the desktop, with PSpice for TI installed, the catalog check ran each one in PSpice, hidden, through the same test circuits, and fitted the live simulation from the results. Simulate runs a circuit with such a model in PSpice (${ref('accurate#PSpice for encrypted models')}). Models encrypted for other simulators (LTspice encrypted files, HSPICE <code>.protect</code>) cannot run in either engine.</p>
 <h3>Replacements</h3>
 <p>A model that doesn’t run, but whose part exists elsewhere in a form that does, is replaced: the library row says "replaced by <i>X</i> from <i>Y</i>" and placing it places the working one. Same part means the same part number (ignoring case, spaces, dashes and a package suffix), the same device class and compatible pins. Vendor downloads rank above other libraries, and models that work as written rank above converted ones.</p>
 <h3>Retired models</h3>
@@ -99,15 +118,17 @@ ${tbl(['File', 'What it holds'], [
   ['<code>library/broken/catalog/</code>', 'The full records, so a rebuild can restore them.'],
   ['<code>library/broken/files/</code>', 'Copies of the model files. The originals are never moved or deleted.'],
 ])}
-<p>What was tried is listed per model: the dependency search, the conversion, running the tests again with every current fix, PSpice for encrypted models, the replacement search and the vendor download. Every rebuild of the catalogue first puts the retired models back and judges them again, so a model that a later fix makes runnable returns to the library by itself.</p>
-<h3>Commands for the catalogue</h3>
+<p>What was tried is listed per model: the dependency search, the conversion, running the tests again with every current fix, PSpice for encrypted models, the replacement search and the vendor download. Every rebuild of the catalog first puts the retired models back and judges them again, so a model that a later fix makes runnable returns to the library by itself.</p>
+<h3>Commands for the catalog</h3>
 ${tbl(['Command', 'What it does'], [
-  ['<code>bspice models show &lt;part or id&gt;</code>', 'The catalogue entry, its status with the reason, and its live-view parameters.'],
+  ['<code>bspice models show &lt;part or id&gt;</code>', 'The catalog entry, its status with the reason, and its live-view parameters.'],
   ['<code>bspice models stats --md</code>', 'Counts per kind and status.'],
   ['<code>bspice models convert &lt;file&gt; &lt;name&gt;</code>', 'The ngspice-native text of one model, with the rules used.'],
   ['<code>bspice models validate --mpn &lt;part&gt; --force</code>', 'Runs one model\'s tests again.'],
-  ['<code>bspice models check</code>', 'Checks the whole catalogue for missing files, definitions and includes.'],
-  ['<code>python tools/model-index/rebuild.py --retire</code>', 'Rebuilds the catalogue from the sources, tests everything that changed, and retires what still fails.'],
+  ['<code>bspice models live-cover</code>', 'Counts what the live view runs for every model, per kind, with the stored errors. <code>--json &lt;file&gt;</code> writes one record per model.'],
+  ['<code>bspice models generic --mpn &lt;part&gt;</code>', 'Measures one vendor model and fits its live model again. <code>--all --resume</code> goes on with the whole catalog.'],
+  ['<code>bspice models check</code>', 'Checks the whole catalog for missing files, definitions and includes.'],
+  ['<code>python tools/model-index/rebuild.py --retire</code>', 'Rebuilds the catalog from the sources, tests everything that changed, and retires what still fails.'],
 ])}
 ${example('Find out why a model was replaced', ['Search the library for the part. The row says "replaced by …".', 'Run <code>bspice models show &lt;part number&gt;</code> in a terminal.'], 'The JSON shows the status, the reason with the ngspice message and the vendor file and line, and the replacement it points to.')}
 `;

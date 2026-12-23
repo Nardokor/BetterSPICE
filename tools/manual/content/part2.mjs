@@ -201,7 +201,7 @@ ${bullets([
 
 // ------------------------------------------------------------------ library
 const library = () => `
-<p>The library is the left pane. It holds every placeable part type and every model in the catalogue, sorted into families such as Passives, Sources, Diodes and thyristors, Transistors, Analog ICs and Power management. An open family shows chips that pick a sub-group, and each sub-group is an outlined block with its <b>Symbols</b> (the tiles you place) and its <b>Models</b> (the vendor models that belong to it).</p>
+<p>The library is the left pane. It holds every placeable part type and every model in the catalog, sorted into families such as Passives, Sources, Diodes and thyristors, Transistors, Analog ICs and Power management. An open family shows chips that pick a sub-group, and each sub-group is an outlined block with its <b>Symbols</b> (the tiles you place) and its <b>Models</b> (the vendor models that belong to it).</p>
 ${pair('library', 'An open family: chips at the top, then one outlined block for each sub-group, with its Symbols and its Models.', 'library-search', 'Searching TLV9062: the TI model, with pins and maker.')}
 <h3>Searching</h3>
 ${bullets([
@@ -211,7 +211,7 @@ ${bullets([
   'Spelling of part numbers is forgiving: <code>irf 540</code>, <code>irf-540</code> and <code>IRF540</code> are the same search, and a part number one or two letters off still finds the part.',
   'Results are listed in sections: <b>My parts</b>, <b>Symbols</b> (part types, click to place), <b>Examples</b> (click to open) and <b>Models</b>. Exact part numbers rank first, then prefixes, then other matches, working models before ones with problems, and BetterSPICE part files first. Symbols rank by their own name (exact, then prefix, then a word, then anywhere) before matches in a group\'s name, so <code>isolated</code> lists <b>Isolated ground</b> ahead of the resistor arrays named <i>4 isolated</i>. Each part number has one row, from its best source, with <b>+N other models</b> to show the rest.',
   'When models match, only the first two examples are shown, headed <i>Examples · 2 of 6 · E opens all</i>, so the models stay in view. With no model match, all matching examples show.',
-  'The catalogue loads in pieces. The first results appear at once and a line says how much is loaded. When the search finds parts, symbols or examples but no model, the models section is one quiet line instead of an empty block.',
+  'The catalog loads in pieces. The first results appear at once and a line says how much is loaded. When the search finds parts, symbols or examples but no model, the models section is one quiet line instead of an empty block.',
   'When nothing matches, the card shows near matches, how many results there would be without the filters, and buttons to <b>Clear filters</b> or <b>Clear search</b>. It suggests a function search such as <code>ldo 3.3</code> or building a Quick model.',
 ])}
 ${fig('library-search-mosfet', 'Searching IRLZ44: every IRLZ44 model from every library, with its source.', 'narrow')}
@@ -238,7 +238,7 @@ ${tbl(['Item', 'Meaning'], [
   ['Models zone', 'The group\'s top three vendor models, and <b>Show all</b> for the full list. <b>← back</b> returns to the tree.'],
 ])}
 <h3>Every model once, and Show all</h3>
-<p>Every vendor model appears exactly once, under its own sub-group. Kinds that several groups share are split: diodes into rectifier and signal, regulators into LDO and DC/DC, and logic chips by their 74xx or 4000 function (gates, buffers, flip-flops, counters, shift registers, multiplexers, monostables). Models that the catalogue could not classify go to the group of what they are: capacitor, inductor, ferrite bead, common-mode choke, resistor, transformer, varistor, thermistor, thyristor or crystal. Within a group, verified models come first, then the most common ones.</p>
+<p>Every vendor model appears exactly once, under its own sub-group. Kinds that several groups share are split: diodes into rectifier and signal, regulators into LDO and DC/DC, and logic chips by their 74xx or 4000 function (gates, buffers, flip-flops, counters, shift registers, multiplexers, monostables). Models that the catalog could not classify go to the group of what they are: capacitor, inductor, ferrite bead, common-mode choke, resistor, transformer, varistor, thermistor, thyristor or crystal. Within a group, verified models come first, then the most common ones.</p>
 <p><b>Show all</b> opens one group on its own. It has a search box for part numbers, makers and words, a pill for each of the top five makers with a <b>+N</b> button for the rest, source pills (Verified, Built-in parts, LTspice, PSpice) and a count such as <i>39 of 6,280</i>. The list has two sections: verified models, then models that need PSpice, are encrypted or fail. ${k('Up')}, ${k('Down')} and ${k('Enter')} work from both search boxes.</p>
 ${fig('library-showall', 'Show all for op-amps: its own search, maker and source pills, the count, and the verified models first.', 'narrow')}
 <p>The unsorted vendor models, about 95 000 of them, load only when you ask: when you open a family that needs them, press <b>Show all</b> or search. Until then such a family shows how many groups it has, and a group shows a <b>Load</b> button. This keeps the app\'s memory use low at start-up.</p>
@@ -252,12 +252,24 @@ ${tbl(['Dot', 'Tooltip', 'What Simulate does'], [
   ['Green, PSpice', 'Cadence-encrypted, verified in PSpice.', 'Runs the vendor model in PSpice for TI (desktop with PSpice installed).'],
   ['Red with a replacement', 'Replaced by <i>X</i> from <i>Y</i>.', 'Placing it places the working stand-in instead and a message names the swap.'],
 ])}
-<p>Models that can't run in any engine are no longer in the catalogue (${ref('catalogue#Retired models')}).</p>
+<p>Models that can't run in any engine are no longer in the catalog (${ref('catalogue#Retired models')}).</p>
 <h3>Placing from the library</h3>
 <p>Click a symbol tile or a model row, then click the canvas. Placing a model from the library sets up everything the part needs to simulate:</p>
 ${bullets(['the device type,', 'the pin map from the symbol pins to the model pins,', 'the parameters the live simulation uses,', 'the reference to the vendor file that Simulate loads.'])}
 <p>A message appears in three special cases: the model has no live fit, the model is placed as its own IC box with the vendor's pins, or a working stand-in replaces the model.</p>
 ${example('Place a vendor op-amp', ['Press ' + k('/') + ' and type <code>tlv9062</code>.', 'Click the TLV9062 row in Models, then click the canvas.', 'Wire it as a follower and press ' + k('F5') + '.'], 'The live simulation runs the fitted op-amp model. Simulate runs TI\'s own model in ngspice.')}
+<h3>The Generic tag</h3>
+<p>The live view runs a vendor part on a model of BetterSPICE's own: a fit to the vendor model, a logic block with the same truth table or a model built from the datasheet. From 1.3.0 such a part carries a tag in the library list, in Assign model, in the Inspector header and on its pinned live card.</p>
+${fig('generic-tag', 'Op-amps and comparators in the library list, tagged with the error of their live models.', '', { width: 84 })}
+${tbl(['Tag', 'What it means'], [
+  ['<b>Generic 0.7 %</b>', 'The largest error of the fit against the vendor model, over every figure that was compared. Below 0.1 % it reads <b>Generic &lt; 0.1 %</b>, above 999 % <b>Generic &gt; 999 %</b>.'],
+  ['<b>Generic</b>', 'No error is stored for it, or you changed a value or the model text of the part. A logic block reads this too: it has the same truth table.'],
+  ['<b>Loads pins only</b>', 'The part loads its pins with the measured resistance and supply current. Its function does not run live.'],
+  ['No tag', 'The model runs with the vendor\'s own numbers, or it is a generic part with no vendor model.'],
+])}
+<p>Point at the tag for one more line. In the desktop app it says <i>Simulate runs the vendor model.</i>, or <i>The vendor model needs PSpice.</i> when PSpice is not on the PC. In the browser version Simulate runs the generic model too, and the line says <i>The desktop app simulates the vendor model.</i></p>
+<p>The error compares two models. It says nothing about the datasheet: that is the <b>Unverified</b> or <b>Checked</b> mark (${ref('catalogue#Datasheet status of a model')}). What the live view runs for each kind of part is in ${ref('catalogue#What runs in the live view')}.</p>
+${example('Check how close the live view is', ['Place a vendor op-amp from the library.', 'Read the tag in the Inspector header and point at it.', 'Press ' + k('F5') + ' and compare the plot with the live scope.'], 'The tag gives the largest error of the fit. The live view shows the generic model, and Simulate shows the vendor model.')}
 <h3>My parts</h3>
 <p>My parts is the first family. It lists the parts and symbols you made with the Part Wizard and the symbol editor, those an AI agent made, and files you added. Its header has <b>New symbol…</b> and <b>New part…</b>. Each row has <b>Edit symbol</b>, and your own items have <b>Remove</b>, which asks <b>Confirm</b> first. Below your own parts, <b>Part library</b> lists the read-only parts shipped with BetterSPICE. With none of your own, the My parts row reads <b>N in the part library</b>. ${ref('symbols#My parts')} has the details.</p>
 `;
@@ -403,7 +415,7 @@ ${tbl(['Source', 'When', 'Example'], [
   ['Fitted from PSpice', 'A Cadence-encrypted vendor model, measured in PSpice for TI. Approximate in the live simulation. Simulate runs the vendor model itself.', 'A TI LDO whose model only PSpice can read.'],
   ['Quick model', 'You typed datasheet numbers in the Quick model tab and pressed Apply.', 'Vth = 2 V and Rds(on) = 20 mΩ at 10 V become vto and kp.'],
   ['Part file (.bspart)', 'A part made with the Part Wizard. Each value has a minimum, typical and maximum and the datasheet page. The live model uses the typical value, or the middle of min and max.', 'An LDO with V_OUT min 3.234, typ 3.3, max 3.366 V, page 4.'],
-  ['Imported board', 'A part read from KiCad or EasyEDA keeps the value printed on the schematic, and the catalogue model of the same name where one is found.', '10k on the KiCad symbol becomes r = 10 kΩ.'],
+  ['Imported board', 'A part read from KiCad or EasyEDA keeps the value printed on the schematic, and the catalog model of the same name where one is found.', '10k on the KiCad symbol becomes r = 10 kΩ.'],
   ['You', 'Typed in the inspector, in place on the canvas, with a slider, in the All parameters tab, or by an AI agent.', ''],
 ])}
 <p>The device chapters of Part VI, from ${ref('dev-passive')} on, list every parameter of every device with its default, unit, range and source.</p>

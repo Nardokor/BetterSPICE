@@ -28,8 +28,8 @@ import { calcDb } from './calc-db.mjs';
 import * as D from './devices.mjs';
 import * as R from './reference.mjs';
 
-export const VERSION = '1.2.0';
-export const DATE = '12 December 2026';
+export const VERSION = '1.3.0';
+export const DATE = '23 December 2026';
 export const FRONT = FRONT_PAGES;
 
 const ref = (key, extra = {}) => ({ kind: 'reference', ...extra, key });
@@ -51,7 +51,7 @@ export const PARTS = [
     { ...ref('analyses'), title: 'Analyses and their setup fields', short: 'Analyses', body: analyses },
     { ...ref('analysis-view'), title: 'The Analysis view', body: analysisView },
   ] },
-  { id: 'p6', roman: 'VI', reference: true, title: 'Parts and models', tab: 'Parts', blurb: 'Every device with every parameter, its unit, default, range and where its value comes from. Digital logic, control blocks, transmission lines, the model catalogue, the model dialog, the Part Wizard and the symbol editor.', chapters: [
+  { id: 'p6', roman: 'VI', reference: true, title: 'Parts and models', tab: 'Parts', blurb: 'Every device with every parameter, its unit, default, range and where its value comes from. Digital logic, control blocks, transmission lines, the model catalog, the model dialog, the Part Wizard and the symbol editor.', chapters: [
     { ...ref('dev-passive'), title: 'Devices: passives', short: 'Passives', body: D.passive },
     { ...ref('dev-sources'), title: 'Devices: sources', short: 'Sources', body: D.sources },
     { ...ref('dev-semis'), title: 'Devices: semiconductors', short: 'Semiconductors', body: D.semis },
@@ -65,7 +65,7 @@ export const PARTS = [
     { ...ref('ctrl'), title: 'Programmable control blocks', short: 'Control blocks', body: D.ctrl },
     { ...ref('mcu'), title: 'Programming the MCU', short: 'MCU programs', body: mcuCh },
     { ...ref('tline'), title: 'Transmission lines, PCB traces and cables', short: 'Transmission lines', body: D.tline },
-    { ...ref('catalogue'), title: 'The model catalogue', body: D.catalogue },
+    { ...ref('catalogue'), title: 'The model catalog', body: D.catalogue },
     { ...ref('models'), title: 'The model dialog', body: models },
     { ...ref('wizard'), title: 'Part Wizard', body: wizard, indexHeadings: 'sub' },
     { ...ref('symbols'), title: 'Symbol editor and My parts', short: 'Symbol editor', body: symbols },

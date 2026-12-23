@@ -1,7 +1,7 @@
 // Part I: getting started (what it is, install, a first circuit, the window, menus and the palette)
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { root, meta, fig, pair, tbl, k, act, note, caution, steps, bullets, example, fields, ref, term, callout, esc, m } from '../lib.mjs';
+import { root, meta, fig, pair, tbl, k, act, note, caution, steps, bullets, example, fields, ref, code, term, callout, esc, m } from '../lib.mjs';
 
 const CATALOG = JSON.parse(readFileSync(path.join(root, 'ui', 'public', 'catalog', 'categories.json'), 'utf8'));
 export const EXAMPLES = JSON.parse(readFileSync(path.join(root, 'examples', 'index.json'), 'utf8'));
@@ -17,13 +17,31 @@ const installDetails = () => `
 <p>The steps to install are in ${ref('install')}. This chapter is the detail: what goes where, where BetterSPICE looks for ngspice and PSpice, and how the desktop app and the browser version differ.</p>
 <h3>What the installer puts where</h3>
 ${tbl(['Location', 'What it holds'], [
-  ['Install folder', '<code>betterspice.exe</code>, <code>bspice.exe</code> (the command line), <code>ngspice.dll</code> and its code models (<code>vendor\\ngspice\\bin</code>), the <code>examples</code> folder and the model catalogue (the list of models). The vendor model files themselves aren\'t installed: Simulate finds them in a folder with the model library (' + ref('catalogue#Where the models come from') + ').'],
+  ['Install folder', '<code>betterspice.exe</code>, <code>bspice.exe</code> (the command line), <code>ngspice.dll</code> and its code models (<code>vendor\\ngspice\\bin</code>), the <code>examples</code> folder and the model catalog (the list of models). The vendor model files themselves aren\'t installed: Simulate finds them in a folder with the model library (' + ref('catalogue#Where the models come from') + ').'],
   ['<code>%APPDATA%\\BetterSPICE\\window.json</code>', 'Window size, position and maximised state. Restored at the next start if the monitor is still there.'],
   ['<code>%APPDATA%\\BetterSPICE\\recent.json</code>', 'The last 10 circuits you opened or saved. File shows 8 of them.'],
   ['<code>%APPDATA%\\BetterSPICE\\parts\\</code>', 'My parts: the <code>.bspart</code> and <code>.bssym</code> files you made or added.'],
   ['<code>%APPDATA%\\BetterSPICE\\agent-token</code>', 'The key an AI agent needs to reach the running app (' + ref('agents') + ').'],
   ['<code>%APPDATA%\\BetterSPICE\\betterspice.log</code>', 'Problems the app can\'t show anywhere else, and start-up timings. It restarts at 1 MB and keeps the previous one as <code>.old</code>. ' + m('Help', 'About BetterSPICE') + ' shows the folder.'],
 ])}
+<h3>Install for everyone on the PC</h3>
+<p>From 1.3.0 the Windows setup asks <b>Who is it for?</b> and offers two choices. The Model Library setup asks the same.</p>
+${tbl(['Choice', 'Where it goes', 'Rights', 'Start menu'], [
+  ['<b>Just me</b> (the default)', 'The app folder of your user account', 'None', 'Yours'],
+  ['<b>Everyone on this PC</b>', '<code>C:\\Program Files\\BetterSPICE</code>', '<i>Needs administrator rights.</i> Windows asks when you press Next. If you refuse, the page comes back.', 'Every user\'s'],
+])}
+<p>Settings, recent files, My parts and circuits stay separate for each user. Your own copy stays when you add one for everyone. The setup page then reads <i>You already have your own copy. Uninstall it afterwards in Settings &gt; Apps.</i></p>
+<p><b>Without questions.</b> The same choice works from a command line or a deployment tool:</p>
+${code(`BetterSPICE-<version>-Windows-Setup.exe /S /AllUsers`)}
+${tbl(['Switch', 'What it does'], [
+  ['<code>/S</code>', 'No windows. Installs for you alone.'],
+  ['<code>/AllUsers</code>', 'For everyone, in Program Files, with Start menu entries for every user. Run it as administrator, or Windows asks for permission.'],
+  ['<code>/CurrentUser</code>', 'For you alone, also when a copy for everyone is there.'],
+  ['<code>/D=&lt;folder&gt;</code>', 'Another folder. Last on the line, without quotes.'],
+])}
+<p>With neither <code>/AllUsers</code> nor <code>/CurrentUser</code>, a setup updates the copy that is there. With none there, or with your own, it installs for you alone. The exit code is 0 when it is done and 1223 when permission was refused.</p>
+<p><b>Updates.</b> ${m('Help', 'Check for updates')} updates both kinds of copy. For a copy in Program Files the dialog says <i>Windows asks for permission.</i> Confirm it and the patch installs. The step with the rights checks the signature of the patch itself.</p>
+${example('One copy for a classroom PC', ['Open a terminal as administrator in the folder with the setup.', 'Run <code>BetterSPICE-&lt;version&gt;-Windows-Full-Setup.exe /S /AllUsers</code>.', 'Sign in as another user and open the Start menu.'], 'BetterSPICE is in the Start menu of every user, and each has their own settings and parts.')}
 <h3>ngspice for vendor models</h3>
 <p>Simulate runs circuits with vendor subcircuit models (op-amps, regulators, current-sense amplifiers, references) in ngspice-47 through <code>ngspice.dll</code>. The installer ships it. BetterSPICE looks for it in this order:</p>
 ${steps([
@@ -38,6 +56,7 @@ ${steps([
 <p>Some Texas Instruments models are encrypted by Cadence and only PSpice can read them. If PSpice for TI is installed (free from ti.com, default folder <code>C:\\Cadence\\PSpiceTI</code>), Simulate runs those models in PSpice, hidden, and shows the result like any other run. The progress line says <b>Simulating in PSpice (encrypted vendor models)</b>. The environment variable <code>BSPICE_PSPICE</code> points to another installation, or turns PSpice off when set to <code>0</code>. ${ref('accurate#PSpice for encrypted models')} explains the limits.</p>
 <h3>The browser version</h3>
 <p>The browser version is online at <b>https://app.bspicesim.com</b>, free and with nothing to install, and is always the latest release. The same interface runs in a current Chrome or Edge. Files open through the browser's file picker and save as downloads. Your own parts are kept in the browser's storage (IndexedDB). Simulate and the analyses run the BetterSPICE engine compiled to WebAssembly, in a pool of background workers. The browser version can't run ngspice or PSpice.</p>
+<p>From 1.3.0 the browser version lists every model of the catalog. A vendor part runs there on a generic BetterSPICE model in the live view and in Simulate, and its tag shows the error against the vendor model (${ref('library#The Generic tag')}). The vendor model files are not in the browser version. The desktop app simulates the vendor model. ${m('Help', 'Licences and notices')} lists what the browser version ships.</p>
 <h3>The installed app in your browser</h3>
 <p>From 0.8.2 the installed app also runs in a tab of your web browser, with everything the window has: ngspice and PSpice, the vendor library, your own parts, native Open and Save, reports, verify and the agents. ${m('View', 'Open in browser')} opens it, or start <code>betterspice.exe --browser</code> (a shortcut can carry that switch). The address is <code>http://127.0.0.1:47810/</code>, on this computer only.</p>
 ${tbl(['Question', 'Answer'], [
@@ -60,7 +79,8 @@ ${tbl(['Feature', 'Desktop window', 'Installed app in the browser', 'Browser ver
   ['File associations, one window for every file opened from Explorer', 'Yes', 'No, those files go to the window', 'No'],
   ['Reload when the open file changes on disk', 'Yes', 'Yes', 'No'],
   ['Window size and position remembered, Save / Don\'t save / Cancel on close', 'Yes', 'The browser\'s "Leave site?" prompt', 'The browser\'s "Leave site?" prompt'],
-  ['ngspice for vendor models, PSpice for encrypted models', 'Yes', 'Yes', 'No, built-in engine only'],
+  ['ngspice for vendor models, PSpice for encrypted models', 'Yes', 'Yes', 'No, generic models on the built-in engine'],
+  ['Faust programs: Compile, Listen, Render, Save WAV', 'Yes', 'Yes', 'Yes'],
   ['Native live engine for heavy circuits', 'Yes', 'Yes', 'No, WebAssembly'],
   ['Report', 'Native, with every analysis', 'Native, with every analysis', 'Built in the page: schematic, parts, operating point, waveforms, diagnostics'],
   ['AI agents', 'Built in, port 47800', 'Port 47800 when the window is not running', 'Through <code>bspice serve</code> on the same computer'],
@@ -173,8 +193,8 @@ ${tbl(['Setting', 'Key', 'What changes'], [
 ${fig('t1-duplicate-toast', 'A message at the top right of the canvas: probing a net twice adds nothing.', '', { width: 120, crop: false })}
 <h3>What's new</h3>
 <p>A short panel lists what a version brings. It opens by itself once, on the first start after the app's version changed. On the very first start of a computer the welcome card (see the guided tours) comes first and What's new opens after it closes. Any other open dialog is waited for too. Close it with <b>Close</b> or ${k('Esc')}. ${m('Help', 'What\'s new')} opens it at any time. A patch release without notes shows nothing.</p>
-${fig('whatsnew', 'The What\'s new panel for version 1.2.0.', 'narrow', { crop: false })}
-<p><b>New in 1.2.0.</b> The circuit as a card in the Claude chat (<code>bspice mcp</code>, MCP Apps), with tasks, questions mid-call and uploaded files. The THD tab in Simulation setup (${ref('analyses#THD')}). Model import: <b>Assign model</b> &gt; <b>Add model file</b> opens a Model found card for a maker's SPICE model and its symbol, with Edit for the text, the pins and the symbol, and <code>bspice models import</code> for the same in one step. The failure estimate, a tab in Simulation setup (${ref('analyses#Failure estimate')}). Derating: <b>Analysis</b> &gt; <b>Derating</b> lists every rated part as a percent of its rating, <code>bspice derate</code> does the same and the report has a Derating and smoke section. <b>Analysis</b> &gt; <b>Transfer function (.tf)</b> and <b>Sensitivity (.sens)</b>, and the <code>.four</code> analysis, also run in <code>bspice</code> and <code>bspice verify</code>. Waveform math, the mouse wheel on any number (Shift fine, Alt x10, Alt+Wheel on a part steps standard values), Export Faust and the language packs, each in its own section. Export to KiCad (<code>bspice export-kicad</code>) and EasyEDA Pro (<code>bspice export-easyeda</code>), <b>File</b> &gt; <b>Export bill of materials</b>, and the SPICE netlist with sheets as subcircuits. <b>Symbol assign</b>: Assign model gives a placed part the LTspice symbol of its model. Pinned live values cards (O over a part), <b>View</b> &gt; <b>Interface size</b> up to 150 %, the right-click menu on a tab, LTspice <code>.zip</code> import with sub-sheets, and <code>bspice test</code> for saved design checks.</p>
+${fig('whatsnew', 'The What\'s new panel.', 'narrow', { crop: false })}
+<p><b>New in 1.3.0.</b> More vendor models run in the live view, with a <b>Generic</b> tag that shows the error of the fit (${ref('library#The Generic tag')}). A MOSFET, IGBT or diode can run as a loss model (${ref('live#Loss model')}). <b>Compile</b> and <b>Listen</b> play a Faust program in the app (${ref('export#The Faust tab')}). The Windows setup installs for one user or for everyone (${ref('install-details#Install for everyone on the PC')}). The app speaks German, Polish and Turkish next to Chinese (${ref('menus#Languages')}). The browser version lists every model of the catalog (${ref('install-details#The browser version')}). The live view uses the integration method of the Simulation setup, Gear included. <code>bspice report-problem</code> and the agent tool <code>report_problem</code> send a problem report. Waveform math reads probe names with spaces and your own probe names (${ref('analysis-view#Waveform math')}). Panel switches run in Simulate. Regulators have the fields PSRR corner, Dropout at zero current and Negative output, and load switches have Enable hysteresis, Enable active low and Threshold from VIN. New audio examples: a RAT distortion, a Bad Monkey overdrive and a Harmonic Percolator fuzz.</p>
 <h3>Pop-out windows</h3>
 <p>The whole dock, any scope, all scopes together and the Analysis view can each move into their own window, which you can put on a second monitor. They show the same live data, with no copying. Close the window or press <b>Dock back</b> to return it. Keys pressed in a pop-out, such as Ctrl+R, reach the main window. Pop-outs close when the app closes.</p>
 <h3>Start where you left off</h3>
@@ -196,6 +216,18 @@ ${tbl(['Box (each starts off)', 'What it adds'], [
   ['Add an address so the developer can answer', 'An email address or GitHub name.'],
 ])}
 <p>Nothing leaves the computer until you press Send. The result line then says the report was sent, with its number, or why it was not. <b>Copy the report</b> copies the text and <b>Open the issue page</b> opens a GitHub issue with the text filled in: neither sends anything. The report goes to report.bspicesim.com, is read only by the developer and is deleted from the service once it is on the developer's PC.</p>
+<p><b>From the command line</b> (1.3.0). <code>bspice report-problem</code> builds the same report. Without <code>--send</code> it prints every field and asks. In a script, where nobody can answer, it sends nothing.</p>
+${code('bspice report-problem --text report.md --circuit test.bsc --log')}
+${tbl(['Option', 'What it adds'], [
+  ['<code>--text &lt;file&gt;</code>', 'What happened, from a text file. For a suggestion the first line is the wish.'],
+  ['<code>--kind bug</code> or <code>suggestion</code>', 'Report a problem or Suggest a feature. Default bug.'],
+  ['<code>--circuit &lt;file.bsc&gt;</code>', 'The circuit file.'],
+  ['<code>--contact &lt;address&gt;</code>', 'An address for the answer.'],
+  ['<code>--log</code>', 'The last lines of the app log. For a bug only.'],
+  ['<code>--send</code>', 'Sends without the question.'],
+])}
+<p>It prints the report number, or why the report was not taken, with exit code 1. An AI agent has the tool <code>report_problem</code>. You see the whole report as a question, and it goes only when you accept.</p>
+${example('See a report before it goes', ['Write one sentence into <code>report.md</code>.', 'Run <code>bspice report-problem --text report.md --circuit test.bsc</code>.', 'Read the list and answer the question.'], 'The list starts with <i>This is what will be sent:</i> and names your text, the version, the build <i>command line</i>, the system, the circuit file with its size and the diagnostics. With a no it ends with <i>Nothing was sent.</i>')}
 <h3>Suggest a feature</h3>
 <p>${m('Help', 'Suggest a feature')} (under Report a problem) sends a wish to the developer, from the desktop app and the web app. Write what you would like in the first line, and under it what it would help you do. The box <b>This is what will be sent</b> shows every field and picture that <b>Send</b> sends: your text, the version, the build and the system. No diagnostics and no log go with a suggestion.</p>
 ${fig('suggest-dialog', 'The Suggest a feature dialog with one picture added: the two text boxes, the three tick boxes, the picture with its Remove button and the text that will be sent.', '', { width: 105 })}

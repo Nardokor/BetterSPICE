@@ -305,6 +305,17 @@ const SCENES = [
   { name: 'export-image', steps: [pause, run('file.exportPng'), wait(900)] },
   { name: 'export-netlist', steps: [pause, run('file.exportNetlist'), wait(900)] },
   { name: 'export-faust', steps: [...ex('audio/overdrive-diode-clipping-stage.bsc'), pause, run('file.exportFaust'), wait(1800), ev(() => document.activeElement?.blur()), wait(200)] },
+  // the Faust tab with its sliders and a render: Play for a moment, then Stop, with the dock dragged up (1.3.0)
+  { name: 'faust-tab', steps: [...ex('audio/rat-distortion-lm308-diode-clipper.bsc'), pause, run('file.exportFaust'), wait(2500), clickText('^Clip at the rails$', 'button'), wait(1500), clickText('^Listen$', 'button'), wait(1500),
+    async page => { const y = await page.evaluate(() => document.querySelector('.fxp').closest(':has(> .rsz-top)').getBoundingClientRect().top); await page.mouse.move(780, y + 2); await page.mouse.down(); await page.mouse.move(780, 520, { steps: 8 }); await page.mouse.up(); await sleep(500); },
+    clickText('^Circuit$', 'button'), async page => {
+      const b = await page.evaluateHandle(() => [...document.querySelectorAll('.fxp button')].find(x => x.innerText.trim() === 'Play')); await b.click();
+      await page.waitForFunction(() => /Playing at/.test(document.querySelector('.fxp')?.innerText ?? ''), { timeout: 60000 }); await sleep(1500);
+    }, clickText('^Stop$', '.fxp button'), wait(500), clickText('^Render$', '.fxp button'),
+    async page => { await page.waitForSelector('[aria-label="Faust render"]', { timeout: 60000 }); await sleep(1200); }, clickText('^V\\(CLIP\\)$', 'button'), wait(300)],
+    clip: page => page.evaluate(() => { const r = document.querySelector('.fxp').closest(':has(> .rsz-top)').getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }) },
+  // the Generic tag with its error in the library list (1.3.0)
+  { name: 'generic-tag', steps: [pause, key('/'), async page => { await page.keyboard.type('tlv90'); await sleep(3500); }], clip: page => page.evaluate(() => { const r = document.querySelector('.lib, aside.left, .library')?.getBoundingClientRect(); return r && { x: r.left, y: r.top, width: r.width, height: Math.min(r.height, 610) }; }) },
   // ---- languages
   { name: 'menu-languages', steps: [pause, ...menu('Languages')] },
   { name: 'lang-dialog', steps: [pause, ...menu('Languages'), clickText('^Manage language packs'), wait(900)] },
