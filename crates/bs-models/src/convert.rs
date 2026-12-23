@@ -58,6 +58,10 @@ impl Converted {
     }
 }
 
+/// PSpice multiplies a part's value by the R, C or L of its RES, CAP or IND card. ngspice takes that number for a default
+/// value and ignores it beside a value of the part (measured, native and PSpice mode: 1 with `R=2` is 1 Ohm, not 2).
+pub const PASSIVE_MULT_RULE: &str = "RES/CAP/IND card's multiplier->value of the part";
+
 /// Rules without which ngspice fails on the vendor text as written (not just a syntax nicety): ksubthres below
 /// [`VDMOS_KSUBTHRES_MIN`] makes every operating point with the gate driven diverge ("timestep too small").
 pub const NGSPICE_REQUIRED_RULES: &[&str] = &[
@@ -65,6 +69,7 @@ pub const NGSPICE_REQUIRED_RULES: &[&str] = &[
     RKM_MODEL_RULE,
     FLOP_PRESET_RULE,
     LEAK_OVERFLOW_RULE,
+    PASSIVE_MULT_RULE,
     // LTspice digital libraries (74HC, CD4000): `vcc1={vcc}` names a symbol parameter nothing defines, so ngspice stops on
     // the raw text ("Undefined parameter [vcc]"); and a failed first run left Simulate's ngspice unable to run the converted
     // text in the same process. The supply-pin rule changes the levels, so it is the text to run.
@@ -5283,6 +5288,14 @@ fn fix_value(v: &str) -> String {
     }
 }
 
+/// How far from the temperature of its values (T_MEASURED, TNOM) a part with a PSpice card runs at 27 C, in kelvin, and whether
+/// T_ABS holds it there at every circuit temperature. T_REL_GLOBAL is an offset to the circuit temperature.
+pub(crate) fn card_temperature_offset(get: impl Fn(&str) -> Option<f64>) -> (f64, bool) {
+    let from = get("tnom").or_else(|| get("t_measured")).unwrap_or(27.0);
+    let own = get("t_abs");
+    (own.unwrap_or(27.0 + get("t_rel_global").unwrap_or(0.0)) - from, own.is_some())
+}
+
 /// LTspice reads `tc=a b c d` as the polynomial 1 + a*dT + b*dT^2 + c*dT^3 + d*dT^4 of the temperature offset (measured with
 /// LTspice 26: 1k with `tc=0 1m 1u 1p` at 127 C gives 12.01 times the resistance; Linear Technology's LT1389 / LT1634 references carry
 /// `tc = 0 -.60u -2n 40p`). ngspice takes tc1 and tc2 only, so the later terms are dropped: they do not change the 27 C nominal
@@ -5561,17 +5574,66 @@ fn convert_passive(cx: &mut Ctx, k: usize, line: &str) {
                 };
                 let mult = ps.iter().find(|p| p.key == key).and_then(|p| p.value.clone()).unwrap_or_else(|| "1".into());
                 let val = rest[1].clone();
-                let mut nr = vec![format!("{{({})*({})}}", strip_braces(&val), strip_braces(&mult))];
-                for p in &ps {
-                    if (p.key == "tc1" || p.key == "tc2") && first == 'r' {
-                        if let Some(v) = &p.value {
-                            // ngspice rejects `tc1={Tc}` with a subcircuit parameter ("Undefined parameter [tc1]"; Diotec 2N7002A):
-                            // a bare parameter name is accepted
-                            let inner = strip_braces(v);
-                            let bare = !inner.is_empty() && inner.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && inner.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-                            nr.push(format!("{}={}", p.key, if bare { inner.to_string() } else { v.clone() }));
+                let num = |k: &str| ps.iter().find(|p| p.key == k).and_then(|p| p.value.as_ref()).and_then(|v| spice_num(&strip_braces(v)));
+                let (dt, fixed) = card_temperature_offset(num);
+                let given = |k: &str| ps.iter().find(|p| p.key == k).and_then(|p| p.value.clone());
+                let tcs: Vec<(&str, String)> = ["tc1", "tc2", "tce"].iter().filter(|k| **k != "tce" || first == 'r').filter_map(|k| given(k).map(|v| (*k, v))).collect();
+                // the factor of the part's value at 27 C, and its coefficients around 27 C
+                let mut factor = String::new();
+                let mut coef: Vec<(&str, String)> = vec![];
+                if dt != 0.0 || fixed {
+                    let tc = |k: &str| tcs.iter().find(|t| t.0 == k).map(|t| spice_num(&strip_braces(&t.1)));
+                    let (at, around) = match (tc("tc1").unwrap_or(Some(0.0)), tc("tc2").unwrap_or(Some(0.0)), tc("tce")) {
+                        (_, _, Some(Some(e))) => (1.01f64.powf(e * dt), vec![("tce", e)]),
+                        (Some(a), Some(b), None) => {
+                            let at = 1.0 + a * dt + b * dt * dt;
+                            (at, vec![("tc1", (a + 2.0 * b * dt) / at), ("tc2", b / at)])
                         }
+                        // a coefficient that is a formula: its text, and the value at 27 C
+                        _ => (f64::NAN, vec![]),
+                    };
+                    if at.is_finite() {
+                        if at != 1.0 {
+                            factor = format!("*({})", fmt_num(at));
+                        }
+                        coef = around.into_iter().filter(|(_, v)| *v != 0.0).map(|(k, v)| (k, fmt_num(v))).collect();
+                    } else {
+                        let t = |k: &str| tcs.iter().find(|t| t.0 == k).map_or("0".to_string(), |t| strip_braces(&t.1));
+                        factor = match tcs.iter().any(|t| t.0 == "tce") {
+                            true => format!("*exp({}*({})*({}))", fmt_num(1.01f64.ln()), t("tce"), fmt_num(dt)),
+                            false => format!("*(1+({})*({d})+({})*({d})*({d}))", t("tc1"), t("tc2"), d = fmt_num(dt)),
+                        };
+                        coef = tcs.clone();
                     }
+                    if fixed {
+                        coef.clear();
+                    }
+                } else {
+                    coef = tcs;
+                }
+                // ngspice's PSpice mode reads T_ABS and T_MEASURED, but drops the second beside the first
+                let both = given("t_abs").is_some() && given("t_measured").is_some() && !factor.is_empty();
+                if !matches!(cx.dialect, "ltspice" | "hspice") && (spice_num(&strip_braces(&mult)) != Some(1.0) || both) {
+                    cx.rule(PASSIVE_MULT_RULE);
+                }
+                let value = format!("({})*({}){factor}", strip_braces(&val), strip_braces(&mult));
+                // CAP's VC1, VC2 and IND's IL1, IL2: `C (1 + VC1 V + VC2 V^2)` is the slope of a charge, the inductance that of a flux
+                let (k1, k2) = if first == 'c' { ("vc1", "vc2") } else { ("il1", "il2") };
+                let bent: Vec<String> = [k1, k2].iter().map(|k| given(k).map_or("0".to_string(), |v| strip_braces(&v))).collect();
+                let mut nr = if first != 'r' && bent.iter().any(|v| spice_num(v) != Some(0.0)) {
+                    let t = |k: &str| coef.iter().find(|t| t.0 == k).map_or("0".to_string(), |t| strip_braces(&t.1));
+                    let temp = if coef.is_empty() { String::new() } else { format!("*(1+({})*(temper-27)+({})*(temper-27)*(temper-27))", t("tc1"), t("tc2")) };
+                    coef.clear();
+                    vec![format!("{}={value}{temp}*(x+({})/2*x*x+({})/3*x*x*x)", if first == 'c' { "q" } else { "flux" }, bent[0], bent[1])]
+                } else {
+                    vec![format!("{{{value}}}")]
+                };
+                for (key, v) in &coef {
+                    // ngspice rejects `tc1={Tc}` with a subcircuit parameter ("Undefined parameter [tc1]"; Diotec 2N7002A):
+                    // a bare parameter name is accepted
+                    let inner = strip_braces(v);
+                    let bare = !inner.is_empty() && inner.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && inner.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+                    nr.push(format!("{key}={}", if bare { inner } else { v.clone() }));
                 }
                 nr.extend(rest[2..].iter().cloned());
                 rest = nr;
@@ -6314,6 +6376,74 @@ X0 SOURCE GATE DRAIN SUBSTRATE sky130_fd_pr__nfet_01v8 w=1.65e+06u l=150000u
         let r = lib.find(root).unwrap();
         let d = closure(&lib, r);
         convert(&lib, &d, dialect)
+    }
+
+    /// SF1600: `RF b c RFOR 1` with R = 2 on the card is 2 Ohm. The text as written runs with 1 Ohm in ngspice.
+    #[test]
+    fn a_passive_cards_multiplier_goes_into_the_value_once() {
+        let sub = |part: &str, card: &str| format!(".subckt P a b\n.param x=3\n{part}\n.model RM {card}\n.ends\n");
+        let value = |part: &str, card: &str| {
+            let c = conv_as(&sub(part, card), "P", "pspice");
+            let l = c.deck.lines.iter().find(|l| l.starts_with("R1 ") || l.starts_with("C1 ") || l.starts_with("L1 ")).unwrap().clone();
+            (l, c.required())
+        };
+        let req = Some(PASSIVE_MULT_RULE);
+        assert_eq!(value("R1 a b RM 1", "RES(R=2 TC1=-14m TC2=100u)"), ("R1 a b {(1)*(2)} tc1=-14m tc2=100u".into(), req));
+        assert_eq!(value("R1 a b {x*2} RM", "RES(R=2)"), ("R1 a b {(x*2)*(2)}".into(), req));
+        assert_eq!(value("R1 a b RM 1", "RES(R={x})"), ("R1 a b {(1)*(x)}".into(), req));
+        assert_eq!(value("C1 a b RM 1n", "CAP(C=3)"), ("C1 a b {(1n)*(3)}".into(), req));
+        assert_eq!(value("L1 a b RM 1u", "IND(L=0.5)"), ("L1 a b {(1u)*(0.5)}".into(), req));
+        // TC1, TC2 and TCE stay, on a capacitor and an inductor too
+        assert_eq!(value("C1 a b RM 1n", "CAP(TC1=1m TC2=2u)"), ("C1 a b {(1n)*(1)} tc1=1m tc2=2u".into(), None));
+        assert_eq!(value("L1 a b RM 1u", "IND(TC2=2u)"), ("L1 a b {(1u)*(1)} tc2=2u".into(), None));
+        assert_eq!(value("R1 a b RM 1k", "RES(TCE=0.5)"), ("R1 a b {(1k)*(1)} tce=0.5".into(), None));
+        // measured at 17 C: 1 % more at 27 C, and the coefficient refers to that. Held at 37 C: 1 % more at every temperature, which ngspice reads on the card as well
+        assert_eq!(value("R1 a b RM 1k", "RES(TC1=1m T_MEASURED=17)"), ("R1 a b {(1k)*(1)*(1.01)} tc1=9.90099009901e-4".into(), None));
+        assert_eq!(value("R1 a b RM 1k", "RES(TC1=1m T_ABS=37)"), ("R1 a b {(1k)*(1)*(1.01)}".into(), None));
+        assert_eq!(value("R1 a b RM 1k", "RES(TC1={x} T_ABS=37)"), ("R1 a b {(1k)*(1)*(1+(x)*(10)+(0)*(10)*(10))}".into(), None));
+        assert_eq!(value("R1 a b RM 1k", "RES(TC1=1m T_ABS=37 T_MEASURED=17)"), ("R1 a b {(1k)*(1)*(1.02)}".into(), req));
+        // (a card without a coefficient does not care: TI's R_NOISELESS at -273.15 C)
+        assert_eq!(value("R1 a b RM 1k", "RES(T_ABS=-273.15)"), ("R1 a b {(1k)*(1)}".into(), None));
+        // a multiplier of 1, or none: the text runs as written
+        assert_eq!(value("R1 a b RM 5", "RES(R=1 TC1=1m)").1, None);
+        assert_eq!(value("R1 a b RM 5", "RES(TC1=1m)").1, None);
+        // converted text has no card left, so a second pass changes nothing
+        let once = conv_as(&sub("R1 a b RM 1", "RES(R=2)"), "P", "pspice").deck.text();
+        let twice = conv_as(&once, "P", "pspice");
+        assert!(twice.deck.text().contains("R1 a b {(1)*(2)}") && twice.required().is_none(), "{}", twice.deck.text());
+    }
+
+    /// The three passives in ngspice. As written it ignores the number of an R, C or L card beside a value and knows no CAP and IND
+    /// card at all. Converted, the value has the multiplier, the temperature and the voltage and current coefficients of PSpice.
+    #[test]
+    fn a_passive_card_converted_follows_pspices_formula_in_ngspice() {
+        bs_ngspice::require_ngspice!();
+        let run = |sub: &str, mode: crate::ng::Mode, bias: f64, temp: f64| -> Result<Vec<f64>, String> {
+            let d = format!("* passives\n{}\nX1 p1 p2 p3 P\nV1 p1 0 ac 1\nV2 p2 0 dc {bias} ac 1\nI3 0 p3 dc {bias} ac 1\n.temp {temp}\n.ac lin 1 1k 1k\n.end\n", sub.trim());
+            let p = crate::ng::run(&d.lines().map(String::from).collect::<Vec<_>>(), mode, std::time::Duration::from_secs(20)).map_err(|e| e.message)?;
+            Ok(["i(v1)", "i(v2)", "v(p3)"].iter().map(|k| p.cget(k).unwrap()[0]).map(|(re, im)| re.hypot(im)).collect())
+        };
+        let w = 2e3 * std::f64::consts::PI;
+        // R, C and L from the two currents and the voltage
+        let close = |got: &[f64], want: [f64; 3]| {
+            let got = [1.0 / got[0], got[1] / w, got[2] / w];
+            assert!(got.iter().zip(want).all(|(g, x)| (g / x - 1.0).abs() < 1e-5), "{got:?}, not {want:?}");
+        };
+        let sub = |r: &str, c: &str, l: &str| format!(".subckt P a b c\nR1 a 0 RM 1\nC1 b 0 CM 1u\nL1 c 0 LM 1m\n.model RM {r}\n.model CM {c}\n.model LM {l}\n.ends\n");
+        for mode in [crate::ng::Mode::Native, crate::ng::Mode::Ltpsa] {
+            close(&run(&sub("RES(R=2)", "C(C=2)", "L(L=2)"), mode, 0.0, 27.0).unwrap(), [1.0, 1e-6, 1e-3]);
+            assert!(run(&sub("RES(R=2)", "CAP(C=2)", "IND(L=2)"), mode, 0.0, 27.0).is_err());
+        }
+        let conv = |r: &str, c: &str, l: &str, bias: f64, temp: f64| run(&conv_as(&sub(r, c, l), "P", "pspice").deck.text(), crate::ng::Mode::Native, bias, temp).unwrap();
+        close(&conv("RES(R=2)", "CAP(C=2)", "IND(L=2)", 0.0, 27.0), [2.0, 2e-6, 2e-3]);
+        close(&conv("RES(R=2 TC1=1m TC2=10u)", "CAP(C=2 TC1=1m TC2=10u)", "IND(L=2 TC1=1m TC2=10u)", 0.0, 127.0), [2.4, 2.4e-6, 2.4e-3]);
+        // measured at 7 C, at 107 C: 100 K
+        close(&conv("RES(TC1=1m TC2=10u T_MEASURED=7)", "CAP(TC1=1m TC2=10u T_MEASURED=7)", "IND(TC1=1m TC2=10u T_MEASURED=7)", 0.0, 107.0), [1.2, 1.2e-6, 1.2e-3]);
+        // held at 127 C whatever the circuit has
+        close(&conv("RES(TC1=1m T_ABS=127)", "CAP(TC1=1m T_ABS=127)", "IND(TC1=1m T_ABS=127)", 0.0, 57.0), [1.1, 1.1e-6, 1.1e-3]);
+        // 2 V and 2 A: 1 + 0.1 * 2 + 0.05 * 4 = 1.4, and 10 % more with the temperature
+        close(&conv("RES(R=2)", "CAP(C=2 VC1=0.1 VC2=0.05)", "IND(L=2 IL1=0.1 IL2=0.05)", 2.0, 27.0), [2.0, 2.8e-6, 2.8e-3]);
+        close(&conv("RES(R=2 TCE=1)", "CAP(VC1=0.1 VC2=0.05 TC1=1m)", "IND(IL1=0.1 IL2=0.05 TC1=1m)", 2.0, 127.0), [2.0 * 1.01f64.powi(100), 1.54e-6, 1.54e-3]);
     }
 
     #[test]

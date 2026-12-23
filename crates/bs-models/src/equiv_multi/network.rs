@@ -781,12 +781,11 @@ impl Flat<'_> {
             let nums = crate::map::numeric(&params, env).map_err(|k| format!("{} model {mname}: {k} is not a constant", letter.to_ascii_uppercase()))?;
             // the card's own temperature: T_ABS overrides the instance temperature (PSpice / LTspice), T_MEASURED is the
             // temperature the values were measured at (its TNOM)
-            let tnom = nums.get("tnom").or_else(|| nums.get("t_measured")).copied().unwrap_or(27.0);
-            let temp = nums.get("t_abs").copied().unwrap_or(27.0);
-            let dt = temp - tnom;
+            let (dt, _) = crate::convert::card_temperature_offset(|k| nums.get(k).copied());
             for (k, v) in &nums {
                 match k.as_str() {
-                    "tc1" | "tc2" | "tce" | "tnom" | "t_measured" | "t_abs" | "kf" | "af" | "noisy" => {}
+                    "tc1" | "tc2" | "tce" | "tnom" | "t_measured" | "t_abs" | "t_rel_global" | "kf" | "af" | "noisy" => {}
+                    "vc1" | "vc2" | "il1" | "il2" if *v == 0.0 => {}
                     "r" | "c" | "l" => scale = *v,
                     _ => return Err(format!("{} model {mname} parameter {k}", letter.to_ascii_uppercase())),
                 }
