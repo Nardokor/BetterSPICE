@@ -1,0 +1,146 @@
+# The Windows install for everyone on a PC with administrator rights: Program Files, the Start menu of every user, an update
+# by patch, an upgrade by setup, the uninstaller. By hand only (Actions > Windows install for everyone > Run workflow).
+# build:   two setups from this commit, its version and the next patch number, and the patch between them. The patch is
+#          signed with a key made on the runner, and both builds trust that key only. They are never uploaded.
+# release: the published setup of a release, checked against its SHA256SUMS.txt. Installed, checked and removed.
+# No secrets: the token of the run reads this repo and nothing else. Standard runners cost nothing on a public repo.
+# A runner has administrator rights from the start, so Windows' own permission question is not part of this test.
+name: Windows install for everyone
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Build the setups from this commit, or test a published release
+        type: choice
+        options: [build, release]
+        default: build
+      version:
+        description: Release to test, 1.3.0 or later (empty is the latest)
+        type: string
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: windows-all-users
+  cancel-in-progress: false
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      BSPICE_PORT: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: The published setup
+        if: inputs.source == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [ -n "$VERSION" ] || VERSION=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          VERSION=${VERSION#betterspice-v}
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a version: $VERSION"; exit 1; }
+          [ "$(printf '%s\n' 1.3.0 "$VERSION" | sort -V | sed -n 1p)" = 1.3.0 ] || { echo "$VERSION cannot install for everyone: 1.3.0 is the first"; exit 1; }
+          mkdir -p out
+          gh release download "betterspice-v$VERSION" -R "$GITHUB_REPOSITORY" -D out -p "BetterSPICE-$VERSION-Windows-Setup.exe" -p SHA256SUMS.txt
+          cd out
+          grep -E "[ *]BetterSPICE-$VERSION-Windows-Setup\.exe\$" SHA256SUMS.txt > sum.txt
+          sha256sum -c sum.txt
+          echo "OLD=$VERSION" >> "$GITHUB_ENV"
+          echo "OLD_SETUP=out/BetterSPICE-$VERSION-Windows-Setup.exe" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: inputs.source == 'build'
+        with:
+          node-version: 22
+      - name: Rust
+        if: inputs.source == 'build'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          rustc -V
+      - name: Cargo cache
+        if: inputs.source == 'build'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ~/.cargo/bin/wasm-bindgen*
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: win-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: win-cargo-
+      - name: ngspice cache
+        if: inputs.source == 'build'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: vendor/ngspice/bin
+          key: win-ngspice-47-${{ hashFiles('scripts/fetch-ngspice.ps1') }}
+      - name: ngspice
+        if: inputs.source == 'build'
+        shell: powershell
+        run: ./scripts/fetch-ngspice.ps1
+      - name: A test key, made here and gone with the runner
+        if: inputs.source == 'build'
+        run: |
+          mkdir -p out target/update-stage
+          printf '{"repo":"arwidcool/BetterSPICE","token":""}' > target/update-stage/update.json
+          cargo build --locked --release -p bs-update --bin bs-patch
+          PUBLIC=$(target/release/bs-patch.exe keygen "$RUNNER_TEMP/test.key")
+          [[ $PUBLIC =~ ^[0-9a-f]{64}$ ]] || { echo "no public key"; exit 1; }
+          sed -i "s/^pub const PUBLIC_KEY: &str = .*/pub const PUBLIC_KEY: \&str = \"$PUBLIC\";/" crates/bs-update/src/sign.rs
+          cargo build --locked --release -p bs-update --bin bs-patch
+          cp target/release/bs-patch.exe out/
+          out/bs-patch.exe pubkey "$RUNNER_TEMP/test.key" | grep "^trusted by this build"
+      - name: UI packages
+        if: inputs.source == 'build'
+        run: cd ui && npm ci --no-audit --no-fund
+      - name: The setup of this version
+        if: inputs.source == 'build'
+        env:
+          CI: 'true'
+        run: |
+          OLD=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | sed -n 1p)
+          (cd src-tauri && ../ui/node_modules/.bin/tauri build --config tauri.bundle.json --config tauri.update.json)
+          mv "target/release/bundle/nsis/BetterSPICE_${OLD}_x64-setup.exe" out/old-setup.exe
+          echo "OLD=$OLD" >> "$GITHUB_ENV"
+          echo "OLD_SETUP=out/old-setup.exe" >> "$GITHUB_ENV"
+      - name: The setup of the next version
+        if: inputs.source == 'build'
+        env:
+          CI: 'true'
+        run: |
+          NEW="${OLD%.*}.$((${OLD##*.} + 1))"
+          sed -i "s/^version = \"$OLD\"/version = \"$NEW\"/" Cargo.toml
+          sed -i "s/\"version\": \"$OLD\"/\"version\": \"$NEW\"/" src-tauri/tauri.conf.json
+          # the UI is the one built above
+          printf '{"build":{"beforeBuildCommand":{"script":"node ../scripts/prepare-bundle.mjs","cwd":"../ui"}}}' > target/same-ui.json
+          (cd src-tauri && ../ui/node_modules/.bin/tauri build --config tauri.bundle.json --config tauri.update.json --config ../target/same-ui.json)
+          mv "target/release/bundle/nsis/BetterSPICE_${NEW}_x64-setup.exe" out/new-setup.exe
+          echo "NEW=$NEW" >> "$GITHUB_ENV"
+      - name: The patch between them
+        if: inputs.source == 'build'
+        run: |
+          for x in old new; do
+            "/c/Program Files/7-Zip/7z.exe" x -y -bso0 -bsp0 "-oout/raw-$x" "out/$x-setup.exe"
+            mkdir -p "out/tree-$x"
+            for f in betterspice.exe bspice.exe examples parts docs icons vendor; do mv "out/raw-$x/$f" "out/tree-$x/"; done
+          done
+          out/bs-patch.exe make --base out/tree-old --new out/tree-new --version "$NEW" --from "$OLD" --platform windows-x64 \
+            --commit "${GITHUB_SHA:0:8}" --date "$(date +%F)" --notes "Test" --key "$RUNNER_TEMP/test.key" --runner out/bs-patch.exe --out out/patch.exe
+          rm "$RUNNER_TEMP/test.key"
+
+      - name: Install, update, upgrade, uninstall
+        timeout-minutes: 40
+        run: |
+          args=(--old "$OLD_SETUP" --old-version "$OLD")
+          [ -z "${NEW:-}" ] || args+=(--new out/new-setup.exe --new-version "$NEW" --patch out/patch.exe)
+          python -u scripts/installer/qa/all-users-test.py "${args[@]}"

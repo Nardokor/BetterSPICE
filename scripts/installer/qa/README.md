@@ -1,11 +1,12 @@
 # Checks of the Windows setup (`scripts/installer/qa/`)
 
-Small checks of the setup's own steps and texts, run without installing BetterSPICE on the PC. The `.nsi` files build a test exe that runs one step of `src-tauri/installer/installer-hooks.nsh` on its own, silent, and writes its result to a file. Build them with `makensis` and the defines named at the top of each file.
+Small checks of the setup's own steps and texts, run without installing BetterSPICE on the PC, and one real install for a PC set aside for it. The `.nsi` files build a test exe that runs one step of `src-tauri/installer/installer-hooks.nsh` on its own, silent, and writes its result to a file. Build them with `makensis` and the defines named at the top of each file.
 
 ## Files
 
 | File | What it does |
 |---|---|
+| `all-users-test.py` | The real install for everyone: Program Files, the Start menu, an update by patch, an upgrade, the uninstaller. Needs administrator rights and a PC without BetterSPICE: started by hand on GitHub (`.github/workflows/windows-all-users.yml`). |
 | `check-setup-text.py` | Checks the welcome page texts in `installer-hooks.nsh`: no beta or internal-testing wording, and the title and text are still there. Run `python scripts/installer/qa/check-setup-text.py`. |
 | `full-hook-test.nsi` | Runs the Full setup's model-library step in a folder of its own, with no shortcuts, file types or registry keys. |
 | `full-setup-test.py` | Installs the whole setup for everyone, updates it and removes it, with a scratch key in place of the registry. Run `python scripts/installer/qa/full-setup-test.py <installer.nsi of the Tauri bundler> <work folder>`. |
