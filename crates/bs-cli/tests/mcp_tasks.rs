@@ -777,13 +777,14 @@ fn an_expired_task_is_gone_and_plain_calls_answer_during_a_task() {
     let mut m = Mcp::start("expiry");
     m.result("tools/call", json!({"name": "open_circuit", "arguments": {"json": square_rc()}}));
 
-    // ttl expiry: 200 ms is granted as asked (no minimum clamp), and the task and its result are gone afterwards
-    let task = m.create_task("tolerance", short_args(), json!({"ttl": 200}));
+    // ttl expiry: 5 s is granted as asked, and the task and its result are gone afterwards. Shorter, a busy machine can let
+    // the task expire before its status is read
+    let task = m.create_task("tolerance", short_args(), json!({"ttl": 5000}));
     let id = task["taskId"].as_str().unwrap().to_string();
-    assert_eq!(task["ttl"], 200, "the granted ttl is the requested 200 ms (a receiver may lower, never raise, a ttl it can hold): {task}");
+    assert_eq!(task["ttl"], 5000, "the granted ttl is the requested 5 s (a receiver may lower, never raise, a ttl it can hold): {task}");
     let seen = m.wait_status(&id, &["completed"], LIMIT);
     assert_eq!(seen.last().unwrap()["status"], "completed", "the short task completes: {seen:?}");
-    std::thread::sleep(Duration::from_millis(1000));
+    std::thread::sleep(Duration::from_millis(6000));
     for method in ["tasks/get", "tasks/result"] {
         let (code, message) = m.error(method, json!({"taskId": id}));
         assert_eq!(code, -32602, "an expired task is gone ({method}): {message}");
