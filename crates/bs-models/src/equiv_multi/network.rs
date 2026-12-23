@@ -21,6 +21,7 @@
 //! only when it agrees within [`MAX_DC_ERR`] / [`MAX_AC_ERR`]; its `err` and `max` are the worst DC and AC deviations.
 
 use super::*;
+use super::supply::{self, Need, Rails};
 use crate::parse::{parse_model_card, parse_subckt_header, Param};
 use std::collections::HashMap;
 
@@ -3167,6 +3168,15 @@ fn supply_voltage(mpn: &str) -> f64 {
     super::logic_family(mpn).1
 }
 
+/// The supplies of a part: its row in the supply table, else its pin names ([`power_pins`]).
+fn rails(id: &str, mpn: &str, names: &[String]) -> Option<Rails> {
+    match supply::need(id) {
+        Some(Need::Supply(r)) => Some(r.clone()),
+        Some(Need::None | Need::Unknown) => None,
+        None => power_pins(names).map(|(s, g)| Rails::plain(s, g, supply_voltage(mpn))),
+    }
+}
+
 /// What the powered comparison measured: the supply voltage and the worst relative deviations on the powered bench,
 /// each against the 2 % limit of [`MAX_POWERED_ERR`].
 #[derive(Clone, Debug, Default)]
@@ -3183,6 +3193,12 @@ pub struct Powered {
     pub ac: f64,
     /// the worst of the three, in words
     pub worst: String,
+    /// inputs driven low and high: 0 when the bench holds them at mid-supply
+    pub driven: usize,
+    /// the supply voltages, in the order of the supply names
+    pub volts: String,
+    /// what moved in the vendor model between the runs of driven inputs
+    pub moved: Option<String>,
 }
 
 impl Powered {
@@ -3190,25 +3206,82 @@ impl Powered {
     pub fn worst_raw(&self) -> f64 {
         self.v.max(self.i).max(self.ac)
     }
+
+    /// The inputs were driven and nothing answered: the part was off, so the comparison proves nothing.
+    pub fn idle(&self) -> bool {
+        self.driven > 0 && self.moved.is_none()
+    }
 }
 
-/// One powered comparison of the vendor model and the network: the supply pin at the family's normal voltage, the
-/// ground pin at 0 V, every input at mid-supply (+10 mV on a non-inverting / first input, -10 mV on an inverting /
-/// second one, alternating on unsigned inputs) through 1 kOhm, every output on 10 kOhm to ground, every other pin at
-/// mid-supply through 10 kOhm. One operating point compares every pin voltage and the supply current; one AC point
-/// (1 kHz, the inputs excited) compares every pin voltage and the supply current too. Err when ngspice produced no
-/// result.
-pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], s: usize, g: usize, vs: f64) -> Result<Powered, NgFail> {
+/// One powered comparison of the vendor model and the network: the supply pins at their voltages, the ground pins at
+/// 0 V, every input at mid-supply (+10 mV on a non-inverting / first input, -10 mV on an inverting / second one,
+/// alternating on unsigned inputs) through 1 kOhm, every output on 10 kOhm to ground, every other pin at mid-supply
+/// through 10 kOhm. One operating point compares every pin voltage and the supply currents; one AC point (1 kHz, the
+/// inputs excited) compares them too. Rails with driven inputs run the comparison with those inputs all low, all high and
+/// alternating both ways. Err when ngspice produced no result.
+pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rails) -> Result<Powered, NgFail> {
+    if rails.driven.is_empty() {
+        return powered_state(rig, net, names, rails, &[]).map(|r| r.0);
+    }
+    let (lo, hi) = rails.levels();
+    let mut runs: Vec<(Powered, Vec<f64>, Vec<f64>)> = vec![];
+    for state in 0..if rails.driven.len() > 1 { 4 } else { 2 } {
+        let level = |n: usize| if [false, true, n % 2 == 0, n % 2 == 1][state] { hi } else { lo };
+        let at: Vec<(usize, f64)> = rails.driven.iter().enumerate().map(|(n, k)| (*k, level(n))).collect();
+        runs.push(powered_state(rig, net, names, rails, &at)?);
+    }
+    let most = |f: fn(&Powered) -> f64| runs.iter().map(|r| f(&r.0)).fold(0.0, f64::max);
+    let worst = runs.iter().map(|r| &r.0).max_by(|a, b| a.worst_raw().total_cmp(&b.worst_raw())).unwrap();
+    let mut out = Powered { v: most(|p| p.v), i: most(|p| p.i), ac: most(|p| p.ac), driven: rails.driven.len(), ..worst.clone() };
+    // the vendor model must answer: a free pin moves by 10 % of the supply, or a supply current by 10 %
+    let span = |v: Vec<f64>| (v.iter().copied().fold(f64::INFINITY, f64::min), v.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+    let wide = |x: &(f64, f64)| x.1 - x.0;
+    let free = (0..net.npins).filter(|k| !rails.takes(*k) && !net.heat.contains(k)).map(|k| (k, span(runs.iter().map(|r| r.1[k]).collect())));
+    let pin = free.max_by(|x, y| wide(&x.1).total_cmp(&wide(&y.1))).filter(|x| wide(&x.1) > 0.1 * rails.span());
+    let currents = (0..rails.rails.len()).map(|n| span(runs.iter().map(|r| r.2[n]).collect()));
+    let current = currents.filter(|x| wide(x) > (0.1 * x.0.abs().max(x.1.abs())).max(1e-6)).max_by(|x, y| wide(x).total_cmp(&wide(y)));
+    out.moved = match (pin, current) {
+        (Some((k, (a, b))), _) => Some(format!("{} moves between {a:.3} V and {b:.3} V", names.get(k).cloned().unwrap_or_else(|| format!("pin {}", k + 1)))),
+        (None, Some((a, b))) => Some(format!("a supply current moves between {a:.4e} A and {b:.4e} A")),
+        _ => None,
+    };
+    Ok(out)
+}
+
+/// One run of [`powered_check`] with the driven inputs at `levels`. Also gives the vendor model's pin voltages (0 for a
+/// ground pin) and supply currents.
+fn powered_state(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rails, levels: &[(usize, f64)]) -> Result<(Powered, Vec<f64>, Vec<f64>), NgFail> {
     let sub = spice_subckt(net, "md1_equiv_net");
-    let mid = vs / 2.0;
-    let mut src: Vec<String> = vec![format!("vsup p{s} 0 DC {}", spnum(vs)), format!("vsuq q{s} 0 DC {}", spnum(vs)), format!("vmid m 0 DC {}", spnum(mid))];
+    let vs = rails.span();
+    let mid = rails.mid();
+    let ground = |k: usize| rails.grounds.contains(&k);
+    let mut src: Vec<String> = vec![format!("vmid m 0 DC {}", spnum(mid))];
+    for (k, v) in &rails.rails {
+        src.push(format!("vsp{k} p{k} 0 DC {}", spnum(*v)));
+        src.push(format!("vsq{k} q{k} 0 DC {}", spnum(*v)));
+    }
     for k in &net.heat {
         src.push(format!("vhp{k} p{k} 0 DC 25"));
         src.push(format!("vhq{k} q{k} 0 DC 25"));
     }
+    // a source through 1 kOhm on the pin of both parts
+    let through = |src: &mut Vec<String>, k: usize, v: f64, ac: &str| {
+        for (side, name) in [("p", "i"), ("q", "j")] {
+            src.push(format!("v{name}{k} x{name}{k} 0 DC {}{ac}", spnum(v)));
+            src.push(format!("r{name}{k} x{name}{k} {side}{k} {}", spnum(POWERED_SRC_R)));
+        }
+    };
     let mut n_in = 0usize;
     for k in 0..net.npins {
-        if k == s || k == g || net.heat.contains(&k) {
+        if ground(k) || net.heat.contains(&k) || rails.rails.iter().any(|r| r.0 == k) {
+            continue;
+        }
+        if let Some((n, l)) = levels.iter().enumerate().find(|(_, l)| l.0 == k) {
+            through(&mut src, k, l.1, if n % 2 == 0 { " AC 1" } else { " AC 1 180" });
+            continue;
+        }
+        if let Some(h) = rails.held.iter().find(|h| h.0 == k) {
+            through(&mut src, k, h.1, "");
             continue;
         }
         match pin_role(names.get(k).map(|x| x.as_str()).unwrap_or("")) {
@@ -3216,12 +3289,7 @@ pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], s: usize
                 // an unsigned input alternates its sign, so a pair of them is excited differentially
                 let sign = if sign == 0 { if n_in % 2 == 0 { 1 } else { -1 } } else { sign };
                 n_in += 1;
-                let v = mid + 0.01 * sign as f64;
-                let ac = if sign < 0 { " AC 1 180" } else { " AC 1" };
-                src.push(format!("vi{k} xi{k} 0 DC {}{ac}", spnum(v)));
-                src.push(format!("ri{k} xi{k} p{k} {}", spnum(POWERED_SRC_R)));
-                src.push(format!("vj{k} xj{k} 0 DC {}{ac}", spnum(v)));
-                src.push(format!("rj{k} xj{k} q{k} {}", spnum(POWERED_SRC_R)));
+                through(&mut src, k, mid + 0.01 * sign as f64, if sign < 0 { " AC 1 180" } else { " AC 1" });
             }
             PinRole::Output => {
                 src.push(format!("rlo{k} p{k} 0 {}", spnum(POWERED_LOAD_R)));
@@ -3234,47 +3302,59 @@ pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], s: usize
         }
     }
     src.extend(sub);
-    src.push(format!("xeq {} md1_equiv_net", (0..net.npins).map(|k| if k == g { "0".to_string() } else { format!("q{k}") }).collect::<Vec<_>>().join(" ")));
-    rig.nodes = (0..net.npins).map(|k| if k == g { "0".to_string() } else { format!("p{k}") }).collect();
+    let nodes = |side: &str| -> Vec<String> { (0..net.npins).map(|k| if ground(k) { "0".to_string() } else { format!("{side}{k}") }).collect() };
+    src.push(format!("xeq {} md1_equiv_net", nodes("q").join(" ")));
+    rig.nodes = nodes("p");
     let pname = |k: usize| names.get(k).cloned().unwrap_or_else(|| format!("pin {}", k + 1));
-    let mut out = Powered { vs, supply: pname(s), ground: pname(g), pins: net.npins, ..Default::default() };
+    let list = |v: Vec<String>| v.join(", ");
+    let mut out = Powered {
+        vs,
+        volts: list(rails.rails.iter().map(|r| fmt_v(r.1)).collect()),
+        supply: list(rails.rails.iter().map(|r| pname(r.0)).collect()),
+        ground: if rails.grounds.is_empty() { "node 0".into() } else { list(rails.grounds.iter().map(|k| pname(*k)).collect()) },
+        pins: net.npins,
+        ..Default::default()
+    };
     let miss = |n: &str, what: &str| nofail(&format!("no {n} in the powered {what}"));
-    // operating point: every pin voltage and the supply current
+    // operating point: every pin voltage and the supply currents
     let p = rig.run("network powered", &src, ".op")?;
+    let first = |n: String| p.get(&n).and_then(|v| v.first().copied());
+    let mut seen = vec![0.0; net.npins];
     let mut wv = String::new();
-    for k in 0..net.npins {
-        if k == g {
-            continue;
-        }
-        let (Some(x), Some(y)) = (p.get(&format!("v(p{k})")).and_then(|v| v.first().copied()), p.get(&format!("v(q{k})")).and_then(|v| v.first().copied())) else {
+    for k in (0..net.npins).filter(|k| !ground(*k)) {
+        let (Some(x), Some(y)) = (first(format!("v(p{k})")), first(format!("v(q{k})"))) else {
             return Err(miss("a pin voltage", "operating point"));
         };
+        seen[k] = x;
         let e = (y - x).abs() / (x.abs() + 0.01 * vs + 1e-6);
         if e > out.v {
             out.v = e;
             wv = format!("pin {} at {:.3} V vendor / {:.3} V network", pname(k), x, y);
         }
     }
-    let (Some(iv), Some(iq)) = (p.get("i(vsup)").and_then(|v| v.first().copied()), p.get("i(vsuq)").and_then(|v| v.first().copied())) else {
-        return Err(miss("the supply current", "operating point"));
-    };
-    out.i = (iq - iv).abs() / (iv.abs() + 1e-6 + 1e-4 * iv.abs().max(iq.abs()));
-    let wi = format!("supply current {:.6e} A vendor / {:.6e} A network", iv, iq);
-    // one AC point: every pin voltage and the supply current at 1 kHz
-    let q = rig.run("network powered ac", &src, ".ac lin 1 1k 1k")?;
-    let mut pairs: Vec<(usize, (f64, f64), (f64, f64))> = vec![];
-    for k in 0..net.npins {
-        if k == g {
-            continue;
+    let mut currents = vec![];
+    let mut wi = String::new();
+    for (k, _) in &rails.rails {
+        let (Some(iv), Some(iq)) = (first(format!("i(vsp{k})")), first(format!("i(vsq{k})"))) else {
+            return Err(miss("the supply current", "operating point"));
+        };
+        currents.push(iv);
+        let e = (iq - iv).abs() / (iv.abs() + 1e-6 + 1e-4 * iv.abs().max(iq.abs()));
+        if e > out.i || wi.is_empty() {
+            out.i = e;
+            wi = format!("supply current {:.6e} A vendor / {:.6e} A network", iv, iq);
         }
-        let (Some(x), Some(y)) = (q.cget(&format!("v(p{k})")).and_then(|v| v.first().copied()), q.cget(&format!("v(q{k})")).and_then(|v| v.first().copied())) else {
+    }
+    // one AC point: every pin voltage and the supply currents at 1 kHz
+    let q = rig.run("network powered ac", &src, ".ac lin 1 1k 1k")?;
+    let first = |n: String| q.cget(&n).and_then(|v| v.first().copied());
+    let mut pairs: Vec<(usize, (f64, f64), (f64, f64))> = vec![];
+    for k in (0..net.npins).filter(|k| !ground(*k)) {
+        let (Some(x), Some(y)) = (first(format!("v(p{k})")), first(format!("v(q{k})"))) else {
             return Err(miss("a pin AC voltage", "AC point"));
         };
         pairs.push((k, x, y));
     }
-    let (Some(iv), Some(iq)) = (q.cget("i(vsup)").and_then(|v| v.first().copied()), q.cget("i(vsuq)").and_then(|v| v.first().copied())) else {
-        return Err(miss("the supply AC current", "AC point"));
-    };
     let mag = |c: &(f64, f64)| (c.0 * c.0 + c.1 * c.1).sqrt();
     let vmax = pairs.iter().map(|(_, x, _)| mag(x)).fold(1e-12_f64, f64::max);
     let mut wa = String::new();
@@ -3286,11 +3366,16 @@ pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], s: usize
             wa = format!("pin {} {:.4e} V vendor / {:.4e} V network (AC, 1 kHz)", pname(*k), mag(x), mag(y));
         }
     }
-    let d = mag(&(iq.0 - iv.0, iq.1 - iv.1));
-    let e = d / (mag(&iv) + 1e-3 * mag(&iv).max(mag(&iq)) + 1e-12);
-    if e > out.ac {
-        out.ac = e;
-        wa = format!("supply current {:.4e} A vendor / {:.4e} A network (AC, 1 kHz)", mag(&iv), mag(&iq));
+    for (k, _) in &rails.rails {
+        let (Some(iv), Some(iq)) = (first(format!("i(vsp{k})")), first(format!("i(vsq{k})"))) else {
+            return Err(miss("the supply AC current", "AC point"));
+        };
+        let d = mag(&(iq.0 - iv.0, iq.1 - iv.1));
+        let e = d / (mag(&iv) + 1e-3 * mag(&iv).max(mag(&iq)) + 1e-12);
+        if e > out.ac {
+            out.ac = e;
+            wa = format!("supply current {:.4e} A vendor / {:.4e} A network (AC, 1 kHz)", mag(&iv), mag(&iq));
+        }
     }
     out.worst = if out.v >= out.i && out.v >= out.ac {
         format!("pin voltage ({wv})")
@@ -3299,7 +3384,7 @@ pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], s: usize
     } else {
         format!("AC point ({wa})")
     };
-    Ok(out)
+    Ok((out, seen, currents))
 }
 
 /// The normalised bench verdict of a translated network: `err` is the worst ratio of a bench figure to its limit (pair
@@ -3469,7 +3554,12 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     // breakdown its model declares (at most MAX_IC_V, and +-5 V when the model declares none)
     let diode_kind = matches!(job.kind.as_str(), "diode" | "schottky" | "zener" | "led" | "tvs");
     // (a part compared from its ground pin is an IC, also when its network holds only MOSFETs and diodes)
-    let diode_like = diode_kind || (job.mode != GROUND_MODE && diode_bench(&net));
+    // (nor is one of MOSFETs and diodes with a supply pin: it gets the powered check)
+    let rails = rails(&job.id, &job.mpn, names);
+    let mosfets = net.units.iter().any(|u| matches!(u.ty, "nmos" | "pmos"));
+    let powered_ic = rails.is_some() && (mosfets || matches!(supply::need(&job.id), Some(Need::Supply(_))));
+    let diode_like = !powered_ic && (diode_kind || (job.mode != GROUND_MODE && diode_bench(&net)));
+    let ground_pin = rails.as_ref().and_then(|r| r.grounds.first().copied());
     let vmax_cap = if diode_like { 1500.0 } else { MAX_IC_V };
     let r_first = if diode_like { BENCH_R } else { ACTIVE_R };
     // convergence only: when the bench does not converge at the family's resistance, the same check runs once through
@@ -3480,7 +3570,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     let mut grounded: Option<(Option<(usize, usize)>, usize)> = None;
     // the retry after a bench with the ground pin open that ngspice never finished
     if job.mode == GROUND_MODE {
-        grounded = power_pins(names).filter(|_| !diode_like).map(|(_, g)| (None, g));
+        grounded = ground_pin.filter(|_| !diode_like).map(|g| (None, g));
         if grounded.is_none() {
             *why = Some("network-run: the bench did not finish in ngspice, and the part has no ground pin to compare from".into());
             return Ok(None);
@@ -3509,7 +3599,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
                     // operating point in ngspice at all. When the vendor model alone has none, the bench has no reference:
                     // the pins are then compared against the ground pin, and the powered check below must agree too
                     let mut from_ground = None;
-                    if let (Some((_, g)), false, None) = (power_pins(names), diode_like, grounded) {
+                    if let (Some(g), false, None) = (ground_pin, diode_like, grounded) {
                         if let Some(p) = vendor_unsolved(rig, &net, g, 5.0, r_first)? {
                             match check_from(rig, &net, 1e9, diode_like, vmax_cap, None, Some(g)) {
                                 Ok(c3) => {
@@ -3596,8 +3686,8 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     // compared powered; a part without recognised supplies is checked unpowered (pair sweep only) and says so in `how`.
     let powered = if diode_like {
         None
-    } else if let Some((s, g)) = power_pins(names) {
-        match powered_check(rig, &net, names, s, g, supply_voltage(&job.mpn)) {
+    } else if let Some(r) = &rails {
+        match powered_check(rig, &net, names, r) {
             Ok(p) => Some(p),
             Err(e) => {
                 if dbg {
@@ -3626,7 +3716,15 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     // the normalised bench: pair sweep DC 1 %; pair sweep AC, powered pin voltages, supply current and AC point 2 %.
     // `err` is the worst ratio to its limit (the record's `limit` is 1.0), `max` the worst raw figure of the 2 % checks.
     let (err, max, over_slow) = bench_verdict(&c, powered.as_ref(), &live);
-    let over = err > 1.0 || over_slow;
+    // an IC whose supply pins nobody could establish, or that did not answer under power, is not shown to work
+    let unproven = if matches!(supply::need(&job.id), Some(Need::Unknown)) {
+        Some("its supply pins are not known, so it was not checked under power")
+    } else if powered.as_ref().is_some_and(|p| p.idle()) {
+        Some("under power neither an output nor the supply current moved with the inputs")
+    } else {
+        None
+    };
+    let over = err > 1.0 || over_slow || unproven.is_some();
     if dbg {
         eprintln!(
             "network[{}]: powered {}err={:.4} max={:.5} live_step={:.4}ms over={}",
@@ -3687,14 +3785,19 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     match &powered {
         Some(p) => {
             detail += &format!(
-                "; powered check at {} V on {} (inputs at mid-supply +-10 mV, outputs on 10 kOhm, other pins at mid-supply): worst pin voltage {}, supply current {}, AC point {}",
-                fmt_v(p.vs),
+                "; powered check at {} V on {} ({}, outputs on 10 kOhm, other pins at mid-supply): worst pin voltage {}, supply current {}, AC point {}",
+                p.volts,
                 p.supply,
+                if p.driven > 0 { format!("{} driven input{} low and high", p.driven, if p.driven == 1 { "" } else { "s" }) } else { "inputs at mid-supply +-10 mV".into() },
                 pct(p.v),
                 pct(p.i),
                 pct(p.ac)
-            )
+            );
+            if let Some(m) = &p.moved {
+                detail += &format!("; {m}");
+            }
         }
+        None if matches!(supply::need(&job.id), Some(Need::None)) => detail += "; unpowered check (the part needs no supply)",
         None if diode_like => detail += "; unpowered check (a diode part or a diode-only network: the pin sweep only)",
         None => detail += "; unpowered check (the pin names give no single supply and ground pin: the pair sweep only)",
     }
@@ -3716,7 +3819,10 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     }
     // over its limit (bench or live budget): a real candidate that misses its limit; the reason and the numbers stay in
     // the record so it is never silently accepted as a live equivalent
-    let why_over = over_reason(&c, powered.as_ref(), &live, over_slow);
+    let mut why_over = over_reason(&c, powered.as_ref(), &live, over_slow);
+    if let Some(u) = unproven {
+        why_over = if why_over.is_empty() { u.into() } else { format!("{why_over}; {u}") };
+    }
     if !why_over.is_empty() {
         detail += &format!("; over the limit: {why_over}");
     }
@@ -3728,7 +3834,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     ht.figure(format!("the vendor's own network, {} element{}", net.units.len(), if net.units.len() == 1 { "" } else { "s" }));
     ht.figure(format!("DC {}, AC {}", pct(c.dc), pct(c.ac)));
     match &powered {
-        Some(p) => ht.figure(format!("powered check at {} V on {}", fmt_v(p.vs), p.supply)),
+        Some(p) => ht.figure(format!("powered check at {} V on {}", p.volts, p.supply)),
         None => ht.figure("unpowered check"),
     };
     if driven.is_some() {
@@ -4963,6 +5069,30 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
         PinRig { deck: d, mode: crate::ng::Mode::Ltpsa, model: "AMP".into(), nodes: vec!["0".into(); 5], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![] }
     }
 
+    /// Driven inputs: the amplifier's output must move with them, a part that never answers is idle and proves nothing.
+    #[test]
+    fn driven_inputs_must_move_something_in_the_vendor_model() {
+        bs_ngspice::require_ngspice!();
+        let d = deck(PLANTED);
+        let base = translate(&d, "AMP", "opamp").unwrap();
+        let mut rig = planted_rig(&d);
+        let driven = Rails { driven: vec![0, 1], ..Rails::plain(3, 4, 5.0) };
+        let p = powered_check(&mut rig, &base, &planted_names(), &driven).unwrap();
+        assert!(p.worst_raw() <= MAX_POWERED_ERR && p.driven == 2 && !p.idle(), "{p:?}");
+        assert!(p.moved.as_deref().unwrap_or("").starts_with("OUT moves between"), "{p:?}");
+        // a planted error stays red with the inputs driven
+        let (what, plant) = planted_wrong()[0];
+        let mut n = base.clone();
+        plant(&mut n);
+        assert!(powered_check(&mut rig, &n, &planted_names(), &driven).unwrap().worst_raw() > MAX_POWERED_ERR, "{what}");
+        let d = deck(".subckt DEAD A VCC GND\nR1 VCC GND 10k\nR2 A GND 1meg\nD1 GND A DX\n.model DX D(IS=1e-15)\n.ends\n");
+        let net = translate(&d, "DEAD", "other").unwrap();
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "DEAD".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![] };
+        let names: Vec<String> = ["A", "VCC", "GND"].map(String::from).to_vec();
+        let p = powered_check(&mut rig, &net, &names, &Rails { driven: vec![0], ..Rails::plain(1, 2, 5.0) }).unwrap();
+        assert!(p.worst_raw() <= MAX_POWERED_ERR && p.idle(), "{p:?}");
+    }
+
     /// The five planted wrong networks are red with the powered comparison, and the pair sweep alone misses every one of
     /// them (its DC and AC figures stay within the 1 % / 2 % limits); the correct translation is within both.
     #[test]
@@ -4975,7 +5105,7 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
         let zero = LiveCost::default();
         // the correct translation: both benches within their limits
         let c0 = check(&mut rig, &base, 1e9, false, MAX_IC_V, None).unwrap();
-        let p0 = powered_check(&mut rig, &base, &names, 3, 4, 5.0).unwrap();
+        let p0 = powered_check(&mut rig, &base, &names, &Rails::plain(3, 4, 5.0)).unwrap();
         let (e0, m0, slow0) = bench_verdict(&c0, Some(&p0), &zero);
         eprintln!("correct: pair dc {:.4} % ac {:.4} %; powered vs {:.1} V v {:.3} % i {:.3} % ac {:.3} %; err {e0:.3} max {m0:.5}", c0.dc * 100.0, c0.ac * 100.0, p0.vs, p0.v * 100.0, p0.i * 100.0, p0.ac * 100.0);
         assert!(c0.dc <= MAX_DC_ERR && c0.ac <= MAX_AC_ERR, "the correct network must pass the pair sweep: {c0:?}");
@@ -4987,7 +5117,7 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
             let mut n = base.clone();
             plant(&mut n);
             let c = check(&mut rig, &n, 1e9, false, MAX_IC_V, None).unwrap();
-            let p = powered_check(&mut rig, &n, &names, 3, 4, 5.0).unwrap();
+            let p = powered_check(&mut rig, &n, &names, &Rails::plain(3, 4, 5.0)).unwrap();
             let (e_pair, _, _) = bench_verdict(&c, None, &zero);
             let (e, _, _) = bench_verdict(&c, Some(&p), &zero);
             let why = over_reason(&c, Some(&p), &zero, false);
@@ -5084,7 +5214,7 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
         assert_eq!((e, m), (0.0, 0.0));
         assert_eq!(slow, !cfg!(debug_assertions), "the live budget is judged in the release engine only");
         // a powered over-limit record: the worst figure and the 2 % limit are in the reason
-        let p = Powered { vs: 5.0, supply: "VCC".into(), ground: "GND".into(), pins: 5, v: 0.091, i: 0.01, ac: 0.02, worst: "pin OUT at 3.910 V vendor / 4.280 V network".into() };
+        let p = Powered { vs: 5.0, supply: "VCC".into(), ground: "GND".into(), pins: 5, v: 0.091, i: 0.01, ac: 0.02, worst: "pin OUT at 3.910 V vendor / 4.280 V network".into(), ..Default::default() };
         let why = over_reason(&c, Some(&p), &live, false);
         assert!(why.contains("powered check deviation 9.10 % (2 % limit): pin OUT at 3.910 V vendor / 4.280 V network"), "{why}");
         // the verdict normalises each bench against its own limit: 1 % DC, 2 % everything else

@@ -2303,6 +2303,7 @@ pub mod network;
 mod regulators;
 mod reg;
 mod seq;
+mod supply;
 mod switch;
 #[cfg(test)]
 mod retext;
