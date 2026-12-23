@@ -33,6 +33,11 @@ D1 A m DL
 R1 m K 12
 .model DL D(IS=1e-19 N=1.9 RS=0.5 BV=5 IBV=1m)
 .ends
+.subckt PAIR A K
+D1 A K DP
+D2 K A DP
+.model DP D(IS=1e-12 N=1.5 RS=0.1)
+.ends
 .end
 ";
 
@@ -71,6 +76,14 @@ fn an_led_keeps_its_breakdown() {
     assert_eq!(p["type"], "led");
     assert!((p["params"]["bv"].as_f64().unwrap_or(0.0) - 5.0).abs() < 0.2, "{p}");
     assert!(p["fit_err"]["vbr_1m"].as_f64().is_some_and(|e| e < 0.1), "{p}");
+}
+
+#[test]
+fn two_diodes_back_to_back_do_not_run_as_one() {
+    // forward the pair is one good diode, so only the reverse side tells
+    let o = run("PAIR", "diode");
+    assert!(simple(&o).is_none(), "{} {:?}", o.how, o.params);
+    assert!(o.attempts.iter().any(|a| a.why.contains("reverse voltage at 1 mA")), "{:?}", o.attempts);
 }
 
 #[test]

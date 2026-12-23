@@ -163,7 +163,7 @@ Benches (all in `bench.rs` / `ic.rs`):
 
 | Class | Benches | Measurements |
 |---|---|---|
-| diode (D, 2-pin diode subckts) | forward: 0–5 V through 1 Ω; reverse: 0 to −(1.3·BV+5) V (or −100 V) through 100 Ω | `vf_1m`, `vf_10m`, `vf_100m`, `vf_1`, `ir_5v`, `vbr_1m` |
+| diode (D, 2-pin diode subckts) | forward: 0–5 V through 1 Ω; reverse: 0 to −(1.3·BV+5) V (or −100 V) through 100 Ω | `vf_1m`, `vf_10m`, `vf_100m`, `vf_1`, `ir_5v`, `vbr_1m`, `vr_1m` (below 1 V reverse) |
 | BJT | Gummel (Vce = 2 V, Vbe 0.2–1 V); output (Ib = 100 µA, Vce 0–10 V) | `vbe_1m`, `hfe_1m`, `hfe_10m`, `ic_ib100u_5v`, `vaf_est` |
 | MOSFET `.model` (level x, VDMOS) | transfer (Vds = 5 V, or 10 V for VDMOS); output (Vgs = 5 V or 10 V; VDMOS cards with `ksubthres` are driven below ngspice's exp() overflow, see below) | `vth_10u` / `vth_250u`, `id_max_vgs`, `rds_on` (at Vds = 0.1 V) |
 | MOSFET subckt (power macros) | transfer: drain fed from 10 V through 10 Ω, Vgs 0–10 V; output: Vgs = 10 V, Vds 0–2 V; both polarities tried; thermal boundary pins (`Tcase`, `Tsolder_joint`, `Tamb`, ...) at 25 V = 25 °C, `Tj` on 1 MΩ | same |
@@ -272,7 +272,7 @@ What the stored figures mean (they are the bench results of `bspice models valid
 | reference | shunt: 2.2 kOhm from a swept supply, `rout` over the top third; series: 10 kOhm load, `line_reg`, `vin_min` |
 | MOSFET | `vth_250u` (Id = 250 uA, VDMOS cards and subcircuits) or `vth_10u`, `rds_on` at Vgs = 10 V, Vds = 0.1 V (the drive of the rated-voltage cells differs) |
 | BJT | hFE at Ic = 1 mA, 10 mA, 1 A (Vce = 2 V), Vbe at 1 mA, `vaf_est` from Ic at Vce = 5 V and 10 V with Ib = 100 uA, `vce_sat_1a` for power transistors |
-| diode, Zener, Schottky, LED | Vf at 1 mA, 10 mA, 100 mA, 1 A, `ir_5v`, `vbr_1m` (reverse voltage at 1 mA). A Zener below 5.5 V has no leakage row: the current at 5 V is its breakdown current |
+| diode, Zener, Schottky, LED | Vf at 1 mA, 10 mA, 100 mA, 1 A, `ir_5v`, `vbr_1m` (reverse voltage at 1 mA, `vr_1m` when it is below 1 V). A Zener below 5.5 V has no leakage row: the current at 5 V is its breakdown current |
 | JFET | `idss` at Vgs = 0, Vds = 10 V; `vgs_off` where Id is 1 % of Idss |
 | timer, logic | astable frequency and duty; delay, output levels, truth table |
 
@@ -410,7 +410,7 @@ A params fit stores `norm` (each measurement's error divided by its limit, 1.0 a
 tries the families and the vendor's own network, while the coverage report judges it by `norm` / `over_limit`. Op-amps and
 comparators have a limit per figure (`ic/opamp_fit.rs`). Every figure of the other kinds has 10 %
 (`ic::FIGURE_LIMIT`), with a floor for a figure near zero: the limit never gets smaller than 10 mV of threshold or output
-voltage, 5 mV of forward drop or dropout, 50 mV of breakdown, 0.1 mA of reverse current at 5 V, 0.1 uA of supply current or 1 mOhm of output resistance. A
+voltage, 5 mV of forward drop, of reverse voltage at 1 mA or of dropout, 50 mV of breakdown, 0.1 mA of reverse current at 5 V, 0.1 uA of supply current or 1 mOhm of output resistance. A
 figure the vendor model has and the fit never reaches counts as read at zero. When a figure was missed, a family that fits the
 same kind of device is judged on the same figures (`ic::discrete::Figures`), whatever its own limit says.
 

@@ -987,7 +987,10 @@ pub fn discrete_measures(class: Class, plots: &[Plot]) -> BTreeMap<String, f64> 
                     let i: Vec<f64> = iv.iter().map(|x| -x).collect();
                     put(&mut m, "ir_5v", y_at(vk, &i, -5.0).map(|x| -x));
                     // breakdown only when the -1 mA crossing is a real knee (not a resistive path)
-                    put(&mut m, "vbr_1m", y_at(&i, vk, -1e-3).map(|x| -x).filter(|v| *v > 1.0));
+                    let vr = y_at(&i, vk, -1e-3).map(|x| -x);
+                    put(&mut m, "vbr_1m", vr.filter(|v| *v > 1.0));
+                    // below that it conducts both ways: a pair of diodes back to back never gets to -5 V on this bench
+                    put(&mut m, "vr_1m", vr.filter(|v| *v <= 1.0));
                 }
             }
         }

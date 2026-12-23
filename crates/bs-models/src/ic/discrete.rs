@@ -42,9 +42,11 @@ impl Figures {
         match self.class {
             Class::Diode => {
                 let mut k = vec![("vf_10m", 0.05), ("vf_100m", 0.05), ("vbr_1m", 0.5), ("vf_1", 0.05), ("vf_3", 0.05), ("vf_10", 0.05), ("vf_30", 0.05)];
-                // without a breakdown the current at -5 V tells a diode, which leaks, from a resistor
+                // without a breakdown the current at -5 V tells a diode, which leaks, from a resistor, and the voltage at -1 mA
+                // from a pair of diodes back to back
                 if !self.m.contains_key("vbr_1m") {
                     k.push(("ir_5v", 1e-3));
+                    k.push(("vr_1m", 0.05));
                 }
                 k
             }
@@ -140,6 +142,7 @@ pub(super) fn figure_name(key: &str) -> &str {
         "vf_30" => "forward drop at 30 A",
         "vbr_1m" => "breakdown voltage",
         "ir_5v" => "reverse current at 5 V",
+        "vr_1m" => "reverse voltage at 1 mA",
         "hfe_1m" => "gain at 1 mA",
         "vbe_1m" => "base voltage at 1 mA",
         "ic_ib100u_5v" => "collector current at 100 uA base current",
