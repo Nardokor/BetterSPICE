@@ -20,8 +20,8 @@
     {"id": "RS1", "type": "res", "pins": [[14, 4], [19, 4]], "p": {"r": 0.01}, "prated": 1.0},
     {"id": "RS2", "type": "res", "pins": [[14, 12], [19, 12]], "p": {"r": 0.01}, "prated": 1.0},
     {"id": "J1", "type": "conn", "pins": [[30, 8]], "p": {"n": 1, "mate": "J"}},
-    {"id": "J2", "type": "conn", "pins": [[34, 8]], "p": {"n": 1, "mate": "J"}},
-    {"id": "RL", "type": "res", "pins": [[36, 8], [36, 12]], "p": {"r": 12}, "prated": 25, "fit": 2, "fm": [{"mode": "short", "share": 1.0, "source": "Example: the load is a 12 ohm power resistor; its short is the supply-side fault the cascade follows (the shunts burn open). Its value drift is the load changing, not a supply failure, so the example gives it no drift row. A part with its own \"fm\" list needs its own \"fit\" note: the kind's rate is not filled in."}]},
+    {"id": "J2", "type": "conn", "mirror": true, "pins": [[41, 8]], "p": {"n": 1, "mate": "J"}},
+    {"id": "RL", "type": "res", "pins": [[43, 8], [43, 12]], "p": {"r": 12}, "prated": 25, "fit": 2, "fm": [{"mode": "short", "share": 1.0, "source": "Example: the load is a 12 ohm power resistor; its short is the supply-side fault the cascade follows (the shunts burn open). Its value drift is the load changing, not a supply failure, so the example gives it no drift row. A part with its own \"fm\" list needs its own \"fit\" note: the kind's rate is not filled in."}]},
     {"id": "U1", "type": "csa", "variant": "bidir", "pins": [[21, 14], [23, 14], [21, 20], [17, 17], [27, 17], [23, 20]], "p": {"gain": 50, "vos": 0.001, "ib": 0.000075}, "fit": 10, "fm": [
       {"mode": "stuck_hi", "share": 0.25, "pin": "OUT", "source": "Example: the output is stuck at the positive rail."},
       {"mode": "stuck_lo", "share": 0.25, "pin": "OUT", "source": "Example: the output is stuck at ground."},
@@ -35,7 +35,7 @@
     {"id": "VR", "type": "vdc", "pins": [[24, 22], [24, 26]], "p": {"v": 1.65}},
     {"id": "GND5", "type": "gnd", "pins": [[24, 26]]},
     {"id": "TP1", "type": "tp", "variant": "pad", "pins": [[18, 22]]},
-    {"id": "GND2", "type": "gnd", "pins": [[36, 12]]}
+    {"id": "GND2", "type": "gnd", "pins": [[43, 12]]}
   ],
   "wires": [
     [2, 8, 6, 8],
@@ -46,7 +46,7 @@
     [19, 12, 22, 12], [22, 12, 22, 8],
     [22, 8, 26, 8], [26, 8, 30, 8],
     [26, 8, 26, 14], [26, 14, 23, 14],
-    [34, 8, 36, 8],
+    [41, 8, 43, 8],
     [8, 17, 17, 17],
     [23, 20, 24, 20], [24, 20, 24, 22],
     [21, 20, 21, 21], [21, 21, 21, 22], [18, 22, 21, 22]

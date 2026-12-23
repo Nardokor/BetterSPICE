@@ -28,6 +28,12 @@ export function bodyOf(part) {
 /** Orientation matrix that maps the canonical offsets onto the part's pins, or null. */
 export function matchOrientation(part, g) {
   g = g || geometry(part);
+  // one pin says nothing about the turn, so the file stores it: mirror (x, y) -> (-x, y), then `rot` clockwise quarter turns
+  if (g.pins.length === 1) {
+    let m = part.mirror ? [-1, 0, 0, 1] : [1, 0, 0, 1];
+    for (let r = (part.rot || 0) & 3; r > 0; r--) m = [-m[2], -m[3], m[0], m[1]];
+    return m;
+  }
   const o = g.pins[0];
   for (const m of ORIENT) {
     let ok = true;
