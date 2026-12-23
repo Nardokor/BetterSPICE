@@ -3083,6 +3083,11 @@ fn subckt_body_uses_name(src: &Deck, k: usize, name: &str) -> bool {
     false
 }
 
+/// `3.2.4`: digits in three or more dotted parts.
+fn is_version(v: &str) -> bool {
+    v.split('.').count() > 2 && v.split('.').all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()))
+}
+
 fn fix_param_value(cx: &mut Ctx, k: usize, v: &str) -> String {
     // Micro-Cap / SIMetrix "must be given" marker (`.SUBCKT RG10 1 2 3 4 {LEN=???}`, KiCad `spice_complete` COAX / DEVICE /
     // SIGNAL / THERMAL ... libraries, 270 catalog entries): the instance supplies the value, the model has no default.
@@ -3124,6 +3129,10 @@ fn fix_param_value(cx: &mut Ctx, k: usize, v: &str) -> String {
         }
     }
     // an unbraced expression (`wo=2*pi*fo`, `s=pi*d*d/4`, `d=small`: LTspice and PSpice accept them in a header)
+    // (a version number of three parts is no expression: `version = 3.2.4` as `{3.2.4}` was "Misplaced operator", and the card never ran)
+    if is_version(&v) {
+        return v;
+    }
     if !v.starts_with('{') && !v.contains('{') && spice_num(&v).is_none() && !v.starts_with('"') && v.chars().all(|c| c.is_ascii_alphanumeric() || "_+-*/()^.,<>=!&|?: ~".contains(c)) {
         v = format!("{{{v}}}");
         cx.rule("header parameter expression->braced");
@@ -5977,6 +5986,15 @@ X0 SOURCE GATE DRAIN SUBSTRATE sky130_fd_pr__nfet_01v8 w=1.65e+06u l=150000u
         let bin1 = t.lines().find(|l| l.contains("model.1")).unwrap();
         assert!(bin1.contains("wmin=1.47e-6") || bin1.contains("wmin = 1.47e-6"), "{bin1}");
         assert!(c.rules.contains_key("binned model: gaps between bins closed (nearest bin)"));
+    }
+
+    #[test]
+    fn a_version_of_three_parts_is_not_an_expression() {
+        // `{3.2.4}` was "Misplaced operator / Cannot compute substitute" in ngspice, so the card never ran
+        let c = conv_as(".model nch nmos level = 8\n+ version =  3.2.4  mobmod = 1 tox = 6.5e-9 vth0 = {2*0.25}\n", "nch", "generic");
+        let t = c.deck.text();
+        assert!(t.contains("version=3.2.4") || t.contains("version = 3.2.4"), "{t}");
+        assert!(t.contains("{2*0.25}"), "{t}");
     }
 
     fn conv_as(text: &str, root: &str, dialect: &str) -> Converted {

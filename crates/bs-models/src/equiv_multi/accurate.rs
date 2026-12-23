@@ -15,7 +15,8 @@
 //!   "the card needs W and L" (never a default size).
 //! - **Process cards** (BSIM3 / BSIM4 / level 1 to 3 without `W` and `L`): the vendor model is measured at six
 //!   geometries, `L` = `LMIN`, `2 LMIN`, `min(10 LMIN, LMAX)` and `W` = `10 L`, `100 L` (`LMIN` / `LMAX` from the card,
-//!   its header text or, failing that, `10 × LINT`), and one level-3 set is fitted over all six with real `w`, `l`,
+//!   its header text or, failing that, `10 × LINT`; one bin of a binned set at its own `LMIN` to `LMAX` and `WMIN` to
+//!   `WMAX`), and one level-3 set is fitted over all six with real `w`, `l`,
 //!   `tox`, `ld`, `cgso`, `cgdo` from the card; `RD` and `RS` scale with `1/W` (the fitted set's series resistances
 //!   are per-width at the reference geometry and are scaled by `W_ref / W` at each size). The bench limits (`35 %`
 //!   drain-current RMS and `35 %` on-resistance) are held at **each** size and the worst size is reported; a card
@@ -92,7 +93,25 @@ impl Family for AccurateFamily {
         let small = small_signal_evidence(&class_text);
         match card.body {
             Body::Mos { pch, vdmos: true } => fit_vdmos(job, &card, &geom, rig, &model, pch, small, why),
-            Body::Mos { pch, vdmos: false } => fit_mos(job, &card, &geom, rig, &raw, &raw_params, &model, pch, small, why),
+            Body::Mos { pch, vdmos: false } => {
+                // a bin: the six sizes of every process card first. Where they lie outside the bin's own widths the card's
+                // equations can go wrong and no set fits: then the sizes inside its limits
+                let whole = Geom { bin_w: None, ..geom.clone() };
+                let first = fit_mos(job, &card, &whole, rig, &raw, &raw_params, &model, pch, small, why);
+                let live = matches!(&first, Ok(Some(o)) if !o.over_limit);
+                let stop = rig.dead || matches!(&first, Err(f) if f.fatal);
+                if geom.bin_w.is_none() || live || stop {
+                    return first;
+                }
+                let kept = why.take();
+                match fit_mos(job, &card, &geom, rig, &raw, &raw_params, &model, pch, small, why) {
+                    Ok(Some(o)) if !o.over_limit => Ok(Some(o)),
+                    _ => {
+                        *why = kept;
+                        first
+                    }
+                }
+            }
             Body::Bjt { pnp } => fit_bjt(job, &card, rig, &model, pnp, why),
         }
     }
@@ -359,6 +378,9 @@ struct Geom {
     lmin: Option<f64>,
     lmax: Option<f64>,
     lmin_src: String,
+    /// `WMIN`, `WMAX` of one bin of a binned set (`nch.11`): the card is fitted by its vendor for these widths and the
+    /// card's `LMIN` to `LMAX` only. Outside, its binned terms run away (`Pclm = -0.23 is not positive`).
+    bin_w: Option<(f64, f64)>,
 }
 
 impl Geom {
@@ -422,8 +444,10 @@ impl Geom {
             }
         }
         let lmin = lmin.unwrap();
+        let in_bin = lmin_src == "card" && lmax.is_some_and(|m| m > lmin) && card.name.rsplit_once('.').is_some_and(|(_, n)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+        let bin_w = num(&["wmin"]).zip(num(&["wmax"])).filter(|(a, b)| in_bin && *a > 0.0 && b > a);
         let lmax = lmax.filter(|m| *m > lmin).unwrap_or(10.0 * lmin);
-        Geom { tox, ld, cgso, cgdo, lmin: Some(lmin), lmax: Some(lmax), lmin_src: lmin_src.into() }
+        Geom { tox, ld, cgso, cgdo, lmin: Some(lmin), lmax: Some(lmax), lmin_src: lmin_src.into(), bin_w }
     }
 
     /// Whether a real geometry range was found in the card or the vendor text (not the `default` fallback): the
@@ -433,10 +457,14 @@ impl Geom {
     }
 
     /// The six process geometries: `L` = `LMIN`, `2 LMIN`, `min(10 LMIN, LMAX)` (or `10 LMIN` when the card's range
-    /// is a single point) and `W` = `10 L`, `100 L`; the first pair is the reference geometry of the fitted set.
+    /// is a single point) and `W` = `10 L`, `100 L`; the first pair is the reference geometry of the fitted set. With
+    /// `bin_w` the sizes lie inside the bin: `L` = `LMIN`, the geometric middle, `LMAX` and `W` = `WMIN`, `WMAX`.
     fn sizes(&self) -> Vec<(f64, f64)> {
         let lmin = self.lmin.unwrap_or(1e-7);
         let lmax = self.lmax.unwrap_or(10.0 * lmin);
+        if let Some((a, b)) = self.bin_w {
+            return [lmin, (lmin * lmax).sqrt(), lmax].iter().flat_map(|&l| [(a, l), (b, l)]).collect();
+        }
         let l3 = if lmax > 2.0 * lmin { (10.0 * lmin).min(lmax) } else { 10.0 * lmin };
         let mut out = Vec::new();
         for l in [lmin, 2.0 * lmin, l3] {
@@ -1246,6 +1274,17 @@ fn measure_mos_size(cr: &mut CardRig, card: &Card, geom: &Geom, pch: bool, vdmos
     Ok(d)
 }
 
+/// The measured sizes of a process card, as the record's detail names them.
+fn sizes_note(geom: &Geom) -> String {
+    let s = geom.sizes();
+    let (lmin, lmax) = (si(geom.lmin.unwrap_or(0.0)), si(geom.lmax.unwrap_or(0.0)));
+    let w = match geom.bin_w {
+        Some((a, b)) => format!("W = {} and {}, the limits of the bin", si(a), si(b)),
+        None => "W = 10 L and 100 L".to_string(),
+    };
+    format!("; sizes L = {}, {} and {} with {w}; LMIN = {lmin} ({}), LMAX = {lmax}", si(s[0].1), si(s[2].1), si(s[4].1), geom.lmin_src)
+}
+
 /// `Ciss`, `Crss`, `Coss` of the card at `Vds = bias`, `Vgs = 0`, 1 MHz.
 fn measure_caps(cr: &mut CardRig, s: f64, bias: f64) -> Result<(f64, f64, f64), NgFail> {
     let w = 2.0 * std::f64::consts::PI * 1e6;
@@ -1420,10 +1459,19 @@ fn engine_mos_curve(params: &BTreeMap<String, f64>, curve: &Curve, vdmos: bool) 
     let id = &vals[0];
     let mut out = Vec::with_capacity(n);
     for &(x, _) in &curve.pts {
-        let v = bench::y_at(&xs, id, x).ok_or_else(|| format!("the engine sweep does not cover x = {x}"))?;
+        let v = bench::y_at(&xs, id, on_sweep(&xs, x)).ok_or_else(|| format!("the engine sweep does not cover x = {x}"))?;
         out.push(-v);
     }
     Ok(out)
+}
+
+/// `x` on the sweep's own scale: the last point of ngspice's scale adds up its steps, so it can stand a rounding error
+/// past the end of the engine's (5.472000000000002 V against 5.472).
+fn on_sweep(xs: &[f64], x: f64) -> f64 {
+    let (Some(&a), Some(&b)) = (xs.first(), xs.last()) else { return x };
+    let (lo, hi) = (a.min(b), a.max(b));
+    let eps = 1e-9 * (hi - lo);
+    if x >= lo - eps && x <= hi + eps { x.clamp(lo, hi) } else { x }
 }
 
 /// Every measured curve's engine current (same shape as `curves`).
@@ -1501,13 +1549,13 @@ fn mos_residual(engine: &[Vec<f64>], curves: &[Curve]) -> Vec<f64> {
 }
 
 /// The bench errors of an engine part at one size: `(rms, worst, rds_err, rds_model, vth_model, ion_model)`.
-fn mos_error(params: &BTreeMap<String, f64>, meas: &MosSize, vdmos: bool) -> Option<SizeErr> {
-    let eng = engine_mos_curves(params, &meas.curves, vdmos).ok()?;
+fn mos_error(params: &BTreeMap<String, f64>, meas: &MosSize, vdmos: bool) -> Result<SizeErr, String> {
+    let eng = engine_mos_curves(params, &meas.curves, vdmos)?;
     let r = mos_residual(&eng, &meas.curves);
     let wsum: f64 = meas.curves.iter().map(|c| c.weight * c.pts.len() as f64).sum();
     let rms = (r.iter().map(|v| v * v).sum::<f64>() / wsum.max(1e-30)).sqrt();
     let worst = r.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
-    let y_on = eng[0].last().copied().filter(|y| *y > 0.0)?;
+    let y_on = eng[0].last().copied().filter(|y| *y > 0.0).ok_or("the fitted part carries no current at the on point")?;
     let rds_model = 0.1 / y_on;
     let rds_err = (rds_model / meas.rds_vendor - 1.0).abs();
     // the engine's threshold (the same 0.1 %-of-max crossing as the vendor bench) and on-current
@@ -1529,7 +1577,7 @@ fn mos_error(params: &BTreeMap<String, f64>, meas: &MosSize, vdmos: bool) -> Opt
         }
     }
     let ion_model = eng.last().and_then(|c| c.last().copied()).unwrap_or(0.0);
-    Some(SizeErr { l: meas.l, w: meas.w, rms, worst, rds_err, rds_model, rds_vendor: meas.rds_vendor, vth_model, ion_model })
+    Ok(SizeErr { l: meas.l, w: meas.w, rms, worst, rds_err, rds_model, rds_vendor: meas.rds_vendor, vth_model, ion_model })
 }
 
 /// A curve thinned to at most `target` points, endpoints kept: the fit runs on the thinned curves (the engine is
@@ -1599,18 +1647,21 @@ fn card_start_m3(card: &Card, pch: bool) -> Option<M3> {
     Some(M3 { vto, kp, theta: card.param("theta").unwrap_or(0.0), nsub: card.param("nsub").unwrap_or(3e16), kappa: card.param("kappa").unwrap_or(0.2), vmax: card.param("vmax").unwrap_or(0.0), rd: card.param("rd").unwrap_or(0.0), rs: card.param("rs").unwrap_or(0.0) })
 }
 
+/// Above this share of the limits [`fit_l3`] looks for a better set from other starts.
+const REFIT_RATIO: f64 = 0.2;
+
 /// Fit one level-3 set over the measured sizes. `geom` carries the real `tox`, `ld`, `cgso`, `cgdo` and the sizes
 /// carry the instance parameters; `series_scaled` evaluates the set with `RD`/`RS` scaled by `1/W` (the process
 /// rule) and the reference width is the first size's `W`. `card` is the card's own level-3 start when it has one
 /// (`card_start_m3`), tried first and alone when it already fits the curves. Returns the rounded record set, the
 /// engine parameters and the measured error of every size with that set (the series rule is the same one the fit used).
-fn fit_l3(sizes: &[MosSize], geom: &Geom, extras: &[Vec<(String, f64)>], series_scaled: bool, card: Option<M3>) -> Option<(M3, L3Set, Vec<SizeErr>, f64, f64)> {
-    let first = sizes.first()?;
+fn fit_l3(sizes: &[MosSize], geom: &Geom, extras: &[Vec<(String, f64)>], series_scaled: bool, card: Option<M3>) -> Result<(M3, L3Set, Vec<SizeErr>, f64, f64), String> {
+    let first = sizes.first().ok_or("no size was measured")?;
     let w_ref = first.w;
     let l_ref = first.l;
     let set = L3Set { w: w_ref, l: l_ref, tox: geom.tox, ld: geom.ld, cgso: geom.cgso, cgdo: geom.cgdo, extra: extras.first().cloned().unwrap_or_default() };
-    let transfer = first.curves.first()?;
-    let (vto0, beta0, rds) = mos_start(transfer)?;
+    let transfer = first.curves.first().ok_or("no transfer curve")?;
+    let (vto0, beta0, rds) = mos_start(transfer).ok_or("the transfer curve never rises")?;
     let fits: Vec<Vec<Curve>> = sizes
         .iter()
         .map(|s| {
@@ -1689,23 +1740,67 @@ fn fit_l3(sizes: &[MosSize], geom: &Geom, extras: &[Vec<(String, f64)>], series_
             best = Some((x, cost));
         }
     }
-    let (x, _) = best?;
-    let m = m3_decode(&x);
-    // round the stored set: vto, kp, theta, nsub, kappa, vmax, rd, rs
-    let r = M3 { vto: sig(m.vto), kp: sig(m.kp), theta: sig(m.theta), nsub: sig(m.nsub), kappa: sig(m.kappa), vmax: sig(m.vmax), rd: sig(m.rd), rs: sig(m.rs) };
-    let mut per = Vec::new();
-    for (k, s) in sizes.iter().enumerate() {
-        let ex = cap_extra.get(k).map(|v| v.as_slice()).unwrap_or(&[]);
-        let p = m3_params_at(&r, &set, s.w, s.l, ex, series_scaled);
-        let mut e = mos_error(&p, s, false)?;
-        e.l = s.l;
-        e.w = s.w;
-        per.push(e);
+    let (x, _) = best.ok_or("the fit found no finite error from any start")?;
+    // the set as it is stored (rounded) and its measured error at every size: vto, kp, theta, nsub, kappa, vmax, rd, rs
+    let judge = |x: &[f64]| -> Result<(M3, Vec<SizeErr>, f64), String> {
+        let m = m3_decode(x);
+        let r = M3 { vto: sig(m.vto), kp: sig(m.kp), theta: sig(m.theta), nsub: sig(m.nsub), kappa: sig(m.kappa), vmax: sig(m.vmax), rd: sig(m.rd), rs: sig(m.rs) };
+        let mut per = Vec::new();
+        for (k, s) in sizes.iter().enumerate() {
+            let ex = cap_extra.get(k).map(|v| v.as_slice()).unwrap_or(&[]);
+            let p = m3_params_at(&r, &set, s.w, s.l, ex, series_scaled);
+            let mut e = mos_error(&p, s, false).map_err(|m| format!("L={} W={}: {m}", si(s.l), si(s.w)))?;
+            e.l = s.l;
+            e.w = s.w;
+            per.push(e);
+        }
+        let ratio = per.iter().fold(0.0_f64, |m, e| m.max((e.rms / MAX_MOS_RMS).max(e.rds_err / MAX_RDS_ERR)));
+        Ok((r, per, ratio))
+    };
+    let mut got = judge(&x);
+    if got.as_ref().map_or(true, |g| g.2 > REFIT_RATIO) {
+        // The curve residual counts the points near the threshold as much as the on state, and THETA stays where it fell to
+        // zero, so a fit can end on a wrong on-resistance. Fit again with the on-resistance of every size as a target of its
+        // own, from the first result and from a short-channel start, and keep the set with the smallest measured error.
+        let wr = (0.2 * npts as f64 / sizes.len() as f64).sqrt();
+        let resid_on = |x: &[f64]| -> Vec<f64> {
+            let m = m3_decode(x);
+            let mut r = Vec::new();
+            for (k, s) in sizes.iter().enumerate() {
+                let p = m3_params_at(&m, &set, s.w, s.l, cap_extra.get(k).map(|v| v.as_slice()).unwrap_or(&[]), series_scaled);
+                let want = fits[k][0].pts.last().map_or(0.0, |q| q.1);
+                match engine_mos_curves(&p, &fits[k], false) {
+                    Ok(e) => {
+                        r.extend(mos_residual(&e, &fits[k]));
+                        let on = e[0].last().copied().unwrap_or(0.0);
+                        r.push(if on > 0.0 && want > 0.0 { wr * (want / on).ln().clamp(-3.0, 3.0) } else { 3.0 * wr });
+                    }
+                    Err(_) => r.extend(std::iter::repeat_n(3.0, fits[k].iter().map(|c| c.pts.len()).sum::<usize>() + 1)),
+                }
+            }
+            r
+        };
+        let m = m3_decode(&x);
+        let again = [
+            M3 { theta: m.theta.max(0.1), rd: m.rd.min(rd0), rs: m.rs.min(rs0), ..m },
+            M3 { vto: vto0, kp: kp0 * 2.0, theta: 0.3, nsub: 1e17, kappa: 0.1, vmax: 1e5, rd: 0.2 * rd0, rs: 0.2 * rs0 },
+        ];
+        for s in again {
+            let x0: Vec<f64> = m3_encode(&s).iter().zip(lo.iter().zip(hi.iter())).map(|(v, (a, b))| v.clamp(*a, *b)).collect();
+            let (x, cost) = lm(&x0, &lo, &hi, &resid_on, 36);
+            if !cost.is_finite() {
+                continue;
+            }
+            if let Ok(g) = judge(&x) {
+                if got.as_ref().map_or(true, |b| g.2 < b.2) {
+                    got = Ok(g);
+                }
+            }
+        }
     }
-    let worst_ratio = per.iter().fold(0.0_f64, |m, e| m.max((e.rms / MAX_MOS_RMS).max(e.rds_err / MAX_RDS_ERR)));
+    let (r, per, worst_ratio) = got?;
     let worst_pt = per.iter().fold(0.0_f64, |m, e| m.max(e.worst));
-    let _ = npts;
-    Some((r, set, per, worst_ratio, worst_pt))
+    Ok((r, set, per, worst_ratio, worst_pt))
 }
 
 /// Fit the engine VDMOS to the measured MOS curves: Levenberg-Marquardt in log parameter space, the engine's own
@@ -1745,7 +1840,7 @@ fn fit_vdmos_target(meas: &MosSize) -> Option<(Vd, BTreeMap<String, f64>, SizeEr
     let v = vd_decode(&x, bv);
     let rp = Vd { vto: sig(v.vto), kp: sig(v.kp), mtriode: sig(v.mtriode), theta: sig(v.theta), lambda: sig(v.lambda), rd: sig(v.rd), rs: sig(v.rs), bv: v.bv };
     let rparams = vd_params(&rp);
-    let mut e = mos_error(&rparams, meas, true)?;
+    let mut e = mos_error(&rparams, meas, true).ok()?;
     e.l = meas.l;
     e.w = meas.w;
     Some((rp, rparams, e))
@@ -2191,9 +2286,12 @@ fn fit_mos(job: &EquivJob, card: &Card, geom: &Geom, rig: &mut PinRig, raw: &Raw
         }
         rig.dead |= false;
         benches.push(meas[0].bench.clone());
-        let Some((r, set, per, ratio, worst_pt)) = fit_l3(&meas, geom, &extras, true, None) else {
-            *why = Some("accurate-no-fit: no level-3 set could be fitted over the measured sizes".into());
-            return Ok(None);
+        let (r, set, per, ratio, worst_pt) = match fit_l3(&meas, geom, &extras, true, None) {
+            Ok(f) => f,
+            Err(m) => {
+                *why = Some(format!("accurate-no-fit: no level-3 set over the measured sizes: {m}"));
+                return Ok(None);
+            }
         };
         let _ = (worst_pt, ratio);
         let mut record = BTreeMap::new();
@@ -2221,7 +2319,7 @@ fn fit_mos(job: &EquivJob, card: &Card, geom: &Geom, rig: &mut PinRig, raw: &Raw
         }
         record.insert("w".into(), sig(set.w));
         record.insert("l".into(), sig(set.l));
-        let out = MosOut { record, target_vdmos: false, err: per[0].clone(), geom: Some(geom.clone()), set: Some(set), size_geom: None, extra_notes: format!("; sizes L = {}, {} and {} with W = 10 L and 100 L; LMIN = {} ({}), LMAX = {}", si(geom.lmin.unwrap_or(0.0)), si(2.0 * geom.lmin.unwrap_or(0.0)), si(geom.sizes()[4].1), si(geom.lmin.unwrap_or(0.0)), geom.lmin_src, si(geom.lmax.unwrap_or(0.0))), gate: json!({ "applies": false }) };
+        let out = MosOut { record, target_vdmos: false, err: per[0].clone(), geom: Some(geom.clone()), set: Some(set), size_geom: None, extra_notes: sizes_note(geom), gate: json!({ "applies": false }) };
         return Ok(Some(mos_equiv(job, pch, out, &per, &meas, &benches, false, &card.mtype, why)));
     }
     // 2b. discrete card: measure at its size and fit level 3 at that size
@@ -2246,7 +2344,7 @@ fn fit_mos(job: &EquivJob, card: &Card, geom: &Geom, rig: &mut PinRig, raw: &Raw
     // level 3 at the real size; a card whose level-3 fit misses may still fit the VDMOS target (a bulk-junction
     // leakage or a power card the level-3 model lacks); the better ratio wins
     let tfit = std::time::Instant::now();
-    let l3 = fit_l3(std::slice::from_ref(&meas), geom, std::slice::from_ref(&ex), false, card_start_m3(card, pch));
+    let l3 = fit_l3(std::slice::from_ref(&meas), geom, std::slice::from_ref(&ex), false, card_start_m3(card, pch)).ok();
     if std::env::var_os("BSPICE_ACC_DEBUG").is_some() {
         eprintln!("[accurate] level-3 fit took {} ms", tfit.elapsed().as_millis());
     }
@@ -2829,6 +2927,38 @@ mod tests {
         let g = Geom { lmin: Some(0.35e-6), lmax: Some(0.797e-6), ..Default::default() };
         let s = g.sizes();
         assert!((s[4].1 - 0.797e-6).abs() < 1e-12 && (s[5].0 - 79.7e-6).abs() < 1e-12, "{s:?}");
+    }
+
+    #[test]
+    fn a_sweep_end_off_by_a_rounding_error_is_covered() {
+        // the last point of the vendor sweep of a level-4 card: "the engine sweep does not cover x = 5.472000000000002"
+        let xs = [0.0, 2.736, 5.472];
+        assert_eq!(on_sweep(&xs, 5.472000000000002), 5.472);
+        assert_eq!(bench::y_at(&xs, &[0.0, 1.0, 2.0], on_sweep(&xs, 5.472000000000002)), Some(2.0));
+        assert_eq!(bench::y_at(&xs, &[0.0, 1.0, 2.0], on_sweep(&xs, 5.48)), None);
+        assert_eq!(on_sweep(&[0.0, -2.0], -2.0000000000000004), -2.0);
+    }
+
+    #[test]
+    fn a_bin_is_measured_inside_its_own_limits() {
+        // nch5v.3 of a 0.35 um set: L 0.5 to 0.796 um, W 1.17 to 19.97 um. W = 100 L = 50 um lay outside, where the card's
+        // PCLM is negative and ngspice stops.
+        let card = |name: &str| Card {
+            body: Body::Mos { pch: false, vdmos: false },
+            mtype: "NMOS".into(),
+            name: name.into(),
+            params: crate::parse::parse_model_card(".model x nmos level=49 lmin=5e-7 lmax=7.96e-7 wmin=1.17e-6 wmax=1.997e-5 tox=1.3e-8").unwrap().3,
+            env: HashMap::new(),
+        };
+        let raw = RawFile::load(std::path::Path::new("no such file"));
+        let g = Geom::read(&raw, &card("nch5v.3"), &[], &HashMap::new(), 1);
+        for (w, l) in g.sizes() {
+            assert!((1.17e-6..=1.997e-5).contains(&w) && l >= 5e-7 && l <= 7.96e-7 * (1.0 + 1e-12), "W {w} L {l}");
+        }
+        assert_eq!(g.sizes().len(), 6);
+        // a process card with one range keeps the rule of 10 L and 100 L
+        let g = Geom::read(&raw, &card("nch"), &[], &HashMap::new(), 1);
+        assert!((g.sizes()[1].0 / 5e-5 - 1.0).abs() < 1e-12, "{:?}", g.sizes());
     }
 
     #[test]

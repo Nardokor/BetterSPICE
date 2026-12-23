@@ -602,6 +602,8 @@ impl GenericWorker {
                     }
                     StageRes::AccurateOnly(why) | StageRes::None(why) => {
                         if !why.is_empty() {
+                            // the reason of an accurate-only card names the card's level: the attempt says why no fit came
+                            note(o, "accurate", "accurate", None, None, false, &why);
                             reasons.push(why);
                         }
                     }
