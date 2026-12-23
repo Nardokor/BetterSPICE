@@ -15,6 +15,10 @@ look green. BS_ALLOW_NO_WASM=1 lets a developer run without the package (the ski
 """
 import fnmatch, json, os, re, shutil, subprocess, sys
 
+# node prints UTF-8: a file or pipe gets the PC's own code page unless told otherwise, and the first check mark then stops the run
+for s in (sys.stdout, sys.stderr):
+    s.reconfigure(encoding='utf-8', errors='replace')
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 UI = os.path.abspath(os.path.join(HERE, '..', '..', 'ui'))
 
