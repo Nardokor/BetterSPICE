@@ -21,7 +21,7 @@ EVERYTHING IN 1.3.0
 MODELS AND LIVE VIEW
 
 More vendor models run live
-Regulators, voltage references, voltage detectors, load switches, op-amps, comparators, logic parts, transformers, coax lines and varistors. Each is fitted to the vendor model or built from its datasheet. Simulate still runs the vendor model.
+Regulators, voltage references, voltage detectors, load switches, hot-swap controllers, gate drivers, op-amps, comparators, BSIM3 MOSFETs, logic parts, transformers, coax lines and varistors. Each runs on a model made from the vendor model or the datasheet. Simulate still runs the vendor model.
 
 Generic tag
 A part on a generic model shows a tag with its error against the vendor model. You see it in the parts list, the Inspector and the live card.
@@ -40,13 +40,16 @@ Feed the circuit a sine, a sweep, noise, an audio file or your guitar. Every pot
 Germanium transistors and three pedals
 Germanium transistors export to Faust as they run in the simulator. New examples: a RAT distortion, a Bad Monkey overdrive and a Harmonic Percolator fuzz.
 
+Diode clippers at any level
+An exported diode clipper follows the circuit at any input level, with fewer solver steps.
+
 APP AND BROWSER
 
 Install for everyone on a PC
 The Windows setup installs for you or for every user. /S /AllUsers does it without questions. Settings and parts stay separate for each user.
 
 German, Japanese, Polish and Turkish
-Pick a language in the Languages menu. Every app text is in one editable language file.
+Pick a language in the Languages menu.
 
 Vendor parts in the browser
 The browser app lists the whole model catalog. A part with a Generic tag runs there, live and in Simulate. The desktop app simulates the vendor model.
@@ -56,11 +59,14 @@ ANALYSIS AND PARTS
 Your own probe names in Math
 V(V3 PIN 1) reads a probe name with spaces. A probe named INP answers to INP and V(INP).
 
+Energy flow from rails
+A wire from a power flag, a net label or a sheet port shows its current and its energy.
+
 Panel switches in Simulate
 Every switch goes to ngspice at the position it has in the schematic.
 
-New fields on regulators and load switches
-PSRR corner, Dropout at zero current and Negative output on regulators. Enable hysteresis and Enable active low on load switches.
+New Inspector fields
+PSRR corner, Dropout at zero current and Negative output on regulators. Enable hysteresis and Enable active low on load switches. A Second pole on op-amps and output levels on comparators.
 
 COMMAND LINE AND AGENTS
 
@@ -69,7 +75,7 @@ bspice report-problem and the MCP tool report_problem send the same report as th
 
 FIXES
 
-- Batteries, thermal parts, relays, motors and fuses start from rest when a run starts from initial conditions.
+- Batteries, battery protectors, chargers and SCRs start from rest when a run starts from initial conditions.
 - An eFuse ramps its output linearly.
 - Long coupled cables give the right AC, noise and transient result.
 - A damaged EasyEDA, Altium or Multisim file no longer stops the import.
