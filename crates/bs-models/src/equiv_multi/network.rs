@@ -2965,7 +2965,9 @@ pub fn spice_subckt(net: &Network, name: &str) -> Vec<String> {
                 let mtype = if u.variant.as_deref() == Some("vdmos") { "vdmos" } else { u.ty };
                 let inst = ["l", "w", "ad", "as", "pd", "ps", "nrd", "nrs", "mult", "temp", "dtemp"];
                 let mp: Vec<String> = u.p.iter().filter(|(k, _)| !inst.contains(&k.as_str())).filter_map(|(k, v)| v.as_f64().map(|x| format!("{k}={}", spnum(x)))).collect();
-                out.push(format!(".model mq{j} {mtype}({})", mp.join(" ")));
+                // a VDMOS card is n-channel unless it says otherwise (LTC6605: both outputs latched at the positive supply)
+                let channel = if mtype == "vdmos" && u.ty == "pmos" { "pchan " } else { "" };
+                out.push(format!(".model mq{j} {mtype}({channel}{})", mp.join(" ")));
                 let ip: Vec<String> = inst.iter().filter_map(|k| f(k).map(|x| format!("{}={}", if *k == "mult" { "m" } else { k }, spnum(x)))).collect();
                 out.push(format!("m{j} {} {} {} {} mq{j} {}", n[0], n[1], n[2], n[3], ip.join(" ")));
             }
@@ -5439,6 +5441,18 @@ pub(super) mod tests {
         let live = live_cost(&n, &names).unwrap();
         assert_eq!(live.ops, 2);
         assert!(live.ms >= 0.0);
+    }
+
+    /// The output stage of the LTspice op-amps: a p-channel VDMOS written back as an n-channel one never matched.
+    #[test]
+    fn a_p_channel_vdmos_goes_back_as_one() {
+        bs_ngspice::require_ngspice!();
+        for (card, sign) in [("vto=-300m kp=60m lambda=.1 pchan", 1.0), ("vto=300m kp=60m lambda=.1", -1.0)] {
+            let c = against_ngspice(&format!(".subckt X d g s\nM1 d g s s QM temp=27\nV1 s m {}\nR1 m g 10k\nR2 g d 100k\n.model QM VDMOS({card} cgs=0 cgdmax=0 cgdmin=0 cjo=0)\n.ends\n", sign * 0.6), 3);
+            assert!(c.dc < 1e-3 && c.ac < 1e-3, "{card}: {} {} {}", c.dc, c.ac, c.worst);
+        }
+        let n = translate(&deck(".subckt X d g s\nM1 d g s s QM\n.model QM VDMOS(vto=-1 kp=1 pchan)\n.ends\n"), "X", "other").unwrap();
+        assert!(spice_subckt(&n, "x").iter().any(|l| l.starts_with(".model") && l.contains("vdmos(pchan ")));
     }
 
     #[test]
