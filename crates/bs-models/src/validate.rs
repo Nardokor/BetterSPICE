@@ -125,6 +125,29 @@ pub struct Assembled {
     pub origin: Vec<Option<(usize, usize)>>,
 }
 
+/// The deck has digital cells (XSPICE `d_` models and bridges, or PSpice `U` cards, which ngspice turns into them). A digital
+/// output wired straight to node 0 corrupts ngspice's heap (measured on ngspice 47: the run ends normally and the next load
+/// ends the process, 5404), so the grounded pins of such a model go through 1 uOhm.
+pub fn has_digital(dut: &Deck) -> bool {
+    dut.lines.iter().any(|l| {
+        let mut w = l.split_whitespace().map(|x| x.to_ascii_lowercase());
+        match w.next() {
+            Some(k) if k == ".model" => w.nth(1).is_some_and(|t| t.starts_with("d_") || t.starts_with("dac_bridge")),
+            Some(k) => k.starts_with('u') && k != "u",
+            None => false,
+        }
+    })
+}
+
+/// The `XDUT` lines of a bench, with the pins of a digital model off node 0 ([`has_digital`]).
+pub fn dut_lines(dut: &Deck, nodes: &[String], model: &str) -> Vec<String> {
+    if !nodes.iter().any(|n| n == "0") || !has_digital(dut) {
+        return vec![format!("XDUT {} {model}", nodes.join(" "))];
+    }
+    let nodes: Vec<&str> = nodes.iter().map(|n| if n == "0" { "gnd_bench" } else { n.as_str() }).collect();
+    vec!["RGNDBENCH gnd_bench 0 1e-6".into(), format!("XDUT {} {model}", nodes.join(" "))]
+}
+
 pub fn assemble(dut: &Deck, title: &str, bench_lines: &[String]) -> Assembled {
     let mut lines = vec![format!("* {title}")];
     let mut origin = vec![None];

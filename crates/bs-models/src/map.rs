@@ -88,9 +88,17 @@ pub(crate) fn ngspice_number_prefix_text(v: &str) -> Option<&str> {
         return None;
     }
     let b = t.as_bytes();
+    // `1E-16.65` (C602LM): the number ends with the digits of its exponent
+    if let Some(e) = t.find(['e', 'E']).filter(|&e| e > 0) {
+        let d = e + 1 + usize::from(b.get(e + 1).is_some_and(|c| matches!(c, b'+' | b'-')));
+        let end = d + b[d..].iter().take_while(|c| c.is_ascii_digit()).count();
+        if end > d && b.get(end) == Some(&b'.') && b[end + 1..].iter().all(|c| c.is_ascii_digit()) {
+            return spice_num(&t[..end]).map(|_| &t[..end]);
+        }
+    }
     let k = (1..b.len()).find(|&i| (b[i] == b'-' || b[i] == b'+') && !matches!(b[i - 1], b'e' | b'E' | b'+' | b'-'))?;
-    // only digits after the sign: `5.00-5`, not `a-b`
-    if !t[k + 1..].bytes().all(|c| c.is_ascii_digit() || c == b'.') || k + 1 >= t.len() {
+    // only digits after the sign, or nothing (`IKF=1+`, BYT16P-400): `5.00-5`, not `a-b`
+    if !t[k + 1..].bytes().all(|c| c.is_ascii_digit() || c == b'.') {
         return None;
     }
     spice_num(&t[..k]).map(|_| &t[..k])

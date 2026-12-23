@@ -5,7 +5,7 @@
 //! kept), and indexes every `.model` and `.subckt` with its file and line. `.include` / `.lib file`
 //! references are resolved (relative to the including file, then the search directories), HSPICE
 //! `.lib name` ... `.endl` sections are recorded, and encrypted content (PSpice `$CDNENCSTART`,
-//! LTspice "Encrypted File", HSPICE `.protect`) is detected and never parsed.
+//! LTspice "Encrypted File", HSPICE `.protect`, SIMetrix `?@@--START ENCRYPTION`) is detected and never parsed.
 //!
 //! Nothing is fatal: every problem becomes a [`Diag`] naming the file, line, construct and model.
 
@@ -231,7 +231,7 @@ pub fn logical_lines(text: &str) -> Vec<(usize, String)> {
         let trimmed = t.trim();
         let upper = trimmed.to_ascii_uppercase();
         if in_enc {
-            if upper.starts_with("$CDNENCFINISH") {
+            if upper.starts_with("$CDNENCFINISH") || upper.starts_with("?@@--END ENCRYPTION") {
                 in_enc = false;
             }
             continue;
@@ -245,6 +245,11 @@ pub fn logical_lines(text: &str) -> Vec<(usize, String)> {
         if upper.starts_with("$CDNENCSTART") {
             in_enc = true;
             out.push((ln, format!("$ENCRYPTED {}", trimmed.split_whitespace().next().unwrap_or("$CDNENCSTART"))));
+            continue;
+        }
+        if upper.starts_with("?@@--START ENCRYPTION") {
+            in_enc = true;
+            out.push((ln, "$ENCRYPTED SIMetrix".into()));
             continue;
         }
         if upper.starts_with(".PROT") {
@@ -463,7 +468,10 @@ pub fn split_tokens(s: &str) -> Vec<String> {
 /// Parse a parameter token list (`IS=1e-14 N=1.8 pchan`) into params.
 pub fn parse_params(tokens: &[String]) -> Vec<Param> {
     let mut v = Vec::new();
-    for t in tokens {
+    // a group inside the card, `LEVEL=1 (VTO=0.4 LOT=0.025 DEV=0.002) GAMMA=0.85` (IPS1011): its parameters are the card's
+    let group = |t: &String| t.starts_with('(') && t.ends_with(')') && t.matches('=').count() > 1 && t.contains(char::is_whitespace);
+    let tokens: Vec<String> = tokens.iter().flat_map(|t| if group(t) { split_tokens(&t[1..t.len() - 1]) } else { vec![t.clone()] }).collect();
+    for t in &tokens {
         // the parentheses of a `.model NAME TYPE(...)` group, not those of an expression value
         // (`cap=eps*S/(Xo+(d/epsR))` lost its closing pair)
         // a stray `=` before a name (`+ =rs=0.03513`, General Semiconductor rectifiers)
@@ -1174,6 +1182,19 @@ mod tests {
     use super::*;
 
     /// D58: an include written in another case than the file on disk is found on a case-sensitive file system too.
+    /// Infineon's CoolSiC G2 library for SIMetrix: a readable header around an encrypted body.
+    #[test]
+    fn a_simetrix_encrypted_body_is_skipped_unread() {
+        let t = ".SUBCKT ENC d g s PARAMS: dvth={0}\n*\n?@@--START ENCRYPTION: \"SMX_AES \"\n?@@AAAA?##\n.model NOTREAD D\n?@@--END ENCRYPTION: \"SMX_AES \", 2 lines, chksum 1\n.ENDS\n.SUBCKT OPEN a b\nR1 a b 1k\n.ENDS\n";
+        let mut lib = Library::default();
+        lib.load_text(Path::new("e.lib"), t);
+        let s = |n: &str| lib.subckts[lib.find_subckt(n, None).unwrap()].clone();
+        assert_eq!(s("ENC").encrypted.map(|e| (e.0, e.1)), Some((3, "SIMetrix".to_string())));
+        assert!(s("ENC").body.iter().all(|l| !format!("{l:?}").contains("AAAA")));
+        assert!(lib.find_model("NOTREAD", None).is_none());
+        assert_eq!((s("OPEN").encrypted, s("OPEN").body.len()), (None, 1));
+    }
+
     #[test]
     fn includes_are_found_in_any_case() {
         let d = std::env::temp_dir().join(format!("bs-anycase-{}", std::process::id()));

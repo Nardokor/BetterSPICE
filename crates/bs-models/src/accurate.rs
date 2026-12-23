@@ -863,6 +863,13 @@ fn prepare_tapped_inner(c: &Circuit, base_dir: &Path, ac_source: Option<&str>, c
                         &p.id,
                     ));
                 }
+                // a gate output drawn onto ground must not end the app
+                let nodes = if nodes.iter().any(|n| n == "0") && crate::validate::has_digital(&deck) {
+                    inst.push_str(&format!("R{id_clean}_GND {id_clean}_gnd 0 1e-6\n"));
+                    nodes.into_iter().map(|n| if n == "0" { format!("{id_clean}_gnd") } else { n }).collect()
+                } else {
+                    nodes
+                };
                 inst.push_str(&format!("X{id_clean} {} {root_name}\n", nodes.join(" ")));
                 for t in ties {
                     inst.push_str(&t);
@@ -2755,6 +2762,29 @@ R1 a b 4k
         assert_eq!((s.as_str(), parts, t), ("timestep too small at 2.158 ms near Q1", vec!["Q1".to_string()], Some(0.00215845)));
         let (s, _, _) = failure_summary(&c, &ng(&["Timestep too small; time = 1e-3, timestep = 1e-16: trouble with node \"drive\""]));
         assert_eq!(s, "timestep too small at 1 ms near node drive");
+    }
+
+    /// A gate whose output is drawn onto ground: ngspice's heap was corrupt after the run and the next Simulate ended the app.
+    #[test]
+    fn a_gate_output_on_ground_does_not_end_the_process() {
+        if !bs_ngspice::testing::ngspice_present("bs-models accurate.rs test") {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("bs-models-gateshort-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("v.lib"), "* vendor\n.subckt INV in out\nainv in out ls_inv\n.model ls_inv d_inverter(rise_delay=12n fall_delay=8n)\n.ends\n").unwrap();
+        let json = r#"{"bsc":1,"name":"g","sim":{"simulate":{"stop":2e-6,"maxStep":1e-8}},"parts":[
+          {"id":"V1","type":"vpulse","pins":[[0,0],[0,4]],"p":{"v1":0,"v2":3.3,"width":5e-7,"period":1e-6,"rise":1e-9,"fall":1e-9}},
+          {"id":"U1","type":"subckt","pins":[[0,0],[0,4]],"p":{"model":"INV","lib":"v.lib","pinmap":[0,1]}},
+          {"id":"U2","type":"subckt","pins":[[0,0],[8,0]],"p":{"model":"INV","lib":"v.lib","pinmap":[0,1]}},
+          {"id":"R1","type":"res","pins":[[8,0],[0,4]],"p":{"r":1000}},
+          {"id":"G","type":"gnd","pins":[[0,4]]}],"wires":[],"labels":[{"name":"OUT","at":[8,0]}]}"#;
+        for _ in 0..3 {
+            let r = simulate_accurate(json, "tran", &serde_json::json!({}), &dir).unwrap_or_else(|e| panic!("{e:?}"));
+            let w: bs_ngspice::NgWaves = serde_json::from_value(r["waves"].clone()).unwrap();
+            let out = w.get("V(OUT)").expect("V(OUT)");
+            assert!(out.values.iter().cloned().fold(0.0, f64::max) > 3.2);
+        }
     }
 
     /// A capacitor with a DC-bias curve (`cbias`, exported as `q='...v(a,0)...'`) next to a vendor subcircuit: Simulate

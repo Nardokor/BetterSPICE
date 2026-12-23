@@ -366,3 +366,27 @@ fn reserved_names_dollar_nodes_nested_braces_trailing_points() {
     assert!((v(&p, "v(b)") - 2.0).abs() < 1e-9, "global net through SUBA: {}", v(&p, "v(b)"));
     assert!((v(&p, "v(c)") - 7.0).abs() < 1e-9, "{}", v(&p, "v(c)"));
 }
+
+/// ngspice ties a subcircuit pin called GND to node 0: every one in its native mode, the one of a subcircuit inside the
+/// model in ltpsa mode. In both texts it stays a pin: a part on a raised ground sees the voltage across itself.
+#[test]
+fn a_gnd_pin_stays_a_pin() {
+    let text = ".subckt REG IN OUT GND params: GNDR=1k\nE1 OUT GND VALUE={0.5*V(IN,GND)}\nR1 IN GND {GNDR}\nX1 IN GND LD\n.ends\n.subckt LD A GND\nR1 A GND 1k\n.ends\n";
+    let c = conv(text, "REG");
+    let t = c.deck.text().to_ascii_lowercase();
+    assert!(t.contains(".subckt reg in out gnd_loc") && t.contains("v(in,gnd_loc)") && t.contains("gndr=1k") && t.contains("x1 in gnd_loc ld"), "{t}");
+    bs_ngspice::require_ngspice!();
+    let bench = ["X1 a o g REG", "V1 a 0 10", "Rg g 0 500", "Ro o 0 1meg", ".op"];
+    // 1k || 1k on 500 Ohm: the part's ground sits at 5 V
+    let ok = |p: &Plot, what: &str| assert!((v(p, "v(g)") - 5.0).abs() < 0.02 && (v(p, "v(o)") - 7.5).abs() < 0.02, "{what}: {} {}", v(p, "v(g)"), v(p, "v(o)"));
+    ok(&ngrun(&c, &bench), "converted");
+    // the vendor's own text, as Simulate runs it
+    let mut lib = Library::new();
+    lib.load_text(Path::new("mem/t.lib"), text);
+    let r = lib.find("REG").unwrap();
+    let mut lines = vec!["* raw".to_string()];
+    lines.extend(closure(&lib, r).lines);
+    lines.extend(bench.iter().map(|s| s.to_string()));
+    lines.push(".end".into());
+    ok(&run(&lines, Mode::Ltpsa, Duration::from_secs(20)).unwrap(), "raw");
+}

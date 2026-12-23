@@ -911,7 +911,7 @@ fn tie_flop_presets_low(src: &Deck) -> Option<(Deck, usize)> {
     Some((Deck { lines, origin, ..empty_like(src) }, fix.len()))
 }
 
-fn first_lower(s: &str) -> String {
+pub(crate) fn first_lower(s: &str) -> String {
     s.split_whitespace().next().unwrap_or("").to_ascii_lowercase()
 }
 
@@ -1848,22 +1848,6 @@ fn numeric_resistor_models(src: &Deck) -> Option<Deck> {
 /// stops with "instance v_v111 is a shorted VSRC" once the bench grounds AGND. The net is renamed `gnd_loc` in that
 /// subcircuit (header excluded).
 fn rename_tied_gnd(src: &Deck) -> Option<Deck> {
-    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == '#';
-    let rename = |l: &str| -> String {
-        let c: Vec<char> = l.chars().collect();
-        let mut out = String::with_capacity(l.len() + 8);
-        let mut i = 0;
-        while i < c.len() {
-            if i + 3 <= c.len() && c[i..i + 3].iter().collect::<String>().eq_ignore_ascii_case("gnd") && (i == 0 || !is_word(c[i - 1])) && (i + 3 == c.len() || !is_word(c[i + 3])) {
-                out.push_str("gnd_loc");
-                i += 3;
-            } else {
-                out.push(c[i]);
-                i += 1;
-            }
-        }
-        out
-    };
     let mut hit = vec![false; src.lines.len()];
     let mut any = false;
     let mut stack: Vec<usize> = vec![];
@@ -1904,7 +1888,7 @@ fn rename_tied_gnd(src: &Deck) -> Option<Deck> {
     for (k, (l, o)) in src.lines.iter().zip(src.origin.iter()).enumerate() {
         let w = first_lower(l);
         if hit[k] && !w.starts_with('*') && w != ".subckt" {
-            d.push(rename(l), *o);
+            d.push(crate::ngcompat::rename_gnd_word(l), *o);
         } else {
             d.push(l.clone(), *o);
         }
@@ -2070,6 +2054,10 @@ fn rename_duplicate_elements(src: &Deck) -> Option<Deck> {
             continue;
         }
         let Some(name) = l.split_whitespace().next().map(|s| s.to_string()) else { continue };
+        // the closing bracket of a .model card on a line of its own is no element
+        if name.starts_with(')') {
+            continue;
+        }
         let scope = scopes.last_mut().unwrap();
         let n = scope.entry(name.to_ascii_lowercase()).or_insert(0);
         *n += 1;
@@ -6421,7 +6409,7 @@ R1 a b RT {rd}
             "REG",
         );
         let t = c.deck.text();
-        assert!(t.contains("BSbg 100 101 I=V(100,101)*exp(-0.5*(") && t.contains("V(in,gnd)"), "{t}");
+        assert!(t.contains("BSbg 100 101 I=V(100,101)*exp(-0.5*(") && t.contains("V(in,gnd_loc)"), "{t}");
         assert!(t.contains("a=550 b=3060") && !t.contains("550,"), "{t}");
     }
 

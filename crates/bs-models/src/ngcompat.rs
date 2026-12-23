@@ -29,14 +29,65 @@
 //! - `Diotec Vz offset`: Diotec zener macros (`params: Vznom=.. Iztest=.. Rzj=..`) set `Bv={Vznom*..}` with
 //!   `Rs={Rzj}`, so V(Iztest) = Vznom + Iztest*Rzj in every simulator (MM3Z3V3: 3.73 V instead of 3.3 V at 5 mA,
 //!   datasheet 3.1-3.5 V). The breakdown becomes `Bv={(Vznom-Iztest*Rzj)*..}`.
+//! - `GND pin`: a subcircuit pin named `GND` is a net of its own, not the circuit ground (TPS7A05, BU42xx).
 
 use crate::deck::Deck;
 
 /// Current parameters of `.model` cards (`ik`: the SPICE2 name of IKF, a BJT alias in ngspice).
 const CURRENT_KEYS: &[&str] = &["is", "isr", "ibv", "ibvl", "ikf", "ik", "ikr", "ise", "isc", "iss", "js", "jsw", "itf", "irb"];
 
+/// A subcircuit pin named `GND` is a net of its own. ngspice 47 ties it to the circuit ground: every such pin in native
+/// mode, and in `ltpsa` mode the one a subcircuit inside the model is handed (measured: a 1 V source, 1 kOhm to the pin
+/// and 1 kOhm on to ground gave 0 V, not 0.5 V). A regulator or driver on a raised ground ran wrong. The pin becomes
+/// `gnd_loc` inside its own subcircuit; pins connect by position, so nothing outside changes.
+fn separate_gnd_pins(d: &mut Deck) -> bool {
+    let mut open: Vec<bool> = vec![];
+    let mut any = false;
+    for l in d.lines.iter_mut() {
+        let w = crate::convert::first_lower(l);
+        if w == ".subckt" {
+            let own = l.split_whitespace().skip(2).take_while(|t| !t.contains('=') && !t.eq_ignore_ascii_case("params:")).any(|t| t.eq_ignore_ascii_case("gnd"));
+            open.push(own);
+            any |= own;
+        }
+        if open.last() == Some(&true) && !w.starts_with('*') && !w.starts_with(".param") && !w.starts_with(".model") {
+            *l = rename_gnd_word(l);
+        }
+        if w == ".ends" {
+            open.pop();
+        }
+    }
+    any
+}
+
+/// The word `gnd` of a card as `gnd_loc`, but not the name of a `GND=...` parameter.
+pub(crate) fn rename_gnd_word(l: &str) -> String {
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '$' || c == '#';
+    let c: Vec<char> = l.chars().collect();
+    let mut out = String::with_capacity(l.len() + 8);
+    let mut i = 0;
+    while i < c.len() {
+        let hit = i + 3 <= c.len()
+            && c[i..i + 3].iter().collect::<String>().eq_ignore_ascii_case("gnd")
+            && (i == 0 || !(is_word(c[i - 1]) || c[i - 1] == '.'))
+            && (i + 3 == c.len() || !is_word(c[i + 3]))
+            && c[i + 3..].iter().find(|x| !x.is_whitespace()) != Some(&'=');
+        if hit {
+            out.push_str("gnd_loc");
+            i += 3;
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
 /// Apply every rule to `deck` (dialect of the root file: "pspice", "ltspice", "hspice" or "generic").
 pub fn apply(deck: &mut Deck, dialect: &str) {
+    if separate_gnd_pins(deck) {
+        *deck.compat.entry("GND pin".to_string()).or_insert(0) += 1;
+    }
     let mut in_diotec = false;
     for i in 0..deck.lines.len() {
         let low = deck.lines[i].trim_start().to_ascii_lowercase();
