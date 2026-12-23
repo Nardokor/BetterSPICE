@@ -5,6 +5,7 @@
 //! several. Ground 0: the part has no ground pin and its model uses node 0. Volts: one per supply pin, then one per
 //! negative pin (`15,5,-15`). Driven: the signal inputs (`1,2`); one that must stay at a level carries it (`1,2,5=5`).
 
+use crate::fit_error::FitError;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -77,10 +78,10 @@ pub enum Need {
 }
 
 /// One row, or what is wrong with it.
-fn row(line: &str) -> Result<(&str, Need), String> {
+fn row(line: &str) -> Result<(&str, Need), FitError> {
     let c: Vec<&str> = line.split('\t').map(str::trim).collect();
     if c.len() != 9 || c[8].is_empty() {
-        return Err(format!("{} columns, or no source", c.len()));
+        return Err(format!("{} columns, or no source", c.len()).into());
     }
     let pin = |s: &str| s.parse::<usize>().ok().and_then(|p| p.checked_sub(1)).ok_or_else(|| format!("no pin position: {s}"));
     let volt = |s: &str| s.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| format!("no voltage: {s}"));
@@ -93,12 +94,12 @@ fn row(line: &str) -> Result<(&str, Need), String> {
             let volts = list(c[6]);
             let pins: Vec<(String, bool)> = list(c[3]).into_iter().map(|p| (p, true)).chain(list(c[4]).into_iter().map(|p| (p, false))).collect();
             if pins.is_empty() || pins.len() != volts.len() {
-                return Err(format!("{} supply pins, {} voltages", pins.len(), volts.len()));
+                return Err(format!("{} supply pins, {} voltages", pins.len(), volts.len()).into());
             }
             for ((p, up), v) in pins.iter().zip(&volts) {
                 let v = volt(v)?;
                 if v == 0.0 || (v > 0.0) != *up {
-                    return Err(format!("supply pin {p} at {v} V"));
+                    return Err(format!("supply pin {p} at {v} V").into());
                 }
                 r.rails.push((pin(p)?, v));
             }
@@ -120,7 +121,7 @@ fn row(line: &str) -> Result<(&str, Need), String> {
             }
             Need::Supply(r)
         }
-        v => return Err(format!("verdict {v}")),
+        v => return Err(format!("verdict {v}").into()),
     };
     Ok((c[0], need))
 }
