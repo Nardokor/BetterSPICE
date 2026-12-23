@@ -602,7 +602,7 @@ pub fn status_record(o: &Outcome) -> Value {
 /// model-params record for the live view.
 pub fn params_record(o: &Outcome) -> Option<Value> {
     if let Some(f) = &o.fit {
-        let mut v = json!({ "type": f.ty, "params": f.params.iter().map(|(k, x)| (k.clone(), json!(sig(*x)))).collect::<Map<String, Value>>(), "class": "approx", "pinmap": f.pinmap, "fit_err": f.err.iter().map(|(k, x)| (k.clone(), json!(sig(*x)))).collect::<Map<String, Value>>(), "note": format!("Behavioural fit from the vendor subcircuit benches. Largest measurement error {:.1} %.", f.max_err * 100.0) });
+        let mut v = json!({ "type": f.ty, "params": f.params.iter().map(|(k, x)| (k.clone(), json!(sig(*x)))).collect::<Map<String, Value>>(), "class": "approx", "pinmap": f.pinmap, "fit_err": f.err.iter().map(|(k, x)| (k.clone(), json!(sig(*x)))).collect::<Map<String, Value>>(), "note": crate::ic::fit_sentence(f) });
         if let Some(var) = &f.variant {
             v["variant"] = json!(var);
         }
@@ -623,7 +623,7 @@ pub fn params_record(o: &Outcome) -> Option<Value> {
         }
         if o.sim == "pspice" {
             v["sim"] = json!("pspice");
-            v["note"] = json!(format!("Live view: fitted from PSpice (the vendor model is Cadence-encrypted, the benches ran it as a black box), largest measurement error {:.1} %. Simulate runs the vendor model in PSpice.", f.max_err * 100.0));
+            v["note"] = json!(format!("Fitted from PSpice runs of the encrypted model. {}", crate::ic::fit_sentence(f).trim_start_matches("Behavioural fit from the vendor subcircuit benches. ")));
         }
         sanitize_fit(&mut v);
         return Some(v);

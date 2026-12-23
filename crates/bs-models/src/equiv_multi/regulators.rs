@@ -2901,7 +2901,7 @@ mod tests {
         let mut why = None;
         let block = RegulatorFamily.fit(&job, &mut rig, &pins, &mut why).unwrap_or_else(|f| panic!("{}", f.message)).unwrap_or_else(|| panic!("{why:?}"));
         assert!(super::super::within(&block) && block.family == "regulator", "{} {}", block.family, block.how);
-        let t = super::super::try_families(&job, &mut rig, &pins).unwrap_or_else(|f| panic!("{}", f.message));
+        let t = super::super::try_families(&job, &mut rig, &pins, &[]).unwrap_or_else(|f| panic!("{}", f.message));
         let o = t.chosen.expect("a fit");
         assert_eq!(o.family, "network", "{}", o.how);
         assert!(o.err < block.err, "{} {}", o.err, block.err);

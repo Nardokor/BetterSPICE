@@ -1650,12 +1650,14 @@ pub struct MultiRun {
     /// Set when neither a family nor the N-port could run: the rejection record (reason class `no-run` and the message).
     pub rejected: Option<EquivOut>,
     pub dead: bool,
+    /// The family whose own bench left ngspice dead (a retry leaves it out so the families after it get their turn).
+    pub failed_family: Option<String>,
 }
 
 impl EquivWorker {
     /// Measure one multi-pin job through the family registry, keeping the over-limit candidates (`models generic`).
     /// The job's `mode` is `multi` (or `nport` for the N-port-only retry); `native_only` runs the converted text only.
-    pub fn run_multi(&mut self, job: &EquivJob) -> MultiRun {
+    pub fn run_multi(&mut self, job: &EquivJob, skip: &[String]) -> MultiRun {
         let path = job.path.clone();
         if !path.is_file() {
             let mut r = MultiRun::default();
@@ -1671,7 +1673,7 @@ impl EquivWorker {
                 (path.clone(), l)
             }
         };
-        let mut r = self.run_multi_lib(job, &mut lib, &path);
+        let mut r = self.run_multi_lib(job, &mut lib, &path, skip);
         self.lib = Some((p, lib));
         r.dead = self.dead;
         r
@@ -1686,7 +1688,7 @@ impl EquivWorker {
         r.ok().flatten()
     }
 
-    fn run_multi_lib(&mut self, job: &EquivJob, lib: &mut Library, path: &PathBuf) -> MultiRun {
+    fn run_multi_lib(&mut self, job: &EquivJob, lib: &mut Library, path: &PathBuf, skip: &[String]) -> MultiRun {
         let mut out = MultiRun::default();
         let Some(fid) = lib.file_index(path).or(if lib.files.is_empty() { None } else { Some(0) }) else {
             out.rejected = Some(EquivOut::rejected(job, "no-file", "cannot read the model file"));
@@ -1765,9 +1767,9 @@ impl EquivWorker {
             // and `mode: "blocks"` the retry of a part whose network check stopped ngspice: every family but the network
             let trial = match job.mode.as_str() {
                 "nport" => Ok(crate::equiv_multi::FamilyTrial::default()),
-                "blocks" => crate::equiv_multi::try_blocks(job, &mut rig, &pins),
+                "blocks" => crate::equiv_multi::try_blocks(job, &mut rig, &pins, skip),
                 "network" | crate::equiv_multi::network::GROUND_MODE => crate::equiv_multi::try_network_only(job, &mut rig, &pins),
-                _ => crate::equiv_multi::try_families(job, &mut rig, &pins),
+                _ => crate::equiv_multi::try_families(job, &mut rig, &pins, skip),
             };
             self.dead |= rig.dead;
             match trial {
@@ -1833,6 +1835,10 @@ impl EquivWorker {
                     }
                 }
                 Err(f) => {
+                    // try_families names the family that ended the stage ("opamp: ..."): the retry leaves it out
+                    if out.failed_family.is_none() {
+                        out.failed_family = f.message.split(':').next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s.len() <= 16);
+                    }
                     why = format!("{} ({:?}): {}", f.kind, mode, f.message);
                     if self.dead {
                         break;

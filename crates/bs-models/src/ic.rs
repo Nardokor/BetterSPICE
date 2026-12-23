@@ -3,7 +3,9 @@
 
 use crate::bench::{put, x_at, y_at, Ana, Bench, Class, El, Src};
 
-mod gain;
+pub(crate) mod gain;
+mod opamp_fit;
+pub use opamp_fit::*;
 use crate::convert::Converted;
 use crate::deck::Deck;
 use crate::ng::Plot;
@@ -66,7 +68,7 @@ pub fn name_role(name: &str, class: Class) -> Option<&'static str> {
             "in+" | "+in" | "inp" | "inplus" | "vin+" | "vinp" | "vip" | "ip" | "noninv" | "noninverting" | "ni" | "+" | "pos" | "in1+" | "inpos" | "v+in" | "nin" | "plus" | "ninv" | "posin" | "inputp" | "+input" | "noninvinput" | "plusin" => "inp",
             "in-" | "-in" | "inn" | "inm" | "inminus" | "vin-" | "vinn" | "vinm" | "vim" | "im" | "inv" | "inverting" | "-" | "neg" | "in1-" | "inneg" | "v-in" | "minus" | "iin" | "negin" | "inputn" | "-input" | "invinput" | "minusin" => "inn",
             "v+" | "vcc" | "vdd" | "vs+" | "vpos" | "vp" | "+v" | "+vs" | "vsp" | "avdd" | "vcc+" | "vplus" | "+vcc" | "vc+" | "v++" | "vsupply" | "vs" | "posrail" | "vcci" | "vcco" | "vccio" | "vddi" | "vddo" => "vp",
-            "v-" | "vee" | "vss" | "vs-" | "vneg" | "vn" | "-v" | "-vs" | "vsn" | "gnd" | "agnd" | "vminus" | "vee-" | "vc-" | "-vee" | "com" | "0" | "negrail" | "vcc-" | "veei" | "veeo" | "vssi" | "vsso" => "vn",
+            "v-" | "vee" | "vss" | "vs-" | "vneg" | "vn" | "-v" | "-vs" | "vsn" | "gnd" | "agnd" | "vminus" | "vee-" | "vc-" | "-vee" | "-vcc" | "com" | "0" | "negrail" | "vcc-" | "veei" | "veeo" | "vssi" | "vsso" => "vn",
             // a ground reference next to separate supplies (audio power amplifiers: `Vpos Vneg GndPin`)
             "gndpin" | "ground" => "gnd",
             // LM311 / LM111 `COL_OUT` (open collector, pulled up by the bench) and `EMIT_OUT` (emitter, to ground)
@@ -556,26 +558,38 @@ pub fn bar_ladder_roles(comments: &[String], npins: usize, class: Class) -> Opti
     if !any || labels.iter().skip(1).take_while(|l| l.is_some()).count() < 4 {
         return None;
     }
+    // a pin tied to a supply beside the supply pin itself: not counted as a second supply
+    let mut tied = vec![];
     let roles: Vec<&'static str> = labels
         .iter()
-        .map(|l| {
+        .enumerate()
+        .map(|(i, l)| {
             let Some(l) = l else { return "x" };
             let low = l.to_ascii_lowercase();
             if low.starts_with("reference") {
                 "ref"
+            } else if low.starts_with("gnd") || low.contains("ground") {
+                // `GND(REFERENCE)` / `OUTPUT GROUND`: the reference or output ground pin, not a second negative rail
+                "gnd"
             } else if low == "sense" {
                 "fb"
             } else if low.starts_with("enable") || low.starts_with("shutdown") || low.starts_with("powerdown") || low.starts_with("power down") {
                 "en"
             } else if low.starts_with("current limit") {
                 // OPA547: open means no output current
+                tied.push(i);
                 "vn"
+            } else if low.contains("vcc coll") {
+                // EL2022: the output transistors' own supply pins, `Vcc coll` and `-Vcc coll`
+                tied.push(i);
+                if low.starts_with('-') { "vn" } else { "vp" }
             } else {
                 name_role(l, class).filter(|r| *r != "en" && l.len() >= 2).or_else(|| describe_role(l, class)).or_else(|| first_channel_role(l, class)).unwrap_or("x")
             }
         })
         .collect();
-    ["inp", "inn", "vp", "vn", "out"].iter().all(|r| roles.iter().filter(|x| *x == r).count() == 1).then_some(roles)
+    let once = |r: &&str| roles.iter().enumerate().filter(|(i, x)| *x == r && !tied.contains(i)).count() == 1;
+    ["inp", "inn", "vp", "vn", "out"].iter().all(once).then_some(roles)
 }
 
 /// Labels of a pin ladder in a header: `* +IN` / `* | -IN` / `* | | V+` / ... / `* | | | | | GND QOUT QOUTCOMP` (Maxim, ADI): the first
@@ -728,6 +742,18 @@ pub fn vtemp_pin_indices(comments: &[String], pins: &[String]) -> Vec<usize> {
 pub fn header_comments(lib: &Library, file: usize, line: usize) -> Vec<String> {
     let Ok(raw) = std::fs::read(&lib.files[file].path) else { return vec![] };
     let (text, _) = crate::text::decode(&raw);
+    comments_above(&text, line)
+}
+
+/// The comment block above `line` (1-based subckt line) of a vendor file: `header_comments` for callers that do not hold
+/// the parsed library (the multi-pin live-view families read the one file they fit).
+pub fn header_comments_at(path: &std::path::Path, line: usize) -> Vec<String> {
+    let Ok(raw) = std::fs::read(path) else { return vec![] };
+    let (text, _) = crate::text::decode(&raw);
+    comments_above(&text, line)
+}
+
+fn comments_above(text: &str, line: usize) -> Vec<String> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = vec![];
     let mut i = line.saturating_sub(1);
@@ -751,6 +777,17 @@ pub fn header_comments(lib: &Library, file: usize, line: usize) -> Vec<String> {
 pub fn body_comments(lib: &Library, file: usize, line: usize) -> Vec<String> {
     let Ok(raw) = std::fs::read(&lib.files[file].path) else { return vec![] };
     let (text, _) = crate::text::decode(&raw);
+    comments_below(&text, line)
+}
+
+/// The comment lines right after the subckt header at `line` of `path`: `body_comments` without a parsed library.
+pub fn body_comments_at(path: &std::path::Path, line: usize) -> Vec<String> {
+    let Ok(raw) = std::fs::read(path) else { return vec![] };
+    let (text, _) = crate::text::decode(&raw);
+    comments_below(&text, line)
+}
+
+fn comments_below(text: &str, line: usize) -> Vec<String> {
     let mut out = vec![];
     for l in text.lines().skip(line).take(40) {
         let t = l.trim();
@@ -1131,6 +1168,334 @@ pub fn agree_with_names(cands: Vec<Vec<&'static str>>, pins: &[String], class: C
     cands.into_iter().filter(agree).collect()
 }
 
+/// Pin names from `* PINOUT ORDER ...` rows, continuing over `* PINOUT ORDER CONTINUED ...` rows (Apex power
+/// op-amps: `+IN -IN OUT ILIM-10 ILIM-11 +VB -VB` then `COMP COMP +VS -VS`; the single-row [`pinout_order_names`]
+/// reads neither because neither row has all pins).
+fn pinout_order_names_continued(comments: &[String], npins: usize) -> Option<Vec<String>> {
+    let mut out: Vec<String> = vec![];
+    for c in comments {
+        let t = c.trim_start_matches('*').trim();
+        let l = t.to_ascii_lowercase();
+        let Some(rest) = l.strip_prefix("pinout order").or_else(|| l.strip_prefix("pin order")).or_else(|| l.strip_prefix("pinout is")).or_else(|| l.strip_prefix("pinout:")) else { continue };
+        let skip = t.len() - rest.len();
+        let toks: Vec<String> = t[skip..]
+            .split_whitespace()
+            .map(|x| x.trim_matches(|ch| matches!(ch, ',' | ';' | '|')).to_string())
+            .filter(|x| !x.is_empty())
+            .collect();
+        let toks: Vec<String> = toks.into_iter().skip_while(|x| x.eq_ignore_ascii_case("continued") || x.eq_ignore_ascii_case("cont") || x.eq_ignore_ascii_case("cont.")).collect();
+        if toks.is_empty() || toks.iter().all(|x| x.chars().all(|ch| ch.is_ascii_digit())) {
+            continue;
+        }
+        out.extend(toks);
+        if out.len() >= npins {
+            break;
+        }
+    }
+    (out.len() == npins).then_some(out)
+}
+
+/// A natural role order from `PINOUT ORDER` pin names: the first in+, in- and out; every +V / -V name is a supply
+/// (Apex power op-amps list both boost pins `+VB -VB` and main rails `+VS -VS`, and both sit on the rails in the
+/// standard connection); current-limit sense pins and compensation pins stay on 1 MOhm like the other spare pins.
+/// None when a core role is missing.
+fn pinout_ladder(names: &[String], class: Class) -> Option<Vec<&'static str>> {
+    const CORE: [&str; 5] = ["inp", "inn", "out", "vp", "vn"];
+    let mut roles: Vec<&'static str> = names
+        .iter()
+        .map(|n| match name_role(n, class) {
+            Some(r) if CORE.contains(&r) => r,
+            Some("gnd") => "gnd",
+            Some("en") => "en",
+            _ => "x",
+        })
+        .collect();
+    for r in ["inp", "inn", "out"] {
+        let mut first = true;
+        for x in roles.iter_mut() {
+            if *x == r {
+                if first {
+                    first = false;
+                } else {
+                    *x = "x";
+                }
+            }
+        }
+    }
+    CORE.iter().all(|r| roles.contains(r)).then_some(roles)
+}
+
+/// Candidate pin-role orders of an op-amp or comparator subcircuit read from the vendor file's comments at `line`
+/// (`header_comments_at` / `body_comments_at`) and the part number, by the same rules as `validate_ic`: explicit pin
+/// designations, node lists, pin ladders, the symbol's pin names and the pin names themselves, most plausible first.
+/// For the live-view families that fit a subcircuit without the parsed library.
+/// The pin roles the header itself states: named pin designations (`* 5 --> - SUPPLY (VEE)`) or a bar ladder
+/// (`* CONNECTIONS:` block). None when the header gives no role text: there the pin names and the bench search
+/// decide, and a fit on a guessed order is not a fit.
+pub fn stated_pin_roles(header: &[String], pins: &[String], class: Class) -> Option<Vec<&'static str>> {
+    explicit_roles(header, pins, class).or_else(|| bar_ladder_roles(header, pins.len(), class))
+}
+
+/// True when the roles a follower bench used agree with the roles the header states: a header that names the pins
+/// (explicit designations or a bar ladder) is the pin map; a fit read on other pins is a wrong reading, not an
+/// approximation (LM124/TEMP: the bench read the output pin as a supply and fitted the 65 MHz wrong reading).
+pub fn roles_follow_header(header: &[String], pins: &[String], used: &[&str]) -> bool {
+    let Some(stated) = stated_pin_roles(header, pins, Class::Opamp) else { return true };
+    stated.iter().enumerate().all(|(i, s)| !matches!(*s, "inp" | "inn" | "vp" | "vn" | "out") || used.get(i) == Some(s))
+}
+
+/// The supply maximum an op-amp is rated for: the header's `Vmax` / supply line when it states one, else the
+/// datasheet rating of a single-supply part whose model file gives none (MCP6141: 1.4-5.5 V; LT1722/LT1723/LT1724:
+/// the 5 V family, 5.5 V maximum). None when neither gives a rating.
+fn opamp_supply_max(name: &str, header: &[String]) -> Option<f64> {
+    for h in header {
+        let l = h.to_ascii_lowercase();
+        for key in ["vmax", "v max", "supply voltage", "total supply", "v+ to v-", "vcc to vee", "supply range", "operating supply"] {
+            let Some(pos) = l.find(key) else { continue };
+            // `5.5Vmax` writes the value before the key, the supply lines write it after
+            let tok: String = if key.contains("vmax") || key.contains("v max") {
+                let before: String = l[..pos].chars().rev().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ' ').collect::<String>().chars().rev().collect();
+                before.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect()
+            } else {
+                l[pos + key.len()..].chars().skip_while(|c| !c.is_ascii_digit() && *c != '.').take_while(|c| c.is_ascii_digit() || *c == '.').collect()
+            };
+            if let Ok(v) = tok.parse::<f64>() {
+                if (1.5..=44.0).contains(&v) {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    let p = name.to_ascii_uppercase();
+    // datasheet ratings of single-supply parts whose model file states no range
+    if p.starts_with("MCP614") || p.starts_with("LT1722") || p.starts_with("LT1723") || p.starts_with("LT1724") {
+        return Some(5.5);
+    }
+    None
+}
+
+/// Bench supply order for an op-amp: when the header or datasheet rates the part below the split ±5 V bench (10 V
+/// total), the single 5 V bench comes first, inside the part's range; otherwise the device-class order (+-5,
+/// +-15, +-2.5, single 5, +-0.9, +-40 V).
+pub fn opamp_supply_order(name: &str, header: &[String]) -> Vec<(f64, f64)> {
+    const ORDER: [(f64, f64); 6] = [(5.0, -5.0), (15.0, -15.0), (2.5, -2.5), (5.0, 0.0), (0.9, -0.9), (40.0, -40.0)];
+    if opamp_supply_max(name, header).is_some_and(|m| m < 10.0) {
+        let mut v = vec![(5.0, 0.0)];
+        v.extend(ORDER.iter().copied().filter(|p| *p != (5.0, 0.0)));
+        v
+    } else {
+        ORDER.to_vec()
+    }
+}
+
+pub fn role_candidates_from_text(name: &str, class: Class, pins: &[String], header: &[String], body: &[String]) -> Vec<Vec<&'static str>> {
+    let mut c = header.to_vec();
+    c.extend(body.iter().cloned());
+    let ladder = explicit_roles(&c, pins, class)
+        .or_else(|| node_list_roles(&c, pins, class))
+        .or_else(|| node_row_roles(&c, pins, class))
+        .or_else(|| two_row_roles(&c, pins, class))
+        .or_else(|| bar_ladder_roles(header, pins.len(), class))
+        .or_else(|| ladder_roles(header, pins.len()))
+        .or_else(|| short_ladder_roles(header, pins.len(), class));
+    // the LTspice symbol says which number is which, unless the model's own header names the same pins otherwise
+    let sym_pins = effective_pin_names(name, pins, class);
+    let sym_pins = match (sym_pins, &ladder) {
+        (Some(s), Some(h)) if matches!(class, Class::Opamp | Class::Comparator) && !symbol_fits_header(h, &s, class) => None,
+        (s, _) => s,
+    };
+    let eff_pins: &[String] = sym_pins.as_deref().unwrap_or(pins);
+    let mut cands = candidates(class, eff_pins, ladder);
+    if class == Class::Opamp {
+        cands = agree_with_names(cands, eff_pins, class);
+    }
+    // numbered pins whose header names every pin (`* PINOUT ORDER +IN -IN OUT ...`): a natural order from the names,
+    // first, since the generic orders put the output last (PA05 has it third and its supplies on pins 10 / 11)
+    if pins.iter().all(|p| p.chars().all(|c| c.is_ascii_digit())) {
+        if let Some(names) = pinout_order_names_continued(&c, pins.len()) {
+            if let Some(l) = pinout_ladder(&names, class) {
+                cands.insert(0, l);
+            }
+        }
+    }
+    cands = reorder_shutdown_orders(cands, name, class);
+    // the pin orders the model's own header states (a `Pinout (Same as IC):` row, a Maxim `connections:` diagram)
+    for r in header_pinout_orders(header, pins.len(), class).into_iter().rev() {
+        if !cands.contains(&r) {
+            cands.insert(0, r);
+        }
+    }
+    cands
+}
+
+/// Pin names a model's header lists in pin order: the Linear Technology row (`* Pinout (Same as IC): INA REF INB
+/// LATCH OUTB GND OUTA V+`) or a Maxim connection diagram (`* connections: AMPIN+(3)` ... one `NAME(node)` per
+/// connection, in the order of the `.SUBCKT` pins).
+fn header_connection_names(comments: &[String], npins: usize) -> Vec<String> {
+    for c in comments {
+        let t = c.trim_start_matches('*').trim();
+        let l = t.to_ascii_lowercase();
+        if let Some(pos) = l.find("pinout") {
+            if let Some(ci) = t[pos..].find(':') {
+                let rest = &t[pos + ci + 1..];
+                let toks: Vec<String> = rest
+                    .split(|ch: char| ch.is_whitespace() || ch == ',' || ch == ';')
+                    .map(|x| x.trim_matches(|c: char| matches!(c, '(' | ')' | '.' | '/' | '|')).to_string())
+                    .filter(|x| !x.is_empty() && !x.eq_ignore_ascii_case("continued"))
+                    .collect();
+                if toks.len() == npins && toks.iter().any(|x| x.chars().any(|c| c.is_ascii_alphabetic())) && !toks.iter().all(|x| x.chars().all(|c| c.is_ascii_digit())) {
+                    return toks;
+                }
+            }
+        }
+    }
+    let mut toks: Vec<String> = vec![];
+    for c in comments {
+        for raw in c.split_whitespace() {
+            let w = raw.trim_matches(|ch: char| matches!(ch, '*' | ',' | ';' | '|'));
+            let Some(open) = w.find('(') else { continue };
+            if !w.ends_with(')') || open == 0 {
+                continue;
+            }
+            let name = &w[..open];
+            let node = &w[open + 1..w.len() - 1];
+            if !node.is_empty() && node.chars().all(|ch| ch.is_ascii_digit()) && name.chars().any(|ch| ch.is_ascii_alphabetic()) {
+                toks.push(name.to_string());
+            }
+        }
+    }
+    if toks.len() == npins { toks } else { vec![] }
+}
+
+/// Candidate orders read from `header_connection_names`: one per output named in the header, with the inputs and
+/// supplies the header names (an input paired with the output by its channel letter: `INB` / `OUTB`).
+/// LT1015 (`* Pinout (Same as IC): INA REF INB LATCH OUTB GND OUTA V+`) gives `[x, inn, inp, x, out, vn, x, vp]`, MAX954
+/// (`* connections: AMPIN+(3) ...`) gives `[inp, inn, x, x, vp, vn, out, x]`: both fit at the 5 V bench without the
+/// probe search.
+pub fn header_pinout_orders(comments: &[String], npins: usize, class: Class) -> Vec<Vec<&'static str>> {
+    if !matches!(class, Class::Opamp | Class::Comparator) || npins < 3 {
+        return vec![];
+    }
+    let names = header_connection_names(comments, npins);
+    if names.is_empty() {
+        return vec![];
+    }
+    let norm: Vec<String> = names.iter().map(|n| n.trim().to_ascii_lowercase().replace(['_', ' '], "")).collect();
+    let role_of = |n: &str| -> &'static str {
+        let base = n.trim_end_matches(|c: char| c.is_ascii_digit());
+        if matches!(base, "v+" | "+v" | "vcc" | "vdd" | "vp" | "vs+" | "vpos" | "vcc+" | "vdd+" | "+vcc" | "+vdd") || n.starts_with("vcc") || n.starts_with("vdd") {
+            return "vp";
+        }
+        if matches!(base, "v-" | "-v" | "vee" | "vss" | "vn" | "vs-" | "vneg" | "gnd" | "ground" | "com" | "+vee" | "+vss") || n.starts_with("vee") || n.starts_with("vss") || n.starts_with("gnd") {
+            return "vn";
+        }
+        if n.contains("out") || n == "vo" {
+            return "out";
+        }
+        if n.contains("in+") || n.contains("+in") || n.ends_with('+') || n == "inp" || n.starts_with("noninv") || n == "in" {
+            return "inp";
+        }
+        if n.contains("in-") || n.contains("-in") || n.ends_with('-') || n == "inn" || n.contains("ref") || n.starts_with("inv") {
+            return "inn";
+        }
+        // a channel input (`INA`, `INB`, `IN1`, `IN2`): the channel letter / number says which comparator channel it is
+        let b: Vec<char> = n.chars().collect();
+        if b.len() >= 3 && b[..b.len() - 1].iter().collect::<String>() == "in" {
+            return "inp";
+        }
+        "x"
+    };
+    let channel = |n: &str| -> Option<char> {
+        let b: Vec<char> = n.chars().collect();
+        let last = *b.last()?;
+        if !(last.is_ascii_alphabetic() || last.is_ascii_digit()) {
+            return None;
+        }
+        let base: String = b[..b.len() - 1].iter().collect();
+        matches!(base.as_str(), "in" | "inp" | "inn" | "out" | "vo").then_some(last)
+    };
+    let mut orders: Vec<Vec<&'static str>> = vec![];
+    for o in 0..npins {
+        if role_of(&norm[o]) != "out" {
+            continue;
+        }
+        let ch = channel(&norm[o]);
+        let pick = |want: &str, used: &[usize]| -> Option<usize> {
+            let mut fallback: Option<usize> = None;
+            for i in 0..npins {
+                if used.contains(&i) || role_of(&norm[i]) != want {
+                    continue;
+                }
+                if ch.is_some() && channel(&norm[i]) == ch {
+                    return Some(i);
+                }
+                if fallback.is_none() {
+                    fallback = Some(i);
+                }
+            }
+            fallback
+        };
+        let mut used = vec![o];
+        let inp = pick("inp", &used);
+        if let Some(i) = inp {
+            used.push(i);
+        }
+        let inn = pick("inn", &used);
+        if let Some(i) = inn {
+            used.push(i);
+        }
+        let vp = pick("vp", &used);
+        if let Some(i) = vp {
+            used.push(i);
+        }
+        let vn = pick("vn", &used);
+        if let Some(i) = vn {
+            used.push(i);
+        }
+        let (Some(inp), Some(inn)) = (inp, inn) else { continue };
+        let mut roles = vec!["x"; npins];
+        roles[o] = "out";
+        roles[inp] = "inp";
+        roles[inn] = "inn";
+        if let Some(i) = vp {
+            roles[i] = "vp";
+        }
+        if let Some(i) = vn {
+            roles[i] = "vn";
+        }
+        if !orders.contains(&roles) {
+            orders.push(roles);
+        }
+    }
+    orders
+}
+
+/// Orders for a part whose LTspice symbol names an active-high shutdown pin ("SD": ADA4097/4098/4099): tied high is
+/// the off state, a bench there can fail or hang ngspice on the model's limiter diodes (`Value -0.33 below limit 0
+/// for parameter 'vrev'`), and a failure of that kind aborts the pin-order search. The pin open (1 MOhm to ground)
+/// comes first, then the orders with it at V-: the tied-high orders are left out.
+pub(crate) fn reorder_shutdown_orders(cands: Vec<Vec<&'static str>>, name: &str, class: Class) -> Vec<Vec<&'static str>> {
+    if class != Class::Opamp || !cands.iter().any(|r| r.contains(&"en")) {
+        return cands;
+    }
+    let active_high = symbol_pin_names(name).is_some_and(|ns| {
+        ns.iter().any(|n| {
+            let l = n.trim().to_ascii_lowercase();
+            l == "sd" || l == "shut" || l.starts_with("shutdown") || l.starts_with("sd#") || l.starts_with("sd_")
+        })
+    });
+    if !active_high {
+        return cands;
+    }
+    let open: Vec<Vec<&'static str>> = cands.iter().filter(|r| r.contains(&"en")).map(|r| r.iter().map(|x| if *x == "en" { "x" } else { *x }).collect()).collect();
+    let low: Vec<Vec<&'static str>> = cands.iter().filter(|r| r.contains(&"en")).map(|r| r.iter().map(|x| if *x == "en" { "vn" } else { *x }).collect()).collect();
+    let rest: Vec<Vec<&'static str>> = cands.iter().filter(|r| !r.contains(&"en")).cloned().collect();
+    let mut v = open;
+    v.extend(low);
+    v.extend(rest);
+    v
+}
+
 pub fn candidates(class: Class, pins: &[String], ladder: Option<Vec<&'static str>>) -> Vec<Vec<&'static str>> {
     let n = pins.len();
     let mut v: Vec<Vec<&'static str>> = vec![];
@@ -1480,8 +1845,8 @@ pub fn opamp_benches_cm(roles: &[&str], vp: f64, vn: f64, t_step: f64, over: f64
     zo.push(El::L { name: "LFB".into(), a: "bsout".into(), b: "bsinn".into(), l: 1e9 });
     zo.push(El::C { name: "CFB".into(), a: "bsinn".into(), b: "0".into(), c: 1e3 });
     zo.push(El::I { name: "IZ".into(), p: "0".into(), n: "bsout".into(), dc: 0.0, ac: true });
-    zo.push(El::Dut { nodes: on });
-    zo.extend(ox);
+    zo.push(El::Dut { nodes: on.clone() });
+    zo.extend(ox.clone());
     let mut st = sup();
     let amp = vs.min(2.0) / 2.0;
     st.push(vsrc("VIN", "bsinp", "0", Src::Pulse { v1: mid - amp, v2: mid + amp, td: t_step * 0.1, tr: 1e-9, pw: 3.0 * t_step, per: 6.0 * t_step }));
@@ -1489,19 +1854,62 @@ pub fn opamp_benches_cm(roles: &[&str], vp: f64, vn: f64, t_step: f64, over: f64
     if rf > 0.0 {
         st.push(res("RFB", "bsout", "bsfb", rf));
     }
-    st.push(El::Dut { nodes: bn });
-    st.extend(bx);
+    st.push(El::Dut { nodes: bn.clone() });
+    st.extend(bx.clone());
+    // Extra benches (indices 4..6), all read at 1 kHz where they are AC:
+    // - cmrr: a four-resistor difference amplifier (10 kOhm each) with both inputs on one common-mode source and the
+    //   output divider returned to the input bias: Vout = vcm + (V+ - V-) for an ideal part, so the common-mode error
+    //   appears directly at the output as 10^(-CMRR/20) * vcm (the closed-loop gain error of the follower does not
+    //   enter). The input pair sits at cm / 2 with the common-mode source at cm, inside the input range.
+    // - psrr: the follower with the input at its bias (AC ground) and the positive supply driven by 1 V AC: the output
+    //   moves by the input-referred supply error 10^(-PSRR/20) * 1 V.
+    // - isc: the follower driving 2 Ohm to the supply midpoint, input swept around its bias: the output current limit
+    //   in both directions (source and sink).
+    // 100 kOhm each (not 10 k): with the output resistance in the loop the common-mode source leaks to the output
+    // through the R3 / R4 divider, by rout / (2 R4) before the loop gain divides it; at 10 kOhm that put a ~106..112 dB
+    // floor on the reading at 1 kHz (a 120 dB part read as 108 dB), at 100 kOhm it is ~20 dB lower
+    let mut cmrr = sup();
+    cmrr.push(vsrc("VCM", "bsvcm", "0", Src::Ac(cm)));
+    cmrr.push(vsrc("VREF", "bsvmid", "0", Src::Dc(cm)));
+    cmrr.push(res("R1", "bsvcm", "bsinp", 100e3));
+    cmrr.push(res("R2", "bsinp", "bsvmid", 100e3));
+    cmrr.push(res("R3", "bsvcm", "bsinn", 100e3));
+    cmrr.push(res("R4", "bsout", "bsinn", 100e3));
+    cmrr.push(El::Dut { nodes: on.clone() });
+    cmrr.extend(ox.clone());
+    let mut psrr = vec![vsrc("VP", "bsvp", "0", Src::Ac(vp)), vsrc("VN", "bsvn", "0", Src::Dc(vn))];
+    psrr.push(vsrc("VIN", "bsinp", "0", Src::Dc(cm)));
+    psrr.push(res("RL", "bsout", "0", rl));
+    if rf > 0.0 {
+        psrr.push(res("RFB", "bsout", "bsfb", rf));
+    }
+    psrr.push(El::Dut { nodes: bn.clone() });
+    psrr.extend(bx.clone());
+    let lim = |x: f64| x.clamp(vn + 0.2, vp - 0.2);
+    let (i_lo, i_hi) = (lim(cm - 1.0), lim(cm + 1.0));
+    let mut isc = sup();
+    isc.push(vsrc("VIN", "bsinp", "0", Src::Dc(cm)));
+    isc.push(res("RL", "bsout", "bsmid", 2.0));
+    isc.push(vsrc("VMID", "bsmid", "0", Src::Dc((vp + vn) / 2.0)));
+    if rf > 0.0 {
+        isc.push(res("RFB", "bsout", "bsfb", rf));
+    }
+    isc.push(El::Dut { nodes: bn.clone() });
+    isc.extend(bx.clone());
     vec![
         Bench { name: "swing".into(), els: swing, ana: Ana::Dc { src: "VIN".into(), start: vn - over, stop: vp + over, step: (2.0 * vs + 2.0 * over) / pts.max(4) as f64 }, reltol: 1e-4 },
         Bench { name: "openloop".into(), els: olb, ana: Ana::Ac { f1: 0.1, f2: 1e9, ppd: 20 }, reltol: 1e-4 },
         Bench { name: "zout".into(), els: zo, ana: Ana::Ac { f1: 10.0, f2: 1e3, ppd: 5 }, reltol: 1e-4 },
         Bench { name: "step".into(), els: st, ana: Ana::Tran { step: t_step / 1000.0, stop: t_step * 1.2 }, reltol: 1e-4 },
+        Bench { name: "cmrr".into(), els: cmrr, ana: Ana::Ac { f1: 1000.0, f2: 10000.0, ppd: 1 }, reltol: 1e-4 },
+        Bench { name: "psrr".into(), els: psrr, ana: Ana::Ac { f1: 1000.0, f2: 10000.0, ppd: 1 }, reltol: 1e-4 },
+        Bench { name: "isc".into(), els: isc, ana: Ana::Dc { src: "VIN".into(), start: i_lo, stop: i_hi, step: (i_hi - i_lo) / 24.0 }, reltol: 1e-4 },
     ]
 }
 
 /// Does the swing plot behave like a unity-gain buffer? (|vout - vin| < 0.2 V at mid-supply and
 /// ±0.5 V around it, ±0.25 V for supplies below 3 V, and a follower gain of 0.9-1.1 between them)
-fn buffer_ok_at(p: &Plot, mid: f64, vs: f64) -> bool {
+pub fn buffer_ok_at(p: &Plot, mid: f64, vs: f64) -> bool {
     let Some(vo) = p.get("v(bsout)") else { return false };
     let d = if vs < 1.5 { 0.25 } else { 0.5 };
     let pts: Vec<Option<f64>> = [-d, 0.0, d].iter().map(|&x| y_at(&p.x, vo, mid + x)).collect();
@@ -1526,7 +1934,7 @@ fn real_error(reason: &str) -> String {
 
 /// Where on a coarse swing sweep (`vin` against `v(bsout)`) does the follower follow? The middle of the widest stretch of at least `2 d`
 /// where |vout - vin| < 0.2 V, none when there is no such stretch.
-fn follower_window(p: &Plot, d: f64) -> Option<f64> {
+pub fn follower_window(p: &Plot, d: f64) -> Option<f64> {
     let vo = p.get("v(bsout)")?;
     let n = p.x.len().min(vo.len());
     let mut best: Option<(f64, f64)> = None;
@@ -1583,10 +1991,14 @@ pub fn opamp_measures_cm(plots: &[Plot], vp: f64, vn: f64, cm: f64) -> BTreeMap<
             put(&mut m, "vout_min", Some(mn));
             put(&mut m, "headroom", Some(((vs - mx) + (mn + vs)) / 2.0));
             if let Some(ip) = p.get("i(vp)") {
-                // supply current at mid-supply minus the load current (vout / 10k)
+                // supply current at the input bias minus the load current (vout / RL; the bench load is BENCH_RL)
                 let i0 = y_at(&p.x, ip, cm).map(|i| -i);
-                let il = y_at(&p.x, vo, cm).map(|v| v / 10e3).unwrap_or(0.0);
+                let il = y_at(&p.x, vo, cm).map(|v| v / BENCH_RL.get()).unwrap_or(0.0);
                 put(&mut m, "iq", i0.map(|i| (i - il.max(0.0)).abs()));
+            }
+            // input bias current: what the input source supplies to the non-inverting pin at the input bias
+            if let Some(iv) = p.get("i(vin)") {
+                put(&mut m, "ib", y_at(&p.x, iv, cm).map(|i| i.abs()));
             }
         }
     }
@@ -1625,6 +2037,89 @@ pub fn opamp_measures_cm(plots: &[Plot], vp: f64, vn: f64, cm: f64) -> BTreeMap<
             if (v1 - v0).abs() > 0.5 && k0 < vo.len() {
                 put(&mut m, "slew", step_slew(&p.x[kb..], &vo[kb..], td, v0, v1));
             }
+        }
+    }
+    m
+}
+
+/// Pin roles of a fully differential amplifier, for the live-view family: from its pin names or its symbol's, else the
+/// orders known for the models that number their pins. Empty for any other part.
+pub fn fda_pin_roles(name: &str, pins: &[String]) -> Vec<Vec<&'static str>> {
+    let symbol = || symbol_pin_names(name).filter(|n| n.len() == pins.len()).and_then(|n| gain::fda_roles(&n));
+    match gain::fda_roles(pins).or_else(symbol) {
+        Some(r) => vec![r],
+        None => gain::fda_numbered(name, pins.len()),
+    }
+}
+
+/// Pin roles of a closed-loop buffer (one input, no inverting input) read from the header rows, for the live-view
+/// family: `gain::buffer_roles` (a ladder of input / supply / output rows, EL2005, MAX497) then `gain::buffer_row_roles`
+/// (a `PINOUT ORDER` row, LT1010, Apex boosters).
+pub fn buffer_roles_from_text(header: &[String], npins: usize) -> Vec<Vec<&'static str>> {
+    let mut v: Vec<Vec<&'static str>> = vec![];
+    if let Some(r) = gain::buffer_roles(header, npins) {
+        v.push(r);
+    }
+    if let Some(r) = gain::buffer_row_roles(header, npins) {
+        if !v.contains(&r) {
+            v.push(r);
+        }
+    }
+    v
+}
+
+/// The 1 kHz point of an AC plot (the CMRR / PSRR benches sweep 1 kHz to 10 kHz, 1 point per decade), as a complex
+/// value: `(real, imag)`.
+fn ac_at_1k(p: &Plot) -> Option<(f64, f64)> {
+    let c = p.cget("v(bsout)")?;
+    let k = p.x.iter().position(|f| (*f - 1000.0).abs() <= 1.0).unwrap_or(0);
+    c.get(k).copied()
+}
+
+/// Op-amp measurements including the extra benches from at indices 4..6 of `opamp_benches_cm` (`cmrr` at 1 kHz,
+/// `psrr` at 1 kHz, `isc` output current limit); a missing or empty plot leaves its measurements out.
+///
+/// - `cmrr_db`: 20 log10(|vcm / vout|) of the four-resistor difference-amplifier bench (both inputs at `cm`, the output
+///   divider returned to `cm`): the common-mode error reaches the output as 10^(-CMRR/20) * vcm, the ideal part's
+///   follower gain does not enter.
+/// - `psrr_db`: 20 log10(|1 V / vout|) of the follower with the input at its bias (AC ground) and V+ driven by 1 V AC.
+/// - `isc_src` / `isc_sink`: the largest output current the follower sources into and sinks from 2 Ohm to the
+///   supply midpoint, `(vout - mid) / 2`; `isc` is the larger of the two.
+pub fn opamp_measures_full(plots: &[Plot], vp: f64, vn: f64, cm: f64) -> BTreeMap<String, f64> {
+    let mut m = opamp_measures_cm(plots, vp, vn, cm);
+    // a common-mode / supply error below 1e-6 of the drive (120 dB) is below what the benches resolve: the loop gain
+    // at 1 kHz and the output-resistance feedthrough of the CMRR bench sit around -120..-130 dB, and an ideal part
+    // reads the solvers' 10^-7..10^-14 noise floor, differently in ngspice and the engine. Not measured, not judged:
+    // an op-amp with more than 120 dB of rejection has an input error of under 1 uV per volt, below its own offset.
+    const AC_FLOOR: f64 = 1e-6;
+    if let Some((re, im)) = plots.get(4).and_then(ac_at_1k) {
+        let mag = re.hypot(im);
+        if mag.is_finite() && mag >= AC_FLOOR {
+            put(&mut m, "cmrr_db", Some(-20.0 * mag.log10()));
+        }
+    }
+    if let Some((re, im)) = plots.get(5).and_then(ac_at_1k) {
+        let mag = re.hypot(im);
+        if mag.is_finite() && mag >= AC_FLOOR {
+            put(&mut m, "psrr_db", Some(-20.0 * mag.log10()));
+        }
+    }
+    if let Some(p) = plots.get(6) {
+        if let Some(vo) = p.get("v(bsout)") {
+            let mid = (vp + vn) / 2.0;
+            let (mut src, mut sink) = (0.0f64, 0.0f64);
+            for &v in vo {
+                let i = (v - mid) / 2.0;
+                if i > src {
+                    src = i;
+                }
+                if -i > sink {
+                    sink = -i;
+                }
+            }
+            put(&mut m, "isc_src", Some(src));
+            put(&mut m, "isc_sink", Some(sink));
+            put(&mut m, "isc", Some(src.max(sink)));
         }
     }
     m
@@ -1686,9 +2181,11 @@ fn unwrap_phase(c: &[(f64, f64)]) -> Vec<f64> {
     out
 }
 
-/// Comparator benches (single supply 5 V, inverting input at 2.5 V, 10 kΩ pull-up).
+/// Comparator benches (single supply 5 V, inverting input at 2.5 V, 10 kΩ pull-up): the threshold sweep and the step.
+/// The output-drive bench of [`comparator_benches_at`] is left out here (the PSpice-validated fits run two benches per
+/// pin order and judge the output levels on the pull-up bench).
 pub fn comparator_benches(roles: &[&str]) -> Vec<Bench> {
-    comparator_benches_at(roles, 5.0, 0.0)
+    comparator_benches_at(roles, 5.0, 0.0).into_iter().take(2).collect()
 }
 
 /// Inverting-input reference of the comparator bench: mid-supply, 0 V for split supplies.
@@ -1764,9 +2261,28 @@ pub fn comparator_benches_at(roles: &[&str], vp: f64, vn: f64) -> Vec<Bench> {
     };
     let thr_step = if kind == CompKind::Single { (hi - lo) / 1000.0 } else { 0.002 };
     let pulse = if kind == CompKind::Single { Src::Pulse { v1: lo, v2: hi, td: 1e-6, tr: 1e-9, pw: 20e-6, per: 40e-6 } } else { Src::Pulse { v1: vr - 0.1, v2: vr + 0.1, td: 1e-6, tr: 1e-9, pw: 20e-6, per: 40e-6 } };
+    // Output-drive check: the input held where the output is high, the output pulled up by 10 kOhm to 2 V above V+.
+    // A push-pull output stays near V+ (it clamps or sources down the 2 V), an open-drain / open-collector output
+    // follows the pull-up because it sources no current. `od` in the measures reads 1 for the open output.
+    let vhi = vp + 2.0;
+    let v_hi_in = if kind == CompKind::Single { hi } else { vr + 0.1 };
+    let mut od = vec![vsrc("VP", "bsvp", "0", Src::Dc(vp)), vsrc("VHI", "bsvhi", "0", Src::Dc(vhi)), res("RPU", "bsvhi", "bsout", 10e3)];
+    od.push(El::Dut { nodes: nodes.clone() });
+    od.push(vsrc("VIN", "bsinp", "0", Src::Dc(v_hi_in)));
+    if kind != CompKind::Single {
+        od.push(vsrc("VREF", "bsinn", "0", Src::Dc(vr)));
+    }
+    if kind == CompKind::Diff {
+        od.push(res("RPU2", "bsvhi", "bsoutn", 10e3));
+    }
+    if vn < 0.0 {
+        od.push(vsrc("VN", "bsvn", "0", Src::Dc(vn)));
+    }
+    od.extend(extra.iter().cloned());
     vec![
         Bench { name: "threshold".into(), els: base(Src::Dc(lo)), ana: Ana::Dc { src: "VIN".into(), start: lo, stop: hi, step: thr_step }, reltol: 1e-4 },
         Bench { name: "step".into(), els: base(pulse), ana: Ana::Tran { step: 2e-9, stop: 12e-6 }, reltol: 1e-4 },
+        Bench { name: "od".into(), els: od, ana: Ana::Dc { src: "VIN".into(), start: v_hi_in, stop: v_hi_in + 1e-3, step: 1e-3 }, reltol: 1e-4 },
     ]
 }
 
@@ -1804,9 +2320,17 @@ pub fn comparator_measures_for(plots: &[Plot], roles: &[&str]) -> BTreeMap<Strin
         put(&mut m, "vol", vo.first().copied());
         put(&mut m, "voh", vo.last().copied());
     }
+    // supply current: read where the output is high, where the pull-up draws (nearly) no current, less what the
+    // pull-up still draws there ((V+ - vout) / 10 kOhm). Reading the low end counted the whole pull-up current.
     if let Some(p) = plots.first() {
         if let Some(ip) = p.get("i(vp)") {
-            put(&mut m, "iq", ip.first().map(|i| -i));
+            let vo = p.get("v(bsout)");
+            let k = vo.map(|v| (0..p.x.len().min(v.len())).max_by(|&a, &b| v[a].partial_cmp(&v[b]).unwrap_or(std::cmp::Ordering::Equal)).unwrap_or(0)).unwrap_or(0);
+            let pull = match (p.get("v(bsvp)").and_then(|v| v.get(k).copied()), vo.and_then(|v| v.get(k).copied())) {
+                (Some(vp), Some(v)) => ((vp - v) / 10e3).max(0.0),
+                _ => 0.0,
+            };
+            put(&mut m, "iq", ip.get(k).map(|i| (-i - pull).abs()));
         }
     }
     if let Some(p) = plots.get(1) {
@@ -1818,6 +2342,14 @@ pub fn comparator_measures_for(plots: &[Plot], roles: &[&str]) -> BTreeMap<Strin
                 let ys = &vo[k0..];
                 put(&mut m, "tpd", x_at(xs, ys, lvl).map(|t| t - tin));
             }
+        }
+    }
+    // output drive: 1 when the high output followed the 2 V raised pull-up (an open-drain / open-collector output)
+    if let Some(p) = plots.get(2) {
+        if let Some(vo) = p.get("v(bsout)") {
+            let vout = vo.first().copied().unwrap_or(0.0);
+            let vp = p.get("v(bsvp)").and_then(|v| v.first().copied()).unwrap_or(m.get("voh").copied().unwrap_or(5.0));
+            put(&mut m, "od", Some(if vout > vp + 1.0 { 1.0 } else { 0.0 }));
         }
     }
     m
@@ -2302,9 +2834,44 @@ fn engine_measures(benches: &[Bench], ty: &str, variant: Option<&str>, params: &
     Ok(f(&plots))
 }
 
+/// Debug trace of the op-amp / comparator fits: with `BSPICE_OPAMP_DEBUG` set, the line goes to stderr and, when
+/// `BSPICE_OPAMP_LOGFILE` names a file, is appended there too (the generic driver does not pass a worker's stderr on).
+pub fn opamp_debug(msg: &str) {
+    if std::env::var_os("BSPICE_OPAMP_DEBUG").is_none() {
+        return;
+    }
+    static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let msg = format!("{:.1} {} {msg}", T0.get_or_init(std::time::Instant::now).elapsed().as_secs_f64(), std::process::id());
+    eprintln!("{msg}");
+    if let Some(p) = std::env::var_os("BSPICE_OPAMP_LOGFILE") {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+            use std::io::Write;
+            let _ = writeln!(f, "{msg}");
+        }
+    }
+}
+
+/// `engine_measures` for the live-view families: the engine part on `benches` in its own pin order.
+pub fn engine_measures_pub(benches: &[Bench], ty: &str, variant: Option<&str>, params: &BTreeMap<String, f64>, f: &dyn Fn(&[Plot]) -> BTreeMap<String, f64>) -> Option<BTreeMap<String, f64>> {
+    engine_measures(benches, ty, variant, params, &[0, 1, 2, 3, 4], f).ok()
+}
+
 /// One bench on the engine part: its plot (None for an AC bench without an AC source).
 fn engine_bench(b: &Bench, ty: &str, variant: Option<&str>, params: &BTreeMap<String, f64>, pinmap_nodes: &[usize]) -> Result<Option<Plot>, String> {
-    let json = b.bsc(ty, variant, params, pinmap_nodes);
+    engine_bench_doc(b, &b.bsc(ty, variant, params, pinmap_nodes))
+}
+
+/// One bench on a live-view record (`equiv`), placed as the vendor's part with its own pins.
+pub fn engine_record_bench(b: &Bench, equiv: &serde_json::Value) -> Result<Option<Plot>, String> {
+    let n = b.els.iter().find_map(|e| if let El::Dut { nodes } = e { Some(nodes.len()) } else { None }).unwrap_or(0);
+    let mut doc = b.bsc("subckt", None, &BTreeMap::new(), &(0..n).collect::<Vec<_>>());
+    for p in doc["parts"].as_array_mut().into_iter().flatten().filter(|p| p["id"] == "DUT") {
+        p["p"] = json!({ "model": "DUT", "equiv": equiv });
+    }
+    engine_bench_doc(b, &doc)
+}
+
+fn engine_bench_doc(b: &Bench, json: &serde_json::Value) -> Result<Option<Plot>, String> {
     let c = bs_engine::load(&json.to_string()).map_err(|d| format!("{}: {}", b.name, d.first().map(|x| x.message.clone()).unwrap_or_default()))?;
     let o = bs_engine::analysis::SimOptions { reltol: b.reltol, ..Default::default() };
     let mut p = Plot::default();
@@ -2421,6 +2988,15 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
     if class == Class::Opamp {
         cands = agree_with_names(cands, eff_pins, class);
     }
+    cands = reorder_shutdown_orders(cands, name, class);
+    // the pin orders the model's own header states (a `Pinout (Same as IC):` row on LT1015, the Maxim `connections:`
+    // diagram on MAX954): both fit with those orders; try them first
+    let hdr_comments: Vec<String> = def_line.map(|(f, l)| header_comments(lib, f, l)).unwrap_or_default();
+    for r in header_pinout_orders(&hdr_comments, pins.len(), class).into_iter().rev() {
+        if !cands.contains(&r) {
+            cands.insert(0, r);
+        }
+    }
     // `ON/OFF` is active low on the LM2576 and active high on the LP2985 (`ON_OFF VIN VOUT BYPASS GND`: tied to ground it
     // stayed off, 0.006 V): every order with an active-low enable is followed by the same order with it high
     if class == Class::Regulator && cands.iter().any(|c| c.contains(&"enl")) {
@@ -2456,8 +3032,10 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
     match class {
         Class::Opamp => {
             // supplies: split ±5 / ±15 / ±2.5 V, single 0-5 V (models that tie their reference to
-            // ground), ±0.9 V (1.8 V parts), ±40 V (high-voltage amplifiers)
-            const SUPPLIES: [(f64, f64); 6] = [(5.0, -5.0), (15.0, -15.0), (2.5, -2.5), (5.0, 0.0), (0.9, -0.9), (40.0, -40.0)];
+            // ground), ±0.9 V (1.8 V parts), ±40 V (high-voltage amplifiers); a part whose header or
+            // datasheet rates it below ±5 V (10 V total) is benched at the single 5 V supply first
+            let header: Vec<String> = def_line.map(|(f, l)| header_comments(lib, f, l)).unwrap_or_default();
+            let supplies = opamp_supply_order(name, &header);
             BENCH_RL.set(10e3);
             let t_job = std::time::Instant::now();
             let mut first_broken: Option<Outcome> = None;
@@ -2492,6 +3070,9 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
                 }
             }
             let mut not_diff: Option<String> = None;
+            // a follower was read in any pin order: the part is no gain amplifier, so the gain test is not asked again
+            // (it runs on other supplies, and a bench on the off state of a bad order can hang ngspice)
+            let mut followed = false;
             let mut gain_scanned = pins_named;
             // pins the name marks as compensation / not connected: a gain test never ties them to the output or a reference
             let never_tie: Vec<usize> = (0..eff_pins.len()).filter(|&i| pin_allow(&eff_pins[i], Class::Opamp) == Allow::Never).collect();
@@ -2515,7 +3096,7 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
             // the raw-text rerun of the pool reports its failures as load errors)
             macro_rules! gain_exit {
                 () => {
-                    if !w.dead && not_diff.is_none() {
+                    if !w.dead && not_diff.is_none() && !followed {
                         if let Some(r) = first_ran.as_ref() {
                             let (dk, mode) = if r.status == "converted" { (&conv.deck, crate::ng::Mode::Native) } else { (deck, crate::ng::Mode::Ltpsa) };
                             if let Some(h) = gain::gain_try(w, dk, mode, name, &cands, &never_tie, &gain::LEVELS[..2], false, std::time::Instant::now() + std::time::Duration::from_secs(30)) {
@@ -2526,7 +3107,7 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
                 };
             }
             'rounds: loop {
-            for (si, (vp, vn)) in SUPPLIES.into_iter().enumerate() {
+            for (si, (vp, vn)) in supplies.iter().copied().enumerate() {
                 for roles in &cands {
                     // a pin order that hung ngspice on this supply in an earlier worker (`pool::hang_rerun`): a hang costs that try, not the search; a second
                     // hang on a supply costs the supply (a 5 V part on ±40 V: every rerun repeats all that came before, minutes per part)
@@ -2678,6 +3259,7 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
                         if !good {
                             continue;
                         }
+                        followed = true;
                         // a slow model: the 100-point sweep past the rails would run into the time limit, so it gets fewer points
                         // (the three cheap points took `cheap_secs`, loading the model included)
                         if cheap_secs > 0.24 {
@@ -2718,21 +3300,38 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
                     };
                     let mut narrow = inside_first;
                     let full_ladder_left = first_guess && !inside_first && lvl == 0 && o.status == "broken" && w.last_fail_kind == "run" && !w.dead;
-                    if o.status == "broken" && w.last_fail_kind == "run" && !w.dead && (first_guess || searched) && lvl == 0 {
+                    // inside-rail sweeps for this candidate: the first retry and the `!ok` retry below share the list
+                    let half = (vp - vn) / 2.0;
+                    let overs: Vec<f64> = if half >= 2.0 { vec![-0.3, -(half - 1.5)] } else { vec![-0.2] };
+                    let mut tried_overs: Vec<f64> = Vec::new();
+                    if o.status == "broken" && w.last_fail_kind == "run" && !w.dead && (first_guess || searched || followed) && lvl == 0 {
                         // driving the input 0.5 V past a rail does not converge for some models (input protection
-                        // structures): judge the follower on a sweep that stays inside the rails
-                        let half = (vp - vn) / 2.0;
-                        let overs: Vec<f64> = if half >= 2.0 { vec![-0.3, -(half - 1.5)] } else { vec![-0.2] };
-                        for over in overs {
+                        // structures): judge the follower on a sweep that stays inside the rails. The read is
+                        // accepted only when it still behaves like a follower at mid-supply: a sweep whose first
+                        // point sits 0.3 V above the rail can settle in a wrong operating point (ADA4097 under
+                        // load) while the cheap probe read the follower at mid-supply; the narrower sweep
+                        // (-(half - 1.5): +-1.5 V) is then tried before giving up on the follower.
+                        debug_log(format!("opamp {name} supplies {vp}/{vn} roles {roles:?}: over-rail swing {} ({}): retrying inside the rails", o.status, w.last_fail_kind));
+                        for over in overs.iter().copied() {
+                            tried_overs.push(over);
                             let nb = opamp_benches_cm(roles, vp, vn, 1e-3, over, 0.0, cm, pts);
                             w.max_level = 1;
                             let o2 = w.run_status(job, lib, deck, conv, &nb[..1], 'X', name, missing.clone());
                             w.max_level = u8::MAX;
                             let p2 = w.take_plots();
                             if o2.status != "broken" && o2.status != "encrypted" {
+                                let ok2 = p2.as_ref().is_some_and(|p| buffer_ok_at(&p[0], cm, vs));
+                                debug_log(format!("opamp {name} supplies {vp}/{vn} roles {roles:?}: inside-rail swing over {over:.2} V: runs ({}) follower {ok2}", o2.status));
                                 o = o2;
                                 plots = p2;
                                 narrow = true;
+                                if ok2 {
+                                    break;
+                                }
+                            } else {
+                                debug_log(format!("opamp {name} supplies {vp}/{vn} roles {roles:?}: inside-rail swing over {over:.2} V: {} ({}) {}", o2.status, w.last_fail_kind, crate::parse::shorten(&real_error(&o2.reason), 200)));
+                            }
+                            if w.dead {
                                 break;
                             }
                         }
@@ -2767,7 +3366,37 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
                         }
                         continue;
                     }
-                    let ok = plots.as_ref().map(|p| buffer_ok_at(&p[0], cm, vs)).unwrap_or(false);
+                    let mut ok = plots.as_ref().map(|p| buffer_ok_at(&p[0], cm, vs)).unwrap_or(false);
+                    if !ok && !w.dead {
+                        // the over-rail sweep is where a rail-to-rail input clamp stalls (ADA4097: the limiter diode's
+                        // `vrev` below its limit, a load error in the swing bench): the cheap probe read the follower
+                        // at mid-supply, so judge the same follower on a sweep inside the rails before giving up on it.
+                        // The over-rail read is an extra: it may fail, it must not remove the fit. Every sweep of
+                        // `overs` not already tried above is read here, and only a follower read at mid-supply counts.
+                        for over in overs.iter().copied() {
+                            if tried_overs.contains(&over) {
+                                continue;
+                            }
+                            tried_overs.push(over);
+                            let nb = opamp_benches_cm(roles, vp, vn, 1e-3, over, 0.0, cm, pts);
+                            w.max_level = 1;
+                            let o2 = w.run_status(job, lib, deck, conv, &nb[..1], 'X', name, missing.clone());
+                            w.max_level = u8::MAX;
+                            let p2 = w.take_plots();
+                            let ok2 = p2.as_ref().is_some_and(|p| buffer_ok_at(&p[0], cm, vs));
+                            debug_log(format!("opamp {name} supplies {vp}/{vn} roles {roles:?}: inside-rail retry over {over:.2} V: {} ({}) follower {ok2}", o2.status, w.last_fail_kind));
+                            if o2.status != "broken" && o2.status != "encrypted" && ok2 && !w.dead {
+                                o = o2;
+                                plots = p2;
+                                ok = true;
+                                narrow = true;
+                                break;
+                            }
+                            if w.dead {
+                                break;
+                            }
+                        }
+                    }
                     if first_ran.is_none() {
                         first_ran = Some(o.clone());
                     }
@@ -2801,12 +3430,14 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
                     let pre = opamp_benches_cm(roles, vp, vn, 1e-3, 0.5, 0.0, cm, pts);
                     let mut plots_all = plots.unwrap();
                     let mut ok_all = true;
+                    // keep the plot slots of `opamp_measures_full` aligned: a failed open-loop / zout bench leaves an
+                    // empty plot in its slot instead of shifting the step and the extra benches
                     for b in &pre[1..3] {
                         match run_graded(w, use_deck, conv, b, name, mode, lvl) {
                             Some(p) => plots_all.push(p),
                             None => {
                                 ok_all = false;
-                                break;
+                                plots_all.push(Plot::default());
                             }
                         }
                     }
@@ -2820,14 +3451,38 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
                     let gbw = m.get("gbw").copied().unwrap_or(1e6);
                     let t_step = (20.0 / gbw).clamp(2e-6, 20e-3).max(4.0 / m.get("slew").copied().unwrap_or(1e9));
                     let st = opamp_benches_cm(roles, vp, vn, t_step, 0.5, 0.0, cm, pts);
+                    let mut step_ok = false;
                     if ok_all {
                         if let Some(p) = run_graded(w, use_deck, conv, &st[3], name, mode, lvl) {
                             plots_all.push(p);
-                            m = opamp_measures_cm(&plots_all, vp, vn, cm);
-                            if narrow {
-                                for k in ["vout_max", "vout_min", "headroom"] {
-                                    m.remove(k);
-                                }
+                            step_ok = true;
+                        }
+                    }
+                    if !step_ok {
+                        plots_all.push(Plot::default());
+                    }
+                    // CMRR and PSRR at 1 kHz and the output current limit. Only for a part that reads as a
+                    // voltage-feedback op-amp (a crossing and at least 40 dB of open-loop gain); one plain run each
+                    // with a short timeout and no convergence ladder, so a slow model cannot hold the worker (a
+                    // missing bench leaves its slot empty and its measurement out of the norm)
+                    if ok_all && m.get("gbw").is_some() && m.get("a0_db").is_some_and(|a| *a >= 40.0) {
+                        let t_extra = std::time::Instant::now();
+                        for b in &st[4..] {
+                            let p = if t_extra.elapsed() < std::time::Duration::from_secs(20) && !w.dead {
+                                let saved = w.timeout;
+                                w.timeout = saved.min(std::time::Duration::from_secs(8));
+                                let p = run_one(w, use_deck, b, name, mode);
+                                w.timeout = saved;
+                                p
+                            } else {
+                                None
+                            };
+                            plots_all.push(p.unwrap_or_default());
+                        }
+                        m = opamp_measures_full(&plots_all, vp, vn, cm);
+                        if narrow {
+                            for k in ["vout_max", "vout_min", "headroom"] {
+                                m.remove(k);
                             }
                         }
                     }
@@ -2847,13 +3502,24 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
                     if vn == 0.0 {
                         o.m.insert("single_supply".into(), vp);
                     }
-                    o.fit = fit_opamp(&m, roles, vs, t_step);
+                    o.fit = fit_opamp_at(&m, roles, vp, vn, cm, t_step, 0.0);
+                    // a header that names the pin roles decides: a fit read on a different pin map must not become an
+                    // approx record (LM124/TEMP: output read as a supply, the 65.6 MHz wrong reading); the op-amp family
+                    // runs next on the same header and applies the same rule to its stand-in
+                    if o.fit.is_some() && !roles_follow_header(&header, pins, roles) {
+                        let stated = stated_pin_roles(&header, pins, Class::Opamp).unwrap_or_default();
+                        debug_log(format!("opamp {name} supplies {vp}/{vn} roles {roles:?}: the header states {stated:?}: no behavioural fit"));
+                        o.fit = None;
+                        o.reason = format!(
+                            "opamp-pins: pins not recognised: the header names the pin roles as {stated:?}, the bench used {roles:?}; no behavioural fit"
+                        );
+                    }
                     // the light load is for a real amplifier that cannot drive 10 kΩ, so it has to measure like one (LT6700-3, a comparator with a reference: a0 34 dB, Iq 12 pA)
                     if o.fit.is_none() && BENCH_RL.get() != 10e3 {
                         debug_log(format!("opamp {name} supplies {vp}/{vn} roles {roles:?}: follows on 1 MΩ, but no fit: no pass"));
                         continue;
                     }
-                    if o.fit.is_none() {
+                    if o.fit.is_none() && !o.reason.starts_with("opamp-pins") {
                         o.reason = "Runs and buffers, but the open-loop measurements were incomplete. No behavioural fit.".into();
                     }
                     return o;
@@ -2886,7 +3552,7 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
             }
             // none of the conventional or named pin orders buffers at any supply: find the pins electrically (one search; a power
             // amplifier that needs ±15 V or more is not a part with unknown pins)
-            if si + 1 == SUPPLIES.len() && !searched && !w.dead {
+            if si + 1 == supplies.len() && !searched && !w.dead {
                 searched = true;
                 // the single supply is the one level the gain stage has not been tried on yet
                 if let Some(r) = first_ran.as_ref().filter(|_| not_diff.is_none()) {
@@ -2981,7 +3647,9 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
                         cheap_pass = Some((oc, mc));
                     }
                     w.max_level = if first_guess { u8::MAX } else { 1 };
-                    let o = w.run_status(job, lib, deck, conv, &benches, 'X', name, missing.clone());
+                    // the threshold sweep and the step; the output-drive bench (index 2) runs on its own below so a
+                    // model that cannot be pulled 2 V above V+ keeps its fit
+                    let o = w.run_status(job, lib, deck, conv, &benches[..2], 'X', name, missing.clone());
                     w.max_level = u8::MAX;
                     let plots = w.take_plots();
                     if o.status == "broken" || o.status == "encrypted" {
@@ -3007,29 +3675,53 @@ pub fn validate_ic(w: &mut Worker, job: &Job, lib: &Library, deck: &Deck, conv: 
                         }
                         continue;
                     }
-                    let m = plots.as_ref().map(|p| comparator_measures_for(p, roles)).unwrap_or_default();
+                    let mut plots = plots.unwrap_or_default();
+                    let m = comparator_measures_for(&plots, roles);
                     if first_ran.is_none() {
                         let mut f = o.clone();
                         f.m = m.clone();
                         first_ran = Some(f);
                     }
                     if comparator_ok_roles(&m, vp, vn, roles) {
+                        // Output-drive bench (optional): the output pulled up 2 V above V+ with the input high; an
+                        // open-drain / open-collector output follows the pull-up, a push-pull output stays at V+.
+                        // It runs only for a pin order that switches cleanly: a wrong order must not cost the worker
+                        // (a model that hangs on the raised pull-up kills ngspice before the right order is tried),
+                        // and a bench that fails or times out leaves only the open-drain figure out, never the fit.
+                        if !w.dead {
+                            let saved = w.timeout;
+                            w.timeout = saved.min(std::time::Duration::from_secs(10));
+                            let oo = w.run_status(job, lib, deck, conv, &benches[2..], 'X', name, missing.clone());
+                            w.timeout = saved;
+                            let po = w.take_plots();
+                            if oo.status != "broken" && oo.status != "encrypted" {
+                                if let Some(p) = po {
+                                    plots.extend(p);
+                                } else {
+                                    plots.push(Plot::default());
+                                }
+                            } else {
+                                plots.push(Plot::default());
+                            }
+                        } else {
+                            plots.push(Plot::default());
+                        }
+                        let m = comparator_measures_for(&plots, roles);
                         let mut o = o;
                         o.m = m.clone();
                         o.m.insert("vp".into(), vp);
                         if vn != 0.0 {
                             o.m.insert("vn".into(), vn);
                         }
-                        // the live comparator is fitted on the 5 V bench, on a two-input part with a single output only
+                        // the live comparator is fitted on a two-input part with a single output, at the supply the
+                        // model switches at (the output levels, delay and supply current are measured there)
                         if comparator_kind(roles) != CompKind::Normal {
                             o.reason = match comparator_kind(roles) {
                                 CompKind::Single => format!("Single-input comparator with an internal reference (switches at {:.3} V of a {}..{} V sweep at {vp}/{vn} V). No live-view fit.", m.get("vth").copied().unwrap_or(0.0), comparator_sweep_range(vp, vn).0, comparator_sweep_range(vp, vn).1),
                                 _ => format!("Differential output pair judged on the difference (levels {:.2} / {:.2} V at {vp}/{vn} V). No live-view fit.", m.get("vol").copied().unwrap_or(0.0), m.get("voh").copied().unwrap_or(0.0)),
                             };
-                        } else if (vp, vn) == (5.0, 0.0) {
-                            o.fit = fit_comparator(&m, roles);
                         } else {
-                            o.reason = format!("Switches at {vp}/{vn} V (not on the 5 V bench). No live-view fit.");
+                            o.fit = fit_comparator_at(&m, roles, vp, vn);
                         }
                         return o;
                     }
@@ -4220,112 +4912,6 @@ fn pinmap_for(roles: &[&str], order: &[&str]) -> Option<Vec<usize>> {
     order.iter().map(|r| roles.iter().position(|x| x == r)).collect()
 }
 
-pub fn fit_opamp(m: &BTreeMap<String, f64>, roles: &[&str], vs: f64, t_step: f64) -> Option<Fit> {
-    let gbw = *m.get("gbw")?;
-    let slew = m.get("slew").copied().unwrap_or(gbw * 0.5);
-    let mut f = Map::new();
-    f.insert("gbw".into(), json!(gbw));
-    f.insert("slew".into(), json!(slew));
-    if let Some(a) = m.get("a0_db") {
-        f.insert("avol_db".into(), json!(a));
-    }
-    f.insert("vos".into(), json!(m.get("vos").copied().unwrap_or(0.0)));
-    f.insert("rail".into(), json!(m.get("headroom").copied().unwrap_or(0.0).max(0.0)));
-    f.insert("iq".into(), json!(m.get("iq").copied().unwrap_or(1e-3).max(1e-9)));
-    f.insert("rout".into(), json!(m.get("zout").copied().unwrap_or(50.0).clamp(0.01, 1e6)));
-    let (ty, _variant, params) = qm("opamp", f)?;
-    let pinmap = pinmap_for(roles, &["inp", "inn", "out", "vp", "vn"])?;
-    // engine check on the same benches (our part pins: in+, in-, out, v+, v-)
-    let benches = opamp_benches(&["inp", "inn", "out", "vp", "vn"], vs, t_step);
-    let mut params = params;
-    let mut ours = engine_measures(&benches, &ty, Some("5pin"), &params, &[0, 1, 2, 3, 4], &|p| opamp_measures(p, vs)).unwrap_or_default();
-    // one correction pass: our macromodel's measured GBW / slew / swing differ from the parameter
-    // values by its own pole and clamp shapes; rescale towards the vendor measurements
-    let worst = |o: &BTreeMap<String, f64>| ["gbw", "slew"].iter().filter_map(|k| Some(rel_err(*o.get(*k)?, *m.get(*k)?, 1.0))).fold(0.0, f64::max);
-    let mut p2 = params.clone();
-    for k in ["gbw", "slew"] {
-        if let (Some(a), Some(b), Some(v)) = (ours.get(k), m.get(k), params.get(k).copied()) {
-            if *a > 0.0 && b.is_finite() && *b > 0.0 {
-                p2.insert(k.to_string(), v * (b / a).clamp(0.2, 5.0));
-            }
-        }
-    }
-    if let (Some(h_ours), Some(h_vendor), Some(r)) = (ours.get("headroom"), m.get("headroom"), params.get("rail").copied()) {
-        p2.insert("rail".to_string(), (r + (h_vendor - h_ours)).max(0.0));
-    }
-    if let Ok(o2) = engine_measures(&benches, &ty, Some("5pin"), &p2, &[0, 1, 2, 3, 4], &|p| opamp_measures(p, vs)) {
-        if worst(&o2) < worst(&ours) {
-            params = p2;
-            ours = o2;
-        }
-    }
-    // V4: a second pole where the vendor's crossing lies below its -20 dB/decade product: gbw = that product (scaled as the
-    // correction pass scaled the crossing), the engine's second pole (gbw / tan(90 - pm)) where |A| = 1 at the crossing:
-    // p2 = fc / sqrt((gbw_lf / fc)^2 - 1). Kept when the crossing, the product and the slew are no further off than before
-    // (LM358/NS: closed-loop -3 dB at gain 11 within 0.4 % of the macromodel, the single pole at the crossing 19 % low)
-    if let (Some(glf), Some(fc), Some(g)) = (m.get("gbw_lf").copied(), m.get("gbw").copied(), params.get("gbw").copied()) {
-        let r = glf / fc;
-        if r > 1.03 && r < 10.0 {
-            let p2f = fc / (r * r - 1.0).sqrt();
-            let gnew = g * r;
-            let pm = 90.0 - (gnew / p2f).atan().to_degrees();
-            if (1.0..=89.0).contains(&pm) {
-                let mut p3 = params.clone();
-                p3.insert("gbw".into(), gnew);
-                p3.insert("pm".into(), pm);
-                let worst3 = |o: &BTreeMap<String, f64>| ["gbw", "slew", "gbw_lf"].iter().filter_map(|k| Some(rel_err(*o.get(*k)?, *m.get(*k)?, 1.0))).fold(0.0, f64::max);
-                if let Ok(o3) = engine_measures(&benches, &ty, Some("5pin"), &p3, &[0, 1, 2, 3, 4], &|p| opamp_measures(p, vs)) {
-                    if worst3(&o3) < worst3(&ours) {
-                        params = p3;
-                        ours = o3;
-                    }
-                }
-            }
-        }
-    }
-    let mut at = BTreeMap::new();
-    at.insert("vs".into(), vs);
-    let mut f = finish_fit(&ty, Some("5pin".into()), params, pinmap, at, m, &ours, &[("vos", 1e-3), ("gbw", 1.0), ("gbw_lf", 1.0), ("slew", 1.0), ("a0_db", 1.0), ("iq", 1e-6)]);
-    // output swing: error as a fraction of the supply span (headroom near 0 makes relative errors meaningless)
-    if let (Some(a), Some(b)) = (ours.get("headroom"), m.get("headroom")) {
-        f.err.insert("headroom".into(), (a - b).abs() / (2.0 * vs));
-        f.max_err = f.err.values().cloned().fold(0.0, f64::max);
-    }
-    Some(f)
-}
-
-pub fn fit_comparator(m: &BTreeMap<String, f64>, roles: &[&str]) -> Option<Fit> {
-    let tpd = m.get("tpd").copied().unwrap_or(1e-7).max(1e-10);
-    let mut f = Map::new();
-    f.insert("tpd".into(), json!(tpd));
-    f.insert("opendrain".into(), json!(0));
-    let (ty, _v, params) = qm("comparator", f)?;
-    // our comparator pins: in+, in-, out, v+, v-
-    let mut r2: Vec<&str> = roles.to_vec();
-    if !r2.contains(&"vn") {
-        r2.push("vn");
-    }
-    let pinmap = pinmap_for(&r2, &["inp", "inn", "out", "vp", "vn"])?;
-    let benches = comparator_benches(&["inp", "inn", "out", "vp", "vn"]);
-    let mut params = params;
-    let mut ours = engine_measures(&benches, &ty, None, &params, &[0, 1, 2, 3, 4], &|p| comparator_measures(p)).unwrap_or_default();
-    // correction pass: our tpd parameter is not the 50 % -> 50 % delay the bench measures
-    if let (Some(a), Some(b), Some(t)) = (ours.get("tpd"), m.get("tpd"), params.get("tpd").copied()) {
-        if *a > 0.0 && *b > 0.0 {
-            let mut p2 = params.clone();
-            p2.insert("tpd".into(), (t * b / a).max(1e-10));
-            if let Ok(o2) = engine_measures(&benches, &ty, None, &p2, &[0, 1, 2, 3, 4], &|p| comparator_measures(p)) {
-                if o2.get("tpd").map(|x| rel_err(*x, *b, 1e-9)).unwrap_or(f64::MAX) < rel_err(*a, *b, 1e-9) {
-                    params = p2;
-                    ours = o2;
-                }
-            }
-        }
-    }
-    // output levels as a fraction of the 5 V swing
-    Some(finish_fit(&ty, None, params, pinmap, BTreeMap::new(), m, &ours, &[("vth", 0.01), ("tpd", 1e-9), ("voh", 5.0), ("vol", 5.0)]))
-}
-
 pub fn fit_regulator(m: &BTreeMap<String, f64>, roles: &[&str]) -> Option<Fit> {
     fit_regulator_at(m, roles, 15.0)
 }
@@ -4834,6 +5420,17 @@ PINATTR SpiceOrder 2
     }
 
     #[test]
+    fn a_pin_tied_beside_the_supply_keeps_the_pin_ladder() {
+        let lines = |t: &str| t.lines().map(str::to_string).collect::<Vec<_>>();
+        // OPA547: the current limit pin goes to V-
+        let h = lines("* CONNECTIONS:  NON-INVERTING INPUT\n*  | INVERTING INPUT\n*  | | CURRENT LIMIT ADJUST\n*  | | | NEGATIVE POWER SUPPLY\n*  | | | | POSITIVE POWER SUPPLY\n*  | | | | | OUTPUT\n*  | | | | | | ENABLE/STATUS");
+        assert_eq!(bar_ladder_roles(&h, 7, Class::Opamp).unwrap(), ["inp", "inn", "vn", "vn", "vp", "out", "en"]);
+        // EL2022: the output transistors have supply pins of their own
+        let h = lines("* Connections:  +input\n*  | -input\n*  |  |  +Vcc\n*  |  |  | Vcc coll   -\n*  |  |  |  |  -Vcc\n*  |  |  |  |  | -Vcc coll\n*  |  |  |  |  |  |  output");
+        assert_eq!(bar_ladder_roles(&h, 7, Class::Opamp).unwrap(), ["inp", "inn", "vp", "vp", "vn", "vn", "out"]);
+    }
+
+    #[test]
     fn dual_channel_names_give_the_first_channel_its_roles() {
         // NJM4560 / NJM062: the names carry the channel (`-IN1`, `OUT1`); positional Boyle roles put the output on a supply and parked it at a rail
         let pins: Vec<String> = ["OUT1", "-IN1", "+IN1", "VEE", "+IN2", "-IN2", "OUT2", "VCC"].iter().map(|s| s.to_string()).collect();
@@ -4881,6 +5478,124 @@ PINATTR SpiceOrder 2
         assert!(d[0].spice_lines('X', "DUT").iter().any(|s| s.starts_with(".dc VIN -3 3 0.06")));
     }
 
+    #[test]
+    fn a_device_class_fit_read_on_a_header_named_pin_order_is_rejected() {
+        // LM124/TEMP: the CONNECTIONS block names 1 non-inv, 2 inv, 3A V+, 4A V-, 5 out, 100 gnd; the op-amp bench
+        // read the output as a supply and fitted the 65.6 MHz wrong reading. The header's pin map decides, as in the
+        // op-amp family (a wrong pin map gives a wrong live part, worse than none).
+        let header: Vec<String> = [
+            "* CONNECTIONS: NON-INVERTING INPUT",
+            "* | INVERTING INPUT",
+            "* | | POSITIVE POWER SUPPLY",
+            "* | | | NEGATIVE POWER SUPPLY",
+            "* | | | | OUTPUT",
+            "* | | | | | GND(REFERENCE)",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let pins: Vec<String> = ["1", "2", "3A", "4A", "5", "100"].iter().map(|s| s.to_string()).collect();
+        let stated = stated_pin_roles(&header, &pins, Class::Opamp).expect("the header states the roles");
+        assert_eq!(stated, vec!["inp", "inn", "vp", "vn", "out", "gnd"]);
+        assert!(roles_follow_header(&header, &pins, &stated), "the stated order is recognised");
+        assert!(!roles_follow_header(&header, &pins, &["inp", "inn", "out", "vp", "vn", "x"]), "the wrong pin map is rejected");
+        assert!(roles_follow_header(&[], &pins, &["inp", "inn", "out", "vp", "vn", "x"]), "a header that names no roles leaves the pins to the bench");
+    }
+
+    #[test]
+    fn opamp_and_comparator_errors_are_ratios_of_the_limits() {
+        // the limits: open-loop gain 3 dB, GBW 10 %, PM 10 deg, slew 15 %, supply current 20 %, offset 0.5 mV,
+        // CMRR / PSRR 6 dB, swing 100 mV or 5 % of the supply, comparator delay 25 %, output levels 5 %
+        assert_eq!(swing_limit(5.0, -5.0), 0.5); // 5 % of 10 V
+        assert_eq!(swing_limit(1.0, -1.0), 0.1); // 5 % of 2 V is below 100 mV: 100 mV
+        let v: BTreeMap<String, f64> = [
+            ("a0_db", 100.0),
+            ("gbw", 1e6),
+            ("pm", 60.0),
+            ("slew", 1e6),
+            ("iq", 1e-3),
+            ("vos", 1e-3),
+            ("vout_max", 4.5),
+            ("vout_min", -4.5),
+            ("cmrr_db", 90.0),
+            ("psrr_db", 80.0),
+        ]
+        .iter()
+        .map(|(k, x)| (k.to_string(), *x))
+        .collect();
+        // each measurement exactly at its limit
+        let o: BTreeMap<String, f64> = [
+            ("a0_db", 103.0),
+            ("gbw", 1.1e6),
+            ("pm", 50.0),
+            ("slew", 0.85e6),
+            ("iq", 1.2e-3),
+            ("vos", 1.5e-3), // 0.5 mV off: the absolute offset limit
+            ("vout_max", 4.4), // 0.1 V low on a +-5 V supply (limit 0.5 V): 0.2 of the limit
+            ("vout_min", -4.5),
+            ("cmrr_db", 84.0),
+            ("psrr_db", 74.0),
+        ]
+        .iter()
+        .map(|(k, x)| (k.to_string(), *x))
+        .collect();
+        let n = opamp_norm(&o, &v, 5.0, -5.0);
+        for k in ["a0_db", "gbw", "pm_deg", "slew", "iq", "vos_v", "cmrr_db", "psrr_db"] {
+            assert!((n[k] - 1.0).abs() < 1e-9, "{k} = {}", n[k]);
+        }
+        // swing: 0.1 V off on a +-5 V supply is 0.1 / 0.5 = 0.2 of the limit; 0.15 V off at +-1 V is 1.5 of the 100 mV
+        assert!((n["swing"] - 0.2).abs() < 1e-9, "swing {}", n["swing"]);
+        let mut o2 = o.clone();
+        o2.insert("vout_max".into(), 4.35);
+        assert!((opamp_norm(&o2, &v, 1.0, -1.0)["swing"] - 1.5).abs() < 1e-9);
+        // a missing measurement is not judged (the map has no entry)
+        let mut v_no_cmrr = v.clone();
+        v_no_cmrr.remove("cmrr_db");
+        assert!(!opamp_norm(&o, &v_no_cmrr, 5.0, -5.0).contains_key("cmrr_db"));
+
+        // comparator: delay 25 %, output levels 5 % of the supply (0.25 V at 5 V), threshold within the existing 100 mV
+        let cv: BTreeMap<String, f64> = [("tpd", 100e-9), ("voh", 5.0), ("vol", 0.05), ("vth", 2.5)].iter().map(|(k, x)| (k.to_string(), *x)).collect();
+        let co: BTreeMap<String, f64> = [("tpd", 125e-9), ("voh", 4.75), ("vol", 0.3), ("vth", 2.6)].iter().map(|(k, x)| (k.to_string(), *x)).collect();
+        let cn = comparator_norm(&co, &cv, 5.0, 0.0);
+        for k in ["tpd", "voh", "vol", "vth"] {
+            assert!((cn[k] - 1.0).abs() < 1e-9, "{k} = {}", cn[k]);
+        }
+    }
+
+    #[test]
+    fn benches_read_cmrr_psrr_and_output_current() {
+        // the three extra op-amp benches: CMRR at 1 kHz (difference amplifier on 100 kOhm), PSRR at 1 kHz (V+ AC 1 V),
+        // output current into 2 Ohm to mid-supply
+        let b = opamp_benches_cm(&["inp", "inn", "out", "vp", "vn"], 5.0, -5.0, 1e-3, 0.5, 0.0, 0.0, 100);
+        assert_eq!(b.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["swing", "openloop", "zout", "step", "cmrr", "psrr", "isc"]);
+        let cm = b[4].spice_lines('X', "DUT").join("\n");
+        assert!(cm.contains("VCM bsvcm 0 DC 0 AC 1"), "{cm}");
+        assert!(cm.contains("R1 bsvcm bsinp 1e5") && cm.contains("R4 bsout bsinn 1e5"), "{cm}");
+        let ps = b[5].spice_lines('X', "DUT").join("\n");
+        assert!(ps.contains("VP bsvp 0 DC 5 AC 1"), "{ps}");
+        let isc = b[6].spice_lines('X', "DUT").join("\n");
+        assert!(isc.contains("RL bsout bsmid 2") && isc.contains("VMID bsmid 0 DC 0"), "{isc}");
+        // measures: CMRR 100 dB, PSRR 80 dB, output current 100 mA source / 50 mA sink from the 2 Ohm load
+        let ac = |mag: f64| Plot { x: vec![1000.0, 10000.0], v: Default::default(), c: [("v(bsout)".to_string(), vec![(mag, 0.0); 2])].into_iter().collect(), warnings: vec![] };
+        let iscp = Plot { x: vec![-1.0, 0.0, 1.0], v: [("v(bsout)".to_string(), vec![-0.1, 0.0, 0.2])].into_iter().collect(), c: Default::default(), warnings: vec![] };
+        let plots = vec![Plot::default(), Plot::default(), Plot::default(), Plot::default(), ac(1e-5), ac(1e-4), iscp];
+        let m = opamp_measures_full(&plots, 5.0, -5.0, 0.0);
+        assert!((m["cmrr_db"] - 100.0).abs() < 1e-6, "{m:?}");
+        assert!((m["psrr_db"] - 80.0).abs() < 1e-6, "{m:?}");
+        assert!((m["isc"] - 0.1).abs() < 1e-9 && (m["isc_sink"] - 0.05).abs() < 1e-9, "{m:?}");
+        // an ideal part (a common-mode error below 120 dB) is not recorded: the benches cannot resolve it
+        let plots = vec![Plot::default(), Plot::default(), Plot::default(), Plot::default(), ac(1e-9), ac(2e-6), Plot::default()];
+        let m = opamp_measures_full(&plots, 5.0, -5.0, 0.0);
+        assert!(!m.contains_key("cmrr_db") && m.contains_key("psrr_db"), "{m:?}");
+        assert!((m["psrr_db"] + 20.0 * (2e-6f64).log10()).abs() < 1e-6, "{m:?}");
+        // the comparator's output-drive bench: pull-up 2 V above V+
+        let c = comparator_benches_at(&["inp", "inn", "out", "vp", "vn"], 5.0, 0.0);
+        assert_eq!(c.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), vec!["threshold", "step", "od"]);
+        assert!(c[2].spice_lines('X', "DUT").join("\n").contains("VHI bsvhi 0 DC 7"), "{:?}", c[2].spice_lines('X', "DUT"));
+        // PSpice-validated comparators keep two benches (their result slicing counts two per pin order)
+        assert_eq!(comparator_benches(&["inp", "inn", "out", "vp", "vn"]).len(), 2);
+    }
+
     fn wave(x: Vec<f64>, series: &[(&str, Vec<f64>)]) -> Plot {
         Plot { x, v: series.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(), c: Default::default(), warnings: vec![] }
     }
@@ -4921,6 +5636,31 @@ PINATTR SpiceOrder 2
         let allow = [Allow::Any, Allow::Any, Allow::Fixed("out"), Allow::Fixed("vp"), Allow::Fixed("vn")];
         assert_eq!(unexplained_pins(&allow, &[3, 4, 1, 0]), 1);
         assert_eq!(unexplained_pins(&allow, &[3, 4, 2, 0]), 1);
+    }
+
+    #[test]
+    fn header_pinout_rows_give_main_orders() {
+        // LT1015: `* Pinout (Same as IC): INA REF INB LATCH OUTB GND OUTA V+` -> channel B: INB, REF, OUTB, GND, V+
+        let lt = vec!["* Pinout (Same as IC): INA REF INB LATCH OUTB GND OUTA V+".to_string()];
+        let pins: Vec<String> = (1..=8).map(|i| i.to_string()).collect();
+        let o = header_pinout_orders(&lt, pins.len(), Class::Comparator);
+        assert_eq!(o[0], vec!["x", "inn", "inp", "x", "out", "vn", "x", "vp"]);
+        // MAX954: the Maxim connection diagram -> AMPIN+, AMPIN-, +V, -V, AMPOUT (in subckt pin order)
+        let mx: Vec<String> = [
+            "* connections:   AMPIN+(3)",
+            "*                |  AMPIN-(2) COMPIN+(5)",
+            "*                |  |         |   IN-(6) +V(8) -V(4)",
+            "*                |  |         |    |     |     |",
+            "*                |  |         |    |     |     |   AMPOUT(1)",
+            "*                |  |         |    |     |     |   |   COMPOUT(7)",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let o = header_pinout_orders(&mx, 8, Class::Comparator);
+        assert_eq!(o[0], vec!["inp", "inn", "x", "x", "vp", "vn", "out", "x"]);
+        // a header with no name row and no diagram gives nothing
+        assert!(header_pinout_orders(&["* a plain model".to_string()], 8, Class::Comparator).is_empty());
     }
 
     #[test]

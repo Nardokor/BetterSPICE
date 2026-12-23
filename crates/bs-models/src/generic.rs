@@ -6,6 +6,8 @@
 //! Per model the driver measures the vendor model, fits, measures the error and tries the next template when the fit
 //! is over its limit; the best candidate is kept and flagged (`over_limit`). A crash, hang or job no worker took is
 //! retried with longer limits and the repair rules (converted text only, coarse convergence options, N-port fallback).
+//! When the retry ladder is used up without a live record, the families that never had their turn still run alone on a
+//! fresh worker (`family_only_repair`): a dead params worker cannot take the multi-pin family stage with it.
 //!
 //! The run writes one line per model as it finishes (`<out>/records.jsonl`), so `--resume` continues after a kill
 //! and reruns only new or changed ids: every record carries the content hash of the model's file and catalog entry.
@@ -36,7 +38,8 @@ pub const MIN_FREE_RAM_GB: f64 = 6.0;
 /// Default per-bench ngspice timeout (seconds); `--timeout` overrides it.
 pub const DEFAULT_TIMEOUT: u64 = 20;
 /// Attempts per model: the first run and two retries with longer limits. A `.model` card gets two more for the model
-/// families alone (`model_only_repair`).
+/// families alone (`model_only_repair`), a subcircuit with a family stage gets up to two for the families alone
+/// (`family_only_repair`).
 pub const MAX_ATTEMPTS: u32 = 3;
 
 // -------------------------------------------------------------------------------------------------- records
@@ -64,12 +67,17 @@ pub struct GenericJob {
     pub attempt: u32,
     /// Repair rule of this attempt: "" none, "converted" (converted text only), "relax" (coarse convergence options),
     /// "nport" (generic N-port fallback only), "blocks" / "blocks-converted" (every multi-pin family but the network, on
-    /// the raw and then the converted text).
+    /// the raw and then the converted text), "family" / "family-converted" (the families alone on a fresh worker,
+    /// the params stage skipped: the retry ladder was used up without a live record).
     #[serde(default)]
     pub repair: String,
     /// Per-bench ngspice timeout for this attempt (seconds).
     #[serde(default = "default_timeout")]
     pub timeout: u64,
+    /// Families left out of the multi-pin stage on a retry: a family whose own bench left ngspice dead is skipped
+    /// so the families after it (the vendor's own network) can fit on a healthy engine.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip_families: Vec<String>,
 }
 
 fn default_timeout() -> u64 {
@@ -163,6 +171,9 @@ pub struct GenericOut {
     /// Set by the worker when this attempt must be retried: the repair rule for the next attempt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retry: Option<String>,
+    /// A family the next attempt leaves out of the multi-pin stage (it left ngspice dead in this one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_skip: Option<String>,
     #[serde(default)]
     pub version: u32,
 }
@@ -231,6 +242,8 @@ struct MultiStage {
     nport: Option<(String, String, Value)>,
     why: Option<String>,
     retry: Option<(String, String)>,
+    /// the family the retry leaves out (see [`GenericJob::skip_families`])
+    retry_skip: Option<String>,
     rejected: Option<String>,
 }
 
@@ -276,6 +289,7 @@ fn stage_fit(o: EquivOut) -> StageFit {
 fn accepted(o: &mut GenericOut, f: StageFit) {
     o.class = f.class.clone();
     o.family = f.family.clone();
+    o.reason.clear();
     o.err = f.err;
     o.limit = f.limit;
     o.max = f.max;
@@ -287,13 +301,46 @@ fn accepted(o: &mut GenericOut, f: StageFit) {
     o.params = f.params.clone();
 }
 
+/// Record an over-limit `params` fit as the approx fallback of `o`, flagged and with its real error: the live view still
+/// runs the fitted device, and a family fit within its limits replaces it.
+fn keep_params_fallback(o: &mut GenericOut, f: &StageFit) {
+    accepted(o, f.clone());
+    o.over_limit = true;
+    o.reason = format!("over the limit: {}", short(&f.how));
+}
+
+/// Whether a live class runs in the live view (the coverage report's rule).
+fn live_class(class: &str) -> bool {
+    matches!(class, "exact" | "approx" | "equivalent" | "functional")
+}
+
+/// Put a carried over-limit approx fit back on a record that ended without a better one: a later bench that failed or
+/// timed out never removes the fit the device-class benches gave.
+fn restore_params_fallback(o: GenericOut, fallback: &GenericOut) -> GenericOut {
+    if live_class(&o.class) && ratio_of(o.err, o.limit) <= ratio_of(fallback.err, fallback.limit) {
+        return o;
+    }
+    let tail = if o.reason.is_empty() || o.reason == fallback.reason { String::new() } else { format!("; {}", short(&o.reason)) };
+    GenericOut { attempts: o.attempts, retries: o.retries, retry: None, retry_skip: None, dead: o.dead, ms: o.ms, reason: format!("{}{tail}", fallback.reason), ..fallback.clone() }
+}
+
+/// What a clean level-0 rerun decides after a relaxed run whose verdict was an over-limit `params` fit (`relaxed`): a
+/// clean run that gives no params record leaves the relaxed fit, any other verdict counts.
+fn clean_after_relaxed(relaxed: Option<&StageFit>, clean: StageRes) -> StageRes {
+    match (relaxed, clean) {
+        (Some(f), StageRes::None(_)) => StageRes::Fit(f.clone()),
+        (_, clean) => clean,
+    }
+}
+
 /// How far a candidate is from its limit: `err / limit` (the raw error when the template has no single limit).
 fn ratio(f: &StageFit) -> f64 {
-    let e = f.err.unwrap_or(0.0);
-    match f.limit {
-        Some(l) if l > 0.0 => e / l,
-        _ => e,
-    }
+    ratio_of(f.err, f.limit)
+}
+
+fn ratio_of(err: Option<f64>, limit: Option<f64>) -> f64 {
+    let e = err.unwrap_or(0.0);
+    limit.filter(|l| *l > 0.0).map_or(e, |l| e / l)
 }
 
 /// The params verdict of one validation: a fit (exact / approx) with its error and limit,
@@ -324,7 +371,11 @@ fn params_verdict(out: &crate::validate::Outcome) -> StageRes {
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| format!("live-view `{}` parameters measured from the vendor model's benches", rec.get("type").and_then(|v| v.as_str()).unwrap_or("device")));
-            StageRes::Fit(StageFit { class, family: "params".into(), err, limit, over_limit: over, built_from_datasheet: false, max: None, how, detail: String::new(), equiv: None, params: Some(rec) })
+            // a fit over the new limits: its real errors (measurement, unit, ratio to the limit) stay in the
+            // long `detail` text; the short `how` keeps the fit sentence
+            let detail = if over { out.fit.as_ref().map(crate::ic::over_limit_detail).unwrap_or_default() } else { String::new() };
+            let max = out.fit.as_ref().map(|f| sig(f.max_err));
+            StageRes::Fit(StageFit { class, family: "params".into(), err, limit, over_limit: over, built_from_datasheet: false, max, how, detail, equiv: None, params: Some(rec) })
         }
         "accurate-only" => {
             let why = rec.get("note").and_then(|v| v.as_str()).unwrap_or("the live view has no direct map for this model").to_string();
@@ -351,11 +402,17 @@ impl GenericWorker {
     pub fn run(&mut self, job: &GenericJob) -> GenericOut {
         let t0 = Instant::now();
         let mut o = GenericOut::base(job);
-        o.retry = self.run_flow(job, &mut o);
+        // an amplifier the catalog files as `other` gets the benches and families of its device class; the record keeps
+        // the catalog's kind
+        let class = crate::ic::gain::series_kind(&job.mpn).filter(|_| job.kind == "other");
+        let measured = class.map(|k| GenericJob { kind: k.into(), ..job.clone() });
+        o.retry = self.run_flow(measured.as_ref().unwrap_or(job), &mut o);
         if let Some(r) = o.retry.clone() {
             o.reason = format!("retry: {r}; {}", o.reason);
-            o.dead = self.dead;
         }
+        // an ngspice timeout or death leaves the worker's engine in a state where later runs can hang: the pool
+        // retires the worker after this record even when the record itself is a fit
+        o.dead = self.dead;
         o.ms = t0.elapsed().as_millis() as u64;
         o
     }
@@ -381,13 +438,18 @@ impl GenericWorker {
             // the raw vendor text made ngspice unusable: the retry runs the converted text only
             return StageRes::Retry("converted".into(), format!("params: the raw text stopped ngspice; retry on the converted text ({})", short(&out.reason)));
         }
-        if out.dead {
-            return StageRes::Retry(next_repair(job, "params"), format!("params: {}", short(&out.reason)));
-        }
         if out.status == "encrypted" {
             return StageRes::Encrypted;
         }
         let mut verdict = params_verdict(&out);
+        // a dead params worker that gave a fit keeps it (an extra bench timed out after the fit);
+        // with no fit the retry ladder starts a fresh worker.
+        if out.dead {
+            match &verdict {
+                StageRes::Fit(_) | StageRes::AccurateOnly(_) => return verdict,
+                _ => return StageRes::Retry(next_repair(job, "params"), format!("params: {}", short(&out.reason))),
+            }
+        }
         // A relaxed or split run (relax level 3 after a timeout: a 4x coarser sweep at reltol 3e-3; a split
         // DC sweep) cannot decide the exact tolerance. When it misses the limit or gives no params record at
         // all, one clean run at level 0 decides instead, and that verdict counts (a forced start must give
@@ -398,6 +460,11 @@ impl GenericWorker {
             _ => true,
         };
         if relaxed && missed {
+            // the over-limit fit of the relaxed run is the fallback a clean run that cannot decide keeps
+            let relaxed_fit = match &verdict {
+                StageRes::Fit(f) if f.over_limit => Some(f.clone()),
+                _ => None,
+            };
             match &verdict {
                 StageRes::Fit(f) => note(o, "params", &f.family, f.err, f.limit, f.over_limit, &f.how),
                 StageRes::None(why) => note(o, "params", "params", None, None, false, why),
@@ -407,19 +474,34 @@ impl GenericWorker {
             let clean = self.validate.validate(&clean_job);
             self.dead |= self.validate.dead;
             if clean.retry {
+                // the raw text stopped ngspice: carry the relaxed fit as the fallback the retry ladder keeps
+                if let Some(f) = &relaxed_fit {
+                    keep_params_fallback(o, f);
+                }
                 return StageRes::Retry("converted".into(), format!("params: the raw text stopped ngspice; retry on the converted text ({})", short(&clean.reason)));
             }
             if clean.dead {
+                // it died before a verdict: the relaxed fit stands (the worker is dead after this record)
+                if let Some(f) = &relaxed_fit {
+                    note(o, "params", "params", None, None, false, &format!("params: clean level-0 run after a relaxed verdict: {}; kept the relaxed fit", short(&clean.reason)));
+                    return StageRes::Fit(f.clone());
+                }
                 // the part only timed out in the clean run: the retry ladder (longer limit, fresh worker) decides
                 return StageRes::Retry(next_repair(job, "params"), format!("params: clean level-0 run after a relaxed verdict: {}", short(&clean.reason)));
             }
-            verdict = params_verdict(&clean);
+            let clean_verdict = params_verdict(&clean);
+            if let StageRes::None(why) = &clean_verdict {
+                if relaxed_fit.is_some() {
+                    note(o, "params", "params", None, None, false, &format!("{why}; clean level-0 run after a relaxed verdict gave no params record; kept the relaxed fit"));
+                }
+            }
+            verdict = clean_after_relaxed(relaxed_fit.as_ref(), clean_verdict);
         }
         verdict
     }
 
     fn equiv_stage(&mut self, job: &GenericJob) -> StageRes {
-        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: job.repair == "converted", mode: String::new() };
+        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: converted_text(job), mode: String::new() };
         self.equiv.timeout = Duration::from_secs(job.timeout.max(1));
         let o = self.equiv.run(&ejob);
         self.dead |= self.equiv.dead;
@@ -437,9 +519,9 @@ impl GenericWorker {
     }
 
     fn multi_stage(&mut self, job: &GenericJob, mode: &str) -> MultiStage {
-        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: matches!(job.repair.as_str(), "converted" | "blocks-converted"), mode: mode.into() };
+        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: converted_text(job), mode: mode.into() };
         self.equiv.timeout = Duration::from_secs(job.timeout.max(1));
-        let r = self.equiv.run_multi(&ejob);
+        let r = self.equiv.run_multi(&ejob, &job.skip_families);
         self.dead |= r.dead;
         let mut s = MultiStage::default();
         if let Some(o) = r.chosen {
@@ -455,7 +537,18 @@ impl GenericWorker {
         }
         if r.dead {
             let why = r.rejected.as_ref().map(|x| short(&x.reason)).or_else(|| s.why.clone()).unwrap_or_else(|| "ngspice died".into());
-            s.retry = Some((next_repair(job, "multi"), format!("families: {why}")));
+            // A family that left the worker dead (a bench timeout) a second time is left out of the next reading,
+            // on the raw text, so the families after it (the vendor's own network) fit on a healthy engine:
+            // OPA818 and LMH6552 fit as networks, while the op-amp family before it times out on them.
+            // The first dead reading gets the normal retry: a slower bench often finishes on the converted text
+            // (OPA858's zout timeout on the raw text, then an op-amp fit).
+            match family_to_skip(job, r.failed_family.as_deref()) {
+                Some(f) => {
+                    s.retry = Some((String::new(), format!("families: {why}")));
+                    s.retry_skip = Some(f.into());
+                }
+                None => s.retry = Some((next_repair(job, "multi"), format!("families: {why}"))),
+            }
             return s;
         }
         if s.nport.is_none() {
@@ -563,17 +656,29 @@ impl GenericWorker {
         // one pin: the second terminal is the circuit ground inside the model
         let two = !gate && (equiv::signal_pins(&job.pins).len() == 2 || job.pins.len() == 1);
         let multi = (3..=64).contains(&job.pins.len()) || gate;
+        // the family-only attempt (`family_only_repair`) runs the families alone on a fresh worker: every
+        // params attempt died on the worker's ngspice, which a timeout leaves dead for the rest of the process; the
+        // engine of the families is only healthy in a fresh worker, so the fallback is a driver attempt, not an
+        // in-attempt branch after the dead params stage.
+        let family_only = matches!(job.repair.as_str(), "family" | "family-converted");
         let mut candidates: Vec<StageFit> = vec![];
         let mut nport: Option<(String, String, Value)> = None;
         let mut reasons: Vec<String> = vec![];
         let mut accurate_only: Option<String> = None;
+        // a gain amplifier the device-class benches diagnosed: the multi-pin families read it without the
+        // current-feedback follower probes (see the params stage below)
+        let mut opamp_vfa_only = false;
 
         // 1. the device-class params benches. Model cards always. A subckt only for the kinds whose params route can
         //    fit a live device (the discretes, op-amp, comparator, regulator, reference): a logic, timer or other
         //    subckt is the multi-pin families' part, the generic/digital bench cannot yield a params fit for it, and
-        //    on a slow model it costs a whole bench timeout before the families run.
-        let params_applies = is_model || !matches!(job.kind.as_str(), "other" | "logic" | "timer");
-        if params_applies && !alone(&job.repair) && !job.repair.starts_with("model") {
+        //    on a slow model it costs a whole bench timeout before the families run. A family-only attempt
+        //    (`family_only_repair`) skips them: the ladder was used up on them.
+        let params_applies = !family_only && (is_model || !matches!(job.kind.as_str(), "other" | "logic" | "timer")) && !crate::ic::gain::is_gain_series(&job.mpn);
+        // a retry that leaves a family out (the op-amp family left ngspice dead twice: OPA818) does not re-run the
+        // params benches: the earlier readings gave no fit there, and a params bench that times out in this attempt
+        // would end the run before the families after the skipped one (the vendor's network) get their turn
+        if params_applies && !alone(&job.repair) && !job.repair.starts_with("model") && job.skip_families.is_empty() {
             match self.params_stage(job, o) {
                 StageRes::Fit(f) => {
                     note(o, "params", &f.family, f.err, f.limit, f.over_limit, &f.how);
@@ -581,6 +686,9 @@ impl GenericWorker {
                         accepted(o, f);
                         return None;
                     }
+                    // over the new limits: a family fit within its limits may still make it `equivalent`; this
+                    // approx fit is kept as the fallback, carried through the retry ladder if the family benches fail
+                    keep_params_fallback(o, &f);
                     candidates.push(f);
                 }
                 StageRes::AccurateOnly(why) => {
@@ -588,6 +696,13 @@ impl GenericWorker {
                     accurate_only = Some(why);
                 }
                 StageRes::None(why) => {
+                    // a part the device-class benches read as a gain amplifier, not a unity-gain follower: the
+                    // op-amp family reads it with the voltage-feedback follower search only. Its current-feedback
+                    // probe hangs ngspice on such a part (LT1882: a 15/-15 V follower bench with a 1 kOhm feedback
+                    // resistor), and that leaves the worker dead before the vendor's own network gets its turn
+                    if why.contains("Gain amplifier, not a unity-gain follower") {
+                        opamp_vfa_only = true;
+                    }
                     note(o, "params", "params", None, None, false, &why);
                     reasons.push(why);
                 }
@@ -601,6 +716,14 @@ impl GenericWorker {
                     return Some(repair);
                 }
             }
+        }
+        // the params benches gave an over-limit fit and left the worker dead (an extra bench timed out): the families run
+        // alone on a fresh worker, and the fit is the fallback carried there
+        if self.dead {
+            if let Some(next) = family_only_repair(job, &job.repair, 0).filter(|_| !candidates.is_empty()) {
+                return Some(next);
+            }
+            return self.finish(o, candidates, None, accurate_only, reasons, is_model);
         }
 
         // 2. model families: `.model` cards (accurate-only BSIM / other-level models) and accurate-only results
@@ -670,7 +793,15 @@ impl GenericWorker {
         // 4. multi-pin families (`equiv_multi::families`), or the N-port fallback of the last retry
         let not_two = reasons.iter().any(|r| r.contains("not-2-pin"));
         if multi || (two && not_two) || alone(&job.repair) {
-            let mode = if job.repair.starts_with("blocks") { "blocks" } else if alone(&job.repair) { job.repair.as_str() } else { "multi" };
+            let mode = if job.repair.starts_with("blocks") {
+                "blocks"
+            } else if alone(&job.repair) {
+                job.repair.as_str()
+            } else if opamp_vfa_only {
+                "multi-vfa"
+            } else {
+                "multi"
+            };
             let r = self.multi_stage(job, mode);
             if let Some(n) = r.nport {
                 note(o, "nport", "nport", None, None, false, r.why.as_deref().unwrap_or("generic loading model"));
@@ -679,6 +810,7 @@ impl GenericWorker {
             if let Some((repair, why)) = r.retry {
                 note(o, "family", "families", None, None, false, &why);
                 o.reason = why;
+                o.retry_skip = r.retry_skip.clone();
                 return Some(repair);
             }
             if let Some(why) = r.rejected {
@@ -715,6 +847,14 @@ impl GenericWorker {
     /// placeholder, or nothing: none). A params fit that is over its tolerance stays `exact` / `approx`, flagged, as
     /// the coverage report counts it.
     fn finish(&mut self, o: &mut GenericOut, candidates: Vec<StageFit>, nport: Option<(String, String, Value)>, accurate_only: Option<String>, reasons: Vec<String>, is_model: bool) -> Option<String> {
+        // a fit of the device-class benches that no family bettered: the live view runs the fitted device, flagged
+        if let Some(b) = candidates.iter().find(|c| c.family == "params") {
+            keep_params_fallback(o, b);
+            for r in &reasons {
+                o.reason.push_str(&format!("; {}", short(r)));
+            }
+            return None;
+        }
         let best: Option<StageFit> = candidates.into_iter().min_by(|a, b| ratio(a).partial_cmp(&ratio(b)).unwrap_or(std::cmp::Ordering::Equal));
         let reason_tail = if reasons.is_empty() { String::new() } else { format!("; {}", reasons.join("; ")) };
         if let Some(b) = &best {
@@ -727,12 +867,6 @@ impl GenericWorker {
             o.detail = b.detail.clone();
             o.equiv = b.equiv.clone();
             o.params = b.params.clone();
-            if b.family == "params" {
-                // a mapped params fit over its deviation tolerance: the live view still runs the mapped device
-                o.class = b.class.clone();
-                o.reason = format!("over the limit: {}{reason_tail}", short(&b.how));
-                return None;
-            }
         }
         if let Some((how, detail, eq)) = nport {
             o.nport = Some(eq);
@@ -762,6 +896,13 @@ impl GenericWorker {
         o.reason = if reasons.is_empty() { "no live-view template applies".into() } else { reasons.join("; ") };
         None
     }
+}
+
+/// The amplifier or comparator family the retry leaves out: it left ngspice dead a second time. The families after it
+/// and the vendor's own network still get their turn (CLC412: the op-amp family, then the gain stage family).
+fn family_to_skip<'a>(job: &GenericJob, failed: Option<&'a str>) -> Option<&'a str> {
+    let f = failed?;
+    (job.attempt >= 1 && !alone(&job.repair) && matches!(f, "opamp" | "gainamp" | "fda" | "compset") && !job.skip_families.iter().any(|s| s == f)).then_some(f)
 }
 
 /// The next repair rule after an ngspice death/hang in `stage`, for the attempt after `job.attempt`.
@@ -1365,6 +1506,10 @@ fn families_left(job: &GenericJob, tried: &mut bool, acc: &[Attempt]) -> Option<
     Some("blocks".into())
 }
 
+fn amplifier(job: &GenericJob) -> bool {
+    matches!(job.kind.as_str(), "opamp" | "comparator") && !job.ty.starts_with("model:")
+}
+
 /// The attempts a part gets: one more for the network-only retry, two for the gentle families on both texts, three when
 /// they come after a ladder that never reached the N-port.
 fn budget(network: bool, blocks: bool, late: bool) -> u32 {
@@ -1379,6 +1524,41 @@ fn or_held(o: GenericOut, held: Option<GenericOut>) -> GenericOut {
     }
 }
 
+/// True when this attempt runs the converted vendor text only: the "converted" retry and the family-only attempt on
+/// the converted text.
+fn converted_text(job: &GenericJob) -> bool {
+    matches!(job.repair.as_str(), "converted" | "family-converted" | "blocks-converted")
+}
+
+/// The attempts after the ladder is used up on a subcircuit that has a family stage (the multi-pin families
+/// `equiv_multi::families`, or the two-terminal equivalent `equiv.rs`). Under load every params attempt can stop
+/// ngspice (a bench timeout is fatal for the worker's process), so the ladder ends without the family stage ever
+/// running, and a part the vendor's own network fits would be lost. The families run alone on a fresh worker (the
+/// params stage is skipped; a timeout leaves the process's ngspice dead, so this must be another attempt, not a
+/// branch after the dead params stage). The first reading uses the text the params ladder had settled on; a family
+/// that left ngspice dead (the op-amp family: OPA818) is left out of the second reading (see `skip_families`), which
+/// tries the other text. `.model` cards and their model families are `model_only_repair`'s part. `done` counts the
+/// family-only attempts already started.
+fn family_only_repair(job: &GenericJob, prev: &str, done: u32) -> Option<String> {
+    if job.ty.starts_with("model:") {
+        return None;
+    }
+    let multi = (3..=64).contains(&job.pins.len());
+    let two = equiv::signal_pins(&job.pins).len() == 2;
+    if !(multi || two) && prev != "nport" {
+        return None;
+    }
+    if done >= 2 {
+        return None;
+    }
+    if done == 0 {
+        // the converted text when the last attempt already ran it (or the raw text stopped ngspice, or the params
+        // retry had moved to the coarse options): the same text the params ladder had settled on
+        return Some(if matches!(prev, "converted" | "relax" | "nport") { "family-converted".into() } else { "family".into() });
+    }
+    Some(if prev == "family" { "family-converted".into() } else { "family".into() })
+}
+
 /// Run one model with its retry ladder on this thread's worker process. The RAM gate is checked before every
 /// attempt. Returns the final record, with the attempts of every try merged.
 fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str)) -> GenericOut {
@@ -1390,11 +1570,20 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
 
 fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: &mut Option<WorkerProc>, say: &dyn Fn(&str), cpu: &mut Option<f64>) -> GenericOut {
     let mut acc: Vec<Attempt> = vec![];
+    // the approx fallback of an over-limit `params` fit, carried over the retry ladder: a retry that finds an
+    // `equivalent` fit within its limits replaces it; a retry that ends without a live record keeps it
+    let mut fallback: Option<GenericOut> = None;
+    // families a retry leaves out of the multi-pin stage (a family whose own bench left ngspice dead)
+    let mut skip_families: Vec<String> = vec![];
+    // family-only attempts already started after the retry ladder was used up
+    let mut family_only_done = 0u32;
     let mut attempt = 0u32;
     let mut repair = String::new();
     let mut network = false;
     let mut blocks = false;
     let mut late = false;
+    // an op-amp or comparator goes through its own families first
+    let amp = amplifier(job);
     let mut held: Option<GenericOut> = None;
     loop {
         let ready = wait_for_ram(cfg.min_free_ram, &job.id, cfg.max_wait_secs, available_memory, |d| std::thread::sleep(d), say);
@@ -1410,7 +1599,7 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
             return o;
         }
         let timeout = cfg.timeout.max(1).saturating_mul(1u64 << attempt.min(MAX_ATTEMPTS - 1)).min(900);
-        let j = GenericJob { attempt, repair: repair.clone(), timeout, ..job.clone() };
+        let j = GenericJob { attempt, repair: repair.clone(), timeout, skip_families: skip_families.clone(), ..job.clone() };
         let watchdog = if cfg.job_timeout > 0 { cfg.job_timeout } else { timeout.saturating_mul(6).saturating_add(30) };
         let res = dispatch(proc, exe, args, &j, Duration::from_secs(watchdog), cpu);
         match res {
@@ -1418,31 +1607,59 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                 acc.append(&mut o.attempts);
                 o.attempts = acc.clone();
                 o.retries = attempt;
+                if o.params.is_some() && o.family == "params" && o.class == "approx" {
+                    fallback = Some(o.clone());
+                }
+                let mut one_less = false;
+                if let Some(fam) = o.retry_skip.take() {
+                    if !skip_families.contains(&fam) {
+                        skip_families.push(fam);
+                        one_less = true;
+                    }
+                }
                 if let Some(next) = o.retry.take() {
                     let next = if attempt + 1 < MAX_ATTEMPTS { network_first(next, &mut network, &acc) } else { next };
-                    let next = blocks_first(next, &mut blocks, &acc);
-                    if attempt + 1 < budget(network, blocks, late) {
+                    let next = if amp { next } else { blocks_first(next, &mut blocks, &acc) };
+                    // each family left out is a reading of its own; there are four of them (`family_to_skip`)
+                    if attempt + 1 < budget(network, blocks, late) || one_less {
                         retire(proc);
                         repair = next;
                         attempt += 1;
                         continue;
                     }
-                    if let Some(next) = families_left(job, &mut blocks, &acc).inspect(|_| late = true).or_else(|| model_only_repair(job, &repair)) {
+                    if let Some(next) = Some(()).filter(|_| !amp).and_then(|_| families_left(job, &mut blocks, &acc)).inspect(|_| late = true).or_else(|| model_only_repair(job, &repair)) {
                         retire(proc);
                         repair = next;
+                        attempt += 1;
+                        continue;
+                    }
+                    // the params benches (or the worker itself) stopped ngspice on every attempt: the
+                    // families never had their turn, so they run alone on a fresh worker before the record is lost
+                    if let Some(next) = family_only_repair(job, &repair, family_only_done) {
+                        retire(proc);
+                        repair = next;
+                        family_only_done += 1;
                         attempt += 1;
                         continue;
                     }
                     o.class = "none".into();
                     o.reason = format!("retry attempts exhausted after {}: {}", attempt + 1, short(&o.reason));
                     o.no_verdict = false;
-                    return or_held(o, held);
+                    return match fallback.as_ref() {
+                        Some(f) => restore_params_fallback(o, f),
+                        None => or_held(o, held),
+                    };
                 }
                 if o.dead {
                     retire(proc);
                 }
+                if !live_class(&o.class) || o.over_limit {
+                    if let Some(f) = fallback.as_ref() {
+                        return restore_params_fallback(o, f);
+                    }
+                }
                 // the network alone did not fit: the families the stopped bench cut off still have their turn
-                if repair.starts_with("network") && matches!(o.class.as_str(), "none" | "placeholder") {
+                if !amp && repair.starts_with("network") && matches!(o.class.as_str(), "none" | "placeholder") {
                     let next = blocks_first("nport".into(), &mut blocks, &acc);
                     if next == "blocks" {
                         held = Some(o);
@@ -1468,15 +1685,23 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                     _ if attempt + 1 < MAX_ATTEMPTS => network_first(driver_repair(job, attempt, &repair), &mut network, &acc),
                     _ => driver_repair(job, attempt, &repair),
                 };
-                let next = blocks_first(next, &mut blocks, &acc);
+                let next = if amp { next } else { blocks_first(next, &mut blocks, &acc) };
                 if attempt + 1 < budget(network, blocks, late) {
                     repair = next;
                     attempt += 1;
                     continue;
                 }
                 if !matches!(no, AttemptRes::NoRun) {
-                    if let Some(next) = families_left(job, &mut blocks, &acc).inspect(|_| late = true).or_else(|| model_only_repair(job, &repair)) {
+                    if let Some(next) = Some(()).filter(|_| !amp).and_then(|_| families_left(job, &mut blocks, &acc)).inspect(|_| late = true).or_else(|| model_only_repair(job, &repair)) {
                         repair = next;
+                        attempt += 1;
+                        continue;
+                    }
+                    // the worker died or hung on every attempt (the params benches under load): the
+                    // families still get their turn on a fresh worker
+                    if let Some(next) = family_only_repair(job, &repair, family_only_done) {
+                        repair = next;
+                        family_only_done += 1;
                         attempt += 1;
                         continue;
                     }
@@ -1488,7 +1713,10 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                 o.retries = attempt;
                 // a job no worker ever took says nothing about the model: --resume tries it again
                 o.no_verdict = matches!(no, AttemptRes::NoRun);
-                return or_held(o, held);
+                return match fallback.as_ref() {
+                    Some(f) => restore_params_fallback(o, f),
+                    None => or_held(o, held),
+                };
             }
         }
     }
@@ -1780,7 +2008,7 @@ pub fn run(cfg: &mut RunCfg, force: bool) -> i32 {
             direct.push(GenericOut { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), ty: e.ty.clone(), pins: e.pins.clone(), class: "non-part".into(), family: "non-part".into(), reason: reason.clone(), hash: hash.clone(), version: GENERIC_VERSION, ..Default::default() });
             continue;
         }
-        jobs.push_back(GenericJob { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), ty: e.ty.clone(), path, line: e.line, pins: e.pins.clone(), hash, encrypted: e.encrypted, attempt: 0, repair: String::new(), timeout: cfg.timeout });
+        jobs.push_back(GenericJob { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), ty: e.ty.clone(), path, line: e.line, pins: e.pins.clone(), hash, encrypted: e.encrypted, attempt: 0, repair: String::new(), timeout: cfg.timeout, skip_families: vec![] });
     }
     let total = jobs.len() + direct.len();
     let t0 = Instant::now();
@@ -2009,8 +2237,34 @@ mod tests {
     }
 
     #[test]
+    fn a_subcircuit_whose_params_benches_always_die_still_reaches_the_families() {
+        let opamp = GenericJob { id: "u1".into(), mpn: "U1".into(), kind: "opamp".into(), ty: "subckt".into(), pins: vec!["INP".into(), "INN".into(), "OUT".into(), "VCC".into(), "GND".into()], ..Default::default() };
+        // the last params attempt ran the converted text (or the coarse options / the N-port ladder had moved on):
+        // the families start on the converted text, the same text the retry ladder had settled on
+        assert_eq!(family_only_repair(&opamp, "converted", 0).as_deref(), Some("family-converted"));
+        assert_eq!(family_only_repair(&opamp, "relax", 0).as_deref(), Some("family-converted"));
+        assert_eq!(family_only_repair(&opamp, "nport", 0).as_deref(), Some("family-converted"));
+        // a worker that hung on the raw text first: the families run on the raw text, then on the converted text
+        assert_eq!(family_only_repair(&opamp, "", 0).as_deref(), Some("family"));
+        // a family that left ngspice dead (the op-amp family: OPA818) asked for a second reading: the other text, with
+        // that family left out (`skip_families`)
+        assert_eq!(family_only_repair(&opamp, "family", 1).as_deref(), Some("family-converted"));
+        assert_eq!(family_only_repair(&opamp, "family-converted", 1).as_deref(), Some("family"));
+        // bounded: two family-only attempts
+        assert_eq!(family_only_repair(&opamp, "family-converted", 2), None);
+        // a two-terminal part gets its equivalent family; a model card is model_only_repair's part; a part with no
+        // family stage gets none
+        let two = GenericJob { pins: vec!["A".into(), "B".into()], ..opamp.clone() };
+        assert_eq!(family_only_repair(&two, "converted", 0).as_deref(), Some("family-converted"));
+        let card = GenericJob { ty: "model:D".into(), pins: vec![], ..opamp.clone() };
+        assert_eq!(family_only_repair(&card, "converted", 0), None);
+        let one = GenericJob { pins: vec!["A".into()], ..opamp.clone() };
+        assert_eq!(family_only_repair(&one, "relax", 0), None);
+    }
+
+    #[test]
     fn the_retry_ladder_moves_from_converted_to_nport_or_relax() {
-        let multi = GenericJob { id: "x".into(), mpn: "X".into(), kind: "other".into(), ty: "subckt".into(), path: PathBuf::new(), line: 0, pins: vec!["A".into(), "B".into(), "C".into()], hash: String::new(), encrypted: false, attempt: 0, repair: String::new(), timeout: 5 };
+        let multi = GenericJob { id: "x".into(), mpn: "X".into(), kind: "other".into(), ty: "subckt".into(), path: PathBuf::new(), line: 0, pins: vec!["A".into(), "B".into(), "C".into()], hash: String::new(), encrypted: false, attempt: 0, repair: String::new(), timeout: 5, skip_families: vec![] };
         assert_eq!(next_repair(&multi, "multi"), "converted");
         let mut j = multi.clone();
         j.repair = "converted".into();
@@ -2062,6 +2316,16 @@ mod tests {
     }
 
     #[test]
+    fn each_amplifier_family_that_stops_ngspice_twice_is_left_out() {
+        let j = |attempt, skip: &[&str]| GenericJob { attempt, skip_families: skip.iter().map(|s| s.to_string()).collect(), ty: "subckt".into(), ..Default::default() };
+        assert_eq!(family_to_skip(&j(0, &[]), Some("opamp")), None, "the first time gets a slower bench");
+        assert_eq!(family_to_skip(&j(1, &[]), Some("opamp")), Some("opamp"));
+        assert_eq!(family_to_skip(&j(2, &["opamp"]), Some("gainamp")), Some("gainamp"));
+        assert_eq!(family_to_skip(&j(3, &["opamp", "gainamp"]), Some("gainamp")), None, "once each");
+        assert_eq!(family_to_skip(&j(2, &[]), Some("network")), None, "the network is the last resort");
+    }
+
+    #[test]
     fn a_datasheet_stand_in_counts_as_live_and_is_flagged() {
         // an encrypted vendor file is never opened: only the registered stand-in family decides the record
         let mut w = GenericWorker::new(vec![]);
@@ -2078,6 +2342,7 @@ mod tests {
             attempt: 0,
             repair: String::new(),
             timeout: 5,
+            skip_families: vec![],
         };
         let o = w.run(&job("datasheet-test:one"));
         assert_eq!(o.class, "functional", "the stand-in's own class: {} / {}", o.class, o.reason);
@@ -2093,6 +2358,65 @@ mod tests {
         assert_eq!(o.family, "none");
         assert!(o.attempts.is_empty(), "nothing ran: {:?}", o.attempts);
         assert!(o.reason.contains("no datasheet stand-in"), "{}", o.reason);
+    }
+
+    /// An over-limit `params` fit as the device-class benches read it: `err` is the ratio to the limit and `max` the
+    /// largest relative measurement error.
+    fn over_limit_params_fit() -> StageFit {
+        StageFit {
+            class: "approx".into(),
+            family: "params".into(),
+            err: Some(4.3),
+            limit: Some(1.0),
+            over_limit: true,
+            max: Some(0.43),
+            how: "Largest error: gain-bandwidth 43.0 %.".into(),
+            detail: "Over the limit: gain-bandwidth 43.0 % (4.3x the limit).".into(),
+            params: Some(serde_json::json!({ "type": "opamp", "class": "approx" })),
+            ..Default::default()
+        }
+    }
+
+    fn is_flagged_fit(o: &GenericOut) {
+        assert_eq!((o.class.as_str(), o.family.as_str(), o.err, o.limit, o.max), ("approx", "params", Some(4.3), Some(1.0), Some(0.43)), "{}", o.reason);
+        assert!(o.over_limit, "a fit over its limit is never shown as within it");
+        assert!(o.reason.starts_with("over the limit: ") && o.reason.contains("gain-bandwidth 43.0 %"), "{}", o.reason);
+        assert!(o.params.is_some() && o.nport.is_none(), "the live view runs the fitted device");
+    }
+
+    #[test]
+    fn an_over_limit_params_fit_stays_flagged_over_a_family_and_the_nport() {
+        let family_over = StageFit { class: "equivalent".into(), family: "opamp".into(), err: Some(1.4), limit: Some(1.0), over_limit: true, how: "Measured on the vendor model.".into(), ..Default::default() };
+        let nport = Some(("Measured on the vendor model at 5 V.".to_string(), "loading".to_string(), serde_json::json!({ "type": "nport" })));
+        let mut w = GenericWorker::new(vec![]);
+        let mut o = GenericOut::default();
+        w.finish(&mut o, vec![over_limit_params_fit(), family_over], nport, None, vec!["families: no-run: timeout".into()], false);
+        is_flagged_fit(&o);
+        assert!(o.reason.contains("no-run: timeout"), "{}", o.reason);
+    }
+
+    #[test]
+    fn a_relaxed_over_limit_fit_survives_a_clean_run_without_a_record() {
+        let relaxed = over_limit_params_fit();
+        let StageRes::Fit(kept) = clean_after_relaxed(Some(&relaxed), StageRes::None("params: no pin order switches".into())) else { panic!("the relaxed fit was lost") };
+        assert!(kept.over_limit && kept.err == Some(4.3), "kept as it was measured");
+        // a clean run that decides is used, and without a relaxed fit there is nothing to keep
+        let clean = StageFit { err: Some(2.0), ..over_limit_params_fit() };
+        assert!(matches!(clean_after_relaxed(Some(&relaxed), StageRes::Fit(clean)), StageRes::Fit(f) if f.err == Some(2.0)));
+        assert!(matches!(clean_after_relaxed(None, StageRes::None(String::new())), StageRes::None(_)));
+    }
+
+    #[test]
+    fn a_carried_fit_comes_back_when_the_retries_end_without_a_better_one() {
+        let mut fallback = GenericOut { id: "id1".into(), mpn: "X1".into(), ..Default::default() };
+        keep_params_fallback(&mut fallback, &over_limit_params_fit());
+        let ended = GenericOut { id: "id1".into(), mpn: "X1".into(), class: "placeholder".into(), family: "nport".into(), nport: Some(serde_json::json!({ "type": "nport" })), reason: "no specific family fitted".into(), retries: 2, ..Default::default() };
+        let restored = restore_params_fallback(ended, &fallback);
+        is_flagged_fit(&restored);
+        assert!(restored.reason.contains("no specific family fitted") && restored.retries == 2, "{}", restored.reason);
+        // a better live record stays
+        let live = GenericOut { class: "equivalent".into(), family: "network".into(), err: Some(0.0001), limit: Some(1.0), ..Default::default() };
+        assert_eq!(restore_params_fallback(live, &fallback).family, "network");
     }
 
     #[test]

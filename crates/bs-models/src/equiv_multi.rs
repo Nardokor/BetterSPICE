@@ -2387,6 +2387,7 @@ pub fn how_problems(how: &str) -> Vec<String> {
 mod accurate;
 mod builtin;
 mod comb;
+mod compset;
 mod detector;
 mod drive;
 mod digital_net;
@@ -2396,7 +2397,10 @@ mod igbt;
 mod magnetics;
 mod mos_pair;
 pub mod network;
+mod fda;
+mod gainamp;
 mod netprep;
+mod opamp;
 mod regulators;
 mod reg;
 mod seq;
@@ -2523,6 +2527,10 @@ pub fn families() -> &'static [&'static dyn Family] {
         &builtin::CombFamily,
         &thyristor::ThyristorFamily,
         &timer::TimerFamily,
+        &opamp::OpampFamily,
+        &compset::CompSetFamily,
+        &fda::FdaFamily,
+        &gainamp::GainAmpFamily,
         &builtin::NetworkFamily,
         &builtin::IgbtFamily,
         &crate::equiv::terminals::ThermalDiodeFamily,
@@ -2555,26 +2563,29 @@ fn only_at_rest(o: &EquivOut) -> bool {
 /// The network comes second, so a bench of it that stops ngspice costs nothing.
 /// A family that asks for the converted text ([`Family::retries_converted`]) does not end this reading: the families
 /// after it are tried on this text first, and its error is returned only when none of them fits.
-pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
-    try_families_but(None, job, rig, names)
+pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String], skip: &[String]) -> Result<FamilyTrial, NgFail> {
+    try_families_but(skip, job, rig, names)
 }
 
-/// Every family but the vendor's own network: the retry of a part whose network check stopped ngspice, which ended the
-/// part before the families after it had their turn and dropped what the families before it had measured.
-pub fn try_blocks(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
+/// Every family but the vendor's own network and those in `skip`: the retry of a part whose network check stopped ngspice,
+/// which ended the part before the families after it had their turn and dropped what the families before it had measured.
+pub fn try_blocks(job: &EquivJob, rig: &mut PinRig, names: &[String], skip: &[String]) -> Result<FamilyTrial, NgFail> {
     rig.gentle = true;
-    try_families_but(Some("network"), &EquivJob { mode: "multi".into(), ..job.clone() }, rig, names)
+    let skip = [skip, &["network".to_string()]].concat();
+    try_families_but(&skip, &EquivJob { mode: "multi".into(), ..job.clone() }, rig, names)
 }
 
-fn try_families_but(skip: Option<&str>, job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
+fn try_families_but(skip: &[String], job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
+    let skipped = |f: &str| skip.iter().any(|s| s == f);
     let mut why: Option<String> = None;
     let mut over: Vec<EquivOut> = vec![];
     let mut retry: Option<NgFail> = None;
     let debug = std::env::var_os("BSPICE_EQUIV_DEBUG").is_some();
     for f in families() {
-        if skip == Some(f.name()) || !f.applies(job, names) {
+        if skipped(f.name()) || !f.applies(job, names) {
             continue;
         }
+        let dead_before = rig.dead;
         let t0 = std::time::Instant::now();
         let r = f.fit(job, rig, names, &mut why);
         if debug {
@@ -2590,14 +2601,27 @@ fn try_families_but(skip: Option<&str>, job: &EquivJob, rig: &mut PinRig, names:
                 retry = Some(e);
                 continue;
             }
+            Err(mut e) => {
+                // name the family that ended this reading: a retry of the part leaves it out and tries the next
+                if !e.message.starts_with(&format!("{}: ", f.name())) {
+                    e.message = format!("{}: {}", f.name(), e.message);
+                }
+                return Err(e);
+            }
             r => r?,
         };
+        if rig.dead && !dead_before && !matches!(&fit, Some(o) if within(o)) {
+            // the family's own bench left ngspice dead (a timeout) but the family answered: no later family can
+            // run in this worker. Name it so the retry skips it and the vendor's own network fits on a healthy
+            // engine (OPA818, LMH6552: the op-amp family times out, the network after it fits)
+            return Err(NgFail { kind: "run", message: format!("{}: a bench timed out and left ngspice dead", f.name()), deck_line: None, lines: vec![], fatal: true });
+        }
         match fit {
             // A family that keeps its over-limit fits (the truth table: the function is right and the delay is over)
             // runs as the block over its limit instead of falling to the N-port placeholder.
             Some(o) if within(&o) || f.keeps_over_limit() => {
                 // the exact network already is this fit when the fitting family is the network itself: no second bench
-                let exact = if f.yields_to_network() && f.name() != "network" && skip != Some("network") { builtin::NetworkFamily.fit(job, rig, names, &mut None).ok().flatten().filter(|n| within(n) && !only_at_rest(n)) } else { None };
+                let exact = if f.yields_to_network() && f.name() != "network" && !skipped("network") { builtin::NetworkFamily.fit(job, rig, names, &mut None).ok().flatten().filter(|n| within(n) && !only_at_rest(n)) } else { None };
                 return Ok(FamilyTrial { chosen: Some(exact.unwrap_or(o)), over, why });
             }
             Some(o) => over.push(o),
@@ -2731,7 +2755,7 @@ pub fn try_model_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) ->
 /// within its limit, else an over-limit network record kept flagged (never turned into an N-port placeholder), else the
 /// generic N-port with the reasons the families gave.
 pub fn measure(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<EquivOut, NgFail> {
-    let mut t = try_families(job, rig, names)?;
+    let mut t = try_families(job, rig, names, &[])?;
     if let Some(o) = t.chosen {
         return Ok(o);
     }

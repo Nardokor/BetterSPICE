@@ -462,6 +462,196 @@ fn planted_catalog_of_fifty_runs_unattended_and_resumes() {
     assert!(differences.is_empty(), "resume gives the same records (ignoring ms and cpu_s):\n{}", differences.join("\n"));
 }
 
+/// An op-amp whose product (2 MHz) is twice its crossing (a second pole at 600 kHz, 31 deg of phase margin), one
+/// whose product and crossing agree with 45 deg of lag between them (a delay), and a comparator with TTL levels: the
+/// product, the crossing, the delay and the two levels are all met.
+#[test]
+fn a_low_second_pole_and_a_ttl_output_are_fitted() {
+    bs_ngspice::require_ngspice!();
+    let dir = fresh_dir("two-poles");
+    let catalog = mini_catalog(
+        &dir,
+        vec![
+            cat_entry("two-1", "TWOPOLE", "opamp", &["INP", "INN", "VP", "VN", "OUT"], false, "two.lib", 2),
+            cat_entry("lag-1", "LAGAMP", "opamp", &["INP", "INN", "VP", "VN", "OUT"], false, "lag.lib", 2),
+            cat_entry("ttl-1", "TTLCMP", "comparator", &["INP", "INN", "VP", "VN", "OUT"], false, "ttl.lib", 2),
+        ],
+        &[
+            (
+                "two.lib",
+                "* connections: non-inverting input, inverting input, positive supply, negative supply, output\n\
+.SUBCKT TWOPOLE INP INN VP VN OUT\n\
+G1 0 1 VALUE={LIMIT(V(INP,INN),-0.0796,0.0796)}\n\
+R1 1 0 1e5\n\
+C1 1 0 7.9577e-8\n\
+D1 1 VP DX\n\
+D2 VN 1 DX\n\
+G2 0 2 1 0 1\n\
+R2 2 0 1\n\
+C2 2 0 2.6526e-7\n\
+E1 3 0 VALUE={LIMIT(V(2),V(VN)+1,V(VP)-1)}\n\
+R3 3 OUT 50\n\
+RIN INP INN 1e9\n\
+IQ VP VN 1m\n\
+.MODEL DX D(IS=1e-14)\n\
+.ENDS TWOPOLE\n",
+            ),
+            (
+                "lag.lib",
+                "* connections: non-inverting input, inverting input, positive supply, negative supply, output\n\
+.SUBCKT LAGAMP INP INN VP VN OUT\n\
+G1 0 1 VALUE={LIMIT(V(INP,INN),-0.0796,0.0796)}\n\
+R1 1 0 1e5\n\
+C1 1 0 7.9577e-8\n\
+D1 1 VP DX\n\
+D2 VN 1 DX\n\
+G2 0 2 1 0 1\n\
+R2 2 0 1\n\
+C2 2 0 3.2964e-8\n\
+E1 3 0 VALUE={LIMIT(2*V(2)-V(1),V(VN)+1,V(VP)-1)}\n\
+R3 3 OUT 50\n\
+RIN INP INN 1e9\n\
+IQ VP VN 1m\n\
+.MODEL DX D(IS=1e-14)\n\
+.ENDS LAGAMP\n",
+            ),
+            (
+                "ttl.lib",
+                "* connections: non-inverting input, inverting input, positive supply, negative supply, output\n\
+.SUBCKT TTLCMP INP INN VP VN OUT\n\
+E1 1 0 VALUE={IF(V(INP,INN)>0,1,0)}\n\
+R1 1 2 1k\n\
+C1 2 0 144p\n\
+E2 3 0 VALUE={V(VN)+0.35+(V(VP,VN)-1.95)*LIMIT((V(2)-0.45)*10,0,1)}\n\
+R3 3 OUT 20\n\
+RIN INP INN 1e9\n\
+IQ VP VN 1m\n\
+.ENDS TTLCMP\n",
+            ),
+        ],
+    );
+    let out = dir.join("out");
+    let mut cfg = cfg_for(&catalog, &out, 1, 8);
+    assert_eq!(generic::run(&mut cfg, false), 0, "the run finished");
+    let recs = read_records(&out);
+    for (id, keys) in [("two-1", &["gbw", "gbw_lf", "a0_db"][..]), ("lag-1", &["gbw", "gbw_lf", "a0_db"][..]), ("ttl-1", &["tpd", "voh", "vol"][..])] {
+        let r = recs.get(id).expect("a record");
+        assert_eq!((r.class.as_str(), r.family.as_str(), r.over_limit), ("approx", "params", false), "{id}: {} {:?}", r.reason, r.attempts);
+        let e = &r.params.as_ref().expect("a fit")["fit_err"];
+        for k in keys {
+            assert!(e[*k].as_f64().is_some_and(|x| x < 0.05), "{id} {k}: {e}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A dead params worker must not take the family stage with it. The planted worker
+/// (`generic_dead_params_worker_entry`) is a deterministic stand-in for the load fault the new-base params benches
+/// hit: every params attempt dies on a bench timeout (no fit, worker dead, a retry requested) and the retry ladder is
+/// used up after three attempts. A real bench timeout is a fatal state of the worker process's ngspice, so the old
+/// code ended `retry attempts exhausted after 3: ...` and never tried the multi-pin families: a part
+/// with a live network was lost. It now starts a family-only attempt on a fresh worker after the ladder is used up; the
+/// stand-in runs the real family stage for that attempt on a planted 3-pin diode network, which the vendor network
+/// fits.
+#[test]
+fn a_dead_params_worker_still_gives_the_family_stage_its_turn() {
+    bs_ngspice::require_ngspice!();
+    let dir = fresh_dir("family-after-dead-params");
+    let catalog = mini_catalog(
+        &dir,
+        vec![cat_entry("lostnet-1", "LOSTNET", "opamp", &["A", "B", "C"], false, "lostnet.lib", 2)],
+        &[(
+            "lostnet.lib",
+            "* planted fault: the params benches die; the vendor network fits the part\n\
+.SUBCKT LOSTNET A B C\n\
+D1 A B DA\n\
+D2 B C DB\n\
+.MODEL DA D(IS=1e-12 N=1.8 RS=0.2)\n\
+.MODEL DB D(IS=1e-12 N=1.8 RS=0.2)\n\
+.ENDS LOSTNET\n",
+        )],
+    );
+    let out = dir.join("out");
+    let mut cfg = cfg_for(&catalog, &out, 1, 4);
+    let exe = std::env::current_exe().unwrap();
+    cfg.worker = Some((exe, vec!["--ignored".into(), "--exact".into(), "generic_dead_params_worker_entry".into(), "--nocapture".into()]));
+    let code = generic::run(&mut cfg, false);
+    assert_eq!(code, 0, "the run finished");
+    let recs = read_records(&out);
+    let r = recs.get("lostnet-1").expect("the planted part has a record");
+    let trail = r.attempts.iter().map(|a| (a.stage.clone(), a.family.clone(), a.err, a.why.clone())).collect::<Vec<_>>();
+    assert_eq!(
+        (r.class.as_str(), r.family.as_str()),
+        ("equivalent", "network"),
+        "the family stage runs and wins although the params worker died: {} / {} ({}) attempts: {trail:?}",
+        r.class,
+        r.family,
+        r.reason
+    );
+    assert!(!r.over_limit && r.err.is_some() && r.limit == Some(1.0), "the network fit is within its limit: err {:?} limit {:?}", r.err, r.limit);
+    assert!(!r.no_verdict);
+    assert!(r.equiv.is_some(), "the network record is the live block: {:?}", r.equiv);
+    // the three params attempts died: one params note each, no fit, and the retry ladder was used up before the family
+    let params: Vec<&bs_models::generic::Attempt> = r.attempts.iter().filter(|a| a.stage == "params").collect();
+    assert_eq!(params.len(), 3, "one dead params attempt per ladder step: {trail:?}");
+    assert!(params.iter().all(|a| a.err.is_none() && a.why.contains("Runs and buffers")), "no params fit came from the dead worker: {trail:?}");
+    let net = r.attempts.iter().position(|a| a.stage == "family" && a.family == "network").expect("the vendor network fit is in the record");
+    assert!(net >= 3, "the family stage ran only after the params ladder was used up: {trail:?}");
+    assert!(r.attempts[..net].iter().all(|a| a.stage == "params"), "every note before the family fit is a dead params attempt: {trail:?}");
+    assert!(r.retries >= 3, "the family-only attempt came after the three attempts: retries {}", r.retries);
+    assert!(r.reason.is_empty() || !r.reason.contains("exhausted"), "the record is not a retry-exhausted failure: {}", r.reason);
+    let stats: Value = serde_json::from_str(&std::fs::read_to_string(out.join("_stats.json")).unwrap()).unwrap();
+    assert_eq!(stats["live"], 1, "the planted part counts as live: {}", stats["live"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The worker of the planted test (`a_dead_params_worker_still_gives_the_family_stage_its_turn`): a deterministic
+/// stand-in for a worker whose params benches died under load. Every params attempt answers a dead worker with no fit
+/// and the retry rule; a family-only attempt (`repair` `family` / `family-converted`) runs the real family stage
+/// on the part in this process.
+#[test]
+#[ignore = "worker process of the planted test"]
+fn generic_dead_params_worker_entry() {
+    use std::io::{BufRead, Write};
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let job: GenericJob = serde_json::from_str(&line).expect("a GenericJob line");
+        let o = if job.repair == "family" || job.repair == "family-converted" {
+            // the family stage really runs: a fresh worker with the params stage skipped
+            let mut w = GenericWorker::new(vec![]);
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.run(&job))) {
+                Ok(o) => o,
+                Err(_) => {
+                    let mut o = GenericOut::base(&job);
+                    o.class = "none".into();
+                    o.reason = "panic: the family stage panicked on this model".into();
+                    o
+                }
+            }
+        } else {
+            // the planted fault: a params bench timed out (ngspice dead for the worker), no fit; the retry ladder
+            // alternates the coarse convergence options and the converted text, exactly as generic.rs asks for
+            let why = "params: Runs and buffers, but the open-loop measurements were incomplete. No behavioural fit.";
+            let mut o = GenericOut::base(&job);
+            o.class = "none".into();
+            o.reason = why.into();
+            o.retry = Some(if job.repair == "relax" { "converted".into() } else { "relax".into() });
+            o.dead = true;
+            o.attempts.push(bs_models::generic::Attempt { stage: "params".into(), family: "params".into(), why: why.into(), ..Default::default() });
+            o
+        };
+        let _ = writeln!(out, "@@>job {}", job.id);
+        let _ = out.flush();
+        let _ = writeln!(out, "@@{}", serde_json::to_string(&o).unwrap_or_default());
+        let _ = out.flush();
+    }
+}
+
 #[test]
 fn a_job_no_worker_takes_is_retried_and_left_as_no_verdict_until_resume() {
     bs_ngspice::require_ngspice!();
@@ -830,6 +1020,7 @@ fn a_forced_relaxed_start_gives_the_same_verdict_as_a_plain_start() {
         attempt: if repair.is_empty() { 0 } else { 1 },
         repair: repair.into(),
         timeout: 20,
+        skip_families: vec![],
     };
     for (mpn, kind, ty, line) in [("D02", "diode", "model:D", 2), ("D10", "diode", "model:D", 3), ("Q01", "npn", "model:NPN", 4), ("M01", "nmos", "model:NMOS", 5)] {
         let mut w = GenericWorker::new(vec![]);
@@ -932,6 +1123,7 @@ fn live_diodes_and_transistors_get_the_same_verdict_from_a_forced_relaxed_start(
                 attempt: if repair.is_empty() { 0 } else { 1 },
                 repair: repair.into(),
                 timeout: 60,
+                skip_families: vec![],
             };
             let mut w = GenericWorker::new(bs_models::catalog::default_search_dirs());
             let plain = w.run(&job(""));

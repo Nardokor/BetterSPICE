@@ -841,9 +841,97 @@ pub(super) fn differential_pair(w: &mut Worker, deck: &Deck, mode: crate::ng::Mo
     Some((ma, mb, (0.33..=3.0).contains(&ratio) && (120.0..=180.0).contains(&ang)))
 }
 
+/// `opamp` or `comparator` for an amplifier the catalog files as `other`, by its series: instrumentation, current-sense,
+/// difference and differential amplifiers, buffers, and op-amps of series the catalog's rules do not know. None for
+/// multipliers, switches, and amplifiers with a comparator on the chip (INA301, LT6108, MAX4373): their second output would
+/// stay open in a gain stage.
+pub fn series_kind(mpn: &str) -> Option<&'static str> {
+    let up = mpn.to_ascii_uppercase();
+    let letters: String = up.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    let digits: String = up[letters.len()..].chars().take_while(|c| c.is_ascii_digit()).collect();
+    let n: u32 = digits.parse().ok()?;
+    if up.starts_with("TS3V") {
+        return Some("comparator");
+    }
+    let of = |r: &[std::ops::RangeInclusive<u32>]| r.iter().any(|r| r.contains(&n));
+    let amp = match letters.as_str() {
+        "INA" => !of(&[200..=209, 300..=303, 381..=381]),
+        "AD" => of(&[620..=629, 8129..=8145, 8202..=8237, 8250..=8253, 8410..=8429, 8475..=8479]),
+        "ADA" => of(&[4830..=4830, 4922..=4960]),
+        "AMP" | "BUF" | "OPA" | "THS" | "TSH" | "LMH" | "TEB" | "NCS" if !of(&[2200..=2203]) => true,
+        "LT" => of(&[1101..=1102, 1166..=1168, 1990..=1997, 5400..=5401, 6013..=6014, 6100..=6107, 6375..=6376, 6402..=6402, 6410..=6411, 6552..=6559]),
+        "LTC" => of(&[6101..=6106, 6362..=6363, 6373..=6373, 6400..=6420]),
+        "MAX" => of(&[435..=436, 4069..=4081, 4090..=4090, 4147..=4147, 4173..=4173, 4194..=4205, 4294..=4294, 4372..=4372, 4383..=4386, 4418..=4419, 4460..=4462, 4487..=4487, 44281..=44281]),
+        "PGA" => of(&[848..=870]),
+        "LS" => of(&[204..=204, 404..=404]),
+        "MC" => of(&[3403..=3403, 4558..=4558]),
+        "TDA" => of(&[2320..=2320, 7910..=7910]),
+        "TDB" => n == 7910,
+        "TS" => of(&[512..=514]),
+        "MCP" => of(&[6001..=6009]),
+        "TLC" => n == 271,
+        _ => false,
+    };
+    if amp {
+        return Some("opamp");
+    }
+    let comp = match letters.as_str() {
+        "TS" => of(&[372..=374, 3702..=3704]),
+        "TSX" => of(&[370..=370, 3702..=3704]),
+        "NCS" => of(&[2200..=2203]),
+        "LM" => n == 139,
+        "LMC" => n == 6953,
+        "MCP" => n == 65 && up.starts_with("MCP65R4"),
+        "TLV" => n == 9022,
+        "MAX" => n == 40025,
+        _ => false,
+    };
+    comp.then_some("comparator")
+}
+
+/// An instrumentation, difference or current-sense amplifier by its series: never a unity-gain follower, so the op-amp
+/// benches have nothing to read. AMP04 and INA326 give no gain at all without their resistor, and the follower search
+/// waits out every supply on them.
+pub fn is_gain_series(mpn: &str) -> bool {
+    let up = mpn.to_ascii_uppercase();
+    let letters: String = up.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    let digits: String = up[letters.len()..].chars().take_while(|c| c.is_ascii_digit()).collect();
+    let Ok(n) = digits.parse::<u32>() else { return false };
+    let of = |r: &[std::ops::RangeInclusive<u32>]| r.iter().any(|r| r.contains(&n));
+    match letters.as_str() {
+        "INA" => n != 1620,
+        "AD" => of(&[620..=629, 8202..=8237, 8250..=8253, 8410..=8429, 8475..=8479]),
+        "AMP" => of(&[1..=4]),
+        "LT" => of(&[1101..=1102, 1167..=1168, 6100..=6107, 6370..=6370]),
+        "LTC" => of(&[2053..=2053, 6101..=6106]),
+        "MAX" => of(&[4069..=4081, 4173..=4173, 4194..=4199, 4372..=4372, 4460..=4462]),
+        "NCS" => of(&[210..=214]),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gain_series_are_no_followers() {
+        assert!(["INA326", "AMP04E_AD", "AD624A_AD", "MAX4372F", "LTC6101"].iter().all(|m| is_gain_series(m)));
+        assert!(["INA1620", "AD8602/AD", "OPA141", "LT1994", "MAX4200_MX", "AMPX"].iter().all(|m| !is_gain_series(m)));
+    }
+
+    #[test]
+    fn amplifiers_filed_as_other_are_measured_as_amplifiers() {
+        for m in ["INA180A1", "INA128/BB", "AD620S/AD", "BUF634_AB", "LTC6400-20", "MAX4372F", "THS4521", "TSH22", "LMH6551", "TS514", "NCS210R"] {
+            assert_eq!(series_kind(m), Some("opamp"), "{m}");
+        }
+        for m in ["TS3702S", "TS3V3704", "NCS2202", "LM139ATC", "MCP65R41_1202"] {
+            assert_eq!(series_kind(m), Some("comparator"), "{m}");
+        }
+        for m in ["AD633J", "AD630K", "MAX4541", "MAX4684", "INA301A1", "LT6108-1", "MAX4373F", "TLC226A", "PGA900_DAC_OUT", "SN74HC74", "INA"] {
+            assert_eq!(series_kind(m), None, "{m}");
+        }
+    }
 
     fn plot(x: Vec<f64>, vo: Vec<f64>) -> Plot {
         let mut p = Plot::default();
