@@ -82,7 +82,12 @@ pub const NGSPICE_REQUIRED_RULES: &[&str] = &[
     // models use the rational form and 194 the skin-effect K/sqrt(s) form
     "LAPLACE->state-space",
     "LAPLACE K/sqrt(s)->pole ladder (approximate)",
+    MOS_SHUNT_RULE,
 ];
+
+/// PSpice's MOSFET card has a drain-source shunt `RDS`, which ngspice's levels 1 to 3 ignore: written as a resistor (required: the raw
+/// text runs, without it). The NJU7009's bias chain starts through it and stays at zero without it.
+pub const MOS_SHUNT_RULE: &str = "PSpice MOSFET RDS->resistor from drain to source";
 
 /// A leakage source in parallel with a diode (Panjit zeners, TVS diodes and rectifiers: `d1 A K zener` and `g1 K A value = {...exp(vc3*v(K,A))...}`)
 /// whose expression has an `exp()` or a power, made safe against overflow (required: the raw text runs, but a current source into the part
@@ -139,6 +144,23 @@ pub(crate) fn known_params(mtype: &str, level: Option<f64>) -> Option<&'static [
         "CSW" => Some(CSW),
         _ => None,
     }
+}
+
+/// The drain-source shunt of a level 1 to 3 MOSFET as a resistor ([`MOS_SHUNT_RULE`]), split over the parallel devices of `M=`.
+fn mos_shunt(cx: &Ctx, toks: &[String]) -> Option<String> {
+    let (ty, card) = cx.models.get(&toks.get(5)?.to_ascii_lowercase())?;
+    if !matches!(ty.as_str(), "NMOS" | "PMOS") {
+        return None;
+    }
+    let get = |k: &str| card.iter().find(|p| p.key.eq_ignore_ascii_case(k)).and_then(|p| p.value.clone());
+    let level = get("level").map_or(Some(1.0), |v| spice_num(&v))?;
+    if ![1.0, 2.0, 3.0].contains(&level) {
+        return None;
+    }
+    let rds = get("rds").filter(|v| spice_num(v).map_or(true, |r| r > 0.0))?;
+    let m = toks[6..].iter().find_map(|t| t.split_once('=').filter(|x| x.0.eq_ignore_ascii_case("m")).map(|x| x.1.to_string()));
+    let value = m.map_or(rds.clone(), |m| format!("{{({})/({})}}", strip_braces(&rds), strip_braces(&m)));
+    Some(format!("Rds_{} {} {} {value}", toks[0], toks[1], toks[3]))
 }
 
 /// LTspice / PSpice metadata keys that are never device parameters.
@@ -526,7 +548,12 @@ pub fn convert(lib: &Library, src: &Deck, dialect: &str) -> Converted {
                         cx.rule("3-terminal MOSFET->bulk at source");
                     }
                 }
+                let shunt = mos_shunt(&cx, &toks);
                 cx.emit(k, toks.join(" "));
+                if let Some(r) = shunt {
+                    cx.rule(MOS_SHUNT_RULE);
+                    cx.emit(k, r);
+                }
             }
             // a positional BJT area after the model (`Q7 N007 N008 N010 0 P 13m temp=27`, LTspice's own LDO macro-models
             // LT1529 / LT3015 / LT1761 ..., 35 regulators): ngspice 47's BJT takes an optional thermal node, its subcircuit
@@ -6269,6 +6296,24 @@ X0 SOURCE GATE DRAIN SUBSTRATE sky130_fd_pr__nfet_01v8 w=1.65e+06u l=150000u
         let r = lib.find(root).unwrap();
         let d = closure(&lib, r);
         convert(&lib, &d, dialect)
+    }
+
+    #[test]
+    fn a_mosfet_cards_drain_source_shunt_becomes_a_resistor() {
+        // NJU7009: every current of the bias chain starts through RDS, which ngspice's level 3 ignores ("unrecognized parameter (rds)")
+        let sub = |card: &str, m: &str| format!(".subckt P D G S B\nM_1 D G S B MX L=6u W=2.5m{m}\n.model MX PMOS ({card})\n.ends\n");
+        let t = |card: &str, m: &str| conv(&sub(card, m), "P");
+        let c = t("LEVEL=3 VTO=0 KP=1E-6 RDS=5E9 RG=5", "");
+        assert_eq!(c.required(), Some(MOS_SHUNT_RULE));
+        assert!(c.deck.text().contains("Rds_M_1 D S 5E9"), "{}", c.deck.text());
+        // two devices side by side have half of it
+        let c = t("LEVEL=1 VTO=-1 RDS=1meg", " M=2");
+        assert!(c.deck.text().contains("Rds_M_1 D S {(1meg)/(2)}"), "{}", c.deck.text());
+        // no shunt on the card, none in the text; a BSIM card has no RDS
+        for card in ["LEVEL=3 VTO=0 KP=1E-6", "LEVEL=3 VTO=0 RDS=0", "LEVEL=8 VTH0=1 RDS=1meg"] {
+            let c = t(card, "");
+            assert!(!c.rules.contains_key(MOS_SHUNT_RULE) && !c.deck.text().contains("Rds_"), "{card}: {}", c.deck.text());
+        }
     }
 
     #[test]
