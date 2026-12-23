@@ -41,7 +41,7 @@
 use crate::bench::{self, Ana, Bench, El, Src};
 use crate::deck::Deck;
 use crate::equiv::{lm, EquivJob, EquivOut};
-use crate::equiv_multi::{Curve, HowText, PinRig, MAX_MOS_RMS, MAX_RDS_ERR};
+use crate::equiv_multi::{junction_at_0, Curve, HowText, PinRig, JUNCTION_MJ, JUNCTION_PB, MAX_MOS_RMS, MAX_RDS_ERR};
 use crate::ng::{self, Mode, NgFail, Plot};
 use crate::parse::Param;
 use crate::validate::assemble;
@@ -1879,10 +1879,9 @@ fn add_vdmos_extras(record: &mut BTreeMap<String, f64>, meas: &MosSize) {
     record.insert("a".into(), 0.5);
     let cdb = (meas.coss - meas.crss).max(0.0);
     if cdb > 0.0 {
-        let cjo = cdb * (1.0 + meas.vds_cap / 0.8).sqrt();
-        record.insert("cjo".into(), sig(cjo.clamp(1e-13, 1e-8)));
-        record.insert("vj".into(), 0.8);
-        record.insert("m".into(), 0.5);
+        record.insert("cjo".into(), sig(junction_at_0(cdb, meas.vds_cap)));
+        record.insert("vj".into(), JUNCTION_PB);
+        record.insert("m".into(), JUNCTION_MJ);
     }
     record.insert("is".into(), sig(is_d.unwrap_or(1e-14)));
     record.insert("n".into(), 1.0);

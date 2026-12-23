@@ -583,6 +583,22 @@ pub fn measure_mos(rig: &mut PinRig, thermal: bool) -> Result<MosData, NgFail> {
     Ok(data)
 }
 
+/// Built-in potential (V) and grading of the junction between drain and body in the MOSFET records: the engine's defaults,
+/// written into each record beside the capacitance they belong to.
+pub(crate) const JUNCTION_PB: f64 = 0.8;
+pub(crate) const JUNCTION_MJ: f64 = 0.5;
+
+/// A junction capacitance at 0 V from its value `c` at the reverse voltage `v`: the engine's `C0 / (1 + v / pb)^mj`
+/// turned around.
+pub(crate) fn junction_at_0(c: f64, v: f64) -> f64 {
+    c * (1.0 + v.max(0.0) / JUNCTION_PB).powf(JUNCTION_MJ)
+}
+
+/// The drain junction of an `nmos` / `pmos` record whose drain-source capacitance is `cds` at the drain voltage `vds`.
+pub(crate) fn drain_junction(cds: f64, vds: f64) -> [(&'static str, f64); 3] {
+    [("cbd", junction_at_0(cds, vds)), ("pb", JUNCTION_PB), ("mj", JUNCTION_MJ)]
+}
+
 /// The reason a MOSFET fit is over its limits (None when it is within them).
 pub fn mos_fit_problem(f: &MosFit) -> Option<String> {
     if f.rms > MAX_MOS_RMS {
@@ -607,7 +623,7 @@ pub fn mos_record(job: &EquivJob, d: &MosData, f: &MosFit, pins: [usize; 3]) -> 
 pub fn mos_record_any(job: &EquivJob, d: &MosData, f: &MosFit, pins: [usize; 3]) -> EquivOut {
     let cgd = d.crss.max(0.0);
     let cgs = (d.ciss - d.crss).max(0.0);
-    let cbd = (d.coss - d.crss).max(0.0);
+    let cds = (d.coss - d.crss).max(0.0);
     let mut p: BTreeMap<String, f64> = BTreeMap::new();
     let sign = if d.pchannel { -1.0 } else { 1.0 };
     p.insert("vto".into(), sig(sign * f.vto));
@@ -622,8 +638,8 @@ pub fn mos_record_any(job: &EquivJob, d: &MosData, f: &MosFit, pins: [usize; 3])
     if cgd > 0.0 {
         p.insert("cgd".into(), sig(cgd));
     }
-    if cbd > 0.0 {
-        p.insert("cbd".into(), sig(cbd));
+    if cds > 0.0 {
+        p.extend(drain_junction(cds, d.vds_cap).map(|(k, v)| (k.to_string(), sig(v))));
     }
     // body diode: the bulk-drain junction (b = s) with N = 1, IS from the drop at 1 A (or 0.1 A)
     p.insert("bodyDiode".into(), 0.0);
@@ -648,7 +664,7 @@ pub fn mos_record_any(job: &EquivJob, d: &MosData, f: &MosFit, pins: [usize; 3])
         f.lambda,
         eng(cgs),
         eng(cgd),
-        eng(cbd),
+        eng(cds),
         d.vds_cap,
         diode,
         (f.rms * 100.0).ceil().max(1.0),
@@ -2956,6 +2972,43 @@ mod tests {
             let got = op.pin_i[k][0];
             assert!((got / want - 1.0).abs() < 0.03, "Vgs {vgs} Vds {vds}: engine {got} A, level-1 {want} A");
         }
+    }
+
+    /// Coss of a record in the live engine at 1 MHz: the current out of gate and source, joined, while the drain moves
+    /// around `vds`. The resistor that reads it is a thousandth of the impedance of `near`.
+    fn coss_in_the_engine(e: &Value, vds: f64, near: f64) -> f64 {
+        let w = 2.0 * std::f64::consts::PI * 1e6;
+        let r = 1e-3 / (w * near);
+        let doc = json!({ "bsc": 1, "name": "t", "parts": [
+            { "id": "VS", "type": "vdc", "pins": [[8, 0], [0, 8]], "p": { "v": vds } },
+            { "id": "RS", "type": "res", "pins": [[0, 4], [0, 8]], "p": { "r": r } },
+            { "id": "U1", "type": "subckt", "pins": [[8, 0], [0, 4], [0, 4]], "p": { "model": "MYFET", "modelId": "x", "pinout": "drain:t gate:l source:b", "equiv": e } },
+            { "id": "G", "type": "gnd", "pins": [[0, 8]] }], "wires": [], "labels": [{ "name": "s", "at": [0, 4] }] });
+        let c = bs_engine::load(&doc.to_string()).unwrap_or_else(|d| panic!("{:?}", d.iter().map(|d| d.message.clone()).collect::<Vec<_>>()));
+        let a = bs_engine::analysis::ac(&c, "VS", 1e6, 1.1e6, 10).unwrap();
+        let db = a.series.iter().find(|s| s.name.eq_ignore_ascii_case("V(s)")).unwrap().mag_db[0];
+        10f64.powf(db / 20.0) / (w * r)
+    }
+
+    /// `cbd` is the junction capacitance at 0 V. The record held Coss less Crss at the drain voltage of the bench there, and
+    /// the engine divided it once more: 172 pF for 500 pF at 24 V.
+    #[test]
+    fn a_mosfet_record_has_its_output_capacitance_at_the_drain_voltage_of_the_bench() {
+        let job = EquivJob { id: "x".into(), mpn: "MYFET".into(), kind: "other".into(), path: Default::default(), line: 0, native_only: false, mode: "multi".into() };
+        let f = MosFit { vto: 3.0, kp: 20.0, lambda: 0.02, rd: 0.005, rms: 0.0, worst: 0.0, rds_err: 0.0, rds_vendor: 0.01, rds_model: 0.01, vgs_on: 10.0 };
+        let mut bad = vec![];
+        for pchannel in [false, true] {
+            for vds_cap in [4.0, 24.0, 30.0] {
+                let data = MosData { pchannel, vds_cap, ciss: 2.1e-9, crss: 1e-10, coss: 5e-10, vf: Some((0.72, 1.0)), ..Default::default() };
+                let e = mos_record_any(&job, &data, &f, [0, 1, 2]);
+                let got = coss_in_the_engine(e.equiv.as_ref().unwrap(), if pchannel { -vds_cap } else { vds_cap }, data.coss);
+                if (got / data.coss - 1.0).abs() >= 0.05 {
+                    bad.push(format!("p {pchannel}, {vds_cap} V: {:.0} pF for {:.0} pF", got * 1e12, data.coss * 1e12));
+                }
+                assert!(e.how.contains("Cds 400 pF"), "{}", e.how);
+            }
+        }
+        assert!(bad.is_empty(), "{bad:?}");
     }
 
     /// Every multi-pin record of a finished run (`BSPICE_EQUIV_DIR=<model-equiv folder> cargo test -p bs-models --lib

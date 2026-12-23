@@ -934,9 +934,6 @@ fn fit_mosfet(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<EquivOut
     fit_mosfets(job, pins, f, &[Fet { dgs: [d, g, s], lead: None }])
 }
 
-/// Built-in potential of the drain junction of `nmos`, whose grading is a square root (the level 1 defaults), in volts.
-const PB: f64 = 0.8;
-
 /// The drain, gate and source pin of one MOSFET, and a second drain lead.
 struct Fet {
     dgs: [usize; 3],
@@ -1018,9 +1015,8 @@ fn fit_mosfets(job: &EquivJob, pins: &[String], f: &PartFacts, fets: &[Fet]) -> 
         if let (Some(crss), Some(coss)) = (f.v("crss"), f.v("coss")) {
             p.insert("cgs".into(), json!((ciss - crss).max(0.0)));
             p.insert("cgd".into(), json!(crss));
-            // `cbd` is the junction capacitance at 0 V: it falls to Coss less Crss at the drain voltage of the test
             let vds = f.v("ciss_vds").unwrap_or(10.0);
-            p.insert("cbd".into(), json!((coss - crss).max(0.0) * (1.0 + vds / PB).sqrt()));
+            p.extend(drain_junction((coss - crss).max(0.0), vds).map(|(k, v)| (k.to_string(), json!(v))));
             used.extend(["crss", "coss"]);
             figs.push(format!("Crss {} pF / Coss {} pF", n3(crss * 1e12), n3(coss * 1e12)));
         } else {
