@@ -83,6 +83,8 @@ pub struct Triac {
     pub roff: f64,
     pub vtm: f64,
     pub ih: f64,
+    /// Holding current of the direction b -> a.
+    pub ih_neg: f64,
     /// Zero-cross window: fires only while |v| < vzc.
     pub vzc: Option<f64>,
     /// Conducts only a -> b (open-collector use).
@@ -101,7 +103,7 @@ fn srelu(x: f64) -> (f64, f64) {
 
 impl Triac {
     pub fn new(a: usize, b: usize, ron: f64, roff: f64, vtm: f64, ih: f64, vzc: Option<f64>) -> Triac {
-        Triac { na: a, nb: b, g2: G2::default(), edge: Edge::new(0.0, T_EDGE), ron, roff, vtm, ih, vzc, unidirectional: false, lratio: (ron / roff).cr_ln(), t_acc: 0.0, i_acc: 0.0 }
+        Triac { na: a, nb: b, g2: G2::default(), edge: Edge::new(0.0, T_EDGE), ron, roff, vtm, ih, ih_neg: ih, vzc, unidirectional: false, lratio: (ron / roff).cr_ln(), t_acc: 0.0, i_acc: 0.0 }
     }
     pub fn setup(&mut self, s: &mut Setup) {
         self.g2 = G2::new(s, self.na, self.nb);
@@ -140,6 +142,9 @@ impl Triac {
     fn can_fire(&self, x: &[f64]) -> bool {
         self.vzc.is_none_or(|z| self.g2.v(x).abs() < z)
     }
+    fn below_holding(&self, i: f64) -> bool {
+        i.abs() < if i < 0.0 { self.ih_neg } else { self.ih }
+    }
     /// The current has changed sign since the last accepted point: it went through zero, so below the holding current,
     /// on the way. A step longer than the holding window around a zero crossing (6 A peak at 50 Hz and ih 15 mA: 16 us)
     /// went from +0.2 A to -0.2 A without a point below ih, and a triac whose gate no longer held it (the blocked fourth
@@ -153,7 +158,7 @@ impl Triac {
         if self.on() {
             // a firing completes its turn-on before the holding current is judged
             let i = self.current_at(x, t);
-            !cmd && !self.edge.moving(t) && (i.abs() < self.ih || self.passed_zero(i))
+            !cmd && !self.edge.moving(t) && (self.below_holding(i) || self.passed_zero(i))
         } else {
             cmd && self.can_fire(x)
         }
@@ -162,7 +167,7 @@ impl Triac {
     pub fn accept(&mut self, x: &[f64], t: f64, cmd: bool, dc: bool) -> bool {
         let fire = !self.on() && cmd && (dc || self.can_fire(x));
         let i = self.current_at(x, t);
-        let quench = self.on() && !cmd && (dc || (!self.edge.moving(t) && (i.abs() < self.ih || self.passed_zero(i))));
+        let quench = self.on() && !cmd && (dc || (!self.edge.moving(t) && (self.below_holding(i) || self.passed_zero(i))));
         self.t_acc = t;
         self.i_acc = if dc { 0.0 } else { i };
         if fire || quench {

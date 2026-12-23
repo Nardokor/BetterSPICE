@@ -2,8 +2,8 @@
 // parts of crates/bs-engine/src/devices/ext/prot.rs, line for line.
 // - Thyristor: the latching ssr.rs Triac core between the main terminals, fired by its trigger and held until |i| < ih:
 //   scr: the gate junction g -> k (vgt at igt) fires it while ig >= igt with v > 0, above vdrm, or above dvdt_crit; it
-//   conducts one way. triac: gate junctions g <-> mt1 both ways, fired by |ig| >= igt in the quadrants allowed (the fourth
-//   only with quadrants 4), or above vdrm. diac: fired above vbo, on-state von behind ron. gdt: fired above the spark-over
+//   conducts one way. triac: gate junctions g <-> mt1 both ways, fired by |ig| >= igt in the quadrants listed
+//   (123 by default), or above vdrm. diac: fired above vbo, on-state von behind ron. gdt: fired above the spark-over
 //   v_spark (1 + k_imp log10(max(dv/dt / 100, 1))), dv/dt the secant over the last 100 ns of accepted history, glow at
 //   v_glow below i_glow and arc at v_arc above it (back below i_glow / 2), 1 pF across, 50 steps per turn-on or turn-off
 //   edge; 3pin: an a - gnd and a b - gnd gap.
@@ -31,7 +31,7 @@ type Kind = 'scr' | 'triac' | 'diac' | 'gdt';
 /** prot.rs Thyristor (without the Device wrapper): one main switch, its gate junctions, a 3pin gdt's second gap */
 class Thy {
   kind: Kind; main: Triac; gates: [CLed, number][] = []; a: number; b: number;
-  igt = 0; vdrm: number; dvdt: number; q4: boolean; vPrev = 0; tPrev = 0; vSpark: number; kImp: number;
+  igt = 0; vdrm: number; dvdt: number; quads: boolean[]; vPrev = 0; tPrev = 0; vSpark: number; kImp: number;
   cap: Cap2 | null; third: Thy | null = null; firedN = 0;
   vGlow: number; vArc: number; iGlow: number; arc = false;
   /** gdt: the accepted (t, v) points covering the last window, oldest first */
@@ -49,6 +49,7 @@ class Thy {
       const vtm = num(p, 'vtm', 1.5), itm = num(p, 'itm', 10);
       // main terminals: mt2 (pin 1) -> mt1 (pin 0)
       this.main = new Triac(n[1], n[0], 0.3 * vtm / itm, 1e9, 0.7 * vtm, num(p, 'ih', 15e-3), null);
+      this.main.ihNeg = num(p, 'ih_neg', this.main.ih);
       const vgt = num(p, 'vgt', 1), igt = num(p, 'igt', 10e-3);
       this.gates = [[led(n[2], n[0], vgt, igt, 1.5), 1], [led(n[0], n[2], vgt, igt, 1.5), -1]];
       this.igt = igt;
@@ -64,7 +65,7 @@ class Thy {
     }
     this.a = n[ia]; this.b = n[ib];
     this.vdrm = num(p, 'vdrm', 600); this.dvdt = num(p, 'dvdt_crit', 50e6);
-    this.q4 = (str(p, 'quadrants') ?? '123').includes('4');
+    this.quads = ['1', '2', '3', '4'].map((q) => (str(p, 'quadrants') ?? '123').includes(q));
     this.vSpark = num(p, 'v_spark', 90); this.kImp = num(p, 'k_imp', 0.1);
     this.cap = kind === 'gdt' ? new Cap2(n[ia], n[ib]) : null;
     this.vGlow = num(p, 'v_glow', 0.7 * num(p, 'v_spark', 90)); this.vArc = num(p, 'v_arc', 15); this.iGlow = num(p, 'i_glow', 0.5);
@@ -88,8 +89,8 @@ class Thy {
         return (ig >= this.igt && v > 0) || v > this.vdrm || dvdt > this.dvdt;
       }
       case 'triac': {
-        const ig = this.gateI(c), q4 = v < 0 && ig > 0;
-        return (Math.abs(ig) >= this.igt && (!q4 || this.q4)) || Math.abs(v) > this.vdrm;
+        const ig = this.gateI(c), quad = v < 0 ? (ig < 0 ? 2 : 3) : ig < 0 ? 1 : 0;
+        return (Math.abs(ig) >= this.igt && this.quads[quad]) || Math.abs(v) > this.vdrm;
       }
       case 'diac': return Math.abs(v) > this.igt;
       default: {

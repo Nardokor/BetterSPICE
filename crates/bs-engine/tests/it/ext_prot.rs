@@ -114,6 +114,44 @@ fn triac_quadrant_4_is_blocked_at_any_step() {
     }
 }
 
+/// An AC switch that triggers on negative gate current only (quadrants 23): a positive gate leaves it off in both half
+/// cycles, a negative gate turns it on in both.
+#[test]
+fn triac_triggers_only_in_the_listed_quadrants() {
+    for (vg, on) in [(12.0, false), (-12.0, true)] {
+        let c = net(&[
+            ("VL", "vsin", &["vl", "0"], r#"{"amp":325,"freq":50}"#),
+            ("RH", "res", &["vl", "m2"], r#"{"r":1000}"#),
+            ("VG", "vdc", &["vg", "0"], &format!(r#"{{"v":{vg}}}"#)),
+            ("RG", "res", &["vg", "g"], r#"{"r":500}"#),
+            ("X1", "triac", &["0", "m2", "g"], r#"{"igt":0.01,"ih":0.015,"vtm":1.5,"quadrants":"23"}"#),
+        ]);
+        let w = analysis::tran(&c, 0.02, 2e-5).unwrap_or_else(|d| panic!("{d:#?}"));
+        for t in [5e-3, 15e-3] {
+            let i = wave_at(&w, "I(RH)", t).abs();
+            assert_eq!(i > 0.3, on, "gate {vg} V, {t} s: {i} A");
+        }
+    }
+}
+
+/// The two holding currents: triggered by a gate pulse, the triac at 6 mA stays on with MT2 negative (ih_neg 4 mA) and goes
+/// off with MT2 positive (ih 9 mA).
+#[test]
+fn triac_holding_current_per_direction() {
+    for (v, on) in [(10.0, false), (-10.0, true)] {
+        let c = net(&[
+            ("VM", "vdc", &["vm", "0"], &format!(r#"{{"v":{v}}}"#)),
+            ("RM", "res", &["vm", "m2"], r#"{"r":1500}"#),
+            ("VG", "vpwl", &["vg", "0"], r#"{"points":[[0,0],[0.001,0],[0.0011,-12],[0.002,-12],[0.0021,0]]}"#),
+            ("RG", "res", &["vg", "g"], r#"{"r":500}"#),
+            ("X1", "triac", &["0", "m2", "g"], r#"{"igt":0.01,"ih":0.009,"ih_neg":0.004,"vtm":1.5}"#),
+        ]);
+        let w = analysis::tran(&c, 5e-3, 1e-5).unwrap_or_else(|d| panic!("{d:#?}"));
+        assert!(wave_at(&w, "I(RM)", 1.9e-3).abs() > 5e-3, "{v} V: triggered");
+        assert_eq!(wave_at(&w, "I(RM)", 4.5e-3).abs() > 5e-3, on, "{v} V: after the gate pulse");
+    }
+}
+
 #[test]
 fn diac_breakover_and_mov_and_gdt() {
     // ramp 0 -> 50 V over 50 ms through 10 k: breaks over at 32 V, folds back to ~26 V

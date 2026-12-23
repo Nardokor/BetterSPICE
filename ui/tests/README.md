@@ -155,6 +155,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `js-source-freq-range.test.mjs` | The JS engine refuses a source frequency above 1e15 Hz at load, with the WASM engine's wording. |
 | `generic-tag.test.mjs` | The Generic tag: which live model gets one, its error figure and its sentence in the web and the desktop app. |
 | `js-sparse-lu-f18.test.mjs` | The JS fallback's sparse LU gives the same bits as the dense LU over thousands of MNA-like matrices. |
+| `js-triac-quadrants.test.mjs` | The JS fallback triac fires only in the trigger quadrants listed, for every quadrant and three lists, and has a holding current per direction. |
 | `js-uic-start-state.test.mjs` | Stateful parts start at rest at a uic start: the battery protector's overdischarge fault, the charger controller's precharge state and an SCR's dv/dt trigger do not latch from the all-zero point, and the battery's polarisation network starts uncharged. |
 | `key-nets.test.mjs` | Key nets for the empty scope's probe suggestions: output, labelled nets, rails, switching nodes and input. |
 | `keybindings.test.mjs` | Rebinding keys: conflicts, clear, reset, only the differences are saved, and hints read from the registry. |

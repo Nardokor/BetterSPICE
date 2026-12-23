@@ -29,9 +29,13 @@ export class Triac {
   unidirectional = false;
   lratio: number;
   tAcc = 0;
+  /** holding current of the direction b -> a */
+  ihNeg: number;
   constructor(public a: number, public b: number, public ron: number, public roff: number, public vtm: number, public ih: number, public vzc: number | null) {
     this.lratio = Math.log(ron / roff);
+    this.ihNeg = ih;
   }
+  belowHolding(i: number) { return Math.abs(i) < (i < 0 ? this.ihNeg : this.ih); }
   iv(v: number, t: number): [number, number] {
     const s = this.edge.value(t), w = Math.exp((1 - s) * this.lratio);
     const [p, dp] = srelu(v - this.vtm);
@@ -54,13 +58,13 @@ export class Triac {
   /** a discrete change is due at the solution with command `cmd` */
   event(c: Ctx, t: number, cmd: boolean) {
     // a firing completes its turn-on before the holding current is judged
-    if (this.on()) return !cmd && !this.edge.moving(t) && Math.abs(this.currentAt(c, t)) < this.ih;
+    if (this.on()) return !cmd && !this.edge.moving(t) && this.belowHolding(this.currentAt(c, t));
     return cmd && this.canFire(c);
   }
   /** Triac::accept: true when the state changed */
   accept(c: Ctx, t: number, cmd: boolean, dc: boolean): boolean {
     const fire = !this.on() && cmd && (dc || this.canFire(c));
-    const quench = this.on() && !cmd && (dc || (!this.edge.moving(t) && Math.abs(this.currentAt(c, t)) < this.ih));
+    const quench = this.on() && !cmd && (dc || (!this.edge.moving(t) && this.belowHolding(this.currentAt(c, t))));
     this.tAcc = t;
     if (fire || quench) {
       const v = fire ? 1 : 0;

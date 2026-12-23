@@ -70,7 +70,8 @@ pub fn specs(kind: &str) -> Option<Vec<Spec>> {
         "diode2" => vec![gt0("is"), gt0("n"), ge0("rs"), gt0("bv"), ge0("cj0")],
         "esd" => vec![gt0("vrwm"), gt0("vbr"), gt0("vc"), gt0("ipp"), ge0("cj")],
         "crd" => vec![gt0("ip"), gt0("vk"), gt0("vmax")],
-        "scr" | "triac" => vec![gt0("igt"), gt0("ih"), gt0("vtm"), gt0("itm"), gt0("vgt"), gt0("vdrm"), gt0("dvdt_crit")],
+        "scr" => vec![gt0("igt"), gt0("ih"), gt0("vtm"), gt0("itm"), gt0("vgt"), gt0("vdrm"), gt0("dvdt_crit")],
+        "triac" => vec![gt0("igt"), gt0("ih"), gt0("ih_neg"), gt0("vtm"), gt0("itm"), gt0("vgt"), gt0("vdrm"), gt0("dvdt_crit")],
         "diac" => vec![gt0("vbo"), ge0("dv"), gt0("ih"), gt0("ron")],
         "mov" => vec![gt0("v1ma"), range("alpha", 2.0, 100.0), ge0("c"), gt0("r_bulk"), gt0("e_max")],
         "gdt" => vec![gt0("v_spark"), gt0("v_arc"), gt0("v_glow"), gt0("i_glow"), gt0("i_hold"), ge0("k_imp")],
@@ -462,7 +463,8 @@ pub struct Thyristor {
     igt: f64,
     vdrm: f64,
     dvdt: f64,
-    q4: bool,
+    /// triac: the trigger quadrants 1 to 4 (v, ig): (+,+) (+,-) (-,-) (-,+)
+    quads: [bool; 4],
     v_prev: f64,
     t_prev: f64,
     v_spark: f64,
@@ -497,7 +499,8 @@ impl Thyristor {
             "triac" => {
                 let (vtm, itm) = (p.num("vtm", 1.5), p.num("itm", 10.0));
                 // main terminals: mt2 (pin 1) -> mt1 (pin 0)
-                let t = Triac::new(n[1], n[0], 0.3 * vtm / itm, 1e9, 0.7 * vtm, p.num("ih", 15e-3), None);
+                let mut t = Triac::new(n[1], n[0], 0.3 * vtm / itm, 1e9, 0.7 * vtm, p.num("ih", 15e-3), None);
+                t.ih_neg = p.num("ih_neg", t.ih);
                 let (vgt, igt) = (p.num("vgt", 1.0), p.num("igt", 10e-3));
                 let g1 = Led::new(n[2], n[0], vgt, igt, 1.5);
                 let g2 = Led::new(n[0], n[2], vgt, igt, 1.5);
@@ -538,7 +541,7 @@ impl Thyristor {
             igt,
             vdrm: p.num("vdrm", 600.0),
             dvdt: p.num("dvdt_crit", 50e6),
-            q4: p.str("quadrants").unwrap_or("123").contains('4'),
+            quads: ['1', '2', '3', '4'].map(|q| p.str("quadrants").unwrap_or("123").contains(q)),
             v_prev: 0.0,
             t_prev: 0.0,
             v_spark: p.num("v_spark", 90.0),
@@ -597,8 +600,13 @@ impl Thyristor {
             }
             ThyKind::Triac => {
                 let ig = self.gate_i(x);
-                let q4 = v < 0.0 && ig > 0.0;
-                (ig.abs() >= self.igt && (!q4 || self.q4)) || v.abs() > self.vdrm
+                let quad = match (v < 0.0, ig < 0.0) {
+                    (false, false) => 0,
+                    (false, true) => 1,
+                    (true, true) => 2,
+                    (true, false) => 3,
+                };
+                (ig.abs() >= self.igt && self.quads[quad]) || v.abs() > self.vdrm
             }
             ThyKind::Diac => v.abs() > self.igt,
             ThyKind::Gdt => {
