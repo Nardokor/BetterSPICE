@@ -2060,11 +2060,11 @@ impl HowText {
         HowText { source: source.into(), ..Default::default() }
     }
 
-    /// A datasheet record: `Built from the datasheet, p. 1 and 5`. The document name (no folder, no `.md`) is put
+    /// A datasheet record: `Built from the datasheet, p. 1 and 5`. The document name (no folder, no `.md` or `.pdf`) is put
     /// before `datasheet` only when the document is not the part's own (`Built from the LM5100A datasheet, p. 3`).
     pub fn datasheet(mpn: &str, doc: &str, pages: &[u32]) -> HowText {
         let stem = doc.rsplit(['/', '\\']).next().unwrap_or(doc);
-        let stem = stem.strip_suffix(".md").unwrap_or(stem);
+        let stem = stem.strip_suffix(".md").or_else(|| stem.strip_suffix(".pdf")).unwrap_or(stem);
         let own = key(mpn).starts_with(&key(stem)) || key(stem).starts_with(&key(mpn));
         let mut s = if own { "Built from the datasheet".to_string() } else { format!("Built from the {stem} datasheet") };
         if !pages.is_empty() {

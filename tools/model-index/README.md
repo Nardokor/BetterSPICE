@@ -41,6 +41,8 @@ These scripts build and maintain the model catalog that the library panel reads 
 | `datasheet_mismatch.py` | Validates `datasheet-mismatch.json` and mirrors it to `ui/src/panels/library/datasheet-mismatch.json`. |
 | `dedupe_apply.py` | Applies a plan that merges catalog entries of the same part under different names, re-verifying every merge, through the alias flow. |
 | `encrypted_facts.py` | Datasheet key figures for the encrypted-model live stand-ins: reads a fitted plan and the read-only datasheet text, extracts each family's figures by rule (multi-part rows tied to the part's own row, the quiescent current is the no-load or lowest-load row, never a full-load row) and writes the facts file keyed by catalog id (numbers, document, page and 1-based md line only). |
+| `encrypted_figures.py` | Figures of encrypted regulators and converters read by hand from the PDF tables: checks each printed value on its page of the same PDF revision, then writes the facts the live stand-ins are built from. |
+| `encrypted_figures.json` | The hand-read figures: value, unit, page and printed text, per datasheet and pin family, with the address and checksum of each PDF. |
 | `paramfix.py` | Repairs parts whose parameters never reach the helper they call: writes a corrected copy and its change record to `library/raw-fix/dsfix/<vendor>/`. `dsfix_apply.py` then points the catalog at it. `--bench` measures each part in ngspice before and after. |
 | `paramfix.json` | The parts `paramfix.py` repairs: source file and hash, reason, repair, datasheet figures with page, measured values. |
 | `fetch_vendor.py` | Fetches vendor replacement models into the repair library folder with their source, date, licence link and SHA-256. |
@@ -62,6 +64,7 @@ These scripts build and maintain the model catalog that the library panel reads 
 | `test_block_vendor.py` | Tests that `index.py` does not give every model of a collection file the file-level maker. |
 | `test_datasheet_check.py` | Tests for `datasheet_check.py`. |
 | `test_encrypted_facts.py` | Tests for `encrypted_facts.py`: each family on a multi-part datasheet table (the value must come from the part's own row), the quiescent-current rule (no-load or lowest-load row, a full-load row is never iq, TPS78001 and TPS78342 take the IOUT = 0 mA row), plus the 1-based line and flag conventions of the facts file. |
+| `test_encrypted_figures.py` | Tests for `encrypted_figures.py`: a value must stand on its page and never inside a longer number, another revision is refused, dropped and missing figures. |
 | `test_paramfix.py` | Tests for `paramfix.py`: the repair reaches only the named call, a changed source is refused, every measured figure is inside the datasheet range or listed. |
 | `test_dedupe_apply.py` | Tests for `dedupe_apply.py`. |
 | `test_kinds.py` | Tests of the kind a subcircuit is filed under (`classify_subckt`, `refine_kind`) on real misfiled entries. |

@@ -1,0 +1,565 @@
+//! Switching regulators with the switch inside, built from datasheet values.
+//!
+//! | figures | record |
+//! |---|---|
+//! | step-down, low-side switch inside | `buckic` `sync` |
+//! | step-down, external diode | `buckic` `async`, or `module` when the part has a power-good pin |
+//! | module, inductor inside | `buckic` `sync` and the inductor from SW to VOUT in a `multi` |
+//! | step-up, low-side switch | `boostic` `async` in a `multi`: the enable scaled to the block's 1.2 V, the rest of the supply current |
+//!
+//! The step-down record is averaged: SW carries the mean voltage, the output the right value without the switching ripple.
+//! The step-up record switches at the datasheet frequency. Compensation, soft-start, frequency and mode pins stay open and
+//! are named in the text.
+//!
+//! As for the linear regulators every figure is measured on the finished record in the live engine ([`bench_buck`],
+//! [`bench_boost`]); the converter stands in a circuit of its own kind there, with inductor, capacitor and divider.
+
+use super::ldo::{bench_circuit, El, Point};
+use super::*;
+use bs_engine::Waves;
+
+const LIM_REF: f64 = 0.01;
+const LIM_SS: f64 = 0.20;
+const LIM_FSW: f64 = 0.02;
+/// Enable threshold: 10 %, as for the linear regulators.
+const LIM_VEN: f64 = 0.10;
+
+/// A pin name without its numbers: `VIN_0`, `VIN1`, `VIN2_1` -> `VIN`; `VREG5` -> `VREG`.
+fn base(n: &str) -> &str {
+    n.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_')
+}
+
+/// What a pin the record leaves open does, as the user text names it.
+fn open_function(name: &str) -> Option<&'static str> {
+    Some(match base(name) {
+        "COMP" => "compensation",
+        "SS" | "SS_TR" | "SS_TRK" | "SOFTSTART" => "soft-start pin",
+        "RT" | "RT_CLK" | "RT/SYNC" | "RF" | "FREQ" => "frequency setting",
+        "SYNC" | "SYNC_OUT" | "SYNC_FSEL" => "synchronisation",
+        "BIAS" => "bias supply",
+        "MODE" | "FPWM" | "VSET_MODE" | "MODE_SCONF" | "MSEL" => "mode pin",
+        "TRIP" | "ILIM" | "RCL" | "CURRENT_ADJ" => "current-limit setting",
+        "HICCUP" => "hiccup setting",
+        "VREG" | "VCC" | "BP" => "internal supply output",
+        "ADDR" | "ALERT" | "SDA" | "SCL" => "PMBus",
+        "VO" | "VOS" => "output sense pin",
+        "VDD" | "AVIN" => "control supply",
+        "VLDOIN" => "auxiliary supply",
+        "SD_N_SS" | "SDB_SS" => "shutdown pin",
+        "DELAY" => "flag delay",
+        "ERROR_FLAG" | "FLAG" => "error flag",
+        "VSEL" => "output select",
+        _ => return None,
+    })
+}
+
+/// Pins of a converter by role; the first pin of a list is the one the block uses, the others are tied to it.
+#[derive(Clone, Debug, Default)]
+struct Roles {
+    n: usize,
+    vin: Vec<usize>,
+    sw: Vec<usize>,
+    gnd: Vec<usize>,
+    fb: usize,
+    /// a module's output, behind its inductor
+    out: Vec<usize>,
+    en: Option<usize>,
+    /// enable active low
+    en_low: bool,
+    bst: Option<usize>,
+    pg: Option<usize>,
+    /// a separate control supply next to the power input
+    ctl: Option<usize>,
+}
+
+fn roles(up: &[String], module: bool) -> Option<Roles> {
+    let all = |names: &[&str]| -> Vec<usize> { up.iter().enumerate().filter(|(_, n)| names.contains(&base(n))).map(|(i, _)| i).collect() };
+    let one = |names: &[&str]| names.iter().find_map(|a| up.iter().position(|n| n == a));
+    let mut vin = all(&["PVIN"]);
+    let mut ctl = None;
+    if vin.is_empty() {
+        vin = all(&["VIN"]);
+    } else {
+        ctl = one(&["VIN", "AVIN"]);
+    }
+    let r = Roles {
+        n: up.len(),
+        vin,
+        sw: all(&["SW", "PH", "VSW", "OUTPUT", "OUT"]),
+        gnd: all(&["GND", "AGND", "PGND", "DRGND", "RTN", "PWPD", "PAD", "EP", "THERMALPAD", "POWERPAD"]),
+        fb: one(&["FB", "VFB", "VSENSE", "VSNS", "FEEDBACK", "FB_VSET", "SENSE+_FB", "SENSE+", "VOS"])?,
+        out: if module { all(&["VOUT"]) } else { vec![] },
+        en: one(&["EN", "ENABLE", "SHDN", "EN_SYNC", "ON_OFF_N"]),
+        en_low: false,
+        bst: one(&["BST", "BOOST", "BOOT", "VBST", "CB", "CBOOT"]),
+        pg: one(&["PG", "PGOOD", "PWRGD", "RESET_N"]),
+        ctl,
+    };
+    (!r.vin.is_empty() && !r.gnd.is_empty() && if module { !r.out.is_empty() } else { !r.sw.is_empty() }).then_some(r)
+}
+
+/// What the bench measures.
+#[derive(Clone, Debug)]
+struct Want {
+    /// feedback voltage in regulation: the reference, or the output of a fixed part
+    vref: f64,
+    fixed: bool,
+    ilim: Option<f64>,
+    iq: Option<f64>,
+    ven: Option<f64>,
+    ss: Option<f64>,
+    fsw: Option<f64>,
+    /// step-down with the diode outside
+    diode: bool,
+}
+
+impl Want {
+    /// Output of the bench circuit: twice the reference, 1.8 V at least; a fixed part has its own.
+    fn vout(&self) -> f64 {
+        if self.fixed { self.vref } else { (2.0 * self.vref).max(1.8) }
+    }
+}
+
+struct Rig<'a> {
+    equiv: &'a Value,
+    r: &'a Roles,
+}
+
+impl Rig<'_> {
+    fn circuit(&self, els: &[El]) -> Option<bs_engine::Circuit> {
+        let mut nets: Vec<String> = (0..self.r.n).map(|k| format!("x{k}")).collect();
+        for (ks, n) in [(&self.r.vin, "in"), (&self.r.sw, "sw"), (&self.r.out, "out"), (&self.r.gnd, "0")] {
+            for &k in ks {
+                nets[k] = n.into();
+            }
+        }
+        nets[self.r.fb] = "fb".into();
+        if let Some(k) = self.r.en {
+            nets[k] = "en".into();
+        }
+        bench_circuit(self.equiv, &nets, els)
+    }
+    fn op(&self, els: &[El]) -> Option<Point> {
+        bs_engine::analysis::op(&self.circuit(els)?).ok().map(Point)
+    }
+    fn tran(&self, els: &[El], stop: f64, step: f64) -> Option<Waves> {
+        bs_engine::analysis::tran(&self.circuit(els)?, stop, step).ok()
+    }
+}
+
+fn dc(id: &'static str, v: f64, net: &'static str) -> El {
+    (id, "vdc", json!({ "v": v }), vec![net, "0"])
+}
+
+/// Divider from `out` to `fb`, 10 kohm at the bottom; straight through for a fixed output.
+fn divider(ratio: f64) -> Vec<El> {
+    vec![
+        ("RT", "res", json!({ "r": (1e4 * (ratio - 1.0)).max(1e-3) }), vec!["out", "fb"]),
+        ("RB", "res", json!({ "r": if ratio > 1.0 { 1e4 } else { 1e9 } }), vec!["fb", "0"]),
+    ]
+}
+
+fn wave<'a>(w: &'a Waves, name: &str) -> Option<&'a Vec<f64>> {
+    w.series.iter().find(|s| s.name.eq_ignore_ascii_case(name)).map(|s| &s.values)
+}
+
+fn mean_after(w: &Waves, name: &str, t0: f64) -> Option<f64> {
+    let v = wave(w, name)?;
+    let (mut a, mut t) = (0.0, 0.0);
+    for k in 1..w.t.len() {
+        if w.t[k - 1] >= t0 {
+            let d = w.t[k] - w.t[k - 1];
+            a += 0.5 * (v[k] + v[k - 1]) * d;
+            t += d;
+        }
+    }
+    (t > 0.0).then_some(a / t)
+}
+
+type Checks = Vec<(&'static str, f64, f64)>;
+
+/// A bench the engine cannot solve counts as ten limits, so the record shows as out of limit.
+fn put(c: &mut Checks, name: &'static str, got: Option<f64>, lim: f64) {
+    c.push((name, got.map_or(10.0 * lim, f64::abs), lim));
+}
+
+fn bench_buck(equiv: &Value, r: &Roles, w: &Want) -> Checks {
+    let rig = Rig { equiv, r };
+    let vo = w.vout();
+    let vin = (2.4 * vo).max(5.0);
+    let on_v = if r.en_low { 0.0 } else { vin };
+    // the capacitor takes no more than a tenth of an ampere through the soft start
+    let cap = 2.2e-5 * w.ss.map_or(1.0, |t| (t / 1e-3).min(1.0));
+    let stage = |ven: f64| -> Vec<El> {
+        let mut e = vec![dc("VIN", vin, "in"), dc("VEN", ven, "en"), ("C1", "cap", json!({ "c": cap }), vec!["out", "0"])];
+        if r.out.is_empty() {
+            e.push(("L1", "ind", json!({ "l": 1e-5 }), vec!["sw", "out"]));
+        }
+        e.extend(divider(vo / w.vref));
+        if w.diode {
+            e.push(("D1", "diode", json!({}), vec!["0", "sw"]));
+        }
+        e
+    };
+    let with = |ven: f64, x: El| {
+        let mut e = stage(ven);
+        e.push(x);
+        e
+    };
+    let load = |i: f64| -> El { ("IL", "idc", json!({ "i": i }), vec!["0", "out"]) };
+    let small = 0.1 * w.ilim.unwrap_or(3.0);
+    let mut c = Checks::new();
+    put(&mut c, if w.fixed { "output voltage" } else { "reference" }, rig.op(&with(on_v, load(small))).and_then(|p| p.v("fb")).map(|v| rel(v, w.vref)), LIM_REF);
+    if let Some(il) = w.ilim {
+        // the output held at 90 % by a source
+        let i = rig.op(&with(on_v, dc("VO", 0.9 * vo, "out"))).and_then(|p| p.i("VO"));
+        put(&mut c, "current limit", i.map(|i| rel(-i, il)), LIM_ILIM);
+    }
+    if let Some(q) = w.iq {
+        // no load but the divider, whose share of the input current is taken out
+        let share = if w.fixed { 0.0 } else { w.vref / 1e4 * vo / vin };
+        put(&mut c, "supply current", rig.op(&stage(on_v)).and_then(|p| p.i("VIN")).map(|i| rel(i - share, q)), LIM_IQ);
+    }
+    if let (Some(v), true) = (w.ven, r.en.is_some()) {
+        // on 5 % above the threshold, off 5 % below it
+        let on = |k: f64| rig.op(&with(k * v, load(1e-3 * small))).and_then(|p| p.v("fb")).map(|x| x > 0.5 * w.vref);
+        let (a, b, off) = if r.en_low { (0.95, 1.05, 3.0) } else { (1.05, 0.95, 0.0) };
+        let ok = on(a) == Some(true) && on(b) == Some(false) && on(off) == Some(false);
+        put(&mut c, "enable threshold", Some(if ok { 0.05 } else { 1.0 }), LIM_VEN);
+    }
+    if let (Some(ss), Some(v), true) = (w.ss, w.ven.or(Some(1.2)), r.en.is_some()) {
+        // the enable steps at 10 % of the ramp; the ramp from its 10 % to its 90 % value
+        // a resistor for the load: a current source pulls the output of the disabled part below ground
+        let mut e = with(0.0, ("RL", "res", json!({ "r": vo / (1e-3 * small) }), vec!["out", "0"]));
+        e.retain(|x| x.0 != "VEN");
+        e.push(("VEN", "vpulse", json!({ "v1": 0, "v2": 2.0 * v, "delay": 0.1 * ss, "rise": 1e-6, "width": 10.0 * ss, "period": 20.0 * ss }), vec!["en", "0"]));
+        let t = rig.tran(&e, 2.5 * ss, ss / 200.0).and_then(|w2| {
+            let f = wave(&w2, "V(fb)")?;
+            let at = |k: f64| f.iter().position(|x| *x >= k * w.vref).map(|j| w2.t[j]);
+            Some((at(0.9)? - at(0.1)?) / 0.8)
+        });
+        put(&mut c, "soft start", t.map(|t| rel(t, ss)), LIM_SS);
+    }
+    c
+}
+
+fn bench_boost(equiv: &Value, r: &Roles, w: &Want) -> Checks {
+    let rig = Rig { equiv, r };
+    let (vin, vo) = (5.0, 12.0f64.max(2.0 * w.vref));
+    let fsw = w.fsw.unwrap_or(1.2e6);
+    // ripple current 30 % of the limit at a duty near 0.6
+    let il = w.ilim.unwrap_or(4.0);
+    let l = vin * 0.6 / fsw / (0.3 * il);
+    let stage = |ven: f64| -> Vec<El> {
+        vec![
+            dc("VIN", vin, "in"),
+            dc("VP", vin, "pwr"),
+            dc("VEN", ven, "en"),
+            ("L1", "ind", json!({ "l": l }), vec!["pwr", "sw"]),
+            ("D1", "diode", json!({}), vec!["sw", "out"]),
+        ]
+    };
+    let mut c = Checks::new();
+    let step = 0.05 / fsw;
+    // regulation and frequency: continuous current at 40 % of the limit (at the edge of it the switch node rings through its
+    // threshold). The capacitor goes with the limit, so every part starts in the same time.
+    let mut e = stage(3.0 * w.ven.unwrap_or(1.2));
+    e.extend(divider(vo / w.vref));
+    e.push(("C1", "cap", json!({ "c": 1.2e-5 * il }), vec!["out", "0"]));
+    e.push(("RL", "res", json!({ "r": vo * vo / (0.4 * il * vin) }), vec!["out", "0"]));
+    let run = rig.tran(&e, 4e-3, 4.0 * step);
+    put(&mut c, "reference", run.as_ref().and_then(|w2| mean_after(w2, "V(fb)", 3e-3)).map(|v| rel(v, w.vref)), LIM_REF);
+    if let Some(f) = w.fsw {
+        let got = run.as_ref().and_then(|w2| {
+            let v = wave(w2, "V(sw)")?;
+            let up: Vec<f64> = (1..v.len()).filter(|&k| w2.t[k] > 3e-3 && v[k - 1] < 0.5 * vin && v[k] >= 0.5 * vin).map(|k| w2.t[k]).collect();
+            let n = up.len();
+            (n > 10).then(|| (n - 1) as f64 / (up[n - 1] - up[0]))
+        });
+        put(&mut c, "switching frequency", got.map(|g| rel(g, f)), LIM_FSW);
+    }
+    if let Some(il) = w.ilim {
+        // the output held below its value: the command climbs to the limit (the loop's integrator: 0.1 ms per volt at FB) and
+        // the switch opens there
+        let mut e = stage(3.0 * w.ven.unwrap_or(1.2));
+        e.extend(divider(vo / w.vref));
+        e.push(dc("VO", 0.9 * vo, "out"));
+        let pk = rig.tran(&e, 2e-4 / (0.1 * w.vref), step).and_then(|w2| wave(&w2, "I(L1)").map(|i| i.iter().fold(0.0f64, |m, x| m.max(x.abs()))));
+        put(&mut c, "current limit", pk.map(|p| rel(p, il)), LIM_ILIM);
+    }
+    if let Some(q) = w.iq {
+        // feedback above the reference: no switching
+        let mut e = stage(3.0 * w.ven.unwrap_or(1.2));
+        e.push(dc("VF", 1.2 * w.vref, "fb"));
+        e.push(("RL", "res", json!({ "r": 1e4 }), vec!["out", "0"]));
+        put(&mut c, "supply current", rig.op(&e).and_then(|p| p.i("VIN")).map(|i| rel(i, q)), LIM_IQ);
+    }
+    if let (Some(v), true) = (w.ven, r.en.is_some()) {
+        let on = |k: f64| {
+            let mut e = stage(k * v);
+            e.push(dc("VF", 0.5 * w.vref, "fb"));
+            e.push(("RL", "res", json!({ "r": 1e4 }), vec!["out", "0"]));
+            rig.tran(&e, 20.0 / fsw, step).and_then(|w2| wave(&w2, "V(sw)").map(|x| x.iter().any(|v| *v < 0.5 * vin)))
+        };
+        let ok = on(1.05) == Some(true) && on(0.95) == Some(false);
+        put(&mut c, "enable threshold", Some(if ok { 0.05 } else { 1.0 }), LIM_VEN);
+    }
+    c
+}
+
+/// Step-down or step-up regulator from datasheet values (the shapes are in the module text).
+///
+/// `vref` or `vset`, `fsw`, `ilim` (peak) or `ilim_valley` (the low-side limit: the inductor current stops there),
+/// `phases` (figures per phase), `ilim_neg` (forced PWM), `ron_hs`, `ron_ls`, `iq`, `ven` or `ven_min`, `ss_time` or `ss_rise` (10 % to 90 %). A figure the datasheet does not give
+/// stays at the block default and is named as assumed. Limits: reference 1 %, current limit 15 %, supply current 25 %,
+/// enable 10 %, soft start 20 %, frequency 2 %.
+pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<EquivOut> {
+    let up = upins(pins);
+    let (boost, module) = (f.family == "boost", f.family == "buck_module");
+    let mut r = roles(&up, module)?;
+    r.en_low = f.v("en_low").is_some_and(|v| v > 0.5);
+    let (vset, vref) = (f.v("vset"), f.v("vref"));
+    let v0 = vset.or(vref)?;
+    let mut used: Vec<&'static str> = vec![if vset.is_some() { "vset" } else { "vref" }];
+    let mut p = Map::new();
+    p.insert("vref".into(), json!(v0));
+    let sync = module || f.v("ron_ls").is_some() || f.missing.iter().any(|m| m == "ron_ls");
+    let mut user_figs: Vec<String> = vec![if vset.is_some() { format!("output {} V", n3(v0)) } else { format!("reference {} V", n3(v0)) }];
+    let mut figs = user_figs.clone();
+    let mut w = Want { vref: v0, fixed: vset.is_some(), ilim: None, iq: f.v("iq"), ven: None, ss: f.v("ss_time").or(f.v("ss_rise").map(|t| t / 0.8)), fsw: f.v("fsw"), diode: !sync };
+    // two phases with a switch pin each: the block is both together, twice the limit through half the resistance. The
+    // record ties their switch pins, so the two inductors share the current
+    let ph = f.v("phases").unwrap_or(1.0);
+    if ph > 1.0 {
+        used.push("phases");
+        figs.push(format!("{} phases as one", n3(ph)));
+    }
+    let valley = f.v("ilim").is_none() && f.v("ilim_valley").is_some();
+    if let Some(il) = f.v("ilim").or_else(|| f.v("ilim_valley")) {
+        p.insert("ilim".into(), json!(ph * il));
+        w.ilim = Some(ph * il);
+        used.push(if valley { "ilim_valley" } else { "ilim" });
+        let t = format!("current limit {}{}", amp(il), if ph > 1.0 { " per phase" } else if valley { " in the valley" } else { "" });
+        user_figs.push(t.clone());
+        figs.push(t);
+    }
+    if let Some(ing) = f.v("ilim_neg") {
+        p.insert("ilim_neg".into(), json!(ing));
+        used.push("ilim_neg");
+        figs.push(format!("negative current limit {}", amp(ing)));
+    }
+    for (k, key, what) in [("ron_hs", if boost { "ron" } else { "ron_hs" }, if boost || !sync { "switch" } else { "high side" }), ("ron_ls", "ron_ls", "low side")] {
+        if let Some(x) = f.v(k) {
+            p.insert(key.into(), json!(x / ph));
+            used.push(k);
+            user_figs.push(format!("{what} {}", ohm(x)));
+            figs.push(format!("{what} {}", ohm(x)));
+        }
+    }
+    if let Some(x) = f.v("fsw") {
+        p.insert("fsw".into(), json!(x));
+        used.push("fsw");
+        figs.push(format!("switching frequency {} kHz{}", n3(x / 1e3), if boost { "" } else { " (stored; the averaged form does not switch)" }));
+        if boost {
+            user_figs.push(format!("switching at {} kHz", n3(x / 1e3)));
+        }
+    }
+    if let Some(q) = f.v("iq") {
+        used.push("iq");
+        user_figs.push(format!("supply current {}", amp(q)));
+        figs.push(format!("supply current {}", amp(q)));
+        if !boost {
+            p.insert("iq".into(), json!(q));
+        }
+    }
+    let ven_min = f.v("ven").is_none();
+    if let Some(v) = f.v("ven").or_else(|| f.v("ven_min")) {
+        w.ven = Some(v);
+        used.push(if ven_min { "ven_min" } else { "ven" });
+        if !boost {
+            p.insert("ven_on".into(), json!(v));
+        }
+        let t = format!("enable threshold {} V{}", n3(v), if r.en_low { ", active low" } else if ven_min { ", the datasheet minimum" } else { "" });
+        user_figs.push(t.clone());
+        figs.push(t);
+    }
+    if let Some(ss) = w.ss {
+        p.insert("ss_time".into(), json!(ss));
+        // some datasheets give the rise from 10 % to 90 %, 0.8 of the whole ramp
+        let rise = f.v("ss_rise");
+        used.push(if rise.is_some() { "ss_rise" } else { "ss_time" });
+        user_figs.push(format!("soft start {}", dur(rise.unwrap_or(ss))));
+        figs.push(rise.map_or_else(|| format!("soft start {}", dur(ss)), |t| format!("soft start {} from 10 % to 90 %", dur(t))));
+    }
+
+    let mut nodes = r.n;
+    let mut node = || {
+        nodes += 1;
+        nodes - 1
+    };
+    let (vin, gnd) = (r.vin[0], r.gnd[0]);
+    let sw = r.sw.first().copied().unwrap_or_else(&mut node);
+    let mut units: Vec<Value> = Vec::new();
+    if boost {
+        let en = r.en?;
+        let e = node();
+        let k = w.ven.map_or(1.0, |v| 1.2 / v);
+        units.push(json!({ "type": "boostic", "variant": "async", "p": Value::Object(p), "pins": [sw, gnd, r.fb, e, vin] }));
+        units.push(json!({ "type": "bsrc", "p": { "out": "v", "expr": format!("{k}*v(2,3)") }, "pins": [e, gnd, en, gnd] }));
+        if let Some(q) = w.iq {
+            // the block draws 0.5 mA of its own
+            let x = q - 0.5e-3;
+            if x.abs() > 1e-6 {
+                units.push(json!({ "type": "bsrc", "p": { "out": "i", "expr": format!("{x}*limit(v(0,1),0,1)") }, "pins": [vin, gnd] }));
+            }
+        }
+        if let Some(i) = f.v("i_en") {
+            // an open EN enables: the pin's own pull-up current
+            used.push("i_en");
+            figs.push(format!("enable pull-up {}", amp(i)));
+            units.push(json!({ "type": "bsrc", "p": { "out": "i", "expr": format!("{i}*limit(5*v(0,1),0,1)") }, "pins": [vin, en] }));
+        }
+        units.push(json!({ "type": "res", "p": { "r": 1e8 }, "pins": [en, gnd] }));
+    } else {
+        let variant = if sync { "sync" } else { "async" };
+        // a pin the part does not have gets a node of its own: EN is then pulled up to VIN by the block
+        let mut map = vec![vin, sw, gnd, r.fb, r.en.unwrap_or_else(&mut node), r.bst.unwrap_or_else(&mut node)];
+        if let (Some(e), true) = (r.en, r.en_low) {
+            // the enable mirrored at its threshold: on while EN is below it, an open EN is low
+            map[4] = node();
+            units.push(json!({ "type": "bsrc", "p": { "out": "v", "expr": format!("{}-v(2,3)", 2.0 * w.ven?) }, "pins": [map[4], gnd, e, gnd] }));
+            units.push(json!({ "type": "res", "p": { "r": 1e6 }, "pins": [e, gnd] }));
+        }
+        if module {
+            // without a figure 2.2 uH; the averaged output needs it for its transient only
+            let l = f.v("l_int").unwrap_or(2.2e-6);
+            if f.v("l_int").is_some() {
+                used.push("l_int");
+                figs.push(format!("inductor {} uH", n3(l * 1e6)));
+            }
+            units.push(json!({ "type": "ind", "p": { "l": l }, "pins": [sw, r.out[0]] }));
+        }
+        if sync {
+            map.push(r.pg.unwrap_or_else(&mut node));
+        } else if let Some(k) = r.pg {
+            // the same open-drain output for a part whose diode stands outside: low below 92 % of the reference
+            units.push(json!({ "type": "vswitch", "p": { "von": -0.915 * v0, "voff": -0.925 * v0, "ron": 50, "roff": 1e9 }, "pins": [k, gnd, gnd, r.fb] }));
+        }
+        units.insert(0, json!({ "type": "buckic", "variant": variant, "p": Value::Object(p), "pins": map }));
+    }
+    let mut tied: Vec<String> = Vec::new();
+    for g in [&r.vin, &r.sw, &r.out, &r.gnd] {
+        for &k in g.iter().skip(1) {
+            units.push(json!({ "type": "res", "p": { "r": 1e-3 }, "pins": [g[0], k] }));
+            tied.push(pins[k].trim().to_string());
+        }
+    }
+    let equiv = if units.len() == 1 && nodes == r.n { units.remove(0) } else { json!({ "type": "multi", "nodes": nodes - r.n, "p": {}, "units": units }) };
+    let checks = if boost { bench_boost(&equiv, &r, &w) } else { bench_buck(&equiv, &r, &w) };
+
+    let mut user = HowText::datasheet(&job.mpn, &f.doc, &f.pages(&used));
+    for t in user_figs {
+        user.figure(t);
+    }
+    for m in &f.missing {
+        match m.as_str() {
+            "ilim" => user.assumed(if boost { "current limit 4 A" } else { "current limit 3 A" }),
+            "ron_hs" => user.assumed("switch 100 mOhm"),
+            "ron_ls" => user.assumed("low side 80 mOhm"),
+            "l_int" => user.assumed("inductor 2.2 uH"),
+            "iq" => user.assumed("supply current 500 uA"),
+            "ven" if r.en.is_some() => user.assumed("enable threshold 1.2 V"),
+            "ss_time" => user.assumed("soft start 1 ms"),
+            _ => &mut user,
+        };
+    }
+    let mut open: Vec<&'static str> = if boost { vec![] } else { vec!["switching ripple"] };
+    for (k, n) in up.iter().enumerate() {
+        let what = if Some(k) == r.ctl { Some("control supply") } else { open_function(n) };
+        if let Some(what) = what.filter(|x| !open.contains(x)) {
+            open.push(what);
+        }
+    }
+    let mut detail = format!(
+        "built from datasheet values ({}) for a {} converter ({} block): {}; pins {:?}",
+        doc_text(f, &used),
+        if boost { "step-up" } else { "step-down" },
+        if boost { "boostic async" } else if module { "buckic sync, averaged, and its inductor" } else if sync { "buckic sync, averaged" } else { "buckic async, averaged" },
+        figs.join("; "),
+        pins
+    );
+    if !tied.is_empty() {
+        detail.push_str(&format!("; {} tied to the first pin of the same node", tied.join(", ")));
+    }
+    if !f.missing.is_empty() {
+        detail.push_str(&format!("; not given in the datasheet's tables, the block's own default applies: {}", f.missing.join(", ")));
+    }
+    detail.push_str(&format!("; not modelled: {}", open.join(", ")));
+    for what in open {
+        user.not_modelled(what);
+    }
+    Some(make(job, "datasheet-converter", equiv, &checks, user, detail, true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn residual(c: &Checks, name: &str) -> f64 {
+        c.iter().find(|x| x.0 == name).map(|x| x.1 / x.2).unwrap_or_else(|| panic!("no {name}"))
+    }
+
+    #[test]
+    fn the_bench_finds_a_wrong_figure() {
+        // the block with other values than the wanted ones: each check must see its own
+        let r = roles(&["VIN", "SW", "GND", "FB", "EN", "BST"].map(String::from), false).unwrap();
+        let w = Want { vref: 0.8, fixed: false, ilim: Some(5.5), iq: Some(146e-6), ven: Some(1.2), ss: Some(2e-3), fsw: None, diode: true };
+        let rec = |p: Value| json!({ "type": "buckic", "variant": "async", "p": p, "pins": [0, 1, 2, 3, 4, 5] });
+        let good = json!({ "vref": 0.8, "ilim": 5.5, "iq": 146e-6, "ven_on": 1.2, "ss_time": 2e-3 });
+        let c = bench_buck(&rec(good.clone()), &r, &w);
+        assert!(c.len() == 5 && c.iter().all(|x| x.1 / x.2 <= 0.75), "{c:?}");
+        for (k, v, name) in [("vref", 0.82, "reference"), ("ilim", 3.0, "current limit"), ("iq", 5e-4, "supply current"), ("ven_on", 1.5, "enable threshold"), ("ss_time", 1e-3, "soft start")] {
+            let mut p = good.clone();
+            p[k] = json!(v);
+            assert!(residual(&bench_buck(&rec(p), &r, &w), name) > 1.0, "{name}");
+        }
+    }
+
+    #[test]
+    fn every_converter_read_from_a_pdf_meets_its_datasheet_in_the_engine() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/model-index/encrypted_figures.json");
+        let j: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("figures file")).expect("json");
+        let (mut n, mut bad) = (0, Vec::new());
+        for g in j["groups"].as_array().unwrap().iter().filter(|g| g["family"] == "boost" || g["family"].as_str().unwrap().starts_with("buck")) {
+            for (id, p) in g["parts"].as_object().unwrap() {
+                let (mpn, names) = (p["mpn"].as_str().unwrap(), p["pins"].as_str().unwrap());
+                let job = EquivJob { id: id.clone(), mpn: mpn.into(), kind: "regulator".into(), path: std::path::PathBuf::from("x.lib"), line: 1, native_only: false, mode: "encrypted".into() };
+                let pins: Vec<String> = names.split(' ').map(String::from).collect();
+                let o = fit_converter(&job, &pins, facts().get(id).unwrap_or_else(|| panic!("{mpn}: no facts"))).unwrap_or_else(|| panic!("{mpn}: no record"));
+                n += 1;
+                assert!(super::super::nodes_match(o.equiv.as_ref().unwrap(), pins.len()), "{mpn}: {}", o.equiv.as_ref().unwrap());
+                if o.over_limit {
+                    bad.push(format!("{mpn}: {}", o.detail.rsplit("; ").next().unwrap_or("")));
+                }
+                assert!(o.how.chars().count() <= 240 && !o.how.contains('('), "{}", o.how);
+            }
+        }
+        assert!(n >= 113, "{n} parts");
+        assert!(bad.is_empty(), "{} of {n} out of limit:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    #[test]
+    fn the_shapes_of_real_parts() {
+        let up = |s: &str| s.split(' ').map(|x| x.to_uppercase()).collect::<Vec<_>>();
+        // power input and control supply apart: the block sits on PVIN and VIN is not tied to it
+        let r = roles(&up("BOOT COMP EN GND HICCUP ILIM PH PVIN SYNC_OUT PWRGD RT_CLK SS VSENSE VIN RTN"), false).unwrap();
+        assert_eq!((r.vin.as_slice(), r.ctl, r.fb, r.sw.as_slice()), (&[7][..], Some(13), 12, &[6][..]));
+        // numbered pins of one node
+        let r = roles(&up("BST VIN0 PGND0 PGND1 PGND2 SW0 SW1 PGND3 PGND4 PGND5 VIN1 GND VFB SS EN PG VREG5 MODE"), false).unwrap();
+        assert_eq!((r.vin.len(), r.sw.len(), r.gnd.len()), (2, 2, 7));
+        assert!(roles(&up("VIN GND FB"), false).is_none());
+        // a module has its output behind the inductor, with or without an SW pin
+        let r = roles(&up("EN FB GND_0 GND_1 PG VIN_0 VIN_1 VOUT_0 VOUT_1 VOUT_2"), true).unwrap();
+        assert_eq!((r.sw.len(), r.out.as_slice()), (0, &[7, 8, 9][..]));
+    }
+}

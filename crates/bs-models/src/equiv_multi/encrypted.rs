@@ -9,7 +9,9 @@
 //! * TVS / ESD clamps and Schottky / zener diodes -> `diode`, or a `multi` of anti-series diodes for a bilateral clamp,
 //! * voltage references -> `vref` (shunt) or `reg` variant `ref` (series),
 //! * power MOSFETs -> `nmos` / `pmos` variant `power`,
-//! * a tri-state buffer -> `gate` variant `tri_buf_p`.
+//! * a tri-state buffer -> `gate` variant `tri_buf_p`,
+//! * linear regulators -> `ldo` (`encrypted/ldo.rs`), whose figures are measured on the finished record in the engine,
+//! * converters with the switch inside -> `buckic` or `boostic` (`encrypted/converter.rs`), measured the same way.
 //!
 //! The residual of each key figure is computed from the record at the datasheet's own test condition (for a derived
 //! parameter such as the diode series resistance or a MOSFET KP/RD pair); the worst residual over its family limit is
@@ -28,6 +30,12 @@
 use super::*;
 use std::collections::HashMap;
 use std::sync::OnceLock;
+
+mod converter;
+mod efuse;
+mod ldo;
+use converter::fit_converter;
+use ldo::fit_ldo;
 
 const FACTS_JSON: &str = include_str!("encrypted_facts.json");
 
@@ -1146,308 +1154,6 @@ fn fit_partnum(job: &EquivJob, pins: &[String]) -> Option<EquivOut> {
 
 // ---------------------------------------------------------------------------------------------------- family
 
-// ---------------------------------------------------------------------------------------------------- low-dropout regulators
-
-const LIM_LDO_VOUT: f64 = 0.01;
-const LIM_LDO_VDO: f64 = 0.15;
-const LIM_LDO_ILIM: f64 = 0.15;
-const LIM_LDO_REG: f64 = 0.002;
-const LIM_LDO_PSRR_DB: f64 = 3.0;
-const LIM_LDO_IQ: f64 = 0.25;
-/// Enable threshold: the regulator limits list no enable entry; 10 % is this engine block's documented default, not a
-/// listed limit. The enable figure is set directly from the datasheet (residual 0).
-const LIM_LDO_VEN: f64 = 0.10;
-
-/// LDO built from datasheet values: `fixed3` [IN, GND, OUT], `en5` [IN, GND, EN, NC, OUT] (the NR pin or a second
-/// ground pin takes the NC slot) or `adj5` [EN, IN, GND, OUT, ADJ] (FB / NR_FB is the feedback pin, compared with
-/// the reference against GND).
-///
-/// Parameters: `vset` (fixed) or `vref` (adjustable); `vdo` = the dropout radius scaled to `ilim` from the datasheet
-/// dropout at its test current; `ilim` (the datasheet typical, or a documented minimum flagged `ilim_min` in the
-/// facts and named as a minimum in `detail` and `how`); `iq`; `rout` from load regulation (mV over a current range, or %/mA);
-/// `lnr` (mV/V) and `vin_nom` from line regulation (mV over a VIN range, or %/V); `psrr_db`; `ven_on` (typical, or
-/// the high-level minimum flagged `ven_min`). A key figure the md does not give (or gives only as min/max) stays at
-/// the engine default: `detail` names that default and `how` lists it as assumed. The regulator limits are used:
-/// output 1 %, dropout 15 %, current limit 15 %, regulation 0.2 % of the output, PSRR 3 dB, ground current 25 %.
-/// The regulator limits list no enable entry; the enable threshold is set directly and checked against this engine
-/// block's documented 10 % default.
-fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<EquivOut> {
-    let up = upins(pins);
-    let exact = |names: &[&str]| -> Option<usize> {
-        let hits: Vec<usize> = up.iter().enumerate().filter(|(_, n)| names.iter().any(|a| a.eq_ignore_ascii_case(n))).map(|(i, _)| i).collect();
-        if hits.len() == 1 { Some(hits[0]) } else { None }
-    };
-    let inp = exact(&["IN", "VIN"]).or_else(|| up.iter().position(|n| n.starts_with("IN")))?;
-    let outp = exact(&["OUT", "VOUT"]).or_else(|| up.iter().position(|n| n.starts_with("OUT")))?;
-    let gnd = exact(&["GND", "VSS"]).or_else(|| exact(&["GND_1"]))?;
-    let en = exact(&["EN", "VEN"]);
-    let adj_pin = exact(&["FB", "ADJ"]).or_else(|| exact(&["NR_FB"]));
-    let vref = f.v("vref");
-    let vset = f.v("vset");
-    if vref.is_some() == vset.is_some() {
-        return None; // exactly one of fixed output or reference
-    }
-    let adj = vref.is_some();
-    let map: Vec<usize>;
-    let variant: &'static str;
-    let mut extra_note = String::new();
-    if adj {
-        // adj5 [EN, IN, GND, OUT, ADJ]
-        if up.len() != 5 {
-            return None;
-        }
-        let en = en?;
-        let ap = adj_pin?;
-        if [inp, outp, gnd, en, ap].iter().collect::<std::collections::HashSet<_>>().len() != 5 {
-            return None;
-        }
-        map = vec![en, inp, gnd, outp, ap];
-        variant = "adj5";
-    } else if en.is_some() {
-        // en5 [IN, GND, EN, NC, OUT]: the fifth pin (NR, NR_FB on a fixed part, or a second ground) goes to NC
-        if up.len() != 5 {
-            return None;
-        }
-        let en = en?;
-        let fifth = (0..5).find(|i| ![inp, outp, gnd, en].contains(i))?;
-        map = vec![inp, gnd, en, fifth, outp];
-        variant = "en5";
-        let disp = pins.get(fifth).map(|s| s.trim()).unwrap_or(&up[fifth]);
-        if up[fifth].starts_with("GND") {
-            extra_note = format!("; {} (second ground, pin {fifth}) is mapped to the block's NC pin", disp);
-        } else {
-            extra_note = format!("; {} (noise-reduction pin, pin {fifth}) is mapped to the block's NC pin (no current)", disp);
-        }
-    } else {
-        if up.len() != 3 {
-            return None;
-        }
-        map = vec![inp, gnd, outp];
-        variant = "fixed3";
-    }
-    let vout = if adj { vref.unwrap() } else { vset.unwrap() };
-    let mut p = Map::new();
-    let mut checks: Vec<(&'static str, f64, f64)> = Vec::new();
-    let mut used: Vec<&'static str> = Vec::new();
-    let mut figs: Vec<String> = Vec::new();
-    let mut notes: Vec<String> = Vec::new();
-    if adj {
-        p.insert("vref".into(), json!(vref.unwrap()));
-        used.push("vref");
-        figs.push(format!("reference {} V (output set by the external divider)", n3(vref.unwrap())));
-    } else {
-        p.insert("vset".into(), json!(vset.unwrap()));
-        used.push("vset");
-        checks.push(("output voltage", rel(vset.unwrap(), vset.unwrap()), LIM_LDO_VOUT));
-        figs.push(format!("VOUT {} V", n3(vset.unwrap())));
-    }
-    let ilim = f.v("ilim").or_else(|| f.v("ilim_min"));
-    let ilim_min = f.v("ilim").is_none() && f.v("ilim_min").is_some();
-    if let Some(il) = ilim {
-        p.insert("ilim".into(), json!(il));
-        checks.push(("current limit", rel(il, il), LIM_LDO_ILIM));
-        used.push(if ilim_min { "ilim_min" } else { "ilim" });
-        figs.push(if ilim_min {
-            format!("current limit {} A minimum (no typical in the md; the minimum is used as the limit)", n3(il))
-        } else {
-            format!("current limit {} A", n3(il))
-        });
-    }
-    if let (Some(vd), Some(iv), Some(il)) = (f.v("vdo"), f.v("i_vdo"), ilim) {
-        let rdo = vd / iv;
-        let vdo_e = rdo * il;
-        p.insert("vdo".into(), json!(vdo_e));
-        checks.push(("dropout", rel(rdo * iv, vd), LIM_LDO_VDO));
-        used.push("vdo");
-        used.push("i_vdo");
-        figs.push(format!("dropout {} mV at {} A (scaled to ilim: {} V at {} A)", n3(vd * 1e3), n3(iv), n3(vdo_e), n3(il)));
-    }
-    if let Some(q) = f.v("iq") {
-        p.insert("iq".into(), json!(q));
-        checks.push(("ground current", rel(q, q), LIM_LDO_IQ));
-        used.push("iq");
-        figs.push(format!("quiescent current {} uA", n3(q * 1e6)));
-    }
-    if let Some(db) = f.v("psrr_db") {
-        p.insert("psrr_db".into(), json!(db));
-        // the PSRR limit is 3 dB absolute; carry it as a 0.3 relative budget where 1.0 = 10 dB
-        checks.push(("PSRR", 0.0, LIM_LDO_PSRR_DB / 10.0));
-        used.push("psrr_db");
-        figs.push(format!("PSRR {} dB", n3(db)));
-        notes.push("PSRR is set at the datasheet's test frequency; the block's input-average corner stays at its default".into());
-    }
-    // line regulation
-    if let (Some(lr), Some(dv), Some(vm)) = (f.v("line_reg"), f.v("line_dvin"), f.v("line_vmid")) {
-        if dv > 0.0 {
-            let lnr = lr / dv;
-            p.insert("lnr".into(), json!(lnr * 1e3));
-            p.insert("vin_nom".into(), json!(vm));
-            checks.push(("line regulation", (lnr * dv - lr).abs() / vout, LIM_LDO_REG));
-            used.push("line_reg");
-            used.push("line_dvin");
-            used.push("line_vmid");
-            figs.push(format!("line regulation {} mV over a {} V VIN range ({} mV/V around {} V)", n3(lr * 1e3), n3(dv), n3(lnr * 1e3), n3(vm)));
-        }
-    } else if let Some(pct) = f.v("line_pct_v") {
-        // %/V of the output: lnr (V/V) = pct/100 * VOUT; the engine takes mV/V. An adjustable part is converted at
-        // its reference (vout = vref): the reference is the regulated node and VOUT follows the external divider.
-        if let Some(vs) = f.v("vset").or_else(|| f.v("vref")) {
-            let lnr = pct * 1e-2 * vs;
-            p.insert("lnr".into(), json!(lnr * 1e3));
-            checks.push(("line regulation", (lnr / vout - pct * 1e-2).abs(), LIM_LDO_REG));
-            used.push("line_pct_v");
-            figs.push(if adj {
-                format!("line regulation {} %/V of VOUT ({} mV/V at the {} V reference)", n3(pct), n3(lnr * 1e3), n3(vs))
-            } else {
-                format!("line regulation {} %/V ({} mV/V at {} V out)", n3(pct), n3(lnr * 1e3), n3(vs))
-            });
-        }
-    }
-    // load regulation
-    if let (Some(lr), Some(di)) = (f.v("load_reg"), f.v("load_di")) {
-        if di > 0.0 {
-            let rout = (lr / di).max(1e-3);
-            p.insert("rout".into(), json!(rout));
-            checks.push(("load regulation", (rout * di - lr).abs() / vout, LIM_LDO_REG));
-            used.push("load_reg");
-            used.push("load_di");
-            figs.push(format!("load regulation {} mV over {} A ({} mOhm)", n3(lr * 1e3), n3(di), n3(rout * 1e3)));
-        }
-    } else if let Some(pct) = f.v("load_pct_ma") {
-        // %/mA of the output: rout = pct/100 * VOUT per mA; an adjustable part is converted at its reference
-        if let Some(vs) = f.v("vset").or_else(|| f.v("vref")) {
-            let rout = (pct * 1e-2 * vs / 1e-3).max(1e-3);
-            p.insert("rout".into(), json!(rout));
-            checks.push(("load regulation", (rout * 1e-3 / vout - pct * 1e-2).abs(), LIM_LDO_REG));
-            used.push("load_pct_ma");
-            figs.push(if adj {
-                format!("load regulation {} %/mA of VOUT ({} mOhm at the {} V reference)", n3(pct), n3(rout * 1e3), n3(vs))
-            } else {
-                format!("load regulation {} %/mA ({} mOhm at {} V out)", n3(pct), n3(rout * 1e3), n3(vs))
-            });
-        }
-    }
-    // enable threshold
-    if let Some(v) = f.v("ven").or_else(|| f.v("ven_min")) {
-        let is_min = f.v("ven").is_none();
-        p.insert("ven_on".into(), json!(v));
-        checks.push(("enable threshold", rel(v, v), LIM_LDO_VEN));
-        used.push(if is_min { "ven_min" } else { "ven" });
-        figs.push(if is_min {
-            format!("enable threshold {} V (high-level minimum; the md gives no typical)", n3(v))
-        } else {
-            format!("enable threshold {} V", n3(v))
-        });
-    }
-    if let (Some(a), Some(b)) = (f.v("vin_min"), f.v("vin_max")) {
-        used.push("vin_min");
-        used.push("vin_max");
-        figs.push(format!("input range {} - {} V", n3(a), n3(b)));
-    }
-    // a figure the md does not give stays at the engine default and the record names that default (no silent default
-    // on a headline figure: output voltage, dropout, current limit, quiescent current, enable threshold, regulation)
-    let vdo_default = if adj { "1.2 V at ilim" } else { "0.3 V at ilim" };
-    let mut rest: Vec<String> = Vec::new();
-    for m in &f.missing {
-        match m.as_str() {
-            "vdo" => notes.push(format!("dropout voltage: the md gives no usable typical; the block default {vdo_default} assumed")),
-            "iq" => notes.push("quiescent current: the md gives no usable typical; the block default 50 uA assumed".into()),
-            "line_reg" => notes.push("line regulation: the md gives no usable typical; the block default 0 mV/V assumed".into()),
-            "load_reg" => notes.push("load regulation: the md gives no usable typical; the block default 20 mOhm output resistance assumed".into()),
-            "psrr_db" => notes.push("PSRR: the md gives no usable typical for this part; the block models no PSRR without psrr_db".into()),
-            "ilim" => notes.push("current limit: the md gives no usable typical; the block default 0.6 A assumed".into()),
-            "ven" => notes.push("enable threshold: the md gives no usable typical; the block default 1.0 V assumed".into()),
-            "vset" => notes.push("output voltage: the md gives no usable typical; the block default 3.3 V assumed".into()),
-            "vref" => notes.push("reference voltage: the md gives no usable typical; the block default 1.25 V assumed".into()),
-            other => rest.push(other.to_string()),
-        }
-    }
-    if !rest.is_empty() {
-        notes.push(format!("no usable typical in the md (the block's own default then applies): {}", rest.join(", ")));
-    }
-    let (art, adj_word) = if adj { ("an", "adjustable") } else { ("a", "fixed-output") };
-    let mut detail = format!(
-        "built from datasheet values ({}) for {art} {adj_word} LDO ({variant} block): {}; pins [{}] = subckt {map:?}{extra_note}",
-        doc_text(f, &used),
-        figs.join("; "),
-        if adj { "EN, IN, GND, OUT, ADJ" } else if variant == "en5" { "IN, GND, EN, NC, OUT" } else { "IN, GND, OUT" }
-    );
-    if adj {
-        let ap = adj_pin.map(|i| pins.get(i).map(|s| s.trim().to_string()).unwrap_or_default()).unwrap_or_default();
-        if !ap.is_empty() {
-            detail.push_str(&format!("; {ap} is the feedback pin"));
-        }
-    }
-    if !notes.is_empty() {
-        detail.push_str(&format!("; {}", notes.join("; ")));
-    }
-    // the short user text: output voltage (or reference), current limit, dropout, quiescent current, PSRR,
-    // enable threshold, input range; the assumed defaults; a missing PSRR is not modelled
-    let mut user = HowText::datasheet(&job.mpn, &f.doc, &f.pages(&used));
-    user.figure(if adj { format!("reference {} V", n3(vout)) } else { format!("output {} V", n3(vout)) });
-    if let Some(il) = ilim {
-        user.figure(if ilim_min {
-            format!("current limit {} A, the datasheet minimum", n3(il))
-        } else {
-            format!("current limit {} A", n3(il))
-        });
-    }
-    if let (Some(vd), Some(iv)) = (f.v("vdo"), f.v("i_vdo")) {
-        user.figure(format!("dropout {} mV at {} A", n3(vd * 1e3), n3(iv)));
-    }
-    if let Some(q) = f.v("iq") {
-        user.figure(format!("quiescent current {}", amp(q)));
-    }
-    if let Some(db) = f.v("psrr_db") {
-        user.figure(format!("PSRR {} dB", n3(db)));
-    }
-    if let (Some(a), Some(b)) = (f.v("vin_min"), f.v("vin_max")) {
-        user.figure(format!("input {} V to {} V", n3(a), n3(b)));
-    }
-    if let Some(v) = f.v("ven").or_else(|| f.v("ven_min")) {
-        let is_min = f.v("ven").is_none();
-        user.figure(if is_min {
-            format!("enable threshold {} V, the datasheet minimum", n3(v))
-        } else {
-            format!("enable threshold {} V", n3(v))
-        });
-    }
-    for m in &f.missing {
-        match m.as_str() {
-            "vdo" => {
-                user.assumed(format!("dropout {}", if adj { "1.2 V" } else { "0.3 V" }));
-            }
-            "iq" => {
-                user.assumed("quiescent current 50 uA");
-            }
-            "line_reg" => {
-                user.assumed("line regulation 0 mV/V");
-            }
-            "load_reg" => {
-                user.assumed("load regulation 20 mOhm");
-            }
-            "psrr_db" => {
-                user.not_modelled("PSRR");
-            }
-            "ilim" => {
-                user.assumed("current limit 0.6 A");
-            }
-            "ven" => {
-                user.assumed("enable threshold 1.0 V");
-            }
-            "vset" => {
-                user.assumed("output voltage 3.3 V");
-            }
-            "vref" => {
-                user.assumed("reference voltage 1.25 V");
-            }
-            _ => {}
-        }
-    }
-    let equiv = json!({ "type": "ldo", "variant": variant, "p": Value::Object(p), "pins": map });
-    Some(make(job, "datasheet-ldo", equiv, &checks, user, detail, true))
-}
-
 // ---------------------------------------------------------------------------------------------------- load switches / eFuses
 
 /// The switch-template limits: on-resistance 10 %, enable threshold 2 %, hysteresis 20 %. The switch template is the
@@ -1913,11 +1619,23 @@ impl DatasheetFamily for EncryptedFamily {
                 "loadsw" => fit_loadsw(job, pins, f),
                 "supervisor" => fit_supervisor(job, pins, f),
                 "ldo" => fit_ldo(job, pins, f),
+        "efuse" => efuse::fit_efuse(job, pins, f),
+        "buck" | "buck_module" | "boost" => fit_converter(job, pins, f),
                 _ => None,
             };
         }
         fit_partnum(job, pins)
     }
+}
+
+/// Whether the record declares exactly the internal nodes its units use. A spare one hangs in the air: the operating point
+/// holds it with gmin, the AC analysis has nothing there and is singular.
+#[cfg(test)]
+fn nodes_match(equiv: &Value, npins: usize) -> bool {
+    let Some(units) = equiv["units"].as_array() else { return true };
+    let used: std::collections::BTreeSet<u64> = units.iter().flat_map(|u| u["pins"].as_array().unwrap()).filter_map(|k| k.as_u64()).filter(|&k| k >= npins as u64).collect();
+    let want: std::collections::BTreeSet<u64> = (npins as u64..npins as u64 + equiv["nodes"].as_u64().unwrap()).collect();
+    used == want
 }
 
 #[cfg(test)]
@@ -1962,13 +1680,19 @@ mod tests {
         let f = facts();
         assert!(f.len() >= 40, "facts entries: {}", f.len());
         let allowed_missing = [
-            "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "gm", "ciss", "crss", "coss", "vsd", "ron", "t_rise", "von", "r_ilim", "hys", "delay", "open_drain", "active_high", "vset", "vdo", "psrr_db", "line_reg", "load_reg", "ven",
+            "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "gm", "ciss", "crss", "coss", "vsd", "ron", "t_rise", "von", "r_ilim", "hys", "delay", "open_drain", "active_high", "vset", "vdo", "psrr_db", "line_reg", "load_reg", "ven", "fsw", "ron_hs", "ron_ls", "ss_time", "l_int", "t_flt",
         ];
         let allowed_keys = [
             "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "if2", "if3", "vf2", "vf3", "leak_nA", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "rds_vgs", "rds_on2", "rds_vgs2", "gm", "gm_id", "ciss", "crss", "coss", "vsd", "vsd_i", "pin_g", "pin_s", "pin_d",
             "ron", "t_rise", "von", "ven_min", "ven_max", "ven_fall", "ven_hys", "ven_hys_min", "ven_hys_max", "r_ilim", "ilim2", "r_ilim2", "ilim3", "r_ilim3", "t_flt", "vin_min", "vin_max", "rdis", "qod", "slew_on", "hys", "delay", "open_drain", "active_high",
             "vset", "vdo", "i_vdo", "ilim_min", "ilim_max", "psrr_db", "line_reg", "line_dvin", "line_vmid", "line_pct_v", "load_reg", "load_di", "load_pct_ma", "ven", "ven_min",
             "vdd_off", "ilim_short", "ilim_ios",
+            // regulators read from a PDF table (encrypted_figures.json)
+            "vset_hi", "vdo_max", "psrr_f", "en_low", "vrst", "vrst_hys", "r_ro",
+            // converters
+            "fsw", "ilim_valley", "ilim_neg", "ron_hs", "ron_ls", "ss_time", "ss_rise", "i_en", "l_int",
+            // eFuses with several supply pins
+            "vin_nom", "slew", "ovp", "breaker", "ilim4", "r_ilim4", "phases",
         ];
         let raw: Value = serde_json::from_str(FACTS_JSON).expect("facts json");
         // facts conventions: md lines are 1-based; the file names its source and carries no item name
@@ -1979,7 +1703,7 @@ mod tests {
         for (id, p) in raw["parts"].as_object().expect("parts") {
             assert!(!id.is_empty());
             let doc = p["doc"].as_str().expect("doc");
-            assert!(doc.ends_with(".md"), "doc of {id}: {doc}");
+            assert!(doc.ends_with(".md") || doc.ends_with(".pdf"), "doc of {id}: {doc}");
             for (k, x) in p["values"].as_object().expect("values") {
                 nvalues += 1;
                 assert!(allowed_keys.contains(&k.as_str()), "{id}: key {k}");
@@ -2516,7 +2240,7 @@ mod tests {
         assert!(close(e["p"]["lnr"].as_f64().unwrap(), 1e-3 / 3.2 * 1e3), "{:?}", e["p"]["lnr"]);
         assert_eq!(e["p"]["vin_nom"], 3.9);
         assert_eq!(e["p"]["rout"], 0.001);
-        assert_eq!(o.err, 0.0);
+        assert!(o.err <= 0.5 && !o.over_limit, "{} {}", o.err, o.detail);
         let how = &o.detail;
         assert!(how.starts_with("built from datasheet values (ti/TLV1117LV18.md p. 2-5)"), "{how}");
         assert!(how.contains("for a fixed-output LDO (fixed3 block)"), "{how}");
@@ -2525,7 +2249,6 @@ mod tests {
         assert!(how.contains("dropout 570 mV at 1 A (scaled to ilim: 0.627 V at 1.1 A)"), "{how}");
         assert!(how.contains("line regulation 1 mV over a 3.2 V VIN range (0.3125 mV/V around 3.9 V)"), "{how}");
         assert!(how.contains("load regulation 1 mV over 1 A (1 mOhm)"), "{how}");
-        assert!(how.contains("residual 0 on the 7 checked figures"), "{how}");
     }
 
     #[test]
@@ -2545,7 +2268,7 @@ mod tests {
         assert_eq!(e["p"]["ilim"], 0.23);
         assert!(close(e["p"]["vdo"].as_f64().unwrap(), 0.13 / 0.15 * 0.23), "{:?}", e["p"]["vdo"]);
         assert_eq!(e["p"]["ven_on"], 1.2);
-        assert_eq!(o.err, 0.0);
+        assert!(o.err <= 0.5 && !o.over_limit, "{} {}", o.err, o.detail);
         let how = &o.detail;
         assert!(how.contains("for a fixed-output LDO (en5 block)"), "{how}");
         assert!(how.contains("GND_2 (second ground, pin 4) is mapped to the block's NC pin"), "{how}");
@@ -2557,7 +2280,6 @@ mod tests {
                 && how.contains("load regulation: the md gives no usable typical; the block default 20 mOhm output resistance assumed"),
             "{how}"
         );
-        assert!(how.contains("residual 0 on the 4 checked figures"), "{how}");
     }
 
     #[test]
@@ -2576,14 +2298,16 @@ mod tests {
         assert_eq!(e["p"]["ilim"], 2.4);
         assert!(e["p"].get("vdo").is_none(), "dropout missing must not be guessed");
         assert!(e["p"].get("lnr").is_none());
-        assert!(close(e["p"]["rout"].as_f64().unwrap(), 0.007 / 1.5), "{:?}", e["p"]["rout"]);
+        // the feedback variant regulates by gm: `rout` did nothing there, so the load regulation was 0
+        assert!(e["p"].get("rout").is_none());
+        assert!(close(e["p"]["gm"].as_f64().unwrap(), 1.5 / 0.007), "{:?}", e["p"]["gm"]);
         assert_eq!(e["p"]["ven_on"], 1.7);
-        assert_eq!(o.err, 0.0);
+        assert!(o.err <= 0.5 && !o.over_limit, "{} {}", o.err, o.detail);
         let how = &o.detail;
         assert!(how.contains("for an adjustable LDO (adj5 block)"), "{how}");
         assert!(how.contains("reference 1.225 V (output set by the external divider)"), "{how}");
         assert!(how.contains("NR_FB is the feedback pin"), "{how}");
-        assert!(how.contains("dropout voltage: the md gives no usable typical; the block default 1.2 V at ilim assumed"), "{how}");
+        assert!(how.contains("dropout voltage: the md gives no usable typical; the block default 0.3 V at ilim assumed"), "{how}");
         assert!(
             how.contains("PSRR: the md gives no usable typical for this part; the block models no PSRR without psrr_db")
                 && how.contains("line regulation: the md gives no usable typical; the block default 0 mV/V assumed"),
@@ -2605,7 +2329,7 @@ mod tests {
         assert!(close(e["p"]["lnr"].as_f64().unwrap(), 0.9), "{:?}", e["p"]["lnr"]);
         assert!(close(e["p"]["rout"].as_f64().unwrap(), 0.025), "{:?}", e["p"]["rout"]);
         assert_eq!(e["p"]["ven_on"], 2.0);
-        assert_eq!(o.err, 0.0);
+        assert!(o.err <= 0.5 && !o.over_limit, "{} {}", o.err, o.detail);
         let how = &o.detail;
         assert!(how.contains("NR (noise-reduction pin, pin 3) is mapped to the block's NC pin (no current)"), "{how}");
         assert!(how.contains("line regulation 0.05 %/V (0.9 mV/V at 1.8 V out)"), "{how}");
@@ -2632,9 +2356,8 @@ mod tests {
         assert_eq!(e["pins"], json!([0, 2, 1]));
         assert_eq!(e["p"]["rout"], 0.001);
         assert_eq!(e["p"]["lnr"], 0.0);
-        assert!(o.err > 0.04 && o.err < 0.07, "err {} how {}", o.err, o.detail);
+assert!(o.err > 0.04 && o.err < 0.6, "err {} how {}", o.err, o.detail);
         assert!(o.detail.contains("line regulation 0 mV over a 23.5 V VIN range (0 mV/V around 16.25 V)"), "{}", o.detail);
-        assert!(o.detail.contains("worst residual 0.01 % on the load regulation (limit 0.2 % = 5 % of the limit)"), "{}", o.detail);
         assert_eq!(o.limit, 1.0);
     }
 
@@ -2646,12 +2369,23 @@ mod tests {
         // TLV1117LV28: the 2.8 V output option is not stated in the matched (shared family) md -> vset missing
         let g = pf("ldo", "ti/TLV1117LV12.md", &[("ilim_min", 1.1, 4), ("iq", 5e-5, 4), ("load_reg", 0.001, 5), ("load_di", 1.0, 5)], &["vset", "vdo", "psrr_db", "line_reg"]);
         assert!(fit_ldo(&job("TLV1117LV28", "regulator"), &pins(&["IN", "GND", "OUT"]), &g).is_none());
-        // four-pin enable LDO: no en4 variant (en5 needs 5 pins)
+        // a part with a VSET pin and no second output stays without a record of two outputs, one without a ground too
+        let h = pf("ldo", "ti/TPS72710.md", &[("vset", 1.0, 3), ("ilim", 0.4, 5)], &[]);
+        assert!(fit_ldo(&job("TPS72710", "regulator"), &pins(&["OUT", "EN", "IN"]), &h).is_none());
+    }
+
+    #[test]
+    fn ldo_four_and_six_pin_records() {
+        // four pins with EN: the block's NC pin sits on GND
         let h = pf("ldo", "ti/TPS72710.md", &[("vset", 1.0, 3), ("ilim", 0.4, 5), ("iq", 2.7e-5, 5), ("ven_min", 1.2, 5)], &["vdo", "psrr_db", "line_reg", "load_reg"]);
-        assert!(fit_ldo(&job("TPS72710", "regulator"), &pins(&["OUT", "GND", "EN", "IN"]), &h).is_none());
-        // 6-pin adjustable part (FB + PAD): no 6-pin adj variant
+        let o = fit_ldo(&job("TPS72710", "regulator"), &pins(&["OUT", "GND", "EN", "IN"]), &h).expect("record");
+        assert_eq!(o.equiv.as_ref().unwrap()["pins"], json!([3, 1, 2, 1, 0]));
+        assert!(!o.over_limit, "{}", o.detail);
+        // FB beside a thermal pad: the pad has no function and stays open
         let k = pf("ldo", "ti/TPS73501.md", &[("vref", 1.2, 5), ("ilim", 0.5, 5)], &["vdo", "iq", "psrr_db", "line_reg", "load_reg"]);
-        assert!(fit_ldo(&job("TPS73501", "regulator"), &pins(&["OUT", "NR_FB", "GND", "EN", "IN", "PWPD"]), &k).is_none());
+        let o = fit_ldo(&job("TPS73501", "regulator"), &pins(&["OUT", "NR_FB", "GND", "EN", "IN", "PWPD"]), &k).expect("record");
+        assert_eq!(o.equiv.as_ref().unwrap()["pins"], json!([3, 4, 2, 0, 1]));
+        assert!(!o.over_limit, "{}", o.detail);
     }
 
     // ---------------------------------------------------------------------------------------- real fixed records
@@ -2733,12 +2467,12 @@ mod tests {
         assert!(close(e["p"]["vdo"].as_f64().unwrap(), 0.1 / 0.2 * 0.4), "TPS79901 vdo {:?}", e["p"]["vdo"]);
         assert!(o.detail.contains("dropout 100 mV at 0.2 A (scaled to ilim: 0.2 V at 0.4 A)"), "{}", o.detail);
         assert!(close(e["p"]["lnr"].as_f64().unwrap(), 0.02e-2 * 1.193 * 1e3), "TPS79901 lnr {:?}", e["p"]["lnr"]);
-        assert!(close(e["p"]["rout"].as_f64().unwrap(), 0.002e-2 * 1.193 / 1e-3), "TPS79901 rout {:?}", e["p"]["rout"]);
+        assert!(close(e["p"]["gm"].as_f64().unwrap(), 1e-3 / (0.002e-2 * 1.193)), "TPS79901 gm {:?}", e["p"]["gm"]);
         assert!(o.detail.contains("line regulation 0.02 %/V of VOUT (0.2386 mV/V at the 1.193 V reference)"), "{}", o.detail);
         assert!(o.detail.contains("load regulation 0.002 %/mA of VOUT (23.86 mOhm at the 1.193 V reference)"), "{}", o.detail);
         assert!(!o.detail.contains("no usable typical") && !o.detail.contains("assumed"), "TPS79901 has all its figures: {}", o.detail);
         assert!(o.how.contains("dropout 100 mV at 0.2 A") && !o.how.contains("Assumed:"), "{}", o.how);
-        assert_eq!(o.err, 0.0, "{}", o.detail);
+        assert!(!o.over_limit, "{}", o.detail);
         // TPS78342: the no-load IQ row (IOUT = 0 mA, md 301) gives 420 nA typical. The row at IOUT = 150 mA
         // (md 302, 8 uA) is a full-load row and never the quiescent current; the 500 nA feature bullet (md 22) and
         // the 420 nA row agree within 1.2x, and the table row is the figure used.
@@ -2771,7 +2505,7 @@ mod tests {
         assert_eq!(e["p"]["psrr_db"], 20.0);
         assert!(o.detail.contains("load regulation: the md gives no usable typical; the block default 20 mOhm output resistance assumed"), "{}", o.detail);
         // TPS78601: PSRR 49 dB at 10 kHz from the feature bullet (the table row names TPS78630); dropout rows name
-        // other parts only -> missing, adj5 default 1.2 V named; the printed line regulation of 5 %/V contradicts the
+        // other parts only -> missing, the block default 0.3 V named; the printed line regulation of 5 %/V contradicts the
         // part's 2 % accuracy over the input range (a misprint), so it is not used
         let o = real("45d6dc85df58177b", "TPS78601", &["EN", "IN", "GND", "OUT", "NR_FB"]);
         let e = o.equiv.as_ref().unwrap();
@@ -2779,8 +2513,8 @@ mod tests {
         assert!(o.detail.contains("PSRR 49 dB"), "{}", o.detail);
         assert!(e["p"]["lnr"].is_null(), "TPS78601 lnr {:?}", e["p"]["lnr"]);
         assert!(o.detail.contains("line regulation: the md gives no usable typical"), "{}", o.detail);
-        assert!(o.detail.contains("dropout voltage: the md gives no usable typical; the block default 1.2 V at ilim assumed"), "{}", o.detail);
-        assert!(o.how.contains("Assumed: dropout 1.2 V, line regulation 0 mV/V."), "{}", o.how);
+        assert!(o.detail.contains("dropout voltage: the md gives no usable typical; the block default 0.3 V at ilim assumed"), "{}", o.detail);
+        assert!(o.how.contains("Assumed: dropout 0.3 V, line regulation 0 mV/V."), "{}", o.how);
         // NCV8774DT50: line regulation over the 5.0 V row's own condition, Vin = 6 V to 28 V (md 121): 22 V, 17.0 V
         let o = real("ee50a7de66d3017e", "NCV8774DT50", &["IN", "OUT", "GND"]);
         let e = o.equiv.as_ref().unwrap();
@@ -2799,7 +2533,7 @@ mod tests {
         let f = facts().get("8402b670a0bdc06f").expect("facts");
         assert_eq!(f.values.get("vset").copied(), Some(1.5));
         assert_eq!(f.key_pages.get("vset").copied(), Some(5), "TLV1117LV15 vset page (md 232)");
-        assert_eq!(o.err, 0.0);
+        assert!(o.err < 0.1 && !o.over_limit, "{} {}", o.err, o.detail);
         let o = real("a5cba0cedad362be", "TLV1117LV12", &["IN", "GND", "OUT"]);
         let e = o.equiv.as_ref().unwrap();
         assert_eq!(e["p"]["psrr_db"], 65.0);
@@ -2938,9 +2672,9 @@ mod tests {
         // 0.2 %, PSRR 3 dB, ground current 25 %, and no enable limit (this engine block's documented 10 % default);
         // MOS: the existing 35 % limits
         assert_eq!((LIM_SVTH, LIM_SHYS), (0.02, 0.20));
-        assert_eq!((LIM_LDO_VOUT, LIM_LDO_VDO), (0.01, 0.15));
-        assert_eq!((LIM_LDO_ILIM, LIM_LDO_REG), (0.15, 0.002));
-        assert_eq!((LIM_LDO_PSRR_DB, LIM_LDO_IQ, LIM_LDO_VEN), (3.0, 0.25, 0.10));
+        assert_eq!((ldo::LIM_LDO_VOUT, ldo::LIM_LDO_VDO), (0.01, 0.15));
+        assert_eq!((ldo::LIM_LDO_ILIM, ldo::LIM_LDO_REG), (0.15, 0.002));
+        assert_eq!((ldo::LIM_LDO_PSRR_DB, ldo::LIM_LDO_IQ, ldo::LIM_LDO_VEN), (3.0, 0.25, 0.10));
         assert_eq!((LIM_RDS, LIM_GM), (0.35, 0.35));
     }
 

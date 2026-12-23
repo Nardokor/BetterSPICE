@@ -2151,9 +2151,13 @@ def main():
             'mpn': p['mpn'], 'family': fam, 'template': tpl, 'doc': doc,
             'pages': pages, 'values': out, 'missing': miss,
         }
+    # figures read from a PDF table (encrypted_figures.py) stay, also over a rule's reading of the same part
+    if os.path.isfile(a.out):
+        with open(a.out, encoding='utf-8') as fh:
+            parts.update({i: p for i, p in json.load(fh)['parts'].items() if p['doc'].endswith('.pdf')})
     doc = {
         'version': 1,
-        'about': 'Datasheet key figures for encrypted catalog models. Numbers only; each value names its document, its page and its md line (1-based, like an editor line number). A flag stored as 0 because the md gives no such row or statement cites the first line of the md electrical-characteristics section, the table searched for it. Built by tools/model-index/encrypted_facts.py from the read-only datasheet text.',
+        'about': 'Datasheet key figures for encrypted catalog models. Numbers only; each value names its document, its page and its line (1-based, like an editor line number: of the md text, or of the page text for a PDF). A flag stored as 0 because the md gives no such row or statement cites the first line of the md electrical-characteristics section, the table searched for it. Built by tools/model-index/encrypted_facts.py from the read-only datasheet text, and by encrypted_figures.py for a .pdf document.',
         'count': len(parts),
         'parts': parts,
     }

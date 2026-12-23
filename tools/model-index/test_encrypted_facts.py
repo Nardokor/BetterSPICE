@@ -672,6 +672,10 @@ class Pipeline(unittest.TestCase):
                 json.dump(plan, f)
             out = os.path.join(d, "facts.json")
             argv = sys.argv
+            # an entry read from a PDF table (encrypted_figures.py) survives a rebuild
+            pdf = {"mpn": "DEMO2", "doc": "x/DEMO2.pdf", "values": {}}
+            with open(out, "w", encoding="utf-8") as f:
+                json.dump({"parts": {"02": pdf, "03": {"mpn": "OLD", "doc": "old.md", "values": {}}}}, f)
             sys.argv = ["encrypted_facts.py", "--plan", pp, "--md", md, "--out", out]
             try:
                 E.main()
@@ -682,6 +686,9 @@ class Pipeline(unittest.TestCase):
             about = facts["about"]
             self.assertIn("1-based", about)
             self.assertNotIn("V10", about)
+            self.assertEqual(facts["parts"]["02"], pdf)
+            self.assertNotIn("03", facts["parts"])
+            self.assertEqual(facts["count"], 2)
             p = facts["parts"]["deadbeef00000001"]
             lines = self.MD.splitlines()
             # every cited line is the 1-based editor line of the row that holds the value
