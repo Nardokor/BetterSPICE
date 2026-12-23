@@ -89,7 +89,12 @@ pub struct Opamp {
     cap2: Cap2,
     cin_p: Cap2,
     cin_n: Cap2,
+    /// the anti-windup clamp at the last load: pole node voltage, current, slope
+    clamp: (f64, f64, f64),
 }
+
+/// Knee of the anti-windup clamp on the pole node (V).
+const WINDUP_KNEE: f64 = 0.01;
 
 /// The op-amp's second pole and its zero: (present, pole in Hz, pole / zero). The pole is `fp2`, else the one the phase
 /// margin `pm` asks for: gbw / tan(90 - pm), so that the loop of a follower has PM degrees where a single pole crosses
@@ -164,6 +169,7 @@ impl Opamp {
             cap2: Cap2::default(),
             cin_p: Cap2::default(),
             cin_n: Cap2::default(),
+            clamp: (0.0, 0.0, 0.0),
         }
     }
 
@@ -183,6 +189,19 @@ impl Opamp {
             extras: self.x.is_some(),
             sd: self.sd,
         }
+    }
+
+    /// The input stage's current limit at these supplies.
+    fn stage_limit(&self, vpos: f64, vneg: f64) -> f64 {
+        self.ilim.max(1.05 * vpos.abs().max(vneg.abs()))
+    }
+
+    /// The anti-windup clamp's current at the pole node and its slope.
+    fn windup(&self, x: &[f64]) -> (f64, f64) {
+        let (vpos, vneg) = if self.rails_internal { (15.0, -15.0) } else { (x[self.pins[3]], x[self.pins[4]]) };
+        let (s, ilim) = (WINDUP_KNEE, self.stage_limit(vpos, vneg));
+        let (up, down) = ((x[self.ni] - (vpos - self.rail_hi + 0.2)) / s, (vneg + self.rail_lo - 0.2 - x[self.ni]) / s);
+        (ilim * (softplus(up) - softplus(down)), ilim / s * (sigmoid(up) + sigmoid(down)))
     }
 
     /// Currents into [in+, in-, out, v+, v-, (en), ni, (ni2)] for voltages v (same order).
@@ -213,7 +232,7 @@ impl Opamp {
         // (the stage's current limit is the pole node's swing limit too, as the node has 1 ohm: a low gain beside a small
         // slew/gbw (gain 10, gbw 1 MHz, slew 1 V/us: 1.6 V) kept the output far below the rails, so the limit is raised
         // to what reaches them; that part then slews faster than its slew spec)
-        let ilim = self.ilim.max(1.05 * vpos.abs().max(vneg.abs()));
+        let ilim = self.stage_limit(vpos, vneg);
         let mut drive = ilim * (self.gain * vd / ilim).cr_tanh();
         if gate != 1.0 {
             drive *= gate;
@@ -222,7 +241,7 @@ impl Opamp {
         let lo = vneg + self.rail_lo;
         // anti-windup: strong soft clamp a little beyond the output range (0.2 V out, 10 mV knee: its tail inside the
         // range is e^-20 of full drive; 0.1 V / 20 mV leaked ~0.5 mV of input error near the rails)
-        let s = 0.01;
+        let s = WINDUP_KNEE;
         let gcl = ilim / s;
         let over = s * softplus((vni - (hi + 0.2)) / s) - s * softplus(((lo - 0.2) - vni) / s);
         i[k] = vni - drive + gcl * over;
@@ -321,6 +340,8 @@ impl Device for Opamp {
         let me = &*self;
         fd.load(cx, |v, i| me.currents(v, i));
         self.fd = fd;
+        let (i, g) = self.windup(cx.x);
+        self.clamp = (cx.x[self.ni], i, g);
         // tiny input conductance keeps the inputs defined
         self.cap.load(cx, self.cpole);
         if self.two {
@@ -330,6 +351,14 @@ impl Device for Opamp {
             self.cin_p.load(cx, self.cin);
             self.cin_n.load(cx, self.cin);
         }
+    }
+    /// The clamp's current at the solution against its line from the last load. A slow part with a fast slew has a clamp of
+    /// 1e11 S: Newton leaves it in steps under the voltage tolerance, and stopped there with the output on the wrong rail.
+    fn converged(&self, x: &[f64]) -> bool {
+        let (v0, i0, g) = self.clamp;
+        let i = self.windup(x).0;
+        let line = i0 + g * (x[self.ni] - v0);
+        (i - line).abs() <= crate::num::conv_tol().0 * i.abs().max(line.abs()) + 1e-6
     }
     fn noise(&self, _x: &[f64], out: &mut Vec<crate::noise::NoiseSrc>) {
         // the pole node's 1 ohm (the SPICE export's R..._pole): the model's only noisy element. Named as inside the

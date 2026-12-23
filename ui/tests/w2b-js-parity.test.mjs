@@ -113,3 +113,19 @@ test('op-amp: second pole and zero, comparator output levels', () => {
   assert.ok(Math.abs(cmp(p, 0) - 0.35) < 1e-4, String(cmp(p, 0)));
   assert.ok(Math.abs(cmp(p, 0, 0)) < 1e-6, String(cmp(p, 0, 0)));
 });
+
+test('a slow op-amp with a fast slew does not stop on the rail', () => {
+  // the input op-amps of an instrumentation amplifier; crates/bs-engine/tests/it/w2b_params.rs has the same circuit
+  const q = { gain: 1e6, gbw: 17e3, iq: 0, rout: 1, slew: 1e8 };
+  for (const vin of [-0.2, 0.1, 0.2]) for (const vs of [5, 15]) {
+    const { v } = settle(doc([
+      ['VP', 'vdc', null, { v: vs }, ['VP', '0']], ['VINP', 'vdc', null, { v: vin }, ['INP', '0']], ['VINN', 'vdc', null, { v: 0 }, ['INN', '0']], ['VN', 'vdc', null, { v: -vs }, ['VN', '0']],
+      ['RL', 'res', null, { r: 1e4 }, ['OUT', '0']],
+      ['U1', 'opamp', '5pin', q, ['INP', 'P1', 'O1', 'VP', 'VN']], ['R1', 'res', null, { r: 21e3 }, ['P1', 'O1']],
+      ['U2', 'opamp', '5pin', q, ['INN', 'P2', 'O2', 'VP', 'VN']], ['R2', 'res', null, { r: 21e3 }, ['P2', 'O2']],
+      ['E1', 'vcvs', null, { gain: 5 }, ['D', '0', 'O1', 'O2']],
+      ['U3', 'opamp', '5pin', { gain: 1e6, gbw: 1e6, iq: 3e-5, rail: 0.1, rout: 10, slew: 1e6 }, ['D', 'OUT', 'OUT', 'VP', 'VN']],
+    ]), 1e-3, 1000);
+    assert.ok(Math.abs(v.OUT - 5 * vin) < 1e-3, `${vin} V on ${vs} V: ${v.OUT}`);
+  }
+});

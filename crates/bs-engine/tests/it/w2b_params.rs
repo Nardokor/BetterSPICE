@@ -1023,6 +1023,36 @@ fn opamp_second_pole_and_its_zero_shape_the_loop() {
     }
 }
 
+/// An instrumentation amplifier of op-amps with a low product and a fast slew: the operating point is the closed loop's.
+/// Newton left the input op-amps on the positive rail with 0.2 V across their inputs, the output at 0 V, and stopped.
+#[test]
+fn a_slow_op_amp_with_a_fast_slew_does_not_stop_on_the_rail() {
+    for vin in [-0.2, -0.1, 0.0, 0.1, 0.2] {
+        for vs in [5.0, 12.0, 15.0] {
+            let q = r#"{"gain":1e6,"gbw":17e3,"iq":0,"rout":1,"slew":1e8}"#;
+            let (pp, pn, pi) = (format!(r#"{{"v":{vs}}}"#), format!(r#"{{"v":{}}}"#, -vs), format!(r#"{{"v":{vin}}}"#));
+            let r = op_var(
+                &[
+                    ("VP", "vdc", &["vp", "0"], &pp),
+                    ("VINP", "vdc", &["inp", "0"], &pi),
+                    ("VINN", "vdc", &["inn", "0"], r#"{"v":0}"#),
+                    ("VN", "vdc", &["vn", "0"], &pn),
+                    ("VREF", "vdc", &["ref", "0"], r#"{"v":0}"#),
+                    ("RL", "res", &["out", "0"], r#"{"r":1e4}"#),
+                    ("U1", "opamp", &["inp", "p1", "o1", "vp", "vn"], q),
+                    ("R1", "res", &["p1", "o1"], r#"{"r":21e3}"#),
+                    ("U2", "opamp", &["inn", "p2", "o2", "vp", "vn"], q),
+                    ("R2", "res", &["p2", "o2"], r#"{"r":21e3}"#),
+                    ("E1", "vcvs", &["d", "ref", "o1", "o2"], r#"{"gain":5}"#),
+                    ("U3", "opamp", &["d", "out", "out", "vp", "vn"], r#"{"gain":1e6,"gbw":1e6,"iq":3e-5,"rail":0.1,"rout":10,"slew":1e6}"#),
+                ],
+                &[("U1", "5pin"), ("U2", "5pin"), ("U3", "5pin")],
+            );
+            assert!((v(&r, "out") - 5.0 * vin).abs() < 1e-4 && (v(&r, "o1") - vin).abs() < 1e-5, "{vin} V on {vs} V: out {} o1 {}", v(&r, "out"), v(&r, "o1"));
+        }
+    }
+}
+
 /// `voh_drop` and `vol`: the push-pull output swings between v- + vol and v+ - voh_drop, and stays at v- unpowered.
 #[test]
 fn comparator_output_levels() {
