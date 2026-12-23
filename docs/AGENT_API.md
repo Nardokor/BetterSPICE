@@ -1881,7 +1881,7 @@ circuit is, for example:
       "requestedSchema":{"type":"object","properties":{
         "path":{"type":"string","title":"Circuit file","description":"Absolute path, or a path relative to the working folder."}},
         "required":["path"]}}}}},
-  "_meta":{"io.modelcontextprotocol/serverInfo":{"name":"bspice","title":"BetterSPICE","version":"1.2.0"}}}}
+  "_meta":{"io.modelcontextprotocol/serverInfo":{"name":"bspice","title":"BetterSPICE","version":"1.3.0"}}}}
 ```
 
 - `resultType: "input_required"` *(spec)* is the discriminator (the revision's schema has `complete` and

@@ -188,7 +188,7 @@ builds against when several are installed:
 ```powershell
 cargo build -p bs-py --release --features extension-module
 python tools\py\wheel.py build --module target\release\betterspice.dll --out dist
-python tools\py\wheel.py check dist\betterspice-1.2.0-cp39-abi3-win_amd64.whl
+python tools\py\wheel.py check dist\betterspice-1.3.0-cp39-abi3-win_amd64.whl
 ```
 
 Then install it into a venv and run the suite (see `crates/bs-py/tests/README.md`):

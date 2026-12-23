@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage the website for a release: the version, the date, the example count and the download sizes of one staging copy.
 
-    python tools/release/site/stage_site.py --site D:/BetterSPICE-temp/site-staging-120 --from 1.1.0 --to 1.2.0 [--examples 1,000 1,002]
+    python tools/release/site/stage_site.py --site D:/BetterSPICE-temp/site-staging-130 --from 1.2.0 --to 1.3.0 [--examples 1,000 1,002]
 
 Works on a COPY of the site (never the design mockup, never live). Run it once on a copy that still says --from.
   1. "<from>, 6 December 2026" style dates become [[date]] (fill_site_downloads.py writes the release date).
@@ -66,9 +66,9 @@ def size_tokens(s):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--site', required=True)
-    ap.add_argument('--from', dest='frm', default='1.1.0')
-    ap.add_argument('--to', default='1.2.0')
-    ap.add_argument('--old-date', default='6 December 2026', help='the release date text of --from, as the pages show it')
+    ap.add_argument('--from', dest='frm', default='1.2.0')
+    ap.add_argument('--to', default='1.3.0')
+    ap.add_argument('--old-date', default='12 December 2026', help='the release date text of --from, as the pages show it')
     ap.add_argument('--examples', nargs=2, metavar=('OLD', 'NEW'), help='example count as the pages write it, for example 1,000 1,002')
     ap.add_argument('--manual-pages', nargs=2, metavar=('OLD', 'NEW'), help='the manual page count the pages state (the PDF page count), for example 715 725')
     ap.add_argument('--mac-dmg', default='', help='file name of the Mac .dmg, for the sizes the Mac page states in prose')

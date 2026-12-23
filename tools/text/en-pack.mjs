@@ -2,7 +2,7 @@
 // can see, keyed by itself. It is the baseline: the app counts each pack against it, and a translator copies it and
 // replaces the values. {x} stands for a part the app fills in.
 //
-//   node tools/text/en-pack.mjs [--out ui/public/lang/en.json] [--version 1.2.0]
+//   node tools/text/en-pack.mjs [--out ui/public/lang/en.json] [--version 1.3.0]
 //   node tools/text/en-pack.mjs --check     lists the app texts en.json lacks (exit 1) and the texts it holds that the
 //                                           app no longer has. Run en-pack.mjs again to take them in.
 // Beside en.json, where.json says where each text shows, for Languages > Edit texts:

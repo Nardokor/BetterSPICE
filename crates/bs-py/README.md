@@ -27,7 +27,7 @@ may be another version). Under the workspace's RAM rules, build at `CARGO_BUILD_
 $env:PYO3_PYTHON='python'   # the CPython 3.9+ that has the build headers (Windows: its python.exe)
 cargo build -p bs-py --release --features extension-module
 python tools\py\wheel.py build --module target\release\betterspice.dll --out dist
-python tools\py\wheel.py check dist\betterspice-1.2.0-cp39-abi3-win_amd64.whl
+python tools\py\wheel.py check dist\betterspice-1.3.0-cp39-abi3-win_amd64.whl
 ```
 
 `cargo test -p bs-py` builds the crate without `extension-module`, so the test binary links libpython like a normal

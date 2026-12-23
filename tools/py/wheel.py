@@ -6,8 +6,8 @@ a size per file). The extension module itself is built by cargo first:
 
     cargo build -p bs-py --release --features extension-module
     python tools/py/wheel.py build --module target/release/betterspice.dll --out dist
-    python tools/py/wheel.py check dist/betterspice-1.2.0-cp39-abi3-win_amd64.whl
-    python tools/py/wheel.py info  dist/betterspice-1.2.0-cp39-abi3-win_amd64.whl
+    python tools/py/wheel.py check dist/betterspice-1.3.0-cp39-abi3-win_amd64.whl
+    python tools/py/wheel.py info  dist/betterspice-1.3.0-cp39-abi3-win_amd64.whl
 
 The version comes from the root `Cargo.toml` `[workspace.package] version` (one source of truth: the module's
 `__version__` is `CARGO_PKG_VERSION`, the same value). The script imports only the standard library, writes nothing

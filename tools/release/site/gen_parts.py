@@ -1,6 +1,6 @@
 """Writes the SPICE model pages of the website: part/<slug>.html, parts/<kind>.html and parts.html (12,000 pages).
 
-    SITE_ROOT=D:/BetterSPICE-temp/site-staging-120 SITE_VERSION=1.2.0 python tools/release/site/gen_parts.py
+    SITE_ROOT=D:/BetterSPICE-temp/site-staging-130 SITE_VERSION=1.3.0 python tools/release/site/gen_parts.py
 
 Reads the catalog of this checkout (ui/public/catalog, or CATALOG=<folder>) and the chrome of SITE_ROOT/kicad-simulation.html
 (so run sync_chrome.py on SITE_ROOT first), and writes only under SITE_ROOT (part/ is cleared first). CAP=n sets the page

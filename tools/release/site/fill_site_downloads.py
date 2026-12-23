@@ -2,7 +2,7 @@
 """Fill the download placeholders of the staged website from the release folder. Run it at the end, when the packages exist.
 
     python tools/release/site/fill_site_downloads.py --site D:/BetterSPICE-temp/site-staging-120 \\
-        --dir "D:/BetterSpice Installer/1.2.0" --version 1.2.0 --date 2026-12-12 [--commit <sha>] [--verify] [--dry-run]
+        --dir "D:/BetterSpice Installer/1.3.0" --version 1.3.0 --date <release day> [--commit <sha>] [--verify] [--dry-run]
 
 What waits for the packages (stage_site.py wrote them):
   [[size:FILE NAME]]   a file size, as "97 MB" (decimal MB, rounded), on the home page download grid and its aria-labels,
@@ -74,7 +74,7 @@ def date_text(iso):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--site', required=True, help='the staging copy of the site')
-    ap.add_argument('--dir', required=True, help='the release folder, for example D:/BetterSpice Installer/1.2.0')
+    ap.add_argument('--dir', required=True, help='the release folder, for example D:/BetterSpice Installer/1.3.0')
     ap.add_argument('--version', required=True)
     ap.add_argument('--date', default='', help='release date, YYYY-MM-DD (default: date of facts.json for the version)')
     ap.add_argument('--feed', default='', help='folder with latest.json and latest.json.sig (default: DIR/site-update)')

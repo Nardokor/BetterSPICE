@@ -81,3 +81,13 @@ docs/manual/manual.html ||| catalog \({V}, \d ||| the catalog figure of that rel
 *changelog.html ||| class="chg-ver" id="v[\d-]+"><h2>{V} <span class="chg-date"> ||| the changelog page lists every past version with its date
 src-tauri/src/lib.rs ||| "--from", "{V}" ||| a unit test of the --apply-patch argument parser: any version string works
 tools/release/site/stage_site.py ||| ap\.add_argument\('--from', dest='frm', default='{V}'\) ||| the default old version of the staging script; every release passes --from
+
+# ---- 1.3.0 release prep: feature history and fixtures ---------------------------------------------------------------
+docs/ARCHITECTURE.md ||| introduced with the failure report in {V} ||| names the release that added a field of the file format
+docs/USER_GUIDE.md ||| \({V}, on only when ||| a feature note naming the release that introduced the command
+docs/design-120/README.md ||| Approved {V} designs ||| the folder holds the designs of that release
+src-tauri/installer/install-mode.nsh ||| the updaters up to {V} ||| the behaviour of updaters that are already installed
+tools/README.md ||| start of the {V} text review ||| says when the inventory was started
+tools/text/README.md ||| rewrite of app text in {V} ||| says when the inventory was started
+tools/release/test_lang_gate.py ||| {V} ||| test fixtures: a pack of an earlier release must be refused
+tools/release/site/stage_site.py ||| --from ||| the default and the usage line name the release the site shows before

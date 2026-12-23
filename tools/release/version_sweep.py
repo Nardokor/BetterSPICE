@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Release version sweep: finds every place that still names the old version, or a figure that changes with a release.
 
-    python tools/release/version_sweep.py --from 1.1.0 --to 1.2.0 [--site DIR ...] [--json]
+    python tools/release/version_sweep.py --from 1.2.0 --to 1.3.0 [--site DIR ...] [--json]
     python tools/release/version_sweep.py --selftest
-    python tools/release/version_sweep.py --facts-update --to 1.2.0     # store the current figures under facts.json
-    python tools/release/version_sweep.py --checklist 1.2.0              # write projects/audit-tracker/RELEASE-1.2.0.md
+    python tools/release/version_sweep.py --facts-update --to 1.3.0     # store the current figures under facts.json
+    python tools/release/version_sweep.py --checklist 1.3.0              # write projects/audit-tracker/RELEASE-1.3.0.md
 
 Exit 0: every hit is explained by tools/release/version-allow.txt. Exit 1: unexplained hits (file:line and the line).
 Exit 2: wrong arguments. --report prints the same and always exits 0. Std lib only, grep work.
@@ -455,7 +455,7 @@ def default_versions(a):
 def write_checklist(a):
     v = a.checklist
     if not re.fullmatch(r'\d+\.\d+\.\d+', v):
-        sys.exit('--checklist wants a version like 1.2.0')
+        sys.exit('--checklist wants a version like 1.3.0')
     tags = release_tags(a.root)
     earlier = [t for t in tags if vkey(t) < vkey(v)]
     prev = earlier[-1] if earlier else '<previous>'
