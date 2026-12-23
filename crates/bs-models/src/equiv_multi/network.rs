@@ -4458,6 +4458,31 @@ pub(super) mod tests {
         assert_eq!((m.p["vto"].as_f64(), m.p["gamma"].as_f64()), (Some(0.4), Some(0.85)));
     }
 
+    /// The cards `netprep.rs` wrote out itself before the translator read them: a current switch, coupled windings, a current source with an AC part.
+    #[test]
+    fn current_switches_couplings_and_ac_parts_are_read_here() {
+        let tr = |b: &str| translate(&deck(b), "S", "other").unwrap();
+        let n = tr(".subckt S 1 2 3\nW1 1 2 Vs SSR\nVs 1 3 0\n.model SSR CSW(Ron=18 It=0.5m Ih=0.1m)\n.ends\n");
+        let w = n.units.iter().find(|u| u.ty == "vswitch").unwrap();
+        let g = |k: &str| w.p[k].as_f64().unwrap();
+        // 0.5 mA +- 0.1 mA, read as volts per milliampere
+        assert!((g("von") - 0.6).abs() < 1e-12 && (g("voff") - 0.4).abs() < 1e-12 && (g("ron") - 18.0).abs() < 1e-12, "{:?}", w.p);
+        assert_eq!(w.p["hold"], json!(1.0));
+        let l = |n: &Network| -> Vec<Vec<f64>> {
+            assert!(!n.units.iter().any(|u| u.ty == "ind"), "a coupled winding is left on its own");
+            serde_json::from_value(n.units.iter().find(|u| u.ty == "ind_matrix").unwrap().p["l"].clone()).unwrap()
+        };
+        let m = l(&tr(".subckt S 1 2 3 4 params: k=0.9 lp=1m\nL1 1 2 1m\nL2 3 4 {4*lp}\nK1 L1 L2 {k}\n.ends\n"));
+        for (i, j, want) in [(0, 0, 1e-3), (1, 1, 4e-3), (0, 1, 1.8e-3), (1, 0, 1.8e-3)] {
+            assert!((m[i][j] - want).abs() < 1e-15, "{i} {j}: {m:?}");
+        }
+        // three windings on one card: every pair
+        let m = l(&tr(".subckt S 1 2 3\nL1 1 0 1\nL2 2 0 1\nL3 3 0 1\nK1 L1 L2 L3 0.5\n.ends\n"));
+        assert_eq!((0..3).flat_map(|i| (0..3).map(move |j| (i, j))).filter(|&(i, j)| i != j && m[i][j] == 0.5).count(), 6, "{m:?}");
+        let n = tr(".subckt S 1 2\nI2 1 2 dc 8e-5 ac 0 0\nR1 1 2 1k\n.ends\n");
+        assert_eq!(n.units.iter().find(|u| u.ty == "idc").unwrap().p["i"].as_f64(), Some(8e-5));
+    }
+
     /// A plain inverter, two pins. Its output on node 0 in a bench ended the process at the next load.
     #[test]
     fn worker_runs_a_two_pin_gate_with_its_output_on_ground() {
