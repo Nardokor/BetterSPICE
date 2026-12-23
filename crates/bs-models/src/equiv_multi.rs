@@ -162,13 +162,46 @@ fn bench_options(fixed: bool) -> [&'static str; 2] {
 impl PinRig<'_> {
     /// Run `ana` with the bench lines `src` around `XDUT <nodes> <model>`.
     pub fn run(&mut self, title: &str, src: &[String], ana: &str) -> Result<Plot, NgFail> {
+        self.run_with(title, src, ana, true)
+    }
+
+    /// Run a bench of two copies, the vendor model and `src`'s own (`own`), as two decks: each finds its operating point alone. `src` gives the
+    /// lines with the side they belong to: `p` the vendor model, `q` the other copy, else both.
+    pub fn run_apart(&mut self, title: &str, src: &[(char, String)], ana: &str) -> Result<Plot, NgFail> {
+        let side = |c: char| -> Vec<String> { src.iter().filter(|l| l.0 != c).map(|l| l.1.clone()).collect() };
+        let mut p = self.run_with(title, &side('q'), ana, true)?;
+        let q = self.run_with(title, &side('p'), ana, false)?;
+        if q.x.len() != p.x.len() {
+            return Err(nofail(&format!("{title}: the two copies gave a different number of points")));
+        }
+        for (k, v) in q.v {
+            p.v.entry(k).or_insert(v);
+        }
+        for (k, v) in q.c {
+            p.c.entry(k).or_insert(v);
+        }
+        Ok(p)
+    }
+
+    /// [`PinRig::run`] with both copies in one deck, and when that has no solution [`PinRig::run_apart`].
+    pub fn run_pair(&mut self, title: &str, src: &[(char, String)], ana: &str) -> Result<Plot, NgFail> {
+        let all: Vec<String> = src.iter().map(|l| l.1.clone()).collect();
+        match self.run(title, &all, ana) {
+            Err(e) if !e.fatal && !self.dead && e.kind == "run" => self.run_apart(title, src, ana).map_err(|f| if f.fatal { f } else { e }),
+            r => r,
+        }
+    }
+
+    fn run_with(&mut self, title: &str, src: &[String], ana: &str, dut: bool) -> Result<Plot, NgFail> {
         let mut last: Option<NgFail> = None;
         for _round in 0..3 {
             for opts in bench_options(FIXED_STEPS.with(|f| f.get())) {
                 let mut lines = vec![opts.to_string()];
                 lines.extend(self.params.iter().map(|(n, v)| format!(".param {n}={v}")));
                 lines.extend(src.iter().cloned());
-                lines.extend(dut_lines(self.deck, &self.nodes, &self.model));
+                if dut {
+                    lines.extend(dut_lines(self.deck, &self.nodes, &self.model));
+                }
                 lines.push(ana.to_string());
                 let a = assemble(self.deck, title, &lines);
                 // the bench ngspice stops on or never ends

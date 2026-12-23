@@ -103,33 +103,72 @@ pub(super) fn is_mode(mode: &str) -> bool {
     mode == SUPPLIED_MODE || mode == HUNG_MODE
 }
 
-/// The bench on the first supplies at which the vendor model answers its inputs. The inner Err says why it does not run.
+/// The bench on the first supplies at which the vendor model answers its inputs and has every operating point. The inner Err says why it does
+/// not run.
 pub(super) fn bench(job: &EquivJob, rig: &mut PinRig, net: &Network, names: &[String]) -> Result<Result<(Checked, Supplied), FitError>, NgFail> {
-    // the output answers, else anything of the part: MAX4362 stopped by its shut-down pin still moves a supply current
-    let mut rails = None;
     let mut benches = more_amplifier_rails(job, names);
     let amplifier = !benches.is_empty();
     if !amplifier {
         benches = part_rails(&job.id, &job.mpn, names);
     }
+    let mut open = if job.mode == HUNG_MODE { Some(Open::Hung) } else { None };
+    let mut failed: Option<NgFail> = None;
+    let mut tries = 0;
+    let mut weak = None;
     for r in benches {
         match powered_check(rig, net, names, &r) {
-            Ok(p) if p.answers => {
-                rails = Some(r);
-                break;
-            }
-            Ok(p) if !p.idle() && rails.is_none() => rails = Some(r),
+            // anything of the part answers, and its output where it has a shut-down pin: MAX4362 stopped by it still moves a supply current
+            Ok(p) if p.answers || (r.held.is_empty() && !p.idle()) => match check_on(job, rig, net, names, &r, amplifier, &mut open)? {
+                Ok(done) => return Ok(done),
+                // the vendor model has no operating point somewhere on these supplies: the next ones (ADCMP601 is a 5 V part)
+                Err(e) => {
+                    failed = Some(e);
+                    tries += 1;
+                    if tries == 3 {
+                        break;
+                    }
+                }
+            },
+            Ok(p) if !p.idle() && weak.is_none() => weak = Some(r),
             Err(e) if e.fatal || rig.dead => return Err(e),
             _ => {}
         }
     }
-    let Some(rails) = rails else { return Ok(Err("the part does not answer its inputs on the supplies tried".into())) };
-    let open = if job.mode == HUNG_MODE { Some(Open::Hung) } else { open_state(rig, net, sweep_end(net, false, MAX_IC_V), ACTIVE_R)? };
-    let Some(open) = open else { return Ok(Err("with its supplies open the vendor model has one operating point everywhere, and the network differs there".into())) };
-    match if amplifier { check(rig, net, names, &rails, open, job.kind != "comparator") } else { check_part(rig, net, names, &rails, open) } {
-        Ok(r) => Ok(Ok(r)),
+    if let (0, Some(r)) = (tries, weak) {
+        match check_on(job, rig, net, names, &r, amplifier, &mut open)? {
+            Ok(done) => return Ok(done),
+            Err(e) => failed = Some(e),
+        }
+    }
+    Ok(Err(failed.map_or("the part does not answer its inputs on the supplies tried".to_string(), |e| e.message.chars().take(160).collect()).into()))
+}
+
+/// [`check`], or [`check_part`] of a part that is no `amplifier`, on one set of supplies. The inner Err: a bench without a solution.
+/// `open`: what the vendor model does with its supplies open, read once.
+#[allow(clippy::type_complexity)]
+fn check_on(job: &EquivJob, rig: &mut PinRig, net: &Network, names: &[String], rails: &Rails, amplifier: bool, open: &mut Option<Open>) -> Result<Result<Result<(Checked, Supplied), FitError>, NgFail>, NgFail> {
+    if open.is_none() {
+        *open = open_state(rig, net, sweep_end(net, false, MAX_IC_V), ACTIVE_R)?;
+    }
+    let Some(open) = open.clone() else { return Ok(Ok(Err("with its supplies open the vendor model has one operating point everywhere, and the network differs there".into()))) };
+    let loops = amplifier && job.kind != "comparator";
+    let bench = |rig: &mut PinRig, rails: &Rails| if amplifier { check(rig, net, names, rails, open.clone(), loops) } else { check_part(rig, net, names, rails, open.clone()) };
+    let mut r = bench(rig, rails);
+    // an op-amp whose vendor model has no operating point with its output at the end: each amplifier with a feedback resistor (MAX4362)
+    if loops && rails.links.is_empty() && !rig.dead && r.as_ref().is_err_and(|e| !e.fatal) {
+        let labels = crate::ic::pin_labels(&crate::ic::header_comments_at(&job.path, job.line), names);
+        let mut links = crate::ic::feedback_links(&labels);
+        if let (true, Some(o)) = (links.is_empty(), rails.output) {
+            links.push((o, rails.driven[1], 10e3));
+        }
+        if !links.is_empty() {
+            r = bench(rig, &Rails { links, ..rails.clone() });
+        }
+    }
+    match r {
+        Ok(r) => Ok(Ok(Ok(r))),
         Err(e) if e.fatal || rig.dead => Err(e),
-        Err(e) => Ok(Err(e.message.chars().take(160).collect::<String>().into())),
+        Err(e) => Ok(Err(e)),
     }
 }
 
@@ -141,7 +180,7 @@ impl Supplied {
             Open::Unsolved(a, b) => format!("the vendor model alone has no operating point in ngspice (pins {} and {})", pin(a), pin(b)),
             Open::TwoStates(a, b) => format!("the vendor model alone has two states (pins {} and {})", pin(a), pin(b)),
         };
-        format!("on its supplies at {} V{}: with them open {why}", self.rails.rails.iter().map(|r| fmt_v(r.1)).collect::<Vec<_>>().join(", "), if self.looped { ", and as a follower" } else { "" })
+        format!("on its supplies at {} V{}: with them open {why}", self.rails.rails.iter().map(|r| fmt_v(r.1)).collect::<Vec<_>>().join(", "), if self.looped { ", and as a follower" } else { "" }) + if self.rails.links.is_empty() { "" } else { "; with the resistors its pins ask for" }
     }
 }
 
@@ -167,7 +206,7 @@ fn run(rig: &mut PinRig, net: &Network, rails: &Rails, ac: Option<usize>, looped
 #[allow(clippy::too_many_arguments)]
 fn run_at(rig: &mut PinRig, net: &Network, rails: &Rails, level: Option<f64>, ac: Option<usize>, looped: bool, bias: Option<(usize, f64)>, ana: &str) -> Result<Plot, NgFail> {
     let ground = |k: usize| rails.grounds.contains(&k);
-    let mut src = spice_subckt(net, "md1_equiv_net");
+    let mut src: Vec<(char, String)> = spice_subckt(net, "md1_equiv_net").into_iter().map(|l| ('q', l)).collect();
     let feedback = looped.then(|| (rails.output.unwrap_or(0), rails.driven[1]));
     for k in (0..net.npins).filter(|&k| !ground(k)) {
         let rail = rails.rails.iter().find(|r| r.0 == k).map(|r| r.1);
@@ -178,20 +217,26 @@ fn run_at(rig: &mut PinRig, net: &Network, rails: &Rails, level: Option<f64>, ac
             None => rail.or_else(|| rails.held.iter().find(|h| h.0 == k).map(|h| h.1)).unwrap_or(rails.mid()),
         };
         let v = bias.filter(|b| b.0 == k).map_or(rest, |b| b.1);
-        src.push(format!("v{k} x{k} 0 dc {}{}", spnum(v), if ac == Some(k) { " ac 1" } else { "" }));
-        for c in ["p", "q"] {
+        src.push((' ', format!("v{k} x{k} 0 dc {}{}", spnum(v), if ac == Some(k) { " ac 1" } else { "" })));
+        for c in ['p', 'q'] {
             let r = if rail.is_some() || net.heat.contains(&k) { 1e-3 } else if input { IN_R } else { PIN_R };
             match feedback {
-                Some((o, n)) if n == k => src.push(format!("vm{c}{k} {c}{o} y{c}{k} 0")),
-                _ => src.push(format!("vm{c}{k} x{k} y{c}{k} 0")),
+                Some((o, n)) if n == k => src.push((c, format!("vm{c}{k} {c}{o} y{c}{k} 0"))),
+                _ => src.push((c, format!("vm{c}{k} x{k} y{c}{k} 0"))),
             }
-            src.push(format!("rm{c}{k} y{c}{k} {c}{k} {}", spnum(r)));
+            src.push((c, format!("rm{c}{k} y{c}{k} {c}{k} {}", spnum(r))));
+        }
+    }
+    for (n, (a, b, r)) in rails.links.iter().enumerate() {
+        for c in ['p', 'q'] {
+            let node = |k: usize| if ground(k) { "0".to_string() } else { format!("{c}{k}") };
+            src.push((c, format!("rln{c}{n} {} {} {}", node(*a), node(*b), spnum(*r))));
         }
     }
     let nodes = |side: &str| -> Vec<String> { (0..net.npins).map(|k| if ground(k) { "0".to_string() } else { format!("{side}{k}") }).collect() };
-    src.push(format!("xeq {} md1_equiv_net", nodes("q").join(" ")));
+    src.push(('q', format!("xeq {} md1_equiv_net", nodes("q").join(" "))));
     rig.nodes = nodes("p");
-    let o = rig.run("network supplied", &src, ana);
+    let o = rig.run_pair("network supplied", &src, ana);
     rig.nodes = vec!["0".into(); net.npins];
     o
 }
@@ -331,6 +376,9 @@ fn live_doc(net: &Network, rails: &Rails, looped: bool, level: Option<f64>, v: f
         }
         place(format!("R{k}"), "res", vec![to, pin(k)], json!({"r": if rails.driven.contains(&k) || held.is_some() { IN_R } else { PIN_R }}));
     }
+    for (n, (a, b, r)) in rails.links.iter().enumerate() {
+        place(format!("RLN{n}"), "res", vec![pin(*a), pin(*b)], json!({"r": r}));
+    }
     let pinout: Vec<String> = (0..net.npins).map(|k| format!("P{k}:l")).collect();
     place("U".into(), "subckt", (0..net.npins).map(pin).collect(), json!({"pinout": pinout.join(" "), "model": "EQUIV", "equiv": equiv_value(net)}));
     json!({"bsc": 1, "name": "network smoke", "parts": parts, "wires": [], "labels": labels, "sim": {"dt": 1e-6, "speed": 1e-3}})
@@ -346,14 +394,16 @@ pub(super) fn live(net: &Network, s: &Supplied) -> Result<LiveCost, FitError> {
     for Point { looped, high: up, bias: (pin, v), volts: want } in &s.points {
         let at = format!("with {v:.3} V on {}{}", if s.amplifier { "the non-inverting input".to_string() } else { format!("pin {}, the other inputs {}", pin + 1, if *up { "high" } else { "low" }) }, if *looped { " as a follower" } else { "" });
         let level = (!s.amplifier).then_some(if *up { high } else { low });
-        let c = bs_engine::load(&live_doc(net, &s.rails, *looped, level, *v, None).to_string()).map_err(|d| format!("the live engine refuses the record: {}", first(&d)))?;
-        let op = bs_engine::analysis::op(&c).map_err(|d| format!("the live engine finds no operating point {at}: {}", first(&d)))?;
+        let doc = live_doc(net, &s.rails, *looped, level, *v, None).to_string();
+        let c = bs_engine::load(&doc).map_err(|d| format!("the live engine refuses the record: {}", first(&d)))?;
+        let op = bs_engine::analysis::op(&c).inspect_err(|_| crate::ic::opamp_debug(&format!("supplied live {doc}"))).map_err(|d| format!("the live engine finds no operating point {at}: {}", first(&d)))?;
         out.ops += 1;
         out.shunt |= op.diags.iter().any(|d| d.code == "W_GMIN_SHUNT");
         for (k, x) in want.iter().enumerate().filter(|(k, _)| !s.rails.grounds.contains(k)) {
             let y = op.net_names.iter().position(|n| n == &format!("P{k}")).map(|i| op.node_v[i]).unwrap_or(f64::NAN);
             let e = (y - x).abs() / (x.abs() + 0.01 * s.rails.span());
             if !(e <= MAX_POWERED_ERR) {
+                crate::ic::opamp_debug(&format!("supplied live {doc}"));
                 return Err(format!("the live engine has {y:.4} V on pin {} {at}, the vendor model {x:.4} V", k + 1).into());
             }
         }

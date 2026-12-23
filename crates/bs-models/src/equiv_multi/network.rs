@@ -1456,13 +1456,20 @@ impl Flat<'_> {
                         let mult = kv.iter().find(|(k, _)| k == "m").and_then(|(_, v)| eval(v, &env).ok()).unwrap_or(1.0);
                         if let Some((p, lateral, r)) = substrate(&params, &env, mtype == "NPN", area * mult).map_err(|e| format!("transistor model {m}: {e}"))? {
                             let k = lateral as usize;
-                            if r > 0.0 {
+                            let mut at = nodes[k].clone();
+                            if r > 0.0 && lateral && changes(&params, &env)? {
+                                // a base resistance that falls with the current stays in the transistor: the junction, which carries a charge only,
+                                // goes on the base behind a resistance of its own (OPA660: 14 GHz with it, 100 MHz is the highest compared)
+                                at = format!("{prefix}{}.in", toks[0].to_ascii_lowercase());
+                                self.els.push(El::R { a: nodes[k].clone(), b: at.clone(), r });
+                            } else if r > 0.0 {
                                 let inner = format!("{prefix}{}.in", toks[0].to_ascii_lowercase());
                                 self.els.push(El::R { a: nodes[k].clone(), b: inner.clone(), r });
+                                at = inner.clone();
                                 nodes[k] = inner;
                                 no_r = Some(if lateral { "rb" } else { "rc" });
                             }
-                            self.els.push(El::Unit { ty: "diode", variant: None, p, nodes: vec![sub, nodes[k].clone()] });
+                            self.els.push(El::Unit { ty: "diode", variant: None, p, nodes: vec![sub, at] });
                             own_sub = true;
                         }
                     }
@@ -1977,8 +1984,8 @@ fn substrate(params: &[Param], env: &HashMap<String, f64>, npn: bool, area: f64)
     }
     let lateral = get(&["subs"], if npn { 1.0 } else { -1.0 })? < 0.0;
     let r = if lateral { get(&["rb"], 0.0)? } else { get(&["rc"], 0.0)? };
-    if lateral && r > 0.0 && (get(&["irb"], 0.0)? > 0.0 || get(&["rbm"], r)? != r) {
-        return Err("a lateral substrate junction behind a base resistance that changes with the current".into());
+    if lateral && r > 0.0 && iss > 0.0 && changes(params, env)? {
+        return Err("a lateral substrate junction with a current behind a base resistance that changes".into());
     }
     let p = [
         // no ISS: a charge and no current. 1e-30 A at N = 1 is 2 mA at 2 V forward (a substrate on the emitter, the collector below it)
@@ -2043,6 +2050,13 @@ fn card_temperature(params: &[Param], env: &HashMap<String, f64>, p: &mut Map<St
             p.insert(to.into(), json!(t));
         }
     }
+}
+
+/// The base resistance of a transistor card changes with its current: IRB, or an RBM of its own.
+fn changes(params: &[Param], env: &HashMap<String, f64>) -> Result<bool, String> {
+    let own: Vec<Param> = params.iter().filter(|p| matches!(p.key.as_str(), "irb" | "rbm" | "rb")).cloned().collect();
+    let n = crate::map::numeric(&own, env).map_err(|k| format!("{k} is not a constant"))?;
+    Ok(n.get("irb").is_some_and(|x| *x > 0.0) || n.get("rbm").is_some_and(|x| Some(x) != n.get("rb")))
 }
 
 /// Node pairs written `(a,b)` right after the element's name, joined or not (`Sbg (100,101),(Ground,Input) Sbg1`,
@@ -2185,8 +2199,8 @@ fn wave_args(s: &str) -> Vec<String> {
     out
 }
 
-/// Rise and fall time of a PULSE whose card gives none (s).
-const PULSE_EDGE: f64 = 1e-9;
+/// Rise and fall time of a PULSE whose card gives none (s): 1 ns, and no card's own 1 ns, which [`spice_subckt`] tells apart by it.
+const PULSE_EDGE: f64 = 1.000_001e-9;
 
 /// A time-varying V source after its nodes (`DC 0 PULSE(-0.68 0.02 51n ...)`, `SIN(0 1 1k)`, `PWL(0 0 1u 5)`): the engine
 /// part (`vpulse`, `vsin`, `vpwl`) with its parameters, and the text for ngspice.
@@ -2923,9 +2937,11 @@ pub fn spice_subckt(net: &Network, name: &str) -> Vec<String> {
                 out.push(format!("b{j} {} {} {o}={e}", n[0], n[1]));
             }
             "vpulse" | "vsin" | "vpwl" => {
+                // an edge the card leaves out takes the step of the run, as it does in the vendor model beside it (NCS2200)
+                let edge = |k: &str| spnum(f(k).filter(|x| *x != PULSE_EDGE).unwrap_or(0.0));
                 let g = |k: &str, d: f64| f(k).unwrap_or(d);
                 let (fun, t0) = match u.ty {
-                    "vpulse" => (format!("pulse({} {} {} {} {} {} {})", spnum(g("v1", 0.0)), spnum(g("v2", 0.0)), spnum(g("delay", 0.0)), spnum(g("rise", 0.0)), spnum(g("fall", 0.0)), spnum(g("width", 1e30)), spnum(g("period", 1e30))), g("v1", 0.0)),
+                    "vpulse" => (format!("pulse({} {} {} {} {} {} {})", spnum(g("v1", 0.0)), spnum(g("v2", 0.0)), spnum(g("delay", 0.0)), edge("rise"), edge("fall"), spnum(g("width", 1e30)), spnum(g("period", 1e30))), g("v1", 0.0)),
                     "vsin" if u.p.get("wave").and_then(|v| v.as_str()) == Some("exp") => {
                         (format!("exp({} {} {} {} {} {})", spnum(g("v1", 0.0)), spnum(g("v2", 0.0)), spnum(g("td1", 0.0)), spnum(g("tau1", 0.0)), spnum(g("td2", 0.0)), spnum(g("tau2", 0.0))), g("v1", 0.0))
                     }
@@ -3537,6 +3553,11 @@ fn more_amplifier_rails(job: &EquivJob, names: &[String]) -> Vec<Rails> {
             }
         }
     }
+    // the part in its application first
+    let links = crate::ic::application_links(&crate::ic::pin_labels(&crate::ic::header_comments_at(&job.path, job.line), names));
+    if !links.is_empty() {
+        out = out.iter().map(|r| Rails { links: links.clone(), ..r.clone() }).chain(out.iter().cloned()).collect();
+    }
     out
 }
 
@@ -3570,7 +3591,7 @@ fn rails_of_roles(roles: &[&str], (vp, vn): (f64, f64), low: bool) -> Option<Rai
         return None;
     }
     let held = at("en").iter().map(|k| (*k, if low { vn } else { vp })).collect();
-    let mut r = Rails { rails: pos.iter().map(|k| (*k, vp)).collect(), grounds: at("gnd"), driven: vec![inp[0], inn[0]], held, output: at("out").first().copied() };
+    let mut r = Rails { rails: pos.iter().map(|k| (*k, vp)).collect(), grounds: at("gnd"), driven: vec![inp[0], inn[0]], held, output: at("out").first().copied(), links: vec![] };
     if vn == 0.0 {
         r.grounds.extend(neg);
     } else {
@@ -3698,24 +3719,25 @@ fn powered_state(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rail
     let vs = rails.span();
     let mid = rails.mid();
     let ground = |k: usize| rails.grounds.contains(&k);
-    let mut src: Vec<String> = vec![format!("vmid m 0 DC {}", spnum(mid))];
+    // each line with the copy it belongs to, for [`PinRig::run_pair`]
+    let mut src: Vec<(char, String)> = vec![(' ', format!("vmid m 0 DC {}", spnum(mid)))];
     let off = if apart.is_some() { 0.25 * vs } else { 0.0 };
-    src.push(format!("vhi hi m DC {}", spnum(off)));
-    src.push(format!("vlo lo m DC {}", spnum(-off)));
+    src.push((' ', format!("vhi hi m DC {}", spnum(off))));
+    src.push((' ', format!("vlo lo m DC {}", spnum(-off))));
     let mut n_bias = 0usize;
     for (k, v) in &rails.rails {
-        src.push(format!("vsp{k} p{k} 0 DC {}", spnum(*v)));
-        src.push(format!("vsq{k} q{k} 0 DC {}", spnum(*v)));
+        src.push(('p', format!("vsp{k} p{k} 0 DC {}", spnum(*v))));
+        src.push(('q', format!("vsq{k} q{k} 0 DC {}", spnum(*v))));
     }
     for k in &net.heat {
-        src.push(format!("vhp{k} p{k} 0 DC 25"));
-        src.push(format!("vhq{k} q{k} 0 DC 25"));
+        src.push(('p', format!("vhp{k} p{k} 0 DC 25")));
+        src.push(('q', format!("vhq{k} q{k} 0 DC 25")));
     }
     // a source through 1 kOhm on the pin of both parts
-    let through = |src: &mut Vec<String>, k: usize, v: f64, ac: &str| {
-        for (side, name) in [("p", "i"), ("q", "j")] {
-            src.push(format!("v{name}{k} x{name}{k} 0 DC {}{ac}", spnum(v)));
-            src.push(format!("r{name}{k} x{name}{k} {side}{k} {}", spnum(POWERED_SRC_R)));
+    let through = |src: &mut Vec<(char, String)>, k: usize, v: f64, ac: &str| {
+        for (side, name) in [('p', "i"), ('q', "j")] {
+            src.push((side, format!("v{name}{k} x{name}{k} 0 DC {}{ac}", spnum(v))));
+            src.push((side, format!("r{name}{k} x{name}{k} {side}{k} {}", spnum(POWERED_SRC_R))));
         }
     };
     let mut n_in = 0usize;
@@ -3739,20 +3761,26 @@ fn powered_state(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rail
                 through(&mut src, k, mid + 0.01 * sign as f64, if sign < 0 { " AC 1 180" } else { " AC 1" });
             }
             PinRole::Output => {
-                src.push(format!("rlo{k} p{k} 0 {}", spnum(POWERED_LOAD_R)));
-                src.push(format!("rlq{k} q{k} 0 {}", spnum(POWERED_LOAD_R)));
+                src.push(('p', format!("rlo{k} p{k} 0 {}", spnum(POWERED_LOAD_R))));
+                src.push(('q', format!("rlq{k} q{k} 0 {}", spnum(POWERED_LOAD_R))));
             }
             PinRole::Bias => {
                 let m = if (n_bias >> apart.unwrap_or(0)) % 2 == 0 { "hi" } else { "lo" };
                 n_bias += 1;
-                src.push(format!("rbo{k} p{k} {m} {}", spnum(POWERED_BIAS_R)));
-                src.push(format!("rbq{k} q{k} {m} {}", spnum(POWERED_BIAS_R)));
+                src.push(('p', format!("rbo{k} p{k} {m} {}", spnum(POWERED_BIAS_R))));
+                src.push(('q', format!("rbq{k} q{k} {m} {}", spnum(POWERED_BIAS_R))));
             }
         }
     }
-    src.extend(sub);
+    for (n, (a, b, r)) in rails.links.iter().enumerate() {
+        for side in ['p', 'q'] {
+            let node = |k: usize| if ground(k) { "0".to_string() } else { format!("{side}{k}") };
+            src.push((side, format!("rln{side}{n} {} {} {}", node(*a), node(*b), spnum(*r))));
+        }
+    }
+    src.extend(sub.into_iter().map(|l| ('q', l)));
     let nodes = |side: &str| -> Vec<String> { (0..net.npins).map(|k| if ground(k) { "0".to_string() } else { format!("{side}{k}") }).collect() };
-    src.push(format!("xeq {} md1_equiv_net", nodes("q").join(" ")));
+    src.push(('q', format!("xeq {} md1_equiv_net", nodes("q").join(" "))));
     rig.nodes = nodes("p");
     let pname = |k: usize| names.get(k).cloned().unwrap_or_else(|| format!("pin {}", k + 1));
     let list = |v: Vec<String>| v.join(", ");
@@ -3766,7 +3794,7 @@ fn powered_state(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rail
     };
     let miss = |n: &str, what: &str| nofail(&format!("no {n} in the powered {what}"));
     // operating point: every pin voltage and the supply currents
-    let p = rig.run("network powered", &src, ".op")?;
+    let p = rig.run_pair("network powered", &src, ".op")?;
     let first = |n: String| p.get(&n).and_then(|v| v.first().copied());
     let mut seen = vec![0.0; net.npins];
     let mut wv = String::new();
@@ -3795,7 +3823,7 @@ fn powered_state(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rail
         }
     }
     // one AC point: every pin voltage and the supply currents at 1 kHz
-    let q = rig.run("network powered ac", &src, ".ac lin 1 1k 1k")?;
+    let q = rig.run_pair("network powered ac", &src, ".ac lin 1 1k 1k")?;
     let first = |n: String| q.cget(&n).and_then(|v| v.first().copied());
     let mut pairs: Vec<(usize, (f64, f64), (f64, f64))> = vec![];
     for k in (0..net.npins).filter(|k| !ground(*k)) {
@@ -4973,6 +5001,12 @@ pub(super) mod tests {
         let n = translate(&q("PNP"), "S", "other").unwrap();
         let d = n.units.iter().find(|u| u.ty == "diode").unwrap();
         assert_eq!((d.pins[0], d.pins[1]), (3, 1), "a PNP is lateral: the junction sits on the base");
+        bs_ngspice::require_ngspice!();
+        // a card without ISS has a charge there and no current, forward too; OPA660's base resistance falls with the current
+        for (ty, rb) in [("PNP", "RB=228"), ("NPN", "RB=228"), ("PNP", "RB=228 RBM=60")] {
+            let c = against_ngspice(&format!(".subckt X c b e s\nQ1 c b e s QM 3\nR1 c b 100k\nR2 b e 10k\n.model QM {ty}(IS=1.567E-17 BF=110 {rb} RC=48.83 RE=5.065 CJC=0.029p CJE=0.017p TF=29.8p CJS=0.05p VJS=0.596 MJS=0.348)\n.ends\n"), 4);
+            assert!(c.dc < 1e-3 && c.ac < 1e-2, "{ty} {rb}: {} {} {}", c.dc, c.ac, c.worst);
+        }
     }
 
     /// TIP142-60C: a Darlington whose two cards run at 60 C (T_ABS). At 27 C its base-collector current is 4.5 times too low.
@@ -5752,6 +5786,10 @@ MO VOUT z GND GND MNH L=1u W=2m
         assert!(o.detail.contains("unpowered check"), "{}", o.detail);
         assert_eq!((o.limit, o.over_limit), (1.0, false), "{}", o.how);
         assert!(o.err <= 1.0 && o.max <= 0.02, "err {} max {} ({})", o.err, o.max, o.how);
+        // an edge the card leaves out has the same length in both copies (NCS2200: `PULSE 0 2 35u`)
+        std::fs::write(&file, "* time function test\n.SUBCKT TP 1 2 3\nV1 4 0 PULSE 0 2 35u\nB1 1 0 V=V(4)>1 ? 1 : 0\nR1 1 2 1k\nR2 2 3 1k\nC1 2 0 1n\nR3 3 0 10k\n.ENDS TP\n").unwrap();
+        let o = w.run(&job);
+        assert_eq!((o.family.as_str(), o.over_limit), ("network", false), "{} {}", o.how, o.detail);
         std::fs::remove_dir_all(&dir).ok();
     }
 
