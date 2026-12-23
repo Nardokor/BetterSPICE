@@ -15,28 +15,28 @@ pub(super) fn put(c: &mut Checks, name: &'static str, got: Option<f64>, lim: f64
 }
 
 /// The record among sources, one net name per pin (`0` is ground).
-struct Rig<'a> {
+pub(super) struct Rig<'a> {
     equiv: &'a Value,
     nets: Vec<String>,
 }
 
 impl<'a> Rig<'a> {
     /// `on`: (pin, net); every other pin hangs on a net of its own.
-    fn new(equiv: &'a Value, n: usize, on: &[(usize, &str)]) -> Self {
+    pub(super) fn new(equiv: &'a Value, n: usize, on: &[(usize, &str)]) -> Self {
         let mut nets: Vec<String> = (0..n).map(|k| format!("x{k}")).collect();
         for (k, net) in on {
             nets[*k] = (*net).into();
         }
         Rig { equiv, nets }
     }
-    fn op(&self, els: &[El]) -> Option<Point> {
+    pub(super) fn op(&self, els: &[El]) -> Option<Point> {
         bs_engine::analysis::op(&bench_circuit(self.equiv, &self.nets, els)?).ok().map(Point)
     }
     fn tran(&self, els: &[El], stop: f64, step: f64) -> Option<Waves> {
         bs_engine::analysis::tran(&bench_circuit(self.equiv, &self.nets, els)?, stop, step).ok()
     }
     /// The capacitance seen at `net` at 1 MHz: the corner of 1 / (2 pi R C) with a source `VS` of `bias` behind R.
-    fn cap(&self, net: &'static str, bias: f64, near: f64, more: &[El]) -> Option<f64> {
+    pub(super) fn cap(&self, net: &'static str, bias: f64, near: f64, more: &[El]) -> Option<f64> {
         let w = 2.0 * std::f64::consts::PI * 1e6;
         let r = 1.0 / (w * near);
         let mut els = vec![dc("VS", bias, "vs"), ("RS", "res", json!({ "r": r }), vec!["vs", net])];
@@ -58,12 +58,12 @@ impl<'a> Rig<'a> {
     }
 }
 
-fn dc(id: &'static str, v: f64, net: &'static str) -> El {
+pub(super) fn dc(id: &'static str, v: f64, net: &'static str) -> El {
     (id, "vdc", json!({ "v": v }), vec![net, "0"])
 }
 
 /// A current into `net`.
-fn into(id: &'static str, i: f64, net: &'static str) -> El {
+pub(super) fn into(id: &'static str, i: f64, net: &'static str) -> El {
     (id, "idc", json!({ "i": i }), vec![net, "0"])
 }
 
@@ -727,6 +727,30 @@ mod tests {
         }
         assert!(bad.is_empty(), "{} of {} out of limit:\n{}", bad.len(), PARTS.len(), bad.join("\n"));
     }
+
+    #[test]
+    fn every_small_part_read_from_a_pdf_meets_its_datasheet_in_the_engine() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/model-index/encrypted_figures.json");
+        let j: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("figures file")).expect("json");
+        let (mut n, mut bad) = (0, Vec::new());
+        for g in j["groups"].as_array().unwrap().iter().filter(|g| SMALL.contains(&g["family"].as_str().unwrap())) {
+            for (id, p) in g["parts"].as_object().unwrap() {
+                let mpn = p["mpn"].as_str().unwrap();
+                let job = EquivJob { id: id.clone(), mpn: mpn.into(), kind: "other".into(), path: std::path::PathBuf::from("x.lib"), line: 1, native_only: false, mode: "encrypted".into() };
+                let pins: Vec<String> = p["pins"].as_str().unwrap().split(' ').map(String::from).collect();
+                let o = EncryptedFamily.fit(&job, &pins).unwrap_or_else(|| panic!("{mpn}: no record"));
+                n += 1;
+                assert!(super::super::nodes_match(o.equiv.as_ref().unwrap(), pins.len()), "{mpn}: {}", o.equiv.as_ref().unwrap());
+                super::super::note_checked(id, &o, &mut bad);
+                assert!(o.how.chars().count() <= 240 && !o.how.contains('('), "{}", o.how);
+            }
+        }
+        assert!(n >= 9, "{n} parts");
+        assert!(bad.is_empty(), "{} of {n} out of limit:\n{}", bad.len(), bad.join("\n"));
+    }
+
+    /// The families of the figures file without a test of their own.
+    const SMALL: &[&str] = &["reference", "two_lead", "supervisor", "mosfet"];
 
     /// The records of the first version, which compared each figure with the number it was built from.
     #[test]

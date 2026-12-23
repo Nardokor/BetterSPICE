@@ -40,6 +40,7 @@ mod detector;
 mod efuse;
 mod ldo;
 mod mosfet;
+mod two_lead;
 use converter::fit_converter;
 use ldo::fit_ldo;
 
@@ -1745,6 +1746,7 @@ impl DatasheetFamily for EncryptedFamily {
             return match f.family.as_str() {
                 "gatedrv" => fit_gatedrv(job, pins, f),
                 "two_terminal" => fit_diode(job, pins, f),
+                "two_lead" => two_lead::fit_two_lead(job, pins, f),
                 "reference" => fit_reference(job, pins, f),
                 "mosfet" => fit_mosfet(job, pins, f),
                 "mosfet_pair" => mosfet::fit_mosfet_pair(job, pins, f),
@@ -1832,6 +1834,10 @@ mod tests {
             "vin_test", "ron_i", "rise_v",
             // voltage detectors
             "hys_max", "iq_det", "iq_rel", "iq_rel6", "iol1", "iol2", "iol3", "iol4", "iol5", "iol6", "ioh1", "ioh6", "r_sen", "i_leak", "r_dly", "i_cd", "vtcd1", "vtcd6", "tdf0", "tdr0", "cd_ref", "tdr_ref",
+            // regulators that follow a pin, current sense outputs
+            "vtrk", "trk_max", "cso_ratio", "cso_v", "cso_r",
+            // diodes with datasheet limits, modules with a divider resistor inside
+            "vf1", "if1", "vf4", "if4", "vf5", "if5", "vrrm", "vr", "ir", "vz", "izt", "zzt", "izk", "zzk", "pin_a", "pin_k", "r_int",
             // LED drivers with an analog adjust pin
             "adj_ratio", "adj_v1", "adj_i1", "adj_v2", "adj_i2", "adj_row", "vref_row",
             // the pins of a dual MOSFET

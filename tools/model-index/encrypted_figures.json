@@ -163,7 +163,37 @@
   "ti/LM5100A.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lm5100a.pdf", "sha256": "1fd2d39e24405eb85afd30aebe8a15629e694fc8f26a1434e8b7d6009ef53c86"},
   "ti/TPS92510.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92510.pdf", "sha256": "7ec6c13ced50f098c37b3208eff708d0fd88a519b43cea72c1421a692134972e"},
   "ti/TPS92512.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92512.pdf", "sha256": "8252a3394395e1cc1a91554dbb4c7998c76ac2b529fbc3790a386a8dee34e454"},
-  "ti/TPS92513.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92513.pdf", "sha256": "b1fe0d96ef3ef2c399ceb74985f8d45807d1aa310a1b7f2874b93e7a1a7a9bb3"}
+  "ti/TPS92513.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92513.pdf", "sha256": "b1fe0d96ef3ef2c399ceb74985f8d45807d1aa310a1b7f2874b93e7a1a7a9bb3"},
+  "onsemi/NCV4263-2C.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv4263-2c-d.pdf", "sha256": "ede099ea49bc4f199f018121f705649f2f52b0ca98a715187e9af0c6426c2fea"},
+  "onsemi/NCV4269A.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv4269a-d.pdf", "sha256": "06055948fe997732628ec3329fd31b5e6577e0dbd784a0e9d7b6cfa82d81e055"},
+  "onsemi/NCV4290.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv4290-d.pdf", "sha256": "dfd938bd1f93bda121e08d2cc9682da7026485712a67920b7e9df49a70f3222e"},
+  "onsemi/NCV8774C.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv8774c-d.pdf", "sha256": "941649b6dc176bedf09f5c589588aa12af2b080f34c29b8a2d902d407d8ec025"},
+  "onsemi/NCV8775C.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv8775c-d.pdf", "sha256": "0dd694f4a75c323a824a6f290c5167f3326ec241d28e9d9b5eef8c20292dea21"},
+  "onsemi/NCP702.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncp702-d.pdf", "sha256": "6eb3500c2f1273104a12fa2b4b2e1456ff963e4aaf757474653c91b6adfe868e"},
+  "ti/TLV702.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tlv702.pdf", "sha256": "31aa30107e1116ec362c6473a4140076dfdbde79afc620c3a3e7b76797446e31"},
+  "ti/TLV707.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tlv707.pdf", "sha256": "e6b6bce3ea34c7e23045720619abb144de0aeff74a1844d3eb136b92302ffd07"},
+  "ti/TPS793.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps793.pdf", "sha256": "ec20aa42e23e316ab1480dc2c44bedc80708708db545350079966148ab027faf"},
+  "ti/LP5912.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lp5912.pdf", "sha256": "4266eef05203d0d90b7824cd7445df5a857bf95922df68274aef4a6f8c122d88"},
+  "ti/TPS745.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps745.pdf", "sha256": "e2e8f46e66831bbe8997b9c6a99fea4ef34d156f5c524a472e507555da6e9fef"},
+  "onsemi/NCV8182C.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv8182c-d.pdf", "sha256": "82d2328a46d258ddcef459a9076e17362eb9a2ec96d108c5fa43270df682d1d2"},
+  "onsemi/NCV8184.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv8184-d.pdf", "sha256": "cbe4c67845de92245c2a603b845be0607cd3e9fb53e13eef7a558a966e3e48b8"},
+  "onsemi/NCV4250-2C.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv4250-2c-d.pdf", "sha256": "1a0b4d736de613e25ea8eaec57d128219a625e185380a07bc8f416cab7d4cdae"},
+  "onsemi/NCV4254C.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv4254c-d.pdf", "sha256": "018dd2cb04f18b25789282f377bda3091f3dc569f8a9d23ae547172688695536"},
+  "onsemi/NCV47700.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47700-d.pdf", "sha256": "e188d04a239cfbdd9d11ed3da35dd4893474b47dba634b695e185e8bccca8899"},
+  "onsemi/NCV47701.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47701-d.pdf", "sha256": "da3d6e11bce10910a9a9781d1f0a88989406422ddfaacf88e4c2b1f44d5dd64a"},
+  "onsemi/NCV47710.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47710-d.pdf", "sha256": "e3ec93573d42fc6a068b5ebe9cf3046b939d426a6859ee9b877da5081cf97810"},
+  "onsemi/NCV47711.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47711-d.pdf", "sha256": "3b7b8f62ffb65a25fc817c1e953c7d9e01ea3af3abf863e317723286ce2a1fa6"},
+  "onsemi/NCV47551.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47551-d.pdf", "sha256": "475fa7ecb7d59cde9ebe997d53ff69291f9a46da127fa5f7d2416b4fe67b2dff"},
+  "onsemi/NCV47721.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47721-d.pdf", "sha256": "f9edc8c479baba179aae8eed41f359f20623b39701fa42faf903838cdf5b10dc"},
+  "diodes/ds18004.pdf": {"url": "https://www.diodes.com/assets/Datasheets/ds18004.pdf", "sha256": "0fbd7d137524820f0160594065cbceb8c6b3188757c328416d08fceb7418202f"},
+  "diodes/ds18010.pdf": {"url": "https://www.diodes.com/assets/Datasheets/ds18010.pdf", "sha256": "7c7ac7a58521db27991b0d8dbd84d04d00fc84bc85af85bed1c8d31b20ebd200"},
+  "diodes/MMSZ5237BS.pdf": {"url": "https://www.diodes.com/assets/Datasheets/ds31038.pdf", "sha256": "16d7043292f7e69c8630f7b421df1ce47fd4bd644ae0a65a0852d055124a6f47"},
+  "onsemi/MBRD1035CTL.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/mbrd1035ctl-d.pdf", "sha256": "7e3a4bee85e100215df7b2156a48b0625b9b515d6dcb884ed30aa76dac968127"},
+  "onsemi/MBRS140T3.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/mbrs140t3-d.pdf", "sha256": "97c474a1df94295f4e5ee095e4f2ff68ff85f0579e7e71ce0a60bd5e31f491f3"},
+  "diodes/BAT54.pdf": {"url": "https://www.diodes.com/assets/Datasheets/ds11005.pdf", "sha256": "60fc13d1c6e1086759bfbb91871c1a4648db7464461d3904a539d5c52a668bfa"},
+  "ti/LM4040.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lm4040.pdf", "sha256": "0a502243bdc01b8fe51f6952509226b5015b13fa2c61cc5a843a24318f489911"},
+  "onsemi/NCV4279A50.pdf": {"url": "https://web.archive.org/web/20250122154720id_/https://www.onsemi.com/pdf/datasheet/ncv4279a-d.pdf", "sha256": "3695cf7d77689415fc270d999cc0a093cfeacd6fefb6384904421b5d460e937d"},
+  "ti/TPS7A7100.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps7a7100.pdf", "sha256": "32406be81dc0767ea43b0cf75c09aa97ada2947177cf914a2e336ec5839c6462"}
  },
  "groups": [
   {
@@ -191,7 +221,10 @@
     "c0171a340d90db4b": {"mpn": "LP5907_2P85", "pins": "VIN VOUT VEN GND", "values": {"vset": [2.85, "V", 21, "-2.85"]}},
     "fb78db7baa188d67": {"mpn": "LP5907_3P1", "pins": "VIN VOUT VEN GND", "values": {"vset": [3.1, "V", 21, "-3.1"]}},
     "0b758220f7d81dbf": {"mpn": "LP5907_3P3", "pins": "VIN VOUT VEN GND", "values": {"vset": [3.3, "V", 22, "-3.3"]}},
-    "4a83cee4ab28431b": {"mpn": "LP5907_4P5", "pins": "VIN VOUT VEN GND", "values": {"vset": [4.5, "V", 22, "-4.5"]}}
+    "4a83cee4ab28431b": {"mpn": "LP5907_4P5", "pins": "VIN VOUT VEN GND", "values": {"vset": [4.5, "V", 22, "-4.5"]}},
+    "01672864883016b1": {"mpn": "LP5907_3P0_TRANS", "pins": "EN VIN VOUT N_C GND", "values": {"vset": [3.0, "V", 21, "-3.0"]}},
+    "bbb2692f05d36911": {"mpn": "LP5907_2P5_TRANS", "pins": "EN VIN VOUT N_C GND", "values": {"vset": [2.5, "V", 21, "-2.5"]}},
+    "76f225e6422b3868": {"mpn": "LP5907_3P3_TRANS", "pins": "EN VIN VOUT N_C GND", "values": {"vset": [3.3, "V", 22, "-3.3"]}}
    }
   },
   {
@@ -1325,7 +1358,9 @@
    },
    "parts": {
     "63cf63fd19a300c8": {"mpn": "NCV4264_33", "pins": "IN GND OUT", "values": {"vset": [3.3, "V", 3, "3.3"], "line_reg": [0.00057, "V", 3, "0.57"], "line_dvin": [23.5, "V", 3, "4.5 V"], "line_vmid": [16.25, "V", 3, "4.5 V"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}},
-    "e3d566d2e983a7b1": {"mpn": "NCV4264_50", "pins": "IN GND OUT", "values": {"vset": [5, "V", 3, "5.0"], "line_reg": [0.0007, "V", 3, "0.7"], "line_dvin": [22, "V", 3, "28 V"], "line_vmid": [17.0, "V", 3, "28 V"], "vdo": [0.23, "V", 3, "230"], "i_vdo": [0.1, "A", 3, "100 mA"]}}
+    "e3d566d2e983a7b1": {"mpn": "NCV4264_50", "pins": "IN GND OUT", "values": {"vset": [5, "V", 3, "5.0"], "line_reg": [0.0007, "V", 3, "0.7"], "line_dvin": [22, "V", 3, "28 V"], "line_vmid": [17.0, "V", 3, "28 V"], "vdo": [0.23, "V", 3, "230"], "i_vdo": [0.1, "A", 3, "100 mA"]}},
+    "6faadfc4f67d5fda": {"mpn": "NCV4264-2C33", "pins": "IN GND OUT", "values": {"vset": [3.3, "V", 3, "3.3"], "line_reg": [0.00057, "V", 3, "0.57"], "line_dvin": [23.5, "V", 3, "4.5 V"], "line_vmid": [16.25, "V", 3, "4.5 V"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}},
+    "79b8f8b18c4f4ecb": {"mpn": "NCV4264-2C50", "pins": "IN GND OUT", "values": {"vset": [5, "V", 3, "5.0"], "line_reg": [0.0007, "V", 3, "0.7"], "line_dvin": [22, "V", 3, "28 V"], "line_vmid": [17.0, "V", 3, "28 V"], "vdo": [0.23, "V", 3, "230"], "i_vdo": [0.1, "A", 3, "100 mA"]}}
    }
   },
   {
@@ -1362,7 +1397,9 @@
    },
    "parts": {
     "10a7ebdd0f84c2de": {"mpn": "NCV4274A33", "pins": "IN GND OUT", "values": {"vset": [3.3, "V", 4, "3.3"], "iq": [0.000145, "A", 4, "145"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}},
-    "7b1a6218b27b78d4": {"mpn": "NCV4274A50", "pins": "IN GND OUT", "values": {"vset": [5, "V", 4, "5.0"], "iq": [0.00019, "A", 4, "190"], "vdo": [0.25, "V", 4, "250"], "i_vdo": [0.25, "A", 4, "250 mA"]}}
+    "7b1a6218b27b78d4": {"mpn": "NCV4274A50", "pins": "IN GND OUT", "values": {"vset": [5, "V", 4, "5.0"], "iq": [0.00019, "A", 4, "190"], "vdo": [0.25, "V", 4, "250"], "i_vdo": [0.25, "A", 4, "250 mA"]}},
+    "10ff96c62b4491ec": {"mpn": "NCV4274A25", "pins": "IN GND OUT", "values": {"vset": [2.5, "V", 4, "2.5"], "iq": [0.00014, "A", 4, "140"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}},
+    "04e8b8e3120b852c": {"mpn": "NCV4274A85", "pins": "IN GND OUT", "values": {"vset": [8.5, "V", 4, "8.5"], "iq": [0.000195, "A", 4, "195"], "vdo": [0.25, "V", 4, "250"], "i_vdo": [0.25, "A", 4, "250 mA"]}}
    }
   },
   {
@@ -1653,7 +1690,9 @@
     "49ff891a079787d8": {"mpn": "NCV87721D5S50", "pins": "IN EN OUT RO GND", "values": {"vset": [5.0, "V", 4, "5.0"], "vrst": [4.65, "V", 13, "93%"], "r_ro": [30000.0, "ohm", 5, "30"], "vdo": [0.25, "V", 4, "250"], "i_vdo": [0.2, "A", 4, "200 mA"]}},
     "8b2d44b1f78f6b9c": {"mpn": "NCV87722D5S33", "pins": "IN EN OUT RO GND", "values": {"vset": [3.3, "V", 4, "3.3"], "vrst": [3.069, "V", 13, "93%"], "r_ro": [30000.0, "ohm", 5, "30"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}},
     "99f27fdb9e2faa3a": {"mpn": "NCV87722D5S50", "pins": "IN EN OUT RO GND", "values": {"vset": [5.0, "V", 4, "5.0"], "vrst": [4.65, "V", 13, "93%"], "r_ro": [30000.0, "ohm", 5, "30"], "vdo": [0.25, "V", 4, "250"], "i_vdo": [0.2, "A", 4, "200 mA"]}},
-    "cab9d3d042944fe2": {"mpn": "NCV87725D7S50", "pins": "IN EN OUT RO DT GND", "values": {"vset": [5.0, "V", 4, "5.0"], "vrst": [4.5, "V", 14, "90%"], "r_ro": [30000.0, "ohm", 5, "30"], "vdo": [0.25, "V", 4, "250"], "i_vdo": [0.2, "A", 4, "200 mA"]}}
+    "cab9d3d042944fe2": {"mpn": "NCV87725D7S50", "pins": "IN EN OUT RO DT GND", "values": {"vset": [5.0, "V", 4, "5.0"], "vrst": [4.5, "V", 14, "90%"], "r_ro": [30000.0, "ohm", 5, "30"], "vdo": [0.25, "V", 4, "250"], "i_vdo": [0.2, "A", 4, "200 mA"]}},
+    "39e7651fec284ae6": {"mpn": "NVC8772V5ROOT", "pins": "IN EN OUT RO DT GND", "values": {"vset": [5.0, "V", 4, "5.0"], "vrst": [4.65, "V", 13, "93%"], "vdo": [0.25, "V", 4, "250"], "i_vdo": [0.2, "A", 4, "200 mA"]}},
+    "7a922a71cd0e001f": {"mpn": "NVC87723V3ROOT", "pins": "IN EN OUT RO DT GND", "values": {"vset": [3.3, "V", 4, "3.3"], "vrst": [3.069, "V", 13, "93%"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}}
    }
   },
   {
@@ -3691,9 +3730,7 @@
    "doc": "ti/LM5100A.pdf",
    "family": "gatedrv",
    "template": "gatedrv",
-   "missing": {
-    "deadtime": "the inputs are independent"
-   },
+   "missing": {"deadtime": "the inputs are independent"},
    "values": {
     "src_a": [3, "A", 7, "3"],
     "snk_a": [3, "A", 7, "current 3"],
@@ -3712,9 +3749,7 @@
    "doc": "ti/TPS92510.pdf",
    "family": "buck",
    "template": "buck-async",
-   "missing": {
-    "ss_time": "the datasheet gives no figure in its tables"
-   },
+   "missing": {"ss_time": "the datasheet gives no figure in its tables"},
    "values": {
     "vref": [0.2, "V", 4, "194 200 206"],
     "ilim": [4, "A", 4, "4.0"],
@@ -3731,9 +3766,7 @@
    "doc": "ti/TPS92512.pdf",
    "family": "buck",
    "template": "buck-async",
-   "missing": {
-    "ss_time": "the datasheet gives no figure in its tables"
-   },
+   "missing": {"ss_time": "the datasheet gives no figure in its tables"},
    "values": {
     "vref": [0.3, "V", 5, "285 300 309 mV"],
     "ilim": [6, "A", 5, "limit threshold 6"],
@@ -3757,9 +3790,7 @@
    "doc": "ti/TPS92513.pdf",
    "family": "buck",
    "template": "buck-async",
-   "missing": {
-    "ss_time": "the datasheet gives no figure in its tables"
-   },
+   "missing": {"ss_time": "the datasheet gives no figure in its tables"},
    "values": {
     "vref": [0.3, "V", 5, "285 300 309 mV"],
     "ilim": [6, "A", 5, "limit threshold 6"],
@@ -3778,6 +3809,702 @@
    "parts": {
     "1ea270829675ec0a": {"mpn": "TPS92513_TRANS", "pins": "BOOT COMP GND IADJ ISENSE PDIM PH PwrPD RT_CLK UVLO VIN", "values": {}},
     "0991a8dcaeebc89f": {"mpn": "TPS92513HV_TRANS", "pins": "BOOT COMP GND IADJ ISENSE PDIM PH PwrPD RT_CLK UVLO VIN", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV4263-2C.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "missing": {"load_reg": "the datasheet gives no typical load regulation"},
+   "values": {
+    "ilim": [0.418, "A", 4, "418"],
+    "iq": [0.000275, "A", 4, "0.275"],
+    "vdo": [0.3, "V", 4, "300"],
+    "i_vdo": [0.15, "A", 4, "Iout = 150 mA"],
+    "psrr_db": [80, "dB", 4, "80"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"],
+    "line_reg": [0.003, "V", 4, "3"],
+    "line_dvin": [22, "V", 4, "6 V to 28 V"],
+    "line_vmid": [17.0, "V", 4, "6 V to 28 V"],
+    "ven": [2.0, "V", 4, "2.0"],
+    "vrst": [4.65, "V", 4, "93"]
+   },
+   "parts": {
+    "c3020b12c8722256": {"mpn": "NCV4263-2C50", "pins": "VIN EN D GND WDI RADJ RO VOUT", "values": {"vset": [5.0, "V", 4, "5.0"]}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV4269A.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "missing": {"psrr_db": "the datasheet gives no ripple rejection"},
+   "values": {
+    "ilim": [0.2, "A", 4, "200"],
+    "iq": [0.00019, "A", 4, "190"],
+    "line_reg": [0.01, "V", 4, "10"],
+    "line_dvin": [20, "V", 4, "6 V to 26 V"],
+    "line_vmid": [16.0, "V", 4, "6 V to 26 V"],
+    "load_reg": [0.01, "V", 4, "10"],
+    "load_di": [0.095, "A", 4, "5 mA to 100 mA"],
+    "r_ro": [20000.0, "ohm", 4, "20"]
+   },
+   "parts": {
+    "de778862736b22cb": {"mpn": "NCV4269A5", "pins": "I SI RADJ D GND RO SO Q", "values": {"vset": [5.0, "V", 4, "5.00"], "vrst": [4.65, "V", 4, "4.65"], "vdo": [0.25, "V", 4, "0.25"], "i_vdo": [0.1, "A", 4, "IQ = 100 mA"]}},
+    "2be3f23b6a13a144": {"mpn": "NCV4269A3", "pins": "I SI RADJ D GND RO SO Q", "values": {"vset": [3.3, "V", 4, "3.30"], "vrst": [3.07, "V", 4, "3.07"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV4290.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "values": {
+    "ilim": [1.0, "A", 4, "1000"],
+    "iq": [0.00017, "A", 4, "170"],
+    "vdo": [0.25, "V", 4, "250"],
+    "i_vdo": [0.3, "A", 4, "300 mA"],
+    "load_reg": [0.005, "V", 4, "5.0"],
+    "load_di": [0.395, "A", 4, "5.0 mA to 400 mA"],
+    "line_reg": [0.005, "V", 4, "5.0"],
+    "line_dvin": [24, "V", 4, "8.0 V to 32 V"],
+    "line_vmid": [20.0, "V", 4, "8.0 V to 32 V"],
+    "psrr_db": [60, "dB", 4, "60"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"],
+    "vrst": [3.65, "V", 4, "3.65"],
+    "vrst_hys": [1.0, "V", 4, "4.65"]
+   },
+   "parts": {
+    "2f1eccfc03fcc90c": {"mpn": "NCV4290_5V0", "pins": "I D GND Q PG", "values": {"vset": [5.0, "V", 4, "5.0"]}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV8774C.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "missing": {"line_reg": "the datasheet gives 0 mV", "load_reg": "the datasheet gives 0 mV"},
+   "values": {
+    "ilim_min": [0.4, "A", 4, "400"],
+    "iq": [1.7e-05, "A", 4, "17"],
+    "psrr_db": [80, "dB", 4, "80"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"],
+    "vin_min": [4.5, "V", 4, "4.5 V"],
+    "vin_max": [40, "V", 4, "40 V"]
+   },
+   "parts": {
+    "8d90bf521cdbf7a5": {"mpn": "NCV8774C_5V", "pins": "Input Output Gnd", "values": {"vset": [5.0, "V", 4, "5.0"], "vdo": [0.2, "V", 4, "200"], "i_vdo": [0.2, "A", 4, "200 mA"]}},
+    "e6a476a41479efd5": {"mpn": "NCV8774C_3V3", "pins": "Input Output Gnd", "values": {"vset": [3.3, "V", 4, "3.3"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV8775C.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "missing": {"line_reg": "the datasheet gives 0 mV"},
+   "values": {
+    "ilim_min": [0.5, "A", 4, "500"],
+    "iq": [1.9e-05, "A", 4, "19"],
+    "psrr_db": [80, "dB", 4, "80"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"],
+    "vin_min": [4.5, "V", 4, "4.5 V"],
+    "vin_max": [40, "V", 4, "40 V"],
+    "load_reg": [0.01, "V", 4, "10"],
+    "load_di": [0.3499, "A", 4, "0.1 mA to 350 mA"]
+   },
+   "parts": {
+    "20cea6817b13a20f": {"mpn": "NCV8775C_5V", "pins": "Input Output Ground Reset Delay", "values": {"vset": [5.0, "V", 4, "5.0"], "vdo": [0.2, "V", 4, "200"], "i_vdo": [0.2, "A", 4, "200 mA"], "vrst": [4.65, "V", 4, "93"], "vrst_hys": [0.1, "V", 4, "2.0"]}},
+    "294b66bab96ca0e4": {"mpn": "NCV8775C_3V3", "pins": "Input Output Ground Reset Delay", "values": {"vset": [3.3, "V", 4, "3.3"], "vrst": [3.069, "V", 4, "93"], "vrst_hys": [0.066, "V", 4, "2.0"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}}
+   }
+  },
+  {
+   "doc": "onsemi/NCP702.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "values": {
+    "ilim": [0.385, "A", 3, "385"],
+    "iq": [1e-05, "A", 3, "10"],
+    "line_reg": [0.00044, "V", 3, "440"],
+    "line_dvin": [1.0, "V", 3, "V/V"],
+    "line_vmid": [4.55, "V", 3, "5.5 V"],
+    "load_reg": [0.0026, "V", 3, "13"],
+    "load_di": [0.2, "A", 3, "0 mA to 200 mA"],
+    "psrr_db": [68, "dB", 3, "68"],
+    "psrr_f": [1000.0, "Hz", 3, "1 kHz"],
+    "ven_min": [0.9, "V", 3, "0.9"],
+    "vin_min": [2.0, "V", 3, "2.0"],
+    "vin_max": [5.5, "V", 3, "5.5"]
+   },
+   "parts": {
+    "f8dc2055b01e17b3": {"mpn": "NCP702_model", "pins": "VCC VP VGNDPIN_OUT VOUTLDO", "values": {"vset": [3.3, "V", 5, "3.3 V"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}}
+   }
+  },
+  {
+   "doc": "ti/TLV702.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "values": {
+    "ilim": [0.5, "A", 5, "500"],
+    "iq": [3.5e-05, "A", 5, "35"],
+    "line_reg": [0.001, "V", 5, "1"],
+    "line_dvin": [3.0, "V", 5, "5.5 V"],
+    "line_vmid": [4.0, "V", 5, "5.5 V"],
+    "load_reg": [0.001, "V", 5, "1"],
+    "load_di": [0.3, "A", 5, "300 mA"],
+    "psrr_db": [68, "dB", 5, "68"],
+    "psrr_f": [1000.0, "Hz", 5, "1 kHz"],
+    "ven_min": [0.9, "V", 5, "0.9"],
+    "vin_min": [2.0, "V", 5, "2"],
+    "vin_max": [5.5, "V", 5, "5.5"]
+   },
+   "parts": {
+    "00c8d2edd8dfea6b": {"mpn": "TLV70220", "pins": "IN EN GND OUT", "values": {"vset": [2.0, "V", 1, "2"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}}
+   }
+  },
+  {
+   "doc": "ti/TLV707.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "values": {
+    "ilim": [0.3, "A", 5, "300"],
+    "iq": [2.5e-05, "A", 5, "25"],
+    "line_reg": [0.001, "V", 5, "1"],
+    "line_dvin": [3.5, "V", 4, "2.0"],
+    "line_vmid": [3.75, "V", 4, "2.0"],
+    "load_reg": [0.01, "V", 5, "10"],
+    "load_di": [0.15, "A", 5, "150 mA"],
+    "psrr_db": [70, "dB", 5, "70"],
+    "psrr_f": [100.0, "Hz", 5, "100 Hz"],
+    "ven_min": [0.9, "V", 5, "0.9"],
+    "vin_min": [2.0, "V", 4, "2.0"],
+    "vin_max": [5.5, "V", 4, "5.5"]
+   },
+   "parts": {
+    "e55e889e8396acfe": {"mpn": "TLV707135P_TRANS", "pins": "EN IN DAP OUT GND", "values": {"vset": [1.35, "V", 1, "1"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}}
+   }
+  },
+  {
+   "doc": "ti/TPS793.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "note": "figures of the legacy chip",
+   "values": {
+    "ilim_min": [0.285, "A", 6, "285"],
+    "iq": [0.00017, "A", 5, "170"],
+    "line_pct_v": [0.05, "%/V", 5, "0.05"],
+    "load_reg": [0.005, "V", 5, "5"],
+    "load_di": [0.2, "A", 5, "200mA"],
+    "vin_min": [2.7, "V", 5, "2.7"],
+    "vin_max": [5.5, "V", 5, "5.5"],
+    "i_vdo": [0.2, "A", 7, "IOUT = 200mA"],
+    "ven_min": [1.7, "V", 6, "1.7"]
+   },
+   "parts": {
+    "9e1d69f011431c1b": {"mpn": "TPS79328", "pins": "IN GND EN NR OUT", "values": {"vset": [2.8, "V", 5, "2.8"], "vdo": [0.12, "V", 7, "120"], "psrr_db": [68, "dB", 7, "68"], "psrr_f": [100.0, "Hz", 7, "100Hz"]}},
+    "778c7f61d11aa44c": {"mpn": "TPS793285", "pins": "IN GND EN NR OUT", "values": {"vset": [2.85, "V", 5, "2.85"], "vdo": [0.12, "V", 7, "120"]}, "missing": {"psrr_db": "given for another output voltage"}},
+    "bde26b5f85c3b73b": {"mpn": "TPS79330", "pins": "IN GND EN NR OUT", "values": {"vset": [3.0, "V", 5, "3"], "vdo": [0.112, "V", 7, "112"]}, "missing": {"psrr_db": "given for another output voltage"}},
+    "d79b02cf85bee58e": {"mpn": "TPS79325", "pins": "IN GND EN NR OUT", "values": {"vset": [2.5, "V", 5, "2.5"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage", "psrr_db": "given for another output voltage"}, "drop": ["i_vdo"]}
+   }
+  },
+  {
+   "doc": "ti/LP5912.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "missing": {"line_reg": "the printed line regulation of 0.8 %/V contradicts the 80 dB ripple rejection in the same table"},
+   "values": {
+    "ilim": [0.9, "A", 5, "900"],
+    "iq": [3e-05, "A", 5, "30"],
+    "load_pct_ma": [0.0022, "%/mA", 5, "0.0022"],
+    "ven_min": [1.3, "V", 6, "1.3"],
+    "psrr_f": [1000.0, "Hz", 6, "1 kHz"],
+    "vin_min": [1.6, "V", 5, "1.6 V"],
+    "vin_max": [6.5, "V", 5, "6.5 V"]
+   },
+   "parts": {
+    "9ac28978eade0ca2": {"mpn": "LP5912_3P3_TRANS", "pins": "IN EN NC OUT PG PAD GND", "values": {"vset": [3.3, "V", 1, "25"], "vdo": [0.095, "V", 5, "95"], "i_vdo": [0.5, "A", 5, "500 mA"], "psrr_db": [75, "dB", 6, "75"], "vrst": [2.97, "V", 6, "90%"], "vrst_hys": [0.132, "V", 6, "94%"]}},
+    "12dcce4db3c26304": {"mpn": "LP5912_5P0", "pins": "EN GND IN NC OUT PAD PG", "values": {"vset": [5.0, "V", 1, "25"], "vdo": [0.095, "V", 5, "95"], "i_vdo": [0.5, "A", 5, "500 mA"], "psrr_db": [75, "dB", 6, "75"], "vrst": [4.5, "V", 6, "90%"], "vrst_hys": [0.2, "V", 6, "94%"]}},
+    "14a55a1982b13155": {"mpn": "LP5912_2P5", "pins": "EN GND IN NC OUT PAD PG", "values": {"vset": [2.5, "V", 1, "25"], "vdo": [0.17, "V", 5, "170"], "i_vdo": [0.5, "A", 5, "500 mA"], "psrr_db": [75, "dB", 6, "75"], "vrst": [2.25, "V", 6, "90%"], "vrst_hys": [0.1, "V", 6, "94%"]}},
+    "a5dd1dc039da0e32": {"mpn": "LP5912_1P0", "pins": "EN GND IN NC OUT PAD PG", "values": {"vset": [1.0, "V", 1, "25"], "psrr_db": [65, "dB", 6, "65"], "vrst": [0.9, "V", 6, "90%"], "vrst_hys": [0.04, "V", 6, "94%"]}, "missing": {"vdo": "the datasheet gives no dropout for this output voltage"}}
+   }
+  },
+  {
+   "doc": "ti/TPS745.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "note": "dropout at 3.3 V out and above",
+   "values": {
+    "vref": [0.55, "V", 5, "0.55"],
+    "ilim": [0.72, "A", 5, "720"],
+    "iq": [2.5e-05, "A", 5, "25"],
+    "line_reg": [0.002, "V", 5, "2"],
+    "line_dvin": [4.5, "V", 5, "6.0 V"],
+    "line_vmid": [3.75, "V", 5, "6.0 V"],
+    "load_reg": [0.015, "V", 5, "0.030"],
+    "load_di": [0.5, "A", 5, "500 mA"],
+    "psrr_db": [50, "dB", 5, "50"],
+    "psrr_f": [1000.0, "Hz", 5, "1 kHz"],
+    "vdo": [0.095, "V", 5, "95"],
+    "i_vdo": [0.5, "A", 5, "IOUT = 500 mA"],
+    "ven_min": [1.0, "V", 6, "1.0"],
+    "vrst": [0.506, "V", 6, "92"],
+    "vrst_hys": [0.011, "V", 6, "94"],
+    "vin_min": [1.5, "V", 5, "1.5 V"],
+    "vin_max": [6.0, "V", 5, "6.0 V"]
+   },
+   "parts": {
+    "7fbf8d3b0fd6264d": {"mpn": "TPS74501P_TRANS", "pins": "EN FB GND PG VIN VOUT", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS746.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "missing": {"load_reg": "the printed load regulation carries no usable unit", "vdo": "the output lies below the lowest input, so the part never drops out"},
+   "values": {
+    "ilim": [1.44, "A", 5, "1.44"],
+    "iq": [2.5e-05, "A", 4, "25"],
+    "psrr_db": [50, "dB", 5, "50"],
+    "ven_min": [1.0, "V", 5, "1.0"],
+    "line_reg": [0.002, "V", 4, "2"],
+    "line_dvin": [4.5, "V", 4, "6.0 V"],
+    "line_vmid": [3.75, "V", 4, "6.0 V"],
+    "vin_min": [1.5, "V", 4, "1.5"],
+    "vin_max": [6.0, "V", 4, "6.0"],
+    "psrr_f": [1000.0, "Hz", 5, "1 kHz"]
+   },
+   "parts": {
+    "eaf8433a83bc6b90": {"mpn": "TPS746065P_TRANS", "pins": "EN GND PG VIN VOUT", "values": {"vset": [0.65, "V", 5, "0.65 V"]}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV8182C.pdf",
+   "family": "ldo",
+   "template": "ldo-track",
+   "missing": {"line_reg": "the datasheet gives only a maximum line regulation", "load_reg": "the datasheet gives only a maximum load regulation"},
+   "values": {
+    "vtrk": [5.0, "V", 4, "VREF/EN = 5 V"],
+    "trk_max": [0.005, "V", 4, "5"],
+    "ilim_min": [0.25, "A", 4, "250"],
+    "iq": [0.00011, "A", 4, "110"],
+    "vdo": [0.24, "V", 4, "240"],
+    "i_vdo": [0.2, "A", 4, "Iout = 200 mA"],
+    "psrr_db": [85, "dB", 4, "85"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"],
+    "ven": [1.52, "V", 4, "1.52"],
+    "vin_min": [3.4, "V", 4, "3.4"],
+    "vin_max": [35, "V", 4, "35"]
+   },
+   "parts": {
+    "c0778c4997a80df8": {"mpn": "NCV8182C", "pins": "VIN EN_REF GND ADJ VOUT", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV8184.pdf",
+   "family": "ldo",
+   "template": "ldo-track",
+   "missing": {"line_reg": "the datasheet gives only a maximum line regulation", "load_reg": "the datasheet gives only a maximum load regulation", "psrr_db": "the datasheet gives only a minimum ripple rejection"},
+   "values": {
+    "vtrk": [5.0, "V", 2, "5.0 V"],
+    "trk_max": [0.003, "V", 2, "3.0"],
+    "ilim_min": [0.07, "A", 2, "70"],
+    "iq": [5e-05, "A", 2, "50"],
+    "vdo": [0.35, "V", 2, "350"],
+    "i_vdo": [0.06, "A", 2, "60 mA"],
+    "ven_min": [2.1, "V", 2, "2.1"],
+    "vin_min": [4.0, "V", 2, "4.0"],
+    "vin_max": [42, "V", 2, "42"]
+   },
+   "parts": {
+    "bc4967dfef3b2110": {"mpn": "NCV8184", "pins": "VIN EN_REF GND ADJ VOUT", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV4250-2C.pdf",
+   "family": "ldo",
+   "template": "ldo-track",
+   "missing": {"line_reg": "the datasheet gives only a maximum line regulation", "load_reg": "the datasheet gives only a maximum load regulation"},
+   "values": {
+    "vtrk": [5.0, "V", 4, "VEN/REF = 5 V"],
+    "trk_max": [0.005, "V", 4, "5"],
+    "ilim": [0.09, "A", 4, "90"],
+    "iq": [7.5e-05, "A", 4, "75"],
+    "vdo": [0.12, "V", 4, "120"],
+    "i_vdo": [0.01, "A", 4, "10 mA"],
+    "psrr_db": [70, "dB", 4, "70"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"],
+    "ven_min": [2.5, "V", 4, "2.5"]
+   },
+   "parts": {
+    "89c57190a543bac8": {"mpn": "NCV4250-2C", "pins": "VIN EN_REF GND VOUT", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV4254C.pdf",
+   "family": "ldo",
+   "template": "ldo-track",
+   "missing": {"line_reg": "the datasheet gives only a maximum line regulation", "load_reg": "the datasheet gives only a maximum load regulation"},
+   "values": {
+    "vtrk": [5.0, "V", 4, "VEN/REF = 5 V"],
+    "trk_max": [0.003, "V", 4, "3"],
+    "ilim": [0.11, "A", 4, "110"],
+    "iq": [6.5e-05, "A", 4, "65"],
+    "vdo": [0.22, "V", 4, "220"],
+    "i_vdo": [0.07, "A", 4, "70 mA"],
+    "psrr_db": [60, "dB", 4, "60"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"],
+    "ven_min": [2.0, "V", 4, "2"],
+    "vin_min": [4.0, "V", 4, "4"],
+    "vin_max": [45, "V", 4, "45"]
+   },
+   "parts": {
+    "d328f53bd404e037": {"mpn": "NCV4254C_AJ", "pins": "VIN EN_REF GND VOUT ADJ", "values": {}},
+    "1466bab1b86903a7": {"mpn": "NCV4254C_ST", "pins": "VIN EN_REF GND VOUT STO", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV47700.pdf",
+   "family": "ldo",
+   "template": "ldo-cso",
+   "values": {
+    "vref": [1.275, "V", 2, "1.275"],
+    "line_reg": [0.001275, "V", 4, "0.1"],
+    "line_dvin": [19.0, "V", 4, "20"],
+    "line_vmid": [15.5, "V", 4, "1 V"],
+    "load_reg": [0.001785, "V", 4, "0.14"],
+    "load_di": [0.345, "A", 4, "5 mA to 350 mA"],
+    "iq": [0.00015, "A", 4, "150"],
+    "vdo": [0.25, "V", 4, "250"],
+    "i_vdo": [0.15, "A", 4, "150 mA"],
+    "ilim_min": [0.4, "A", 4, "400"],
+    "ven": [2.7, "V", 4, "2.7"],
+    "cso_ratio": [100, "A/A", 4, "1/100"],
+    "cso_v": [2.55, "V", 4, "2.55"],
+    "cso_r": [1000.0, "ohm", 4, "1 k"],
+    "psrr_db": [70, "dB", 4, "70"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"]
+   },
+   "parts": {
+    "b0981d4204fca64f": {"mpn": "NCV47700", "pins": "P_IN P_EN P_GND P_OUT P_ADJ P_CSO", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV47701.pdf",
+   "family": "ldo",
+   "template": "ldo-cso",
+   "values": {
+    "vref": [1.275, "V", 2, "1.275"],
+    "line_reg": [0.001275, "V", 4, "0.1"],
+    "line_dvin": [19.0, "V", 4, "20"],
+    "line_vmid": [15.5, "V", 4, "1 V"],
+    "load_reg": [0.001785, "V", 4, "0.14"],
+    "load_di": [0.345, "A", 4, "5 mA to 350 mA"],
+    "iq": [0.00015, "A", 4, "150"],
+    "vdo": [0.25, "V", 4, "250"],
+    "i_vdo": [0.15, "A", 4, "150 mA"],
+    "ilim_min": [0.4, "A", 4, "400"],
+    "ven": [2.7, "V", 4, "2.7"],
+    "cso_ratio": [100, "A/A", 4, "1/100"],
+    "cso_v": [2.55, "V", 4, "2.55"],
+    "cso_r": [1000.0, "ohm", 4, "1 k"],
+    "psrr_db": [70, "dB", 4, "70"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"]
+   },
+   "parts": {
+    "8b4074208af96923": {"mpn": "NCV47701", "pins": "P_IN P_EN P_GND P_OUT P_ADJ P_CSO", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV47710.pdf",
+   "family": "ldo",
+   "template": "ldo-cso",
+   "values": {
+    "vref": [1.275, "V", 2, "1.275"],
+    "line_reg": [0.001275, "V", 4, "0.1"],
+    "line_dvin": [19.0, "V", 4, "20"],
+    "line_vmid": [15.5, "V", 4, "1 V"],
+    "load_reg": [0.001785, "V", 4, "0.14"],
+    "load_di": [0.345, "A", 4, "5 mA to 350 mA"],
+    "iq": [0.00015, "A", 4, "150"],
+    "vdo": [0.25, "V", 4, "250"],
+    "i_vdo": [0.15, "A", 4, "150 mA"],
+    "ilim_min": [0.4, "A", 4, "400"],
+    "ven": [1.9, "V", 4, "1.9"],
+    "cso_ratio": [100, "A/A", 4, "1/100"],
+    "cso_v": [2.55, "V", 4, "2.55"],
+    "cso_r": [1000.0, "ohm", 4, "1 k"],
+    "psrr_db": [70, "dB", 4, "70"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"]
+   },
+   "parts": {
+    "d094ad764a9b6725": {"mpn": "NCV47710", "pins": "P_IN P_EN P_GND P_OUT P_ADJ P_CSO", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV47711.pdf",
+   "family": "ldo",
+   "template": "ldo-cso",
+   "values": {
+    "vref": [1.275, "V", 2, "1.275"],
+    "line_reg": [0.001275, "V", 4, "0.1"],
+    "line_dvin": [19.0, "V", 4, "20"],
+    "line_vmid": [15.5, "V", 4, "1 V"],
+    "load_reg": [0.001785, "V", 4, "0.14"],
+    "load_di": [0.345, "A", 4, "5 mA to 350 mA"],
+    "iq": [0.00015, "A", 4, "150"],
+    "vdo": [0.25, "V", 4, "250"],
+    "i_vdo": [0.15, "A", 4, "150 mA"],
+    "ilim_min": [0.4, "A", 4, "400"],
+    "ven": [1.9, "V", 4, "1.9"],
+    "cso_ratio": [100, "A/A", 4, "1/100"],
+    "cso_v": [2.55, "V", 4, "2.55"],
+    "cso_r": [1000.0, "ohm", 4, "1 k"],
+    "psrr_db": [70, "dB", 4, "70"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"]
+   },
+   "parts": {
+    "bd032e4e66181a9c": {"mpn": "NCV47711", "pins": "P_IN P_EN P_GND P_OUT P_ADJ P_CSO", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV47551.pdf",
+   "family": "ldo",
+   "template": "ldo-cso",
+   "values": {
+    "vref": [1.265, "V", 2, "1.265"],
+    "line_reg": [0.001265, "V", 4, "0.1"],
+    "line_dvin": [19.0, "V", 4, "20"],
+    "line_vmid": [15.5, "V", 4, "1 V"],
+    "load_reg": [0.00253, "V", 4, "0.2"],
+    "load_di": [0.0199, "A", 4, "0.1 mA to 20 mA"],
+    "iq": [0.000265, "A", 4, "265"],
+    "vdo": [0.21, "V", 4, "210"],
+    "i_vdo": [0.01, "A", 4, "10 mA"],
+    "ilim_min": [0.02, "A", 4, "20"],
+    "ven": [1.9, "V", 4, "1.9"],
+    "cso_ratio": [1, "A/A", 5, "1/1"],
+    "cso_v": [2.55, "V", 5, "2.55"],
+    "cso_r": [220.0, "ohm", 5, "220"],
+    "psrr_db": [85, "dB", 4, "85"],
+    "psrr_f": [100.0, "Hz", 4, "100 Hz"]
+   },
+   "parts": {
+    "db2942c03a911d91": {"mpn": "NCV47551", "pins": "P_IN P_EN P_NR P_GND P_OUT P_ADJ P_CSO", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV47721.pdf",
+   "family": "ldo",
+   "template": "ldo-cso",
+   "values": {
+    "vref": [1.265, "V", 2, "1.265"],
+    "line_reg": [0.001265, "V", 5, "0.1"],
+    "line_dvin": [19.0, "V", 5, "20"],
+    "line_vmid": [15.5, "V", 5, "1 V"],
+    "load_reg": [0.00506, "V", 5, "0.4"],
+    "load_di": [0.195, "A", 5, "5 mA to 200 mA"],
+    "iq": [0.00035, "A", 5, "0.35"],
+    "vdo": [0.25, "V", 5, "250"],
+    "i_vdo": [0.2, "A", 5, "200 mA"],
+    "ilim_min": [0.3, "A", 5, "300"],
+    "ven": [1.9, "V", 5, "1.9"],
+    "cso_ratio": [100, "A/A", 5, "100"],
+    "cso_v": [2.55, "V", 5, "2.55"],
+    "cso_r": [1000.0, "ohm", 5, "1 k"],
+    "psrr_db": [80, "dB", 5, "80"],
+    "psrr_f": [100.0, "Hz", 5, "100 Hz"]
+   },
+   "parts": {
+    "ea876f443f48996c": {"mpn": "NCV47721", "pins": "VIN DE EN GND EF ADJ CSO VOUT", "values": {}}
+   }
+  },
+  {
+   "doc": "diodes/ds18004.pdf",
+   "family": "two_lead",
+   "template": "zener",
+   "values": {
+    "if1": [0.01, "A", 2, "10mA"],
+    "vf1": [0.9, "V", 2, "0.9"],
+    "izt": [0.002, "A", 2, "2"],
+    "izk": [0.0005, "A", 2, "0.5"],
+    "ir": [1e-07, "A", 2, "0.1"]
+   },
+   "parts": {
+    "d809eda155a3064b": {"mpn": "DI_BZT52C43", "pins": "1 2", "values": {"pin_a": [1, "pin", 2, "1"], "pin_k": [2, "pin", 2, "2"], "vz": [43, "V", 2, "43"], "zzt": [100, "ohm", 2, "100"], "zzk": [700, "ohm", 2, "700"], "vr": [32, "V", 2, "32.0"]}}
+   }
+  },
+  {
+   "doc": "diodes/ds18010.pdf",
+   "family": "two_lead",
+   "template": "zener",
+   "values": {
+    "if1": [0.01, "A", 2, "10mA"],
+    "vf1": [0.9, "V", 2, "0.9"],
+    "izt": [0.02, "A", 2, "20"],
+    "izk": [0.00025, "A", 2, "0.25mA"]
+   },
+   "parts": {
+    "6de996488a65dc07": {"mpn": "DI_MMSZ5231B", "pins": "1 2", "values": {"pin_a": [1, "pin", 2, "1"], "pin_k": [2, "pin", 2, "2"], "vz": [5.1, "V", 2, "5.1"], "zzt": [17, "ohm", 2, "17"], "zzk": [1600, "ohm", 2, "1,600"], "vr": [2, "V", 2, "2.0"], "ir": [5e-06, "A", 2, "5.0"]}}
+   }
+  },
+  {
+   "doc": "diodes/MMSZ5237BS.pdf",
+   "family": "two_lead",
+   "template": "zener",
+   "values": {
+    "if1": [0.01, "A", 2, "10mA"],
+    "vf1": [0.9, "V", 2, "0.9"],
+    "izt": [0.02, "A", 2, "20"],
+    "izk": [0.00025, "A", 2, "0.25mA"]
+   },
+   "parts": {
+    "52f31a13a6e8eaf1": {"mpn": "DI_MMSZ5237BS", "pins": "1 2", "values": {"pin_a": [1, "pin", 2, "1"], "pin_k": [2, "pin", 2, "2"], "vz": [8.2, "V", 2, "8.2"], "zzt": [8, "ohm", 2, "8"], "zzk": [500, "ohm", 2, "500"], "vr": [6.5, "V", 2, "6.5"], "ir": [3e-06, "A", 2, "3.0"]}}
+   }
+  },
+  {
+   "doc": "onsemi/MBRD1035CTL.pdf",
+   "family": "two_lead",
+   "template": "rectifier",
+   "missing": {"cj": "the datasheet gives the capacitance only as a graph"},
+   "note": "figures of one leg",
+   "values": {
+    "if1": [5.0, "A", 2, "IF = 5 Amps"],
+    "vf1": [0.47, "V", 2, "0.47"],
+    "if2": [10.0, "A", 2, "IF = 10 Amps"],
+    "vf2": [0.56, "V", 2, "0.56"],
+    "vrrm": [35, "V", 2, "35"],
+    "vr": [35, "V", 2, "VR = 35 V"],
+    "ir": [0.002, "A", 2, "2.0"]
+   },
+   "parts": {
+    "e3f6a5cd8064d6a7": {"mpn": "MBRD1035CTLT4G", "pins": "A K", "values": {}},
+    "5671306f981ea44b": {"mpn": "MBRD1035", "pins": "A K", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/MBRS140T3.pdf",
+   "family": "two_lead",
+   "template": "rectifier",
+   "missing": {"cj": "the datasheet gives the capacitance only as a graph"},
+   "values": {
+    "if1": [1.0, "A", 2, "iF = 1.0 A"],
+    "vf1": [0.6, "V", 2, "0.6"],
+    "vrrm": [40, "V", 2, "40"],
+    "vr": [40, "V", 2, "40"],
+    "ir": [0.001, "A", 2, "1.0"]
+   },
+   "parts": {
+    "f1e09379898c47e2": {"mpn": "MBRS140T3", "pins": "A K", "values": {}}
+   }
+  },
+  {
+   "doc": "diodes/BAT54.pdf",
+   "family": "two_lead",
+   "template": "rectifier",
+   "missing": {"cj": "the datasheet gives only a maximum capacitance"},
+   "values": {
+    "if1": [0.0001, "A", 2, "0.1mA"],
+    "vf1": [0.24, "V", 2, "240"],
+    "if2": [0.001, "A", 2, "1mA"],
+    "vf2": [0.32, "V", 2, "320"],
+    "if3": [0.01, "A", 2, "10mA"],
+    "vf3": [0.4, "V", 2, "400"],
+    "if4": [0.03, "A", 2, "30mA"],
+    "vf4": [0.5, "V", 2, "500"],
+    "if5": [0.1, "A", 2, "100mA"],
+    "vf5": [0.8, "V", 2, "800"],
+    "vrrm": [30, "V", 2, "30"],
+    "vr": [25, "V", 2, "25V"],
+    "ir": [2e-06, "A", 2, "2.0"]
+   },
+   "parts": {
+    "b1fba5fd932fa1cf": {"mpn": "BAT54_UCC2897A", "pins": "1 3", "values": {"pin_a": [1, "pin", 2, "1"], "pin_k": [2, "pin", 2, "2"]}}
+   }
+  },
+  {
+   "doc": "ti/LM4040.pdf",
+   "family": "reference",
+   "template": "vref/reg-ref",
+   "values": {
+    "rout": [0.3, "ohm", 10, "0.3"],
+    "iz": [0.0001, "A", 10, "100μA"],
+    "zz_i": [0.001, "A", 10, "1mA"]
+   },
+   "parts": {
+    "64edf35a224b4da6": {"mpn": "LM4040D25_TRANS", "pins": "CATHODE ANODE", "values": {"vref": [2.5, "V", 10, "2.5"]}}
+   }
+  },
+  {
+   "doc": "ti/LM4040.pdf",
+   "family": "reference",
+   "template": "vref/reg-ref",
+   "values": {
+    "rout": [0.3, "ohm", 7, "0.3"],
+    "iz": [0.0001, "A", 7, "100μA"],
+    "zz_i": [0.001, "A", 7, "1mA"]
+   },
+   "parts": {
+    "41dd0182b4d46308": {"mpn": "LM4040C20_TRANS", "pins": "CATHODE ANODE", "values": {"vref": [2.048, "V", 7, "2.048"]}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV4279A50.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "missing": {"psrr_db": "the datasheet gives no ripple rejection"},
+   "values": {
+    "vset": [5.0, "V", 4, "5.00"],
+    "ilim": [0.2, "A", 4, "200"],
+    "iq": [0.00019, "A", 4, "190"],
+    "vdo": [0.25, "V", 4, "0.25"],
+    "i_vdo": [0.1, "A", 4, "IQ = 100 mA"],
+    "line_reg": [0.01, "V", 4, "10"],
+    "line_dvin": [20, "V", 4, "6 V to 26 V"],
+    "line_vmid": [16.0, "V", 4, "6 V to 26 V"],
+    "load_reg": [0.01, "V", 4, "10"],
+    "load_di": [0.095, "A", 4, "5 mA to 100 mA"],
+    "vrst": [4.65, "V", 4, "4.65"]
+   },
+   "parts": {
+    "3204c302f7504790": {"mpn": "NCV4279A50", "pins": "I D Q RO SI SO RADJ GND", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS740.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "missing": {"psrr_db": "the datasheet gives no ripple rejection", "load_reg": "the datasheet gives no typical load regulation"},
+   "values": {
+    "vref": [0.9, "V", 4, "0.9"],
+    "vdo": [0.1, "V", 4, "100"],
+    "i_vdo": [1.5, "A", 4, "1.5 A"],
+    "ilim_min": [1.6, "A", 4, "1.6"],
+    "iq": [0.002, "A", 4, "2"],
+    "line_pct_v": [0.01, "%/V", 4, "0.01"],
+    "vin_min": [1.2, "V", 4, "1.2"],
+    "vin_max": [6.0, "V", 4, "6.0"]
+   },
+   "parts": {
+    "c3144e611becd0cd": {"mpn": "TPS74001", "pins": "IN BIAS GND FB OUT", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS7A7100.pdf",
+   "family": "ldo",
+   "template": "ldo",
+   "missing": {"psrr_db": "the datasheet gives the ripple rejection only as a graph", "iq": "the datasheet gives the ground current without load only as a maximum"},
+   "note": "dropout up to 3.3 V out",
+   "values": {
+    "vref": [0.5, "V", 6, "0.5"],
+    "vdo_max": [0.14, "V", 6, "140"],
+    "i_vdo": [1.0, "A", 6, "IOUT = 1 A"],
+    "ilim": [1.6, "A", 6, "1.6"],
+    "line_pct_v": [0.01, "%/V", 6, "0.01"],
+    "load_pct_ma": [0.0001, "%/mA", 6, "0.1"],
+    "ven_min": [1.1, "V", 6, "1.1"],
+    "vrst": [0.45, "V", 6, "0.9V"],
+    "vrst_hys": [0.01, "V", 6, "0.02V"],
+    "vin_min": [1.425, "V", 6, "1.425"],
+    "vin_max": [6.5, "V", 6, "6.5"]
+   },
+   "parts": {
+    "47cc713d8a46175b": {"mpn": "TPS7A7100", "pins": "OUT_0 SNS FB PG 50MV 100MV 200MV GND_0 400MV 800MV 1P6V SS EN IN_0 IN_1 IN_2 GND_1 OUT_1 OUT_2", "values": {}}
    }
   }
  ]

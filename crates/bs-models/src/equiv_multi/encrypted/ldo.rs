@@ -10,9 +10,12 @@
 //! | with SENSE, output fixed | `adj5`, ADJ = SENSE and the reference = the output |
 //! | FEEDBACK, SENSE and VTAP | `adj5` plus the divider from SENSE to VTAP |
 //! | VSET | `adj5` whose feedback a `bsrc` scales between the two outputs |
+//! | EN_REF | `adj5` whose feedback a `bsrc` moves by the reference pin: the output follows that pin |
+//! | EN1, EN2, VOUT1, VOUT2 | the shape above once per output, both on the shared IN and GND |
 //!
 //! Around the block: an active-low enable (`bsrc`, the enable mirrored at its threshold), a RESET or power-fail output
-//! (a `comparator` with the hysteresis closes a `vswitch`, with its pull-up), and 1 mohm ties between pins of one name (IN_0, IN_1). A pin with
+//! (a `comparator` with the hysteresis closes a `vswitch`, with its pull-up), a current sense output CSO (a `bsrc` sends the
+//! output current over the datasheet ratio into it, and its voltage limits the output current), and 1 mohm ties between pins of one name (IN_0, IN_1). A pin with
 //! no function here stays open and is named in the record's text.
 //!
 //! Every figure of the datasheet is measured on the finished record in the live engine at the datasheet's own condition
@@ -31,24 +34,31 @@ pub(super) const LIM_LDO_IQ: f64 = 0.25;
 pub(super) const LIM_LDO_VEN: f64 = 0.10;
 
 const IN_NAMES: &[&str] = &["IN", "VIN", "I", "P_I", "P_IN", "INPUT", "VCC"];
-const OUT_NAMES: &[&str] = &["OUT", "VOUT", "Q", "P_Q", "OUTPUT"];
-const GND_NAMES: &[&str] = &["GND", "VSS", "P_GND"];
-const EN_NAMES: &[&str] = &["EN", "CE", "VEN", "ON_OFF", "SD_N", "SHDNB", "SHDWN", "SHUTDOWN", "INH", "P_EN"];
+const OUT_NAMES: &[&str] = &["OUT", "VOUT", "Q", "P_Q", "OUTPUT", "P_OUT", "VOUTLDO"];
+const GND_NAMES: &[&str] = &["GND", "VSS", "P_GND", "GROUND", "VGNDPIN_OUT"];
+const EN_NAMES: &[&str] = &["EN", "CE", "VEN", "ON_OFF", "SD_N", "SHDNB", "SHDWN", "SHUTDOWN", "INH", "P_EN", "EN_REF", "VP"];
 const FB_NAMES: &[&str] = &["FB", "ADJ", "VA", "P_ADJ", "SENSE_ADJ", "VSET_FB", "FEEDBACK", "NR_FB"];
 const NR_NAMES: &[&str] = &["NR", "NR_FB", "BYPASS", "BP", "BYP", "FB"];
-const RO_NAMES: &[&str] = &["RO", "P_RO", "PF"];
+const RO_NAMES: &[&str] = &["RO", "P_RO", "PF", "PG", "RESET"];
 
 /// What a pin the record leaves open does, as the user text names it. An NC pin or a thermal pad has no function.
 fn open_function(name: &str) -> Option<&'static str> {
     Some(match name {
-        "D" | "P_D" => "reset delay",
+        "D" | "P_D" | "DELAY" => "reset delay",
         "DT" => "reset delay select",
         "RO" | "P_RO" => "reset output",
         "WDI" | "WM1" | "WM2" => "watchdog",
         "WKU" => "wake-up output",
         "P_FLAG" | "P_MON" | "SI" | "SO" => "voltage monitor",
         "RADJ" => "reset adjust",
-        "ERROR" | "ERROR_N" | "ERROR_BAR" => "error flag",
+        "ERROR" | "ERROR_N" | "ERROR_BAR" | "EF" => "error flag",
+        "DE" => "diagnostic enable",
+        "CS" => "channel select",
+        "CSO" | "P_CSO" => "current sense output",
+        "STO" => "status output",
+        "P_NR" => "noise filter",
+        "50MV" | "100MV" | "200MV" | "400MV" | "800MV" | "1P6V" | "SNS" => "output setting pins",
+        "SS" => "soft-start pin",
         "PG" => "power good",
         "BIAS" => "BIAS supply",
         "TRACK" => "tracking",
@@ -71,6 +81,7 @@ struct Roles {
     vtap: Option<usize>,
     vsel: Option<usize>,
     ro: Option<usize>,
+    cso: Option<usize>,
 }
 
 /// `IN_0` -> `IN`: numbered pins of one node.
@@ -80,6 +91,11 @@ fn base(n: &str) -> &str {
         _ => n,
     }
 }
+
+/// Current sense output: its ratio and its voltage at the current limit, as wide as the datasheet's own tolerance.
+const LIM_CSO: f64 = 0.05;
+/// How far the feedback moves per volt of CSO over its limit.
+const CSO_GAIN: f64 = 5.0;
 
 /// Limit of the pull-up at the reset output.
 const LIM_PULL: f64 = 0.10;
@@ -97,6 +113,8 @@ enum Kind {
     Tap,
     /// two outputs, chosen by VSET
     Vset,
+    /// the feedback, or the output, follows the voltage at the EN_REF pin
+    Track,
 }
 
 /// The conditions and figures [`bench`] measures the record against.
@@ -124,6 +142,10 @@ struct Want {
     reset: Option<(f64, Option<f64>)>,
     /// pull-up at the reset output
     r_ro: Option<f64>,
+    /// largest difference between output and reference pin
+    track: Option<f64>,
+    /// current sense output: output current over sense current, its voltage at the current limit, the resistor of that row
+    cso: Option<(f64, f64, f64)>,
 }
 
 /// One element of the bench circuit: id, type, parameters, nets.
@@ -182,6 +204,12 @@ impl Rig<'_> {
         set(self.r.fb, if self.kind == Kind::Tap { "tap" } else { "fb" });
         set(self.r.vsel, "vsel");
         set(self.r.ro, "ro");
+        set(self.r.cso, "cso");
+        if self.r.cso.is_some() && !els.iter().any(|e| e.0 == "RCS") {
+            let mut els = els.to_vec();
+            els.push(("RCS", "res", json!({ "r": 1e-3 }), vec!["cso", "0"]));
+            return bench_circuit(self.equiv, &nets, &els);
+        }
         bench_circuit(self.equiv, &nets, els)
     }
 
@@ -213,7 +241,8 @@ impl Point {
 /// limit's own measure. A bench the engine cannot solve counts as ten limits, so the record shows as out of limit.
 fn bench(equiv: &Value, r: &Roles, w: &Want) -> Vec<(&'static str, f64, f64)> {
     let rig = Rig { equiv, r, kind: w.kind };
-    let (on, off) = if r.en_low { (0.0, 2.5 * w.ven) } else { (2.5 * w.ven, 0.0) };
+    let track = w.kind == Kind::Track;
+    let (on, off) = if r.en_low { (0.0, 2.5 * w.ven) } else if track { (w.vout, 0.0) } else { (2.5 * w.ven, 0.0) };
     let load = |i: f64| -> Vec<El> { vec![("IL", "idc", json!({ "i": i }), vec!["0", "out"])] };
     let vout = |vin: f64, i: f64| rig.op(vin, on, 0.0, false, load(i)).and_then(|p| p.v("out"));
     let mut c: Vec<(&'static str, f64, f64)> = Vec::new();
@@ -223,6 +252,20 @@ fn bench(equiv: &Value, r: &Roles, w: &Want) -> Vec<(&'static str, f64, f64)> {
     if let Some(hi) = w.vout_hi {
         let v = rig.op(w.vin.max(hi + 1.0), on, 2.5 * w.ven, false, load(small)).and_then(|p| p.v("out"));
         put("output voltage with VSET high", v.map(|v| rel(v, hi)), LIM_LDO_VOUT);
+    }
+    if let Some(max) = w.track {
+        // at the reference voltage of the bench and at 60 % of it
+        let d = [1.0, 0.6].map(|k| rig.op(w.vin, k * w.vout, 0.0, false, load(small)).and_then(|p| p.v("out")).map(|v| (v - k * w.vout).abs()));
+        put("tracking", d[0].zip(d[1]).map(|(a, b)| at_most(a.max(b), max)), LIM_BOUND);
+    }
+    if let Some((ratio, vlim, rs)) = w.cso {
+        let sense = |x: f64| ("RCS", "res", json!({ "r": x }), vec!["cso", "0"]);
+        let i = 0.3 * w.ilim.unwrap_or(0.6);
+        let mut els = load(i);
+        els.push(sense(2.0 * ratio / i));
+        put("current sense ratio", rig.op(w.vin.max(w.vout + 1.5), on, 0.0, false, els).and_then(|p| p.v("cso")).map(|v| rel(v, 2.0)), LIM_CSO);
+        let els = vec![("VO", "vdc", json!({ "v": 0.9 * w.vout }), vec!["out", "0"]), sense(rs)];
+        put("sense voltage at the limit", rig.op(w.vin.max(w.vout + 1.5), on, 0.0, false, els).and_then(|p| p.v("cso")).map(|v| rel(v, vlim)), LIM_CSO);
     }
     if let Some(il) = w.ilim {
         // the output held at 90 % by a source
@@ -268,7 +311,7 @@ fn bench(equiv: &Value, r: &Roles, w: &Want) -> Vec<(&'static str, f64, f64)> {
     }
     if r.en.is_some() {
         // on 5 % past the threshold, off 5 % before it
-        let at_v = |v: f64| rig.op(w.vin, v, 0.0, false, load(small)).and_then(|p| p.v("out")).map(|v| v > 0.5 * w.vout);
+        let at_v = |v: f64| rig.op(w.vin, v, 0.0, false, load(small)).and_then(|p| p.v("out")).map(|x| x > 0.5 * if track && v > 0.0 { v } else { w.vout });
         let at = |k: f64| at_v(k * w.ven);
         let (a, b) = if r.en_low { (0.95, 1.05) } else { (1.05, 0.95) };
         let full = rig.op(w.vin, off, 0.0, false, load(small)).and_then(|p| p.v("out")).map(|v| v < 0.5 * w.vout);
@@ -330,6 +373,58 @@ fn bench(equiv: &Value, r: &Roles, w: &Want) -> Vec<(&'static str, f64, f64)> {
 /// thresholds 10 %.
 pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<EquivOut> {
     let up = upins(pins);
+    let Some([a, b]) = channels(&up) else {
+        let mut x = build(job, pins, &up, f, 1.0)?;
+        let equiv = if x.nodes == x.r.n && x.units.len() == 1 { x.units.remove(0) } else { json!({ "type": "multi", "nodes": x.nodes - x.r.n, "p": {}, "units": x.units }) };
+        let checks = bench(&equiv, &x.r, &x.w);
+        return Some(make(job, "datasheet-ldo", equiv, &checks, x.user, x.detail, true));
+    };
+    // two outputs: the second one's own nodes come after the first one's
+    let (a, b) = (build(job, pins, &a, f, 2.0)?, build(job, pins, &b, f, 2.0)?);
+    let (n, shift) = (a.r.n, a.nodes - a.r.n);
+    let mut units = a.units;
+    for mut u in b.units {
+        for p in u["pins"].as_array_mut()? {
+            let k = p.as_u64()? as usize;
+            if k >= n {
+                *p = json!(k + shift);
+            }
+        }
+        units.push(u);
+    }
+    let equiv = json!({ "type": "multi", "nodes": shift + b.nodes - n, "p": {}, "units": units });
+    let mut checks = bench(&equiv, &a.r, &a.w);
+    checks.extend(bench(&equiv, &b.r, &b.w));
+    let mut user = a.user;
+    user.figure("two outputs");
+    Some(make(job, "datasheet-ldo", equiv, &checks, user, format!("two outputs, supply current shared equally; first: {}; second: {}", a.detail, b.detail), true))
+}
+
+/// The pin names of a part with two outputs as each output sees them: `VOUT1` is `VOUT` for the first, and the other
+/// output's pins carry no name it knows.
+fn channels(up: &[String]) -> Option<[Vec<String>; 2]> {
+    let names: Vec<&str> = up.iter().map(|n| n.strip_suffix("_P").unwrap_or(n)).collect();
+    ["VOUT1", "VOUT2", "EN1", "EN2"].iter().all(|k| names.contains(k)).then(|| {
+        ["1", "2"].map(|c| names.iter().map(|n| match n.strip_suffix(c) {
+            Some(b) => b.to_string(),
+            None if n.ends_with(['1', '2']) => "OTHER".into(),
+            None => n.to_string(),
+        }).collect())
+    })
+}
+
+/// One output of a regulator: the units, the nodes with the pins, what the bench needs, and the texts.
+struct Built {
+    units: Vec<Value>,
+    nodes: usize,
+    r: Roles,
+    w: Want,
+    user: HowText,
+    detail: String,
+}
+
+/// The record of one output. `up` are its pin names, `share` the number of outputs the supply current is for.
+fn build(job: &EquivJob, pins: &[String], up: &[String], f: &PartFacts, share: f64) -> Option<Built> {
     let all = |names: &[&str]| -> Vec<usize> { up.iter().enumerate().filter(|(_, n)| names.contains(&base(n))).map(|(i, _)| i).collect() };
     let one = |names: &[&str]| -> Option<usize> {
         // the order of `names` is the preference: a part with NR and FB has its feedback on FB
@@ -365,11 +460,19 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
             r.sense = one(&["SENSE", "SNS"]);
             if r.sense.is_some() { Kind::Sense } else { Kind::Fixed }
         }
-        (None, None) => return None,
+        (None, None) => {
+            // no output of its own: the reference stands at the EN_REF pin
+            f.v("vtrk")?;
+            r.en.filter(|&k| up[k] == "EN_REF")?;
+            r.fb = one(FB_NAMES);
+            Kind::Track
+        }
     };
+    r.cso = one(&["CSO", "P_CSO"]).filter(|_| kind == Kind::Adj && f.v("cso_ratio").is_some());
     r.ro = one(RO_NAMES).filter(|_| f.v("vrst").is_some());
     let adj = kind == Kind::Adj;
-    let vout = vset.or(vref)?;
+    let track = kind == Kind::Track;
+    let vout = vset.or(vref).or(f.v("vtrk"))?;
     // the voltage the block regulates at its feedback: the figures below are of the output and scale with it
     let vnode = if kind == Kind::Tap { vref? } else { vout };
     let scale = vnode / vout;
@@ -380,11 +483,19 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     let mut used: Vec<&'static str> = Vec::new();
     let mut figs: Vec<String> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
-    let mut w = Want { kind, vout, vout_hi: f.v("vset_hi"), vin: 0.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: None, vdo: None, iq: None, line: None, load: None, psrr: None, reset: None, r_ro: f.v("r_ro") };
+    let mut w = Want { kind, vout, vout_hi: f.v("vset_hi"), vin: 0.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: None, vdo: None, iq: None, line: None, load: None, psrr: None, reset: None, r_ro: f.v("r_ro"), track: None, cso: None };
     p.insert(if gadj { "vref" } else { "vset" }.into(), json!(vnode));
     if adj {
         used.push("vref");
         figs.push(format!("reference {} V (output set by the external divider)", n3(vout)));
+    } else if track {
+        used.push("vtrk");
+        figs.push(format!("output follows EN_REF, measured at {} V", n3(vout)));
+        w.track = f.v("trk_max");
+        if let Some(x) = w.track {
+            used.push("trk_max");
+            figs.push(format!("within {} mV of it", n3(x * 1e3)));
+        }
     } else {
         used.push("vset");
         figs.push(format!("VOUT {} V", n3(vout)));
@@ -427,8 +538,8 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     let clamp_in = |v: f64| v.max(f.v("vin_min").unwrap_or(0.0)).min(f.v("vin_max").unwrap_or(f64::MAX));
     w.vin = clamp_in(vout.max(w.vout_hi.unwrap_or(0.0)) + 1.0 + vdo.map_or(0.0, |(v, _)| v)).max(vout + 0.3);
     if let Some(q) = f.v("iq") {
-        p.insert("iq".into(), json!(q));
-        w.iq = Some(q);
+        p.insert("iq".into(), json!(q / share));
+        w.iq = Some(q / share);
         used.push("iq");
         figs.push(format!("quiescent current {} uA", n3(q * 1e6)));
         // OUT to ground inside the block is part of the quiescent current: 1 Mohm unless that passes 2 % of it
@@ -526,6 +637,10 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
             (false, low) => format!("enable threshold {} V{}", n3(v), if low { ", active low" } else { "" }),
         });
     }
+    if track {
+        // the reference input draws next to nothing
+        p.insert("ren".into(), json!(1e9));
+    }
     if let (Some(a), Some(b)) = (f.v("vin_min"), f.v("vin_max")) {
         used.push("vin_min");
         used.push("vin_max");
@@ -547,7 +662,7 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
         units.push(json!({ "type": "res", "p": { "r": 1e6 }, "pins": [e, gnd] }));
     }
     let mut extra_note = String::new();
-    let map: Vec<usize> = match kind {
+    let mut map: Vec<usize> = match kind {
         Kind::Fixed if r.en.is_none() => vec![inp, gnd, outp],
         Kind::Fixed => {
             let nr = one(NR_NAMES).or_else(|| r.gnd.get(1).copied());
@@ -561,6 +676,12 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
             }
             vec![inp, gnd, en_node, nr.unwrap_or(gnd), outp]
         }
+        Kind::Track => {
+            let (a, x, e) = (node(), r.fb.unwrap_or(outp), r.en?);
+            units.push(json!({ "type": "bsrc", "p": { "out": "v", "expr": format!("v(2,3)-v(4,3)+{vout}") }, "pins": [a, gnd, x, gnd, e] }));
+            units.push(json!({ "type": "res", "p": { "r": 1e9 }, "pins": [x, gnd] }));
+            vec![en_node, inp, gnd, outp, a]
+        }
         Kind::Adj | Kind::Tap => vec![en_node, inp, gnd, outp, r.fb?],
         Kind::Sense => vec![en_node, inp, gnd, outp, r.sense?],
         Kind::Vset => {
@@ -573,6 +694,20 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
             vec![en_node, inp, gnd, outp, a]
         }
     };
+    if let (Some(k), Some(ratio), Some(vlim), Some(rs), Some(fb)) = (r.cso, f.v("cso_ratio"), f.v("cso_v"), f.v("cso_r"), r.fb) {
+        // the output current over 1 mohm; its share flows into CSO, and CSO above its limit raises the feedback
+        let (o, a) = (node(), node());
+        units.push(json!({ "type": "res", "p": { "r": 1e-3 }, "pins": [o, outp] }));
+        units.push(json!({ "type": "bsrc", "p": { "out": "i", "expr": format!("max(v(2,3),0)*{}", 1e3 / ratio) }, "pins": [inp, k, o, outp] }));
+        units.push(json!({ "type": "bsrc", "p": { "out": "v", "expr": format!("v(2,1)+{CSO_GAIN}*max(v(3,1)-{vlim},0)") }, "pins": [a, gnd, fb, k] }));
+        units.push(json!({ "type": "res", "p": { "r": 1e9 }, "pins": [fb, gnd] }));
+        units.push(json!({ "type": "res", "p": { "r": 1e9 }, "pins": [k, gnd] }));
+        map[3] = o;
+        map[4] = a;
+        w.cso = Some((ratio, vlim, rs));
+        used.extend(["cso_ratio", "cso_v", "cso_r"]);
+        figs.push(format!("{} gives 1/{} of the output current and limits it at {} V", pins[k].trim(), n3(ratio), n3(vlim)));
+    }
     if kind == Kind::Tap {
         // the divider at 2 % of the quiescent current; the datasheet gives its ratio only
         let total = sig2(vout / (0.02 * f.v("iq").unwrap_or(50e-6)));
@@ -587,9 +722,11 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
         w.reset = Some((vr, f.v("vrst_hys")));
         // a comparator without a supply current of its own reads OUT; it closes the switch (100 ohm to ground) below the
         // threshold, and with no input the switch is closed
+        // an adjustable part watches its feedback pin
+        let mon = r.fb.filter(|_| adj).unwrap_or(outp);
         let (th, q) = (node(), node());
         units.push(json!({ "type": "bsrc", "p": { "out": "v", "expr": format!("{}", vr + 0.5 * hys) }, "pins": [th, gnd] }));
-        units.push(json!({ "type": "comparator", "p": { "hyst": hys, "iq": 0 }, "pins": [outp, th, q, inp, gnd] }));
+        units.push(json!({ "type": "comparator", "p": { "hyst": hys, "iq": 0 }, "pins": [mon, th, q, inp, gnd] }));
         units.push(json!({ "type": "vswitch", "p": { "von": 0.6, "voff": 1.0, "ron": 100, "roff": 1e9 }, "pins": [k, gnd, q, gnd] }));
         figs.push(format!("{} low below {} V{}", pins[k].trim(), n3(vr), if f.v("vrst_hys").is_some() { format!(", {} mV hysteresis", n3(hys * 1e3)) } else { String::new() }));
         if f.v("vrst_hys").is_some() {
@@ -613,13 +750,7 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     if !tied.is_empty() {
         extra_note.push_str(&format!("; {} tied to the first pin of the same name", tied.join(", ")));
     }
-    let equiv = if units.is_empty() {
-        json!({ "type": "ldo", "variant": variant, "p": Value::Object(p), "pins": map })
-    } else {
-        units.insert(0, json!({ "type": "ldo", "variant": variant, "p": Value::Object(p), "pins": map }));
-        json!({ "type": "multi", "nodes": nodes - r.n, "p": {}, "units": units })
-    };
-    let checks = bench(&equiv, &r, &w);
+    units.insert(0, json!({ "type": "ldo", "variant": variant, "p": Value::Object(p), "pins": map }));
 
     // a figure the md does not give stays at the engine default and the record names that default
     let mut rest: Vec<String> = Vec::new();
@@ -640,7 +771,7 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     }
     let mut open: Vec<&'static str> = Vec::new();
     for (k, n) in up.iter().enumerate() {
-        if Some(k) != r.ro {
+        if Some(k) != r.ro && Some(k) != r.cso {
             if let Some(what) = open_function(n) {
                 if !open.contains(&what) {
                     open.push(what);
@@ -651,7 +782,7 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     if !open.is_empty() {
         notes.push(format!("pins left open: {}", open.join(", ")));
     }
-    let (art, word) = if adj { ("an", "adjustable") } else { ("a", "fixed-output") };
+    let (art, word) = if adj { ("an", "adjustable") } else if track { ("a", "tracking") } else { ("a", "fixed-output") };
     let mut detail = format!(
         "built from datasheet values ({}) for {art} {word} LDO ({variant} block): {}; pins [{}] = subckt {map:?}{extra_note}",
         doc_text(f, &used),
@@ -668,6 +799,7 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     // the short user text
     let mut user = HowText::datasheet(&job.mpn, &f.doc, &f.pages(&used));
     user.figure(match (adj, w.vout_hi) {
+        _ if track => "output follows EN_REF".into(),
         (true, _) => format!("reference {} V", n3(vout)),
         (false, Some(hi)) => format!("output {} V, {} V with VSET high", n3(vout), n3(hi)),
         (false, None) => format!("output {} V", n3(vout)),
@@ -682,7 +814,10 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
         user.figure(format!("quiescent current {}", amp(q)));
     }
     if let Some((vr, _)) = w.reset {
-        user.figure(format!("reset below {} V", n3(vr)));
+        user.figure(format!("{} below {} V", if r.ro.is_some_and(|k| up[k] == "PG") { "power good low" } else { "reset" }, n3(vr)));
+    }
+    if let Some((ratio, vlim, _)) = w.cso {
+        user.figure(format!("sense current 1/{} of the output current, limit at {} V", n3(ratio), n3(vlim)));
     }
     if let Some(db) = f.v("psrr_db") {
         user.figure(format!("PSRR {} dB", n3(db)));
@@ -712,7 +847,7 @@ pub(super) fn fit_ldo(job: &EquivJob, pins: &[String], f: &PartFacts) -> Option<
     for what in open {
         user.not_modelled(what);
     }
-    Some(make(job, "datasheet-ldo", equiv, &checks, user, detail, true))
+    Some(Built { units, nodes, r, w, user, detail })
 }
 
 /// Two significant digits: a value of our own choosing, not a figure.
@@ -739,7 +874,7 @@ mod tests {
         // the shape of the adjustable records before: `rout` on adj5 does nothing, so a load regulation of 10 mV over 1 A on a
         // 1.2 V reference was claimed and never happened. The old check compared the figure with itself.
         let r = roles(&["EN", "IN", "GND", "OUT", "FB"]);
-        let w = Want { kind: Kind::Adj, vout: 1.2, vout_hi: None, vin: 2.7, ven: 1.0, ven_high: None, bound: (false, false), ilim: Some(2.0), vdo: Some((0.2, 1.0)), iq: Some(1e-4), line: None, load: Some((0.01, 1.0)), psrr: None, reset: None, r_ro: None };
+        let w = Want { kind: Kind::Adj, vout: 1.2, vout_hi: None, vin: 2.7, ven: 1.0, ven_high: None, bound: (false, false), ilim: Some(2.0), vdo: Some((0.2, 1.0)), iq: Some(1e-4), line: None, load: Some((0.01, 1.0)), psrr: None, reset: None, r_ro: None, track: None, cso: None };
         let rec = |k: &str, v: f64| {
             let mut p = json!({ "vref": 1.2, "ilim": 2.0, "vdo": 0.4, "iq": 1e-4, "ven_on": 1.0 });
             p[k] = json!(v);
@@ -758,7 +893,7 @@ mod tests {
     fn bench_finds_two_figures_that_spoil_each_other() {
         // line regulation 0.6 mV/V and PSRR 82 dB at 1 kHz: together on the direct input the output rejects 63 dB
         let r = roles(&["IN", "GND", "OUT"]);
-        let w = Want { kind: Kind::Fixed, vout: 3.0, vout_hi: None, vin: 4.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: Some(0.5), vdo: None, iq: Some(4e-7), line: Some((0.6e-3, 1.0, 4.5)), load: None, psrr: Some((82.0, 1e3)), reset: None, r_ro: None };
+        let w = Want { kind: Kind::Fixed, vout: 3.0, vout_hi: None, vin: 4.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: Some(0.5), vdo: None, iq: Some(4e-7), line: Some((0.6e-3, 1.0, 4.5)), load: None, psrr: Some((82.0, 1e3)), reset: None, r_ro: None, track: None, cso: None };
         let rec = |dc: u8, rdis: f64| json!({ "type": "ldo", "variant": "fixed3", "p": { "vset": 3.0, "ilim": 0.5, "iq": 4e-7, "lnr": 0.6, "vin_nom": 4, "psrr_db": 82, "psrr_fc": 33, "lnr_dc": dc, "rdis": rdis }, "pins": [0, 1, 2] });
         let c = bench(&rec(0, 1e6), &r, &w);
         assert!(residual(&c, "PSRR") > 5.0, "{c:?}");
@@ -775,7 +910,7 @@ mod tests {
         r.ro = Some(5);
         let ldo = json!({ "type": "ldo", "variant": "en5", "p": { "vset": 5.0, "vdo": 0.3, "ilim": 0.5, "ven_on": 1.0 }, "pins": [0, 1, 2, 3, 4] });
         let old = json!({ "type": "multi", "nodes": 0, "p": {}, "units": [ldo, { "type": "vswitch", "p": { "von": -4.6, "voff": -4.7, "ron": 100, "roff": 1e9 }, "pins": [5, 1, 1, 4] }] });
-        let w = Want { kind: Kind::Fixed, vout: 5.0, vout_hi: None, vin: 6.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: Some(0.5), vdo: None, iq: None, line: None, load: None, psrr: None, reset: Some((4.6, Some(0.1))), r_ro: Some(3e4) };
+        let w = Want { kind: Kind::Fixed, vout: 5.0, vout_hi: None, vin: 6.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: Some(0.5), vdo: None, iq: None, line: None, load: None, psrr: None, reset: Some((4.6, Some(0.1))), r_ro: Some(3e4), track: None, cso: None };
         let c = bench(&old, &r, &w);
         assert!(residual(&c, "reset hysteresis") > 1.0 && residual(&c, "reset pull-up") > 1.0, "{c:?}");
     }
@@ -783,7 +918,7 @@ mod tests {
     #[test]
     fn a_record_the_engine_cannot_solve_is_out_of_limit() {
         let r = roles(&["IN", "GND", "OUT"]);
-        let w = Want { kind: Kind::Fixed, vout: 3.0, vout_hi: None, vin: 4.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: None, vdo: None, iq: None, line: None, load: None, psrr: None, reset: None, r_ro: None };
+        let w = Want { kind: Kind::Fixed, vout: 3.0, vout_hi: None, vin: 4.0, ven: 1.0, ven_high: None, bound: (false, false), ilim: None, vdo: None, iq: None, line: None, load: None, psrr: None, reset: None, r_ro: None, track: None, cso: None };
         let c = bench(&json!({ "type": "ldo", "variant": "nosuch", "p": {}, "pins": [0, 1, 2] }), &r, &w);
         assert!(residual(&c, "output voltage") > 5.0, "{c:?}");
     }
