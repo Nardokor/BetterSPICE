@@ -38,6 +38,8 @@ const vite = await createServer({ root: path.join(here, '..'), appType: 'custom'
 after(async () => { await vite.close(); setTimeout(() => process.exit(), 500).unref(); });
 const load = f => vite.ssrLoadModule(f);
 const tick = (ms = 30) => new Promise(r => setTimeout(r, ms));
+/** Until `done` holds: the first save loads its module, which takes seconds on a busy PC. */
+const until = async done => { for (const end = Date.now() + 30_000; !done() && Date.now() < end;) await tick(10); };
 const lastDirty = () => calls.filter(c => c.cmd === 'set_dirty').at(-1)?.args;
 const count = cmd => calls.filter(c => c.cmd === cmd).length;
 const resistor = x => ({ op: 'add', part: { type: 'res', pins: [[x, 0], [x + 4, 0]], p: { r: 100 } } });
@@ -69,7 +71,8 @@ test('HX1 quit: the unsaved tabs reach the close prompt, Save saves them all bef
   const saveAndClose = events.get('app://save-and-close');
   saveAnswers.push('D:/x/first.bsc', null);
   saveAndClose({ event: 'app://save-and-close', id: 1, payload: null });
-  await tick(300);
+  await until(() => count('save_file') >= 2);
+  await tick(300); // a third save or a close would come now
   assert.equal(count('save_file'), 2, 'each unsaved tab was saved in turn');
   assert.equal(count('close_now'), 0, 'a cancelled Save As does not close the window');
   assert.deepEqual(C.docs.peek().filter(t => t.dirty).map(t => t.title), [d.titles[1]], 'the tab not saved keeps its unsaved work');
@@ -79,6 +82,7 @@ test('HX1 quit: the unsaved tabs reach the close prompt, Save saves them all bef
   // "Save" again, and this time it saves: close_now only after the last save
   saveAnswers.push('D:/x/second.bsc');
   saveAndClose({ event: 'app://save-and-close', id: 2, payload: null });
+  await until(() => count('close_now') > 0);
   await tick(300);
   const order = calls.map(c => c.cmd).filter(c => c === 'save_file' || c === 'close_now');
   assert.deepEqual(order, ['save_file', 'save_file', 'save_file', 'close_now'], 'the window closes once, after the save');
