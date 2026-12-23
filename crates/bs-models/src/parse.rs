@@ -515,7 +515,40 @@ fn model_param_text(rest: &str) -> String {
         }
         return inner.trim_end_matches(')').to_string();
     }
-    r.to_string()
+    loose_groups(r)
+}
+
+/// A group of assignments further along the card (`LEVEL=1 (VTO=0.4 LOT=0.025 DEV=0.002) GAMMA=0.85`, the IPS10xx and
+/// VIPower models) without its brackets: PSpice reads the assignments, and as one token the group became the value of
+/// the first of them.
+fn loose_groups(r: &str) -> String {
+    let c: Vec<char> = r.chars().collect();
+    let mut out = String::with_capacity(r.len());
+    let mut i = 0;
+    while i < c.len() {
+        // a bracket after a blank, not after `=` or an operator (`VTO = (1+2)`)
+        let opens = c[i] == '(' && i > 0 && c[i - 1].is_whitespace() && !out.trim_end().ends_with(['=', '+', '-', '*', '/', ',', '(']);
+        if opens {
+            let mut depth = 0;
+            let close = (i..c.len()).find(|&j| {
+                depth += (c[j] == '(') as i32 - (c[j] == ')') as i32;
+                depth == 0
+            });
+            if let Some(j) = close {
+                let inner: String = c[i + 1..j].iter().collect();
+                let key: String = inner.trim_start().chars().take_while(|x| x.is_ascii_alphanumeric() || *x == '_').collect();
+                if !key.is_empty() && inner.trim_start()[key.len()..].trim_start().starts_with('=') {
+                    out.push_str(&loose_groups(&inner));
+                    out.push(' ');
+                    i = j + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(c[i]);
+        i += 1;
+    }
+    out
 }
 
 /// Parse `.model NAME [AKO:base] TYPE(params)` (the card text). Returns (name, type, ako, params).

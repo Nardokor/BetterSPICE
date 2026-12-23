@@ -646,7 +646,14 @@ impl Parser<'_> {
                         ("sin", 1) => c[0].sin(),
                         ("cos", 1) => c[0].cos(),
                         ("tan", 1) => c[0].tan(),
-                        ("atan", 1) => c[0].atan(),
+                        ("atan" | "arctan", 1) => c[0].atan(),
+                        ("asin", 1) => c[0].asin(),
+                        ("acos", 1) => c[0].acos(),
+                        ("sinh", 1) => c[0].sinh(),
+                        ("cosh", 1) => c[0].cosh(),
+                        ("tanh", 1) => c[0].tanh(),
+                        ("pwrs", 2) => c[0].signum() * c[0].abs().powf(c[1]),
+                        ("limit", 3) => c[0].max(c[1].min(c[2])).min(c[1].max(c[2])),
                         _ => return Err(format!("function {name}() is not supported here")),
                     };
                     return Ok(Rational::c(v));

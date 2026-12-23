@@ -4088,7 +4088,8 @@ fn comparison(s: &str) -> Option<(String, bool, String)> {
 /// delayed copy would miss any edge shorter than a step, so the latch becomes a track-and-hold: a capacitor on S
 /// charged to `val` whenever `X` is not past the threshold and left alone otherwise. At the last step before the
 /// edge S therefore equals `val` at that step, as with STATE. (Before the first edge S follows TIME instead of
-/// staying 0; the models only use S together with `X` past the threshold, where both agree.)
+/// staying 0; the models only use S together with `X` past the threshold, where both agree.) A 1e15 Ohm resistor
+/// gives S its value at an operating point past the threshold.
 fn state_latch(cx: &mut Ctx, k: usize, name: &str, np: &str, nm: &str, e: &str, line: &str) -> bool {
     let norm = |s: &str| -> String { s.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_lowercase() };
     let Some((c1, t1, f1)) = if_then_else(e) else { return false };
@@ -4115,6 +4116,9 @@ fn state_latch(cx: &mut Ctx, k: usize, name: &str, np: &str, nm: &str, e: &str, 
     cx.renames.push((name.to_string(), format!("B{name}")));
     cx.emit(k, format!("B{name} {nm} {np} I={ex}"));
     cx.emit(k, format!("C{name}_hold {np} {nm} 1p"));
+    // the held node needs a value at DC: 0, as PSpice's latch before its first edge (without it "singular matrix"; it
+    // leaks 0.1 % a second)
+    cx.emit(k, format!("R{name}_hold {np} {nm} 1e15"));
     true
 }
 

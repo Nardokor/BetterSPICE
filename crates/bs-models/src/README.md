@@ -28,7 +28,9 @@ The modules of the `bs-models` library. `lib.rs` lists them. The flow for one ca
 | `namespace.rs` | Gives each vendor library of one deck a private namespace so clashing helper names do not collide. |
 | `ng.rs` | In-process ngspice runs for the benches, with compat mode, timeout and line mapping of errors. |
 | `ngcompat.rs` | Fixes vendor text that ngspice runs but reads differently from LTspice or PSpice. |
+| `ngmath.rs` | Expression arithmetic that ngspice gets wrong in every deck: time derivatives and constant divisions by very small numbers. |
 | `parse.rs` | Tolerant SPICE library parser: encodings, continuations, `.lib` sections, `.include`, `.model`, `.subckt`. |
+| `pinzero.rs` | A subcircuit pin named `0` as a net of its own, not the circuit ground. |
 | `partname.rs` | Finds catalog models from a plain part number such as `1N5819` (`find_part`). |
 | `pool.rs` | Process pool for the validation harness: worker processes, kill and restart on hang, sharded results. |
 | `pspice.rs` | Runs circuits with Cadence-encrypted models through the user's own PSpice (desktop only). |

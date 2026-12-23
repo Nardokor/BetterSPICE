@@ -118,8 +118,18 @@ fn fail_from(kind: &'static str, e: &bs_ngspice::NgError) -> NgFail {
     NgFail { kind: if fatal && kind == "run" { "fatal" } else { kind }, message, deck_line, lines, fatal }
 }
 
+/// By hand: `BSPICE_NG_DUMP=<folder>` keeps every deck a bench runs, numbered in order (`bspice models ngrun` reads them).
+fn dump_deck(lines: &[String], mode: Mode) {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let Some(d) = std::env::var_os("BSPICE_NG_DUMP") else { return };
+    let k = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let name = format!("{}-{k:05}-{}.cir", std::process::id(), if mode == Mode::Ltpsa { "ltpsa" } else { "native" });
+    let _ = std::fs::write(std::path::Path::new(&d).join(name), lines.join("\n") + "\n");
+}
+
 /// Load `lines` (title first; `.end` appended when missing) in `mode` and run its analysis.
 pub fn run(lines: &[String], mode: Mode, timeout: Duration) -> Result<Plot, NgFail> {
+    dump_deck(lines, mode);
     let ng = bs_ngspice::NgSpice::get(None).map_err(|e| NgFail { kind: "dll", message: e.to_string(), deck_line: None, lines: vec![], fatal: true })?;
     let mut s = ng.session();
     let mode_cmd = match mode {
