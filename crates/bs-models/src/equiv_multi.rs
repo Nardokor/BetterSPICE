@@ -1784,6 +1784,8 @@ pub struct TriPins {
     pub out: usize,
     pub vcc: Option<usize>,
     pub gnd: Option<usize>,
+    /// pins of the subcircuit
+    pub npins: usize,
 }
 
 /// The pins of a single tri-state buffer / inverter channel: A (IN), OE / OEZ / OEBAR / EN ..., Y (OUT) + supply and ground.
@@ -1797,7 +1799,7 @@ pub fn tri_pins(names: &[String]) -> Option<TriPins> {
     }
     let rest_ok = (0..u.len()).all(|k| k == a || k == out || k == oe || matches!(role(&u[k]), Role::Supply | Role::Ground) || is_nc_name(&u[k]));
     let (vcc, gnd) = supply_pins(names);
-    rest_ok.then_some(TriPins { a, out, oe, vcc, gnd })
+    rest_ok.then_some(TriPins { a, out, oe, vcc, gnd, npins: names.len() })
 }
 
 /// What an output does against a pull-down and a pull-up of 10 kOhm: it keeps its level against both (driven), or it follows the
@@ -1824,9 +1826,8 @@ pub fn out3(v_dn: f64, v_up: f64, vdd: f64) -> Out3 {
 }
 
 /// Measure a tri-state channel at each enable level and each input level, with the output pulled down and up through 10 kOhm.
-/// Ok(Ok(inverting)) when one enable level drives the output as `A` or `not A` and the other releases it, and the driving level
-/// of the enable is low (the live block's enable is active low).
-pub fn measure_tri(rig: &mut PinRig, names: &[String], t: &TriPins, vdd: f64) -> Result<Result<bool, String>, NgFail> {
+/// Ok(Ok((inverting, active high))) when one enable level drives the output as `A` or `not A` and the other releases it.
+pub fn measure_tri(rig: &mut PinRig, names: &[String], t: &TriPins, vdd: f64) -> Result<Result<(bool, bool), String>, NgFail> {
     let (a, oe, out) = (t.a, t.oe, t.out);
     set_nodes(rig, names, &|k| if k == a { Some("a".into()) } else if k == oe { Some("oe".into()) } else if k == out { Some("y".into()) } else { None });
     let mut res = [[Out3::Other; 2]; 2];
@@ -1844,15 +1845,17 @@ pub fn measure_tri(rig: &mut PinRig, names: &[String], t: &TriPins, vdd: f64) ->
     let driven = |c: &[Out3; 2]| matches!((c[0], c[1]), (Out3::Low, Out3::High) | (Out3::High, Out3::Low));
     let hiz = |c: &[Out3; 2]| c.iter().all(|&o| o == Out3::Hiz);
     if driven(&res[0]) && hiz(&res[1]) {
-        Ok(Ok(res[0][0] == Out3::High))
+        Ok(Ok((res[0][0] == Out3::High, false)))
     } else if driven(&res[1]) && hiz(&res[0]) {
-        Ok(Err("the output is driven when the enable pin is high: the live block's enable is active low".into()))
+        Ok(Ok((res[1][0] == Out3::High, true)))
     } else {
         Ok(Err(format!("no enable level drives the output as the input or its inverse with the other releasing it (enable low: {:?}, enable high: {:?}, each for the input low and high)", res[0], res[1])))
     }
 }
 
-pub fn tri_record(job: &EquivJob, t: &TriPins, inverting: bool, vdd: f64, family: &str) -> EquivOut {
+/// The record of a tri-state channel. The engine's tri-state block has an active-low enable: a part enabled by a high level
+/// gets an inverter without delay in front of it.
+pub fn tri_record(job: &EquivJob, t: &TriPins, inverting: bool, active_high: bool, vdd: f64, family: &str) -> EquivOut {
     let powered = t.vcc.is_some() && t.gnd.is_some();
     let variant = format!("{}{}", if inverting { "tri_inv" } else { "tri_buf" }, if powered { "_p" } else { "" });
     let mut pins = vec![t.a, t.oe, t.out];
@@ -1866,17 +1869,21 @@ pub fn tri_record(job: &EquivJob, t: &TriPins, inverting: bool, vdd: f64, family
         p.insert("vcc".into(), json!(vdd));
     }
     let detail = format!(
-        "tri-state {}: the vendor model drives the output as {} when the enable pin is low and leaves it high-impedance when it is high (measured in ngspice at {} V with a 10 kOhm load to mid-supply). Live block `gate` {variant}, family {family}, the family's default delay",
+        "tri-state {}: the vendor model drives the output as {} when the enable pin is {} and leaves it high-impedance when it is {} (measured in ngspice at {} V with a 10 kOhm load to mid-supply). Live block `gate` {variant}, family {family}, the family's default delay",
         if inverting { "inverter" } else { "buffer" },
         if inverting { "the inverse of the input" } else { "the input" },
+        if active_high { "high" } else { "low" },
+        if active_high { "low" } else { "high" },
         vdd
     );
     let fam_default = bs_engine::devices::ext::common::Family::parse(family).map_or(10e-9, |f| f.tpd(vdd));
     let mut ht = HowText::new(format!("Measured on the vendor model at {vdd} V"));
     ht.figure(format!("tri-state {}", if inverting { "inverter" } else { "buffer" }));
     ht.figure(format!(
-        "drives the output as {} while the enable is low and releases it when high",
-        if inverting { "the inverse of the input" } else { "the input" }
+        "drives the output as {} while the enable is {} and releases it when {}",
+        if inverting { "the inverse of the input" } else { "the input" },
+        if active_high { "high" } else { "low" },
+        if active_high { "low" } else { "high" }
     ));
     ht.assumed(format!("delay {}", ns_of(fam_default)));
     EquivOut {
@@ -1885,7 +1892,7 @@ pub fn tri_record(job: &EquivJob, t: &TriPins, inverting: bool, vdd: f64, family
         kind: job.kind.clone(),
         status: "fit".into(),
         family: "gate".into(),
-        equiv: Some(json!({ "type": "gate", "variant": variant, "p": p, "pins": pins })),
+        equiv: Some(if active_high { enable_inverted(&variant, &p, &pins, t, powered) } else { json!({ "type": "gate", "variant": variant, "p": p, "pins": pins }) }),
         err: 0.0,
         max: 0.0,
         band: (0.0, 0.0),
@@ -1893,6 +1900,24 @@ pub fn tri_record(job: &EquivJob, t: &TriPins, inverting: bool, vdd: f64, family
         detail,
         ..Default::default()
     }
+}
+
+/// The tri-state block with an inverter between the part's enable pin and its own: two units and one internal node.
+fn enable_inverted(variant: &str, p: &Map<String, Value>, pins: &[usize], t: &TriPins, powered: bool) -> Value {
+    // the first internal node follows the box's pins
+    let node = t.npins;
+    let mut ip = p.clone();
+    ip.insert("tpd".into(), json!(0));
+    let mut inv = vec![t.oe, node];
+    if powered {
+        inv.extend([t.vcc.unwrap(), t.gnd.unwrap()]);
+    }
+    let mut own = pins.to_vec();
+    own[1] = node;
+    json!({ "type": "multi", "p": {}, "nodes": 1, "units": [
+        { "type": "gate", "variant": if powered { "inv_p" } else { "inv" }, "p": ip, "pins": inv },
+        { "type": "gate", "variant": variant, "p": p, "pins": own }
+    ] })
 }
 
 // ------------------------------------------------------------------------------------------------------ generic N-port
@@ -2300,6 +2325,7 @@ mod encrypted;
 mod family;
 mod igbt;
 mod magnetics;
+mod mos_pair;
 pub mod network;
 mod netprep;
 mod regulators;
@@ -2370,7 +2396,9 @@ fn try_reg(job: &EquivJob, rig: &mut PinRig, names: &[String], vdd: f64, fam: &s
 fn igbt_hint(job: &EquivJob) -> bool {
     let path = job.path.to_string_lossy().to_ascii_uppercase();
     let m = job.mpn.to_ascii_uppercase();
-    path.contains("IGBT") || path.contains("/GT/") || m.contains("IGBT") || m.starts_with("IRG") || m.starts_with("IKW") || m.starts_with("IKP") || m.starts_with("STGW") || m.starts_with("STGP") || m.starts_with("HGT") || m.starts_with("FGH") || m.starts_with("NGTB") || m.starts_with("IXG") || m.starts_with("AUIRG") || m.contains("GT60") || m.contains("GT40") || m.contains("GT30")
+    // the makers' IGBT series: Infineon, onsemi (Fairchild), ST, IXYS, Motorola
+    let prefix = ["IRG", "AUIRG", "IKW", "IKP", "IKX", "IKB", "IKD", "IGP", "IGW", "IGB", "IHW", "SGX", "SGP", "SGW", "SGB", "STGW", "STGP", "HGT", "FGH", "FGA", "FGD", "FGP", "ISL9V", "NGTB", "NGTG", "IXG", "MGW", "MGP"];
+    path.contains("IGBT") || path.contains("/GT/") || m.contains("IGBT") || prefix.iter().any(|p| m.starts_with(p)) || m.contains("GT60") || m.contains("GT40") || m.contains("GT30")
 }
 
 /// Which family a catalog entry goes to first, from its mpn and pin names.
@@ -2410,6 +2438,7 @@ pub fn classify(mpn: &str, pins: &[String]) -> &'static str {
 pub fn families() -> &'static [&'static dyn Family] {
     static FAMILIES: &[&dyn Family] = &[
         &builtin::MosFamily,
+        &mos_pair::MosPairFamily,
         &builtin::LogicFamily,
         &builtin::WideFamily,
         &builtin::DffFamily,
@@ -2425,6 +2454,7 @@ pub fn families() -> &'static [&'static dyn Family] {
         &timer::TimerFamily,
         &builtin::NetworkFamily,
         &builtin::IgbtFamily,
+        &crate::equiv::terminals::ThermalDiodeFamily,
         &accurate::AccurateFamily,
     ];
     FAMILIES
@@ -2454,14 +2484,35 @@ fn only_at_rest(o: &EquivOut) -> bool {
 /// A family that asks for the converted text ([`Family::retries_converted`]) does not end this reading: the families
 /// after it are tried on this text first, and its error is returned only when none of them fits.
 pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
+    try_families_but(None, job, rig, names)
+}
+
+/// Every family but the vendor's own network: the retry of a part whose network check stopped ngspice, which ended the
+/// part before the families after it had their turn and dropped what the families before it had measured.
+pub fn try_blocks(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
+    try_families_but(Some("network"), &EquivJob { mode: "multi".into(), ..job.clone() }, rig, names)
+}
+
+fn try_families_but(skip: Option<&str>, job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
     let mut why: Option<String> = None;
     let mut over: Vec<EquivOut> = vec![];
     let mut retry: Option<NgFail> = None;
+    let debug = std::env::var_os("BSPICE_EQUIV_DEBUG").is_some();
     for f in families() {
-        if !f.applies(job, names) {
+        if skip == Some(f.name()) || !f.applies(job, names) {
             continue;
         }
-        let fit = match f.fit(job, rig, names, &mut why) {
+        let t0 = std::time::Instant::now();
+        let r = f.fit(job, rig, names, &mut why);
+        if debug {
+            let what = match &r {
+                Ok(Some(o)) => format!("err {:.4} limit {} over {}: {}", o.err, o.limit, o.over_limit, o.how),
+                Ok(None) => format!("no fit: {}", why.as_deref().unwrap_or("-")),
+                Err(e) => format!("{}: {}", e.kind, e.message),
+            };
+            eprintln!("equiv {}: family {} ({:?}, {} ms) {what}", job.mpn, f.name(), rig.mode, t0.elapsed().as_millis());
+        }
+        let fit = match r {
             Err(e) if f.retries_converted() && !e.fatal && !rig.dead => {
                 retry = Some(e);
                 continue;
@@ -2473,7 +2524,7 @@ pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Resul
             // runs as the block over its limit instead of falling to the N-port placeholder.
             Some(o) if within(&o) || f.keeps_over_limit() => {
                 // the exact network already is this fit when the fitting family is the network itself: no second bench
-                let exact = if f.yields_to_network() && f.name() != "network" { builtin::NetworkFamily.fit(job, rig, names, &mut None).ok().flatten().filter(|n| within(n) && !only_at_rest(n)) } else { None };
+                let exact = if f.yields_to_network() && f.name() != "network" && skip != Some("network") { builtin::NetworkFamily.fit(job, rig, names, &mut None).ok().flatten().filter(|n| within(n) && !only_at_rest(n)) } else { None };
                 return Ok(FamilyTrial { chosen: Some(exact.unwrap_or(o)), over, why });
             }
             Some(o) => over.push(o),
@@ -3158,10 +3209,10 @@ E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
         assert_eq!(logic_family("SN74ALVCH162244"), ("lvc", 3.3));
         assert_eq!(logic_family("SN74AUC1G04"), ("lvc", 1.8));
         assert_eq!(logic_family("SN74AHCT1624"), ("hct", 5.0));
-        let e = tri_record(&job, &t, false, 3.3, "lvc").equiv.unwrap();
+        let e = tri_record(&job, &t, false, false, 3.3, "lvc").equiv.unwrap();
         assert_eq!((e["variant"].as_str(), &e["pins"]), (Some("tri_buf_p"), &json!([1, 2, 0, 3, 4])));
         let t2 = tri_pins(&names("A OE Y")).unwrap();
-        let e = tri_record(&job, &t2, true, 5.0, "hc").equiv.unwrap();
+        let e = tri_record(&job, &t2, true, false, 5.0, "hc").equiv.unwrap();
         assert_eq!((e["variant"].as_str(), &e["pins"], e["p"]["vcc"].as_f64()), (Some("tri_inv"), &json!([0, 1, 2]), Some(5.0)));
     }
 
@@ -3170,7 +3221,7 @@ E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
         let job = EquivJob { id: "x".into(), mpn: "SN74HC125".into(), kind: "other".into(), path: Default::default(), line: 0, native_only: false, mode: "multi".into() };
         let nm = names("Y A OEZ VCC AGND");
         let t = tri_pins(&nm).unwrap();
-        let e = tri_record(&job, &t, false, 5.0, "hc").equiv.unwrap();
+        let e = tri_record(&job, &t, false, false, 5.0, "hc").equiv.unwrap();
         for (a, oe, driven_high, released) in [(5.0, 0.0, true, false), (0.0, 0.0, false, false), (5.0, 5.0, false, true)] {
             let dc = |v: f64| json!({ "v": v });
             let drive = [("load", json!({})), ("vdc", dc(a)), ("vdc", dc(oe)), ("vdc", dc(5.0)), ("", json!({}))];
@@ -3294,14 +3345,28 @@ X3 QDN QC QD QDN MYDFF
         let o = w.run(&job("TRIINV"));
         let e = o.equiv.as_ref().unwrap();
         assert_eq!((o.family.as_str(), e["variant"].as_str(), &e["pins"], e["p"]["vcc"].as_f64()), ("gate", Some("tri_inv"), &json!([1, 2, 0]), Some(5.0)), "{} {}", o.reason, o.how);
+        // enabled by a high level: the same block behind an inverter on the enable
         let o = w.run(&job("TRIHIGH"));
-        assert!(matches!(o.family.as_str(), "network" | "nport"), "{} {}", o.family, o.how);
-        if o.family == "nport" {
-            // the active-high enable is not the block's polarity; the vendor network cannot translate the switch either
-            assert!(o.detail.contains("tri-mismatch") || o.detail.contains("network:"), "{}", o.detail);
-            assert!(o.how.ends_with("Not modelled: the part's function."), "{}", o.how);
-            assert!(how_problems(&o.how).is_empty(), "{:?}", how_problems(&o.how));
-        }
+        let e = o.equiv.as_ref().unwrap();
+        assert_eq!((o.status.as_str(), o.family.as_str(), &e["type"], &e["nodes"]), ("fit", "gate", &json!("multi"), &json!(1)), "{} {}", o.reason, o.how);
+        assert_eq!((&e["units"][0]["pins"], &e["units"][1]["pins"]), (&json!([2, 3]), &json!([1, 3, 0])));
+        assert!(o.how.contains("while the enable is high"), "{}", o.how);
+        assert!(how_problems(&o.how).is_empty(), "{:?}", how_problems(&o.how));
+        // the live box: Y against 10 kOhm to a 2 V rail follows A while OE is high and rests on the rail while it is low
+        let y = |a: f64, oe: f64| -> f64 {
+            let v = |id: &str, x: i64, v: f64| json!({ "id": id, "type": "vdc", "pins": [[x, 0], [x, 4]], "p": { "v": v } });
+            let doc = json!({ "bsc": 1, "name": "t", "parts": [
+                { "id": "U1", "type": "subckt", "pins": [[0, 0], [10, 0], [20, 0]], "p": { "model": "X", "modelId": "x", "pinout": "Y:r A:l OE:l", "equiv": e } },
+                v("VA", 10, a), v("VE", 20, oe), v("VR", 30, 2.0),
+                { "id": "R1", "type": "res", "pins": [[0, 0], [30, 0]], "p": { "r": 10000 } },
+                { "id": "G1", "type": "gnd", "pins": [[10, 4]] }, { "id": "G2", "type": "gnd", "pins": [[20, 4]] }, { "id": "G3", "type": "gnd", "pins": [[30, 4]] }],
+                "wires": [], "labels": [] });
+            let op = bs_engine::analysis::op(&bs_engine::load(&doc.to_string()).unwrap()).unwrap();
+            let k = op.part_ids.iter().position(|i| i == "R1").unwrap();
+            2.0 + op.pin_i[k][0] * 10000.0
+        };
+        assert!(y(5.0, 5.0) > 4.0 && y(0.0, 5.0) < 0.5, "driven: {} and {}", y(5.0, 5.0), y(0.0, 5.0));
+        assert!((y(5.0, 0.0) - 2.0).abs() < 0.05 && (y(0.0, 0.0) - 2.0).abs() < 0.05, "released: {} and {}", y(5.0, 0.0), y(0.0, 0.0));
         // D flip-flop, plain and with a clear (held inactive)
         let o = w.run(&job("MYDFF"));
         assert_eq!((o.status.as_str(), o.family.as_str()), ("fit", "dff"), "{} {}", o.reason, o.how);

@@ -34,6 +34,7 @@ Integration tests for `bs-models`. Most of them reduce a construct that broke a 
 | `pspice_start_fail.rs` | A PSpice run that cannot start leaves no work folder in the temp folder. |
 | `resolve_deps.rs` | The dependency resolver finds missing models in the documented order and never takes part-local placeholder names. |
 | `logic_catalog.rs` | Catalogue logic parts that need the raw model text or a 5 V bench still get their block. |
+| `odd_terminals.rs` | One-pin parts, a diode with temperature pins, an inverter without supply pins and a grounded digital output are measured and run live. |
 | `seq_ngspice.rs` | The engine's flip-flop and latch parts match ngspice XSPICE primitives on the same random stimulus. |
 | `table_smoothing.rs` | PSpice `TABLE` sources read exactly in Simulate, without ngspice's rounding of the corners. |
 | `unit_letters.rs` | A number followed by ampere unit letters in vendor text reads as PSpice reads it. |

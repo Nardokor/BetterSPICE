@@ -336,7 +336,7 @@ impl Family for TriFamily {
         let (fam, vdd) = logic_family(&job.mpn);
         rig.nodes = vec!["0".into(); pins.len()];
         match measure_tri(rig, pins, &t, vdd) {
-            Ok(Ok(inv)) => Ok(Some(tri_record(job, &t, inv, vdd, fam))),
+            Ok(Ok((inv, high))) => Ok(Some(tri_record(job, &t, inv, high, vdd, fam))),
             Ok(Err(m)) => {
                 *why = Some(format!("tri-mismatch: {m}"));
                 Ok(None)
@@ -408,7 +408,7 @@ impl Family for CombFamily {
     }
 
     fn applies(&self, job: &EquivJob, pins: &[String]) -> bool {
-        mode_of(job, pins) != "mos" && (job.kind == "logic" || (job.kind == "other" && matches!(supply_pins(pins), (Some(_), Some(_)))))
+        mode_of(job, pins) != "mos" && (job.kind == "logic" || gate_of(&job.mpn, pins).is_some() || (job.kind == "other" && matches!(supply_pins(pins), (Some(_), Some(_)))))
     }
 
     /// A measured truth table is the part's function: when only its fitted delay misses the limit the table is kept as

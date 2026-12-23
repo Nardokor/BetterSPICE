@@ -222,6 +222,7 @@ pub fn logical_lines(text: &str) -> Vec<(usize, String)> {
     let mut out: Vec<(usize, String)> = Vec::new();
     let mut in_enc = false;
     let mut in_protect = false;
+    let mut in_smx = false;
     // ICAP/Intusoft libraries (KiCad's Digital Logic/*.LIB) continue the `*FAMILY TTLin ...` metadata comment
     // with `+ TTLout ...` lines; those belong to the comment, not to the `.subckt` card above it
     let mut meta_comment = false;
@@ -240,6 +241,19 @@ pub fn logical_lines(text: &str) -> Vec<(usize, String)> {
             if upper.starts_with(".UNPROT") {
                 in_protect = false;
             }
+            continue;
+        }
+        // SIMetrix: `?@@--START ENCRYPTION: "SMX_AES "` ... `?@@--END ENCRYPTION`, every line of the block starts with `?@@`
+        if in_smx && trimmed.starts_with("?@@") {
+            if upper.starts_with("?@@--END ENCRYPTION") {
+                in_smx = false;
+            }
+            continue;
+        }
+        in_smx = false;
+        if upper.starts_with("?@@--START ENCRYPTION") {
+            in_smx = true;
+            out.push((ln, "$ENCRYPTED SIMetrix".into()));
             continue;
         }
         if upper.starts_with("$CDNENCSTART") {
@@ -1263,6 +1277,20 @@ $CDNENCFINISH_ADV2
 .subckt OPEN 1 2
 R1 1 2 1k
 ";
+
+    /// A SIMetrix block is encrypted content and the part after it is read as usual.
+    #[test]
+    fn a_simetrix_block_is_encrypted() {
+        let mut lib = Library::new();
+        let text = ".SUBCKT SMX d g s\n?@@--START ENCRYPTION: \"SMX_AES \"\n?@@QUJD?##\n?@@--END ENCRYPTION: \"SMX_AES \", 1 lines, chksum 0\n.ENDS\n.subckt PLAIN a b\nR1 a b 1k\n.ends\n";
+        lib.load_text(Path::new("mem/smx.lib"), text);
+        let s = &lib.subckts[lib.find_subckt("SMX", None).unwrap()];
+        assert_eq!(s.encrypted.as_ref().map(|e| (e.0, e.1.as_str())), Some((2, "SIMetrix")));
+        assert!(!format!("{:?}", s.body).contains("QUJD"), "no encrypted byte is a card");
+        let p = &lib.subckts[lib.find_subckt("PLAIN", None).unwrap()];
+        assert!(p.encrypted.is_none());
+        assert_eq!(p.body.len(), 1);
+    }
 
     #[test]
     fn parses_cards_models_subckts() {

@@ -2860,6 +2860,11 @@ fn pairs(net: &Network, cap: usize) -> (Vec<(usize, usize)>, usize) {
             }
         }
     }
+    // a one-pin part has no pin pair: its pin against the circuit ground (the second index is past the pins, so the bench
+    // ties nothing)
+    if net.npins == 1 && root(&mut comp, 0) == root(&mut comp, net.nodes + 1) {
+        out.push((0, 1));
+    }
     let all = out.len();
     if all > cap {
         if cap == MAX_PAIRS {
@@ -4040,7 +4045,7 @@ pub fn try_two_terminal(job: &EquivJob, deck: &Deck, mode: crate::ng::Mode, mode
 /// network connects a pin that is not one of the two signal pins.
 fn two_pin_record(mut o: EquivOut, pins: &[String]) -> Option<EquivOut> {
     let sig = crate::equiv::signal_pins(pins);
-    if pins.len() == 2 && sig == [0, 1] {
+    if pins.len() == 1 || (pins.len() == 2 && sig == [0, 1]) {
         return Some(o);
     }
     if sig.len() != 2 {

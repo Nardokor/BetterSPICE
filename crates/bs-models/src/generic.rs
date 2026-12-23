@@ -63,7 +63,8 @@ pub struct GenericJob {
     #[serde(default)]
     pub attempt: u32,
     /// Repair rule of this attempt: "" none, "converted" (converted text only), "relax" (coarse convergence options),
-    /// "nport" (generic N-port fallback only).
+    /// "nport" (generic N-port fallback only), "blocks" / "blocks-converted" (every multi-pin family but the network, on
+    /// the raw and then the converted text).
     #[serde(default)]
     pub repair: String,
     /// Per-bench ngspice timeout for this attempt (seconds).
@@ -216,7 +217,7 @@ enum StageRes {
     None(String),
     /// ngspice died, hung or the raw text killed it: retry with this repair rule and a longer limit.
     Retry(String, String),
-    Encrypted(String),
+    Encrypted,
     /// Params: the live view has no direct map (accurate-only); the model families may fit the curves.
     AccurateOnly(String),
 }
@@ -384,7 +385,7 @@ impl GenericWorker {
             return StageRes::Retry(next_repair(job, "params"), format!("params: {}", short(&out.reason)));
         }
         if out.status == "encrypted" {
-            return StageRes::Encrypted(format!("encrypted: {}", short(&out.reason)));
+            return StageRes::Encrypted;
         }
         let mut verdict = params_verdict(&out);
         // A relaxed or split run (relax level 3 after a timeout: a 4x coarser sweep at reltol 3e-3; a split
@@ -430,13 +431,13 @@ impl GenericWorker {
             return StageRes::Retry(next_repair(job, "equiv"), format!("equiv: {}", short(&reason)));
         }
         if reason.starts_with("encrypted") {
-            return StageRes::Encrypted(format!("encrypted: {}", short(&reason)));
+            return StageRes::Encrypted;
         }
         StageRes::None(format!("equiv: {}", short(&reason)))
     }
 
     fn multi_stage(&mut self, job: &GenericJob, mode: &str) -> MultiStage {
-        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: job.repair == "converted", mode: mode.into() };
+        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: matches!(job.repair.as_str(), "converted" | "blocks-converted"), mode: mode.into() };
         self.equiv.timeout = Duration::from_secs(job.timeout.max(1));
         let r = self.equiv.run_multi(&ejob);
         self.dead |= r.dead;
@@ -471,7 +472,7 @@ impl GenericWorker {
         let loaded = match load_vendor_deck(job) {
             Ok(l) => l,
             Err(m) => {
-                return if m.starts_with("encrypted") { StageRes::Encrypted(m) } else { StageRes::None(format!("model: {m}")) };
+                return if m.starts_with("encrypted") { StageRes::Encrypted } else { StageRes::None(format!("model: {m}")) };
             }
         };
         let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: matches!(job.repair.as_str(), "converted" | "model-converted"), mode: "accurate".into() };
@@ -529,30 +530,39 @@ impl GenericWorker {
         StageRes::None(why.unwrap_or_else(|| "model: no family fits".into()))
     }
 
+    /// An encrypted model: a datasheet stand-in, else class `encrypted`. The vendor text is never opened or run. Also for
+    /// a model whose catalog entry is not flagged and whose encryption shows only when its file is read (SIMetrix).
+    fn encrypted_flow(&self, job: &GenericJob, o: &mut GenericOut) {
+        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: false, mode: "encrypted".into() };
+        if let Some(found) = crate::equiv_multi::try_encrypted(&ejob, &job.pins) {
+            let f = stage_fit(found);
+            note(o, "datasheet", &f.family, f.err, f.limit, f.over_limit, &f.how);
+            accepted(o, f);
+            // a datasheet-built stand-in says so; a nominal value from the maker's part-number code is not a
+            // datasheet record and leaves `built_from_datasheet` false
+            let built = if o.built_from_datasheet { "datasheet-built" } else { "part-number-built" };
+            let over = if o.over_limit { format!(", over its limit ({})", short(&o.how)) } else { String::new() };
+            o.reason = format!("the vendor model is encrypted; the live view runs the {built} {} stand-in{over}", o.family);
+            return;
+        }
+        o.class = "encrypted".into();
+        o.family = "none".into();
+        o.reason = "the vendor file is encrypted; no datasheet stand-in".into();
+    }
+
     fn run_flow(&mut self, job: &GenericJob, o: &mut GenericOut) -> Option<String> {
         // a Cadence-encrypted vendor file is never opened or run: only a datasheet family may build a stand-in for it.
         // A stand-in counts as live (its own class, flagged `built_from_datasheet`); encrypted stays for no stand-in.
         if job.encrypted {
-            let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: false, mode: "encrypted".into() };
-            if let Some(found) = crate::equiv_multi::try_encrypted(&ejob, &job.pins) {
-                let f = stage_fit(found);
-                note(o, "datasheet", &f.family, f.err, f.limit, f.over_limit, &f.how);
-                accepted(o, f);
-                // a datasheet-built stand-in says so; a nominal value from the maker's part-number code is not a
-                // datasheet record and leaves `built_from_datasheet` false
-                let built = if o.built_from_datasheet { "datasheet-built" } else { "part-number-built" };
-                let over = if o.over_limit { format!(", over its limit ({})", short(&o.how)) } else { String::new() };
-                o.reason = format!("the vendor model is encrypted; the live view runs the {built} {} stand-in{over}", o.family);
-                return None;
-            }
-            o.class = "encrypted".into();
-            o.family = "none".into();
-            o.reason = "the vendor file is encrypted; no datasheet stand-in".into();
+            self.encrypted_flow(job, o);
             return None;
         }
         let is_model = job.ty.starts_with("model:");
-        let two = equiv::signal_pins(&job.pins).len() == 2;
-        let multi = (3..=64).contains(&job.pins.len());
+        // an inverter or buffer without supply pins has two pins and is no two-terminal part: the gate families are its own
+        let gate = job.pins.len() == 2 && crate::equiv_multi::gate_of(&job.mpn, &job.pins).is_some();
+        // one pin: the second terminal is the circuit ground inside the model
+        let two = !gate && (equiv::signal_pins(&job.pins).len() == 2 || job.pins.len() == 1);
+        let multi = (3..=64).contains(&job.pins.len()) || gate;
         let mut candidates: Vec<StageFit> = vec![];
         let mut nport: Option<(String, String, Value)> = None;
         let mut reasons: Vec<String> = vec![];
@@ -581,9 +591,8 @@ impl GenericWorker {
                     note(o, "params", "params", None, None, false, &why);
                     reasons.push(why);
                 }
-                StageRes::Encrypted(why) => {
-                    o.class = "encrypted".into();
-                    o.reason = why;
+                StageRes::Encrypted => {
+                    self.encrypted_flow(job, o);
                     return None;
                 }
                 StageRes::Retry(repair, why) => {
@@ -611,9 +620,8 @@ impl GenericWorker {
                         o.reason = why;
                         return Some(repair);
                     }
-                    StageRes::Encrypted(why) => {
-                        o.class = "encrypted".into();
-                        o.reason = why;
+                    StageRes::Encrypted => {
+                        self.encrypted_flow(job, o);
                         return None;
                     }
                     StageRes::AccurateOnly(why) | StageRes::None(why) => {
@@ -651,9 +659,8 @@ impl GenericWorker {
                     o.reason = why;
                     return Some(repair);
                 }
-                StageRes::Encrypted(why) => {
-                    o.class = "encrypted".into();
-                    o.reason = why;
+                StageRes::Encrypted => {
+                    self.encrypted_flow(job, o);
                     return None;
                 }
                 StageRes::AccurateOnly(why) => reasons.push(why),
@@ -663,7 +670,7 @@ impl GenericWorker {
         // 4. multi-pin families (`equiv_multi::families`), or the N-port fallback of the last retry
         let not_two = reasons.iter().any(|r| r.contains("not-2-pin"));
         if multi || (two && not_two) || alone(&job.repair) {
-            let mode = if alone(&job.repair) { job.repair.as_str() } else { "multi" };
+            let mode = if job.repair.starts_with("blocks") { "blocks" } else if alone(&job.repair) { job.repair.as_str() } else { "multi" };
             let r = self.multi_stage(job, mode);
             if let Some(n) = r.nport {
                 note(o, "nport", "nport", None, None, false, r.why.as_deref().unwrap_or("generic loading model"));
@@ -675,6 +682,10 @@ impl GenericWorker {
                 return Some(repair);
             }
             if let Some(why) = r.rejected {
+                if why.starts_with("families: encrypted") {
+                    self.encrypted_flow(job, o);
+                    return None;
+                }
                 note(o, "family", "families", None, None, false, &why);
                 reasons.push(why);
             }
@@ -772,7 +783,9 @@ pub fn next_repair(job: &GenericJob, stage: &str) -> String {
             }
         }
         _ => {
-            if used == "converted" || alone(used) {
+            if used == "blocks" {
+                "blocks-converted".into()
+            } else if used == "converted" || alone(used) {
                 "nport".into()
             } else {
                 "converted".into()
@@ -1300,7 +1313,6 @@ fn model_only_repair(job: &GenericJob, prev: &str) -> Option<String> {
 /// never had its turn, so it runs alone once. When its own DC bench, a pin pair with the others open, was the one that never
 /// ended, it runs once more from the ground pin ([`crate::equiv_multi::network::GROUND_MODE`]).
 fn network_first(next: String, tried: &mut bool, acc: &[Attempt]) -> String {
-    let own_bench = |w: &str| ["network dc", "network ac", "network op", "network tran", "network drive", "network powered"].iter().any(|b| w.contains(b));
     if next != "nport" || *tried {
         return next;
     }
@@ -1315,9 +1327,25 @@ fn network_first(next: String, tried: &mut bool, acc: &[Attempt]) -> String {
     "network".into()
 }
 
-/// A retry that runs one stage only: the N-port, or the network.
+/// A bench of the vendor's own network stopped ngspice.
+fn own_bench(why: &str) -> bool {
+    ["network dc", "network ac", "network op", "network tran", "network drive", "network powered", "network check"].iter().any(|b| why.contains(b))
+}
+
+/// The attempt after the network's own and before the N-port: when the check of the vendor's own network stopped ngspice
+/// (or the worker died without a word, and that check is the bench that does it), the families after it never
+/// had their turn, so every family but the network runs once, on the raw text and then on the converted text.
+fn blocks_first(next: String, tried: &mut bool, acc: &[Attempt]) -> String {
+    if next != "nport" || *tried || !acc.iter().any(|a| own_bench(&a.why) || a.why.starts_with("crash:") || a.why.starts_with("hang:")) {
+        return next;
+    }
+    *tried = true;
+    "blocks".into()
+}
+
+/// A retry that runs one stage only: the N-port, the network, or every family but the network.
 fn alone(repair: &str) -> bool {
-    repair == "nport" || repair.starts_with("network")
+    repair == "nport" || repair.starts_with("network") || repair.starts_with("blocks")
 }
 
 /// Run one model with its retry ladder on this thread's worker process. The RAM gate is checked before every
@@ -1333,8 +1361,9 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
     let mut acc: Vec<Attempt> = vec![];
     let mut attempt = 0u32;
     let mut repair = String::new();
-    // one attempt more for a part that gets the network-only retry
+    // one attempt more for a part that gets the network-only retry, two for one whose network check stopped ngspice
     let mut network = false;
+    let mut blocks = false;
     loop {
         let ready = wait_for_ram(cfg.min_free_ram, &job.id, cfg.max_wait_secs, available_memory, |d| std::thread::sleep(d), say);
         if !ready {
@@ -1358,9 +1387,11 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                 o.attempts = acc.clone();
                 o.retries = attempt;
                 if let Some(next) = o.retry.take() {
-                    if attempt + 1 < MAX_ATTEMPTS + u32::from(network) {
+                    let next = if attempt + 1 < MAX_ATTEMPTS { network_first(next, &mut network, &acc) } else { next };
+                    let next = blocks_first(next, &mut blocks, &acc);
+                    if attempt + 1 < MAX_ATTEMPTS + u32::from(network) + if blocks { 2 } else { 0 } {
                         retire(proc);
-                        repair = network_first(next, &mut network, &acc);
+                        repair = next;
                         attempt += 1;
                         continue;
                     }
@@ -1389,12 +1420,15 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                 };
                 acc.push(Attempt { stage: "worker".into(), family: String::new(), err: None, limit: None, over_limit: false, why: short(&why) });
                 retire(proc);
-                if attempt + 1 < MAX_ATTEMPTS + u32::from(network) {
-                    repair = match no {
-                        AttemptRes::NoRun => String::new(),
-                        _ if repair.starts_with("network") => "nport".into(),
-                        _ => network_first(driver_repair(job, attempt, &repair), &mut network, &acc),
-                    };
+                let next = match no {
+                    AttemptRes::NoRun => String::new(),
+                    _ if alone(&repair) => next_repair(&GenericJob { repair: repair.clone(), ..job.clone() }, "multi"),
+                    _ if attempt + 1 < MAX_ATTEMPTS => network_first(driver_repair(job, attempt, &repair), &mut network, &acc),
+                    _ => driver_repair(job, attempt, &repair),
+                };
+                let next = blocks_first(next, &mut blocks, &acc);
+                if attempt + 1 < MAX_ATTEMPTS + u32::from(network) + if blocks { 2 } else { 0 } {
+                    repair = next;
                     attempt += 1;
                     continue;
                 }
@@ -1947,6 +1981,18 @@ mod tests {
         assert_eq!(network_first("nport".into(), &mut tried, &[at("crash")]), "nport", "once only");
         assert_eq!(network_first("nport".into(), &mut false, &[at("families: timeout (Native): network dc: ngspice did not finish")]), "network-ground");
         assert_eq!(network_first("nport".into(), &mut false, &[at("families: timeout (Native): network ac: ngspice did not finish")]), "nport");
+        // the network check stopped ngspice: every family but the network runs once before the N-port
+        let net = [at("families: no-run: timeout (Native): network dc: ngspice did not finish within 40 s.")];
+        let mut tried = false;
+        assert_eq!(blocks_first("converted".into(), &mut tried, &net), "converted");
+        assert_eq!(blocks_first("nport".into(), &mut tried, &[at("families: no-run: timeout (Native): mos output: ngspice did not finish")]), "nport");
+        assert_eq!(blocks_first("nport".into(), &mut tried, &net), "blocks");
+        assert_eq!(blocks_first("nport".into(), &mut tried, &net), "nport", "once only");
+        let mut j = multi.clone();
+        for next in ["blocks-converted", "nport"] {
+            j.repair = if next == "nport" { "blocks-converted".into() } else { "blocks".into() };
+            assert_eq!(next_repair(&j, "multi"), next);
+        }
         let model = GenericJob { ty: "model:D".into(), pins: vec![], ..multi.clone() };
         assert_eq!(next_repair(&model, "params"), "relax");
         let mut j = model.clone();
@@ -2009,5 +2055,23 @@ mod tests {
         let o = GenericOut { err: Some(0.012), limit: Some(0.01), over_limit: true, family: "network".into(), class: "placeholder".into(), ..o };
         let l = stream_line(4, 50, &o);
         assert!(l.contains("class=placeholder family=network err=0.0120 limit=0.0100 over_limit=1"), "{l}");
+    }
+
+    /// A SIMetrix-encrypted body in a file the catalog does not flag (Infineon CoolSiC 750 V G2): it takes the datasheet
+    /// route like a flagged entry. It used to be read as a subcircuit without elements.
+    #[test]
+    fn an_unflagged_simetrix_body_takes_the_datasheet_route() {
+        let d = std::env::temp_dir().join(format!("bs-smx-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("smx.lib");
+        std::fs::write(&path, ".SUBCKT SMXFET drain gate source PARAMS: dvth={0}\n*\n?@@--START ENCRYPTION: \"SMX_AES \"\n?@@QUJD?##\n?@@--END ENCRYPTION: \"SMX_AES \", 1 lines, chksum 0\n*\n.ENDS\n").unwrap();
+        let mut w = GenericWorker::new(vec![]);
+        let job = |id: &str| GenericJob { id: id.into(), mpn: "SMXFET".into(), kind: "other".into(), ty: "subckt".into(), path: path.clone(), line: 1, pins: vec!["drain".into(), "gate".into(), "source".into()], timeout: 5, ..Default::default() };
+        let o = w.run(&job("no-stand-in"));
+        assert_eq!((o.class.as_str(), o.family.as_str()), ("encrypted", "none"), "{}", o.reason);
+        let o = w.run(&job("datasheet-test:smx"));
+        assert_eq!(o.class, "functional", "{}", o.reason);
+        assert!(o.built_from_datasheet && o.reason.contains("stand-in"), "{}", o.reason);
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

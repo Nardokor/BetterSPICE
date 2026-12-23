@@ -20,6 +20,8 @@
 
 use crate::catalog::{default_search_dirs, Catalog, Entry};
 use crate::convert::convert;
+pub mod terminals;
+
 use crate::deck::Deck;
 use crate::ng::{self, Mode, NgFail};
 use crate::parse::{DefRef, Library};
@@ -994,6 +996,8 @@ struct Rig<'a> {
     /// the node of each subckt pin on the XDUT line: "a" and "0" for the two terminals, its own node for a pin named N.C.
     /// (tied to ground through 1 TOhm: an unconnected pin inside the vendor model would leave the node floating)
     xnodes: Vec<String>,
+    /// bench lines every run carries (the temperature source of a thermal model's pins)
+    extra: Vec<String>,
 }
 
 /// A pin a vendor symbol marks as not connected ("N.C.", "NC", "NC2", "N/C"): no terminal of the part.
@@ -1014,6 +1018,7 @@ impl Rig<'_> {
         for opts in [".options reltol=1e-3 itl1=500 itl2=200".to_string(), ".options reltol=1e-3 abstol=1e-10 vntol=1e-5 gmin=1e-10 rshunt=1e12 itl1=1000 itl2=500 method=gear".to_string()] {
             let mut lines = vec![opts];
             lines.extend(src.lines().map(|l| l.to_string()));
+            lines.extend(self.extra.iter().cloned());
             for n in self.xnodes.iter().filter(|n| n.starts_with("nc")) {
                 lines.push(format!("R{n} {n} 0 1e12"));
             }
@@ -1210,7 +1215,9 @@ impl EquivWorker {
         let (name, pins) = (lib.subckts[si].name.clone(), lib.subckts[si].pins.clone());
         // a two-terminal part may carry pins its symbol marks N.C. (Diotec's BAT54, BAS40, BAS70, BAS21: `A N.C. K`)
         let sig = signal_pins(&pins);
-        if job.mode.is_empty() && sig.len() != 2 {
+        // one pin: a part between its pin and the circuit ground inside the model
+        let one_pin = pins.len() == 1;
+        if job.mode.is_empty() && sig.len() != 2 && !one_pin {
             return EquivOut::rejected(job, "not-2-pin", format!("{} has {} pins", name, pins.len()));
         }
         if !job.mode.is_empty() && !(3..=64).contains(&pins.len()) {
@@ -1226,11 +1233,18 @@ impl EquivWorker {
         }
         let dialect = lib.files[fid].features.dialect().to_string();
         let conv = convert(lib, &deck, &dialect);
+        // the converter gives an inner pull resistor its default rails and drops the rail the outer part passes to it
+        // (`X1 A VCC2 VTT PULLDOWN_50`, a load to -2 V): the measured voltage would be another part's
+        if one_pin && conv.rules.keys().any(|r| r.contains("passed explicitly->dropped")) {
+            return EquivOut::rejected(job, "rail", "the converted text ties the load to another rail than the vendor text");
+        }
         let mut modes: Vec<Mode> = vec![];
         // a deck with tri-state primitives runs its converted text only: ngspice's own PSpice emulation ignores the enable
         let native = conv.unsupported().is_none();
         let raw_runs = !job.native_only && conv.required().is_none();
-        let raw_skipped = raw_runs && native && tristate_deck(&deck);
+        // ngspice's own reading of a PSpice PULLUP / PULLDN has no resistance; the converted text has the I/O model's
+        let pull = |l: &String| u_card(l).is_some_and(|(_, k)| k == "pullup" || k == "pulldn");
+        let raw_skipped = raw_runs && native && (tristate_deck(&deck) || (job.mode.is_empty() && deck.lines.iter().any(pull)));
         if raw_runs && !raw_skipped {
             modes.push(Mode::Ltpsa);
         }
@@ -1252,9 +1266,9 @@ impl EquivWorker {
                 Mode::Native => (&conv.deck, conv.native_name(&name).to_string()),
             };
             let r = if job.mode.is_empty() {
-                let xnodes = (0..pins.len()).map(|i| if i == sig[0] { "a".to_string() } else if i == sig[1] { "0".to_string() } else { format!("nc{i}") }).collect();
-                let mut rig = Rig { deck: d, mode, model: model.clone(), timeout: self.timeout, dead: false, series: false, xnodes };
-                let mut r = measure(job, &mut rig).map(|o| with_signal_pins(o, &sig, pins.len()));
+                let xnodes = (0..pins.len()).map(|i| if i == sig[0] { "a".to_string() } else if Some(&i) == sig.get(1) { "0".to_string() } else { format!("nc{i}") }).collect();
+                let mut rig = Rig { deck: d, mode, model: model.clone(), timeout: self.timeout, dead: false, series: false, xnodes, extra: vec![] };
+                let mut r = if one_pin { terminals::measure_one_pin(job, &mut rig) } else { measure(job, &mut rig).map(|o| with_signal_pins(o, &sig, pins.len())) };
                 self.dead |= rig.dead;
                 // a two-terminal part the passive / diode fits rejected: the vendor's own network of engine primitives
                 // (a valve, a behavioural two-terminal, an RC network): `equiv_multi/network.rs`
@@ -1688,7 +1702,9 @@ impl EquivWorker {
             return out;
         };
         let (name, pins) = (lib.subckts[si].name.clone(), lib.subckts[si].pins.clone());
-        if !(3..=64).contains(&pins.len()) {
+        // an inverter or buffer without supply pins has two (`in out`, the ground inside the model)
+        let gate = pins.len() == 2 && crate::equiv_multi::gate_of(&job.mpn, &pins).is_some();
+        if !(3..=64).contains(&pins.len()) && !gate {
             out.rejected = Some(EquivOut::rejected(job, "pin-count", format!("{} has {} pins (3 to 64 are handled)", name, pins.len())));
             return out;
         }
@@ -1746,8 +1762,10 @@ impl EquivWorker {
             };
             let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model, nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![] };
             // `mode: "nport"` is the N-port-only retry: no family is tried, the generic loading record is measured
+            // and `mode: "blocks"` the retry of a part whose network check stopped ngspice: every family but the network
             let trial = match job.mode.as_str() {
                 "nport" => Ok(crate::equiv_multi::FamilyTrial::default()),
+                "blocks" => crate::equiv_multi::try_blocks(job, &mut rig, &pins),
                 "network" | crate::equiv_multi::network::GROUND_MODE => crate::equiv_multi::try_network_only(job, &mut rig, &pins),
                 _ => crate::equiv_multi::try_families(job, &mut rig, &pins),
             };

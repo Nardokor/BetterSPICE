@@ -17,6 +17,7 @@ The modules of the `bs-models` library. `lib.rs` lists them. The flow for one ca
 | `deck.rs` | Extracts one model or subcircuit and everything it needs into a self-contained deck. |
 | `digital.rs` | Converts PSpice U-devices and LTspice digital A-devices to XSPICE and behavioural equivalents. |
 | `equiv.rs` | Fits live-view equivalents for two-terminal vendor subcircuits (`bspice models equiv`), and measures multi-pin jobs through the family registry for the automatic run (`EquivWorker::run_multi`). |
+| `equiv/terminals.rs` | Benches for parts without two free terminals: one-pin parts against the circuit ground, diodes with temperature pins at 25 C, and the lead that keeps a grounded digital output off node 0. |
 | `equiv_multi.rs` | The family registry and bench rig for multi-pin vendor subcircuits: `families()` (the ordered list), `try_families()`, `measure()` (first family within its limit, else the generic N-port), and the pins, error and record helpers. The families are in `equiv_multi/`. |
 | `expr.rs` | Rewrites expressions between dialects and evaluates constant or rational-in-s expressions. |
 | `generic.rs` | One automatic live-view run (`bspice models generic`): every model through the params benches, the two-terminal equivalents and the multi-pin families in order. Keeps the best template and flags it when it is over its limit, retries a crash, hang or job no worker took with longer limits and the repair rules, streams one record per model, resumes by content hash and starts no job under 6 GB free RAM. |
