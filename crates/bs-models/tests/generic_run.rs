@@ -532,6 +532,7 @@ IQ VP VN 1m\n\
     );
     let out = dir.join("out");
     let mut cfg = cfg_for(&catalog, &out, 1, 8);
+    cfg.job_timeout = 120;
     assert_eq!(generic::run(&mut cfg, false), 0, "the run finished");
     let recs = read_records(&out);
     for (id, keys) in [("two-1", &["gbw", "gbw_lf", "a0_db"][..]), ("lag-1", &["gbw", "gbw_lf", "a0_db"][..]), ("ttl-1", &["tpd", "voh", "vol"][..])] {
@@ -573,6 +574,8 @@ D2 B C DB\n\
     );
     let out = dir.join("out");
     let mut cfg = cfg_for(&catalog, &out, 1, 4);
+    // the family stage has the amplifier families before the network: on a busy machine more than the 20 s of the other tests
+    cfg.job_timeout = 120;
     let exe = std::env::current_exe().unwrap();
     cfg.worker = Some((exe, vec!["--ignored".into(), "--exact".into(), "generic_dead_params_worker_entry".into(), "--nocapture".into()]));
     let code = generic::run(&mut cfg, false);

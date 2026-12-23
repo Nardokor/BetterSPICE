@@ -1171,7 +1171,7 @@ pub fn agree_with_names(cands: Vec<Vec<&'static str>>, pins: &[String], class: C
 /// Pin names from `* PINOUT ORDER ...` rows, continuing over `* PINOUT ORDER CONTINUED ...` rows (Apex power
 /// op-amps: `+IN -IN OUT ILIM-10 ILIM-11 +VB -VB` then `COMP COMP +VS -VS`; the single-row [`pinout_order_names`]
 /// reads neither because neither row has all pins).
-fn pinout_order_names_continued(comments: &[String], npins: usize) -> Option<Vec<String>> {
+pub(crate) fn pinout_order_names_continued(comments: &[String], npins: usize) -> Option<Vec<String>> {
     let mut out: Vec<String> = vec![];
     for c in comments {
         let t = c.trim_start_matches('*').trim();

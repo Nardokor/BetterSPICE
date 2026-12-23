@@ -404,9 +404,11 @@ fn both_channels(mut o: EquivOut, second: &[usize]) -> EquivOut {
     o
 }
 
-/// The compensation pins of a pin-order line (Apex: `PINOUT ORDER +IN -IN CL OUT +V -V COMP COMP`): one word per pin.
+/// The compensation pins of a pin-order line (Apex: `PINOUT ORDER +IN -IN CL OUT +V -V COMP COMP`): one word per pin, over
+/// a `PINOUT ORDER CONTINUED` line too (PA05).
 fn pinout_compensation(header: &[String], pins: &[String]) -> Option<(usize, usize)> {
-    header.iter().find_map(|l| {
+    let names = ic::pinout_order_names_continued(header, pins.len()).map(|n| format!("order {}", n.join(" ")));
+    header.iter().chain(&names).find_map(|l| {
         let w: Vec<String> = l.trim_start_matches('*').split_whitespace().map(str::to_ascii_lowercase).collect();
         let (label, w) = w.split_at(w.len().checked_sub(pins.len())?);
         label.last().map_or(true, |x| x == "order" || x == "pinout" || x.ends_with(':')).then_some(())?;
@@ -519,6 +521,20 @@ struct Found {
     rf: f64,
 }
 
+/// The open-loop bench with 1 kOhm between the feedback and the inverting pin.
+fn resistor_in_loop(mut b: Bench) -> Bench {
+    for e in &mut b.els {
+        if let El::Dut { nodes } = e {
+            for n in nodes.iter_mut().filter(|n| *n == "bsinn") {
+                *n = "bsfb".into();
+            }
+        }
+    }
+    b.els.push(El::R { name: "RFB".into(), a: "bsinn".into(), b: "bsfb".into(), r: 1e3 });
+    b.ana = Ana::Ac { f1: 0.1, f2: 1e11, ppd: 20 };
+    b
+}
+
 /// The follower at three inputs around its bias.
 fn near_bench(roles: &[&str], vp: f64, vn: f64, cm: f64, rf: f64) -> Bench {
     let d = if vp - vn < 3.0 { 0.25 } else { 0.5 };
@@ -627,6 +643,13 @@ fn fit_opamp(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option
         Some((roles, _)) => cands = vec![roles],
         None => cands.extend(ic::role_candidates_from_text(&job.mpn, Class::Opamp, pins, &header, &body)),
     }
+    // a pin order against the header is refused once it follows (`pins_recognised`): not tried, so its probe cannot stop
+    // ngspice either (CLC501)
+    if let Some(s) = ic::stated_pin_roles(&header, pins, Class::Opamp) {
+        if cands.iter().any(|c| roles_agree(&s, c)) {
+            cands.retain(|c| roles_agree(&s, c));
+        }
+    }
     let supplies = ic::opamp_supply_order(&job.mpn, &header);
     let Some(found) = find_follower(rig, &cands, &supplies, t0, job.mode == "multi-vfa")? else {
         *why = Some("opamp-follower: does not follow as a unity-gain buffer in any pin order at +-5, +-15, +-2.5, 5 or +-40 V (a gain, instrumentation, variable-gain or fully differential amplifier); no op-amp stand-in".into());
@@ -648,7 +671,7 @@ fn fit_opamp(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option
             // Rf = 1 kOhm). A fixed-gain amplifier ("opamp-gain") is not read this way.
             let w = why.clone().unwrap_or_default();
             let buffer = w.contains("opamp-diffpair");
-            let can = buffer || w.contains("opamp-cfa") || w.contains("no loop crossover") || w.contains("opamp-fit") || w.contains("follower-pins");
+            let can = buffer || w.contains("opamp-cfa") || w.contains("opamp-class") || w.contains("no loop crossover") || w.contains("opamp-fit") || w.contains("follower-pins");
             if can {
                 let roles: Vec<&'static str> = if buffer { found.roles.iter().map(|r| if *r == "inn" { "out" } else { *r }).collect() } else { found.roles.clone() };
                 let f_cfa = Found { roles, vp: found.vp, vn: found.vn, cm: found.cm, rf: 1e3 };
@@ -661,9 +684,16 @@ fn fit_opamp(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option
             }
         }
     }
-    // the first supply was over its limit (or gave no fit): the other supplies, same pin orders
+    // the first supply was over its limit (or gave no fit): the other supplies; a pin order the header puts first and that
+    // follows is the pin order
+    if cands.first() == Some(&found.roles) {
+        cands.truncate(1);
+    }
     for &(vp, vn) in &supplies {
-        if tried.iter().any(|(a, b)| (*a - vp).abs() < 0.01 && (*b - vn).abs() < 0.01) {
+        // a part that follows at 15 V or less is not driven at 40 V, nor one that follows on 10 V at 1.8 V (CLC501, OPA693:
+        // ngspice hangs there)
+        let far = vp > 16.0 && found.vp < 16.0 || (vp - vn) < 0.3 * (found.vp - found.vn);
+        if far || tried.iter().any(|(a, b)| (*a - vp).abs() < 0.01 && (*b - vn).abs() < 0.01) {
             continue;
         }
         if t0.elapsed() > Duration::from_secs(40) {
@@ -841,8 +871,7 @@ fn fit_opamp_found(job: &EquivJob, rig: &mut PinRig, pins: &[String], found: &Fo
     // product where it is
     let suspect = m.get("gbw").is_some_and(|g| *g > 2e9 || (*g > 2e7 && m.get("pm").is_some_and(|p| *p < 20.0)));
     if let (Some(lf), true, true) = (m.get("gbw_lf"), found.rf == 0.0 && !rig.dead, suspect) {
-        let mut b = ic::opamp_benches_cm(&br, found.vp, found.vn, 1e-3, 0.5, 1e3, found.cm, 100).remove(1);
-        b.ana = Ana::Ac { f1: 0.1, f2: 1e11, ppd: 20 };
+        let b = resistor_in_loop(ic::opamp_benches_cm(&br, found.vp, found.vn, 1e-3, 0.5, 0.0, found.cm, 100).remove(1));
         let with = run_opt(rig, &b, comp_used.as_ref())?.and_then(|p| ol_measure(&p).get("gbw_lf").copied());
         if with.is_some_and(|w| w < 0.5 * lf) {
             *why = Some("opamp-cfa: 1 kOhm in the feedback path takes the loop gain down: a current-feedback amplifier; read on the follower response with a feedback resistor instead".into());
@@ -1045,7 +1074,7 @@ fn fit_follower(job: &EquivJob, rig: &mut PinRig, pins: &[String], found: &Found
         *why = Some(w);
         return Ok(None);
     }
-    let Some(fit) = ic::fit_opamp_at(&m, &found.roles, vp, vn, cm, t_step, rf) else {
+    let Some(fit) = ic::fit_opamp_at_fmax(&m, &found.roles, vp, vn, cm, t_step, rf, sweep_end(fc_v)) else {
         if std::env::var_os("BSPICE_OPAMP_DEBUG").is_some() {
             ic::opamp_debug(&format!("opamp {}: follower fit none; target {:?}", job.mpn, m));
         }
@@ -1082,6 +1111,12 @@ fn fit_follower(job: &EquivJob, rig: &mut PinRig, pins: &[String], found: &Found
         how.push_str(" Over the limit.");
     }
     Ok(Some(record(job, fit, worst, how)))
+}
+
+/// Where the engine's open-loop sweep ends for a loop that crosses at `fc`: the crossing has to lie inside it, or the
+/// crossing, the product and the margin are not judged at all (AD8003: 1.2 GHz).
+fn sweep_end(fc: f64) -> f64 {
+    if fc > 3e8 { 1e11 } else { 1e9 }
 }
 
 /// The closed-loop follower AC bench: VIN AC 1 V at the input bias, the output on 10 kOhm, the feedback resistor when
@@ -1282,12 +1317,38 @@ mod tests {
         assert_eq!((e["units"][0]["p"]["iq"].as_f64(), e["units"][1]["pins"][2].as_u64()), (Some(1e-4), Some(6)));
     }
 
+    /// AD8003 as a follower: the crossing, the product and the margin were missing from the judged figures.
+    #[test]
+    fn a_crossing_above_1_ghz_is_judged() {
+        let m: BTreeMap<String, f64> = [("gbw", 1.197e9), ("gbw_lf", 5.265e8), ("pm", 64.8), ("a0_db", 44.45), ("slew", 1.9e9), ("vos", 0.0), ("iq", 9.5e-3), ("vout_max", 3.6355), ("vout_min", -3.6228), ("headroom", 1.37)]
+            .iter()
+            .map(|(k, v)| (k.to_string(), *v))
+            .collect();
+        let f = ic::fit_opamp_at_fmax(&m, &["inp", "inn", "out", "vp", "vn"], 5.0, -5.0, 0.0, 2e-6, 1e3, sweep_end(1.197e9)).expect("a fit");
+        assert!(["gbw", "gbw_lf", "pm_deg"].iter().all(|k| f.norm.contains_key(*k)), "{:?}", f.norm);
+    }
+
+    /// CLC404: the open loop read 554 MHz at -84 degrees. The resistor has to sit in the inverting pin's path, or a
+    /// current-feedback amplifier never shows.
+    #[test]
+    fn the_resistor_sits_in_the_inverting_pins_path() {
+        let roles = ["inp", "inn", "out", "vp", "vn"];
+        let b = resistor_in_loop(ic::opamp_benches_cm(&roles, 5.0, -5.0, 1e-3, 0.5, 0.0, 0.0, 100).remove(1));
+        let nodes = b.els.iter().find_map(|e| if let El::Dut { nodes } = e { Some(nodes.clone()) } else { None }).unwrap();
+        assert_eq!(nodes[1], "bsfb");
+        assert!(b.els.iter().any(|e| matches!(e, El::R { a, b, r, .. } if a == "bsinn" && b == "bsfb" && *r == 1e3)));
+        let on: Vec<_> = b.els.iter().filter(|e| format!("{e:?}").contains("bsfb")).collect();
+        assert_eq!(on.len(), 2, "{on:?}");
+    }
+
     #[test]
     fn compensation_pins_come_from_a_pin_order_line() {
         let h = vec!["* PINOUT ORDER +IN -IN CL OUT +V -V COMP COMP".to_string()];
         let c = compensation(&h, &names("1 2 3 33 4 5 6 7"), &["inp", "inn", "out", "x", "vp", "vn", "x", "x"]).expect("compensation pins");
         assert_eq!((c.a, c.b), (6, Some(7)));
         assert!(pinout_compensation(&h, &names("1 2 3 4 5")).is_none());
+        let two = ["* PINOUT ORDER  +IN -IN OUT ILIM-10 ILIM-11 +VB -VB", "* PINOUT ORDER CONTINUED  COMP COMP +VS -VS"].map(String::from);
+        assert_eq!(pinout_compensation(&two, &names("1 2 3 33 31 4 5 6 7 36 37")), Some((7, 8)));
     }
 
     #[test]

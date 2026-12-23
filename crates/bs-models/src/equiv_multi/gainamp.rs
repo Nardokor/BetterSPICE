@@ -264,7 +264,15 @@ fn gain_pin(rig: &mut PinRig, st: &Stage, g: f64) -> Result<Option<(usize, f64)>
 
 /// A part that shows a gain without being a voltage amplifier: a transconductance amplifier's output current, or an
 /// output that hardly moves because a pin of the part is open (LM13600 without its bias current: 37 mV).
-fn no_stage(m: &Read, span: f64) -> Option<String> {
+fn no_stage(m: &Read, st: &Stage) -> Option<String> {
+    let span = st.vp - st.vn;
+    // CLC404 without feedback: the output sits 1.1 V above the negative supply and moves with it. A current-sense
+    // amplifier's output rests on its ground pin.
+    for (k, rail, name) in [(m.kn, st.vn, "negative"), (m.kp, st.vp, "positive")] {
+        if m.refs.is_empty() && (k - 1.0).abs() < 0.05 && (m.out0 - rail).abs() > 0.02 * span {
+            return Some(format!("gainamp-rail: the output rests {} from the {name} supply and moves with it; no gain stage", fmt_si((m.out0 - rail).abs(), "V")));
+        }
+    }
     if (m.light - 1.0).abs() > 0.05 {
         return Some(format!("gainamp-load: the gain is {:.2} times as large into 1 Mohm: not a voltage output; no gain stage", m.light));
     }
@@ -847,7 +855,7 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
         *why = Some("gainamp-read: no bandwidth below 10 GHz".into());
         return Ok(None);
     };
-    if let Some(w) = no_stage(&m, st.vp - st.vn) {
+    if let Some(w) = no_stage(&m, &st) {
         *why = Some(w);
         return Ok(None);
     }
@@ -1045,9 +1053,12 @@ mod tests {
     #[test]
     fn a_transconductance_amplifier_is_no_gain_stage() {
         let m = Read { light: 1.0, hi: Some(4.0), lo: Some(-4.0), ..Default::default() };
-        assert!(no_stage(&m, 10.0).is_none());
-        assert!(no_stage(&Read { light: 9.3, ..m.clone() }, 10.0).unwrap().contains("gainamp-load"));
-        assert!(no_stage(&Read { hi: Some(-3.715), lo: Some(-3.752), ..m }, 10.0).unwrap().contains("37 mV"));
+        let st = Stage { roles: vec![], vp: 5.0, vn: -5.0 };
+        assert!(no_stage(&m, &st).is_none());
+        let stuck = Read { kn: 1.0024, out0: -3.9, ..m.clone() };
+        assert!(no_stage(&stuck, &st).unwrap().contains("gainamp-rail") && no_stage(&Read { out0: -4.99, ..stuck }, &st).is_none());
+        assert!(no_stage(&Read { light: 9.3, ..m.clone() }, &st).unwrap().contains("gainamp-load"));
+        assert!(no_stage(&Read { hi: Some(-3.715), lo: Some(-3.752), ..m }, &st).unwrap().contains("37 mV"));
     }
 
     #[test]
