@@ -167,7 +167,7 @@ impl Dut<'_, '_> {
             Dut::Vendor(rig) => match super::opamp::run_bench(rig, b) {
                 Ok(p) => Ok(Some(p)),
                 Err(e) if e.fatal || e.kind == "timeout" => {
-                    ic::opamp_debug(&format!("gainamp bench {} stopped ngspice: {:?} {:?}", b.name, b.ana, b.els.iter().filter(|e| matches!(e, El::V { .. })).collect::<Vec<_>>()));
+                    ic::opamp_debug(&format!("gainamp bench {} stopped ngspice: {:?} {:?}", b.name, b.ana, b.els.iter().filter(|e| !matches!(e, El::Dut { .. })).collect::<Vec<_>>()));
                     Err(e)
                 }
                 Err(_) => Ok(None),
@@ -468,6 +468,8 @@ struct Read {
     hi: Option<f64>,
     lo: Option<f64>,
     isc: Option<f64>,
+    /// the swing was read with the inputs less far apart, inside their own range
+    near: bool,
     /// gain with a load of 1 Mohm over the gain with `RL`
     light: f64,
     /// gain (and bandwidth) with each resistor of `RGS`
@@ -549,11 +551,12 @@ fn read(dut: &mut Dut, st: &Stage, like: Option<&Read>) -> Result<Option<Read>, 
     r.f3 = bandwidth(dut, st, None)?;
     // output swing: the inputs apart by 0.65 of the supply over the gain, each way
     let vs = st.vp - st.vn;
-    let a = (0.65 * vs / g).min(0.45 * vs);
+    let near = 0.31 * vs / g;
+    let a = if like.is_some_and(|l| l.near) { near } else { (0.65 * vs / g).min(0.45 * vs) };
     // an amplifier with its own feedback is driven at one input only: OPA693 stops ngspice with both far apart
     let one_sided = own_feedback(gp, gn);
     let c = st.mid();
-    let far = |dut: &mut Dut, s: f64, rl: f64| -> Result<Option<f64>, NgFail> {
+    let far = |dut: &mut Dut, s: f64, rl: f64, a: f64| -> Result<Option<f64>, NgFail> {
         let mut e = d.clone();
         if !one_sided {
             e.n = Src::Dc(c - s * a);
@@ -565,9 +568,17 @@ fn read(dut: &mut Dut, st: &Stage, like: Option<&Read>) -> Result<Option<Read>, 
     // only where the drive takes the output past the supply
     let reach = if one_sided { a * gp } else { 2.0 * a * g };
     if reach > 0.6 * vs {
-        r.hi = far(dut, 1.0, RL)?;
-        r.lo = far(dut, -1.0, RL)?;
-        r.isc = far(dut, 1.0, 1.0)?.filter(|v| *v > 1e-4);
+        r.hi = far(dut, 1.0, RL, a)?;
+        r.lo = far(dut, -1.0, RL, a)?;
+        let mut a = a;
+        // at a gain of 1 the inputs leave their own range before the output is at its end: just as far apart as the output needs
+        if like.is_none() && !one_sided && near < 0.99 * a && r.hi.zip(r.lo).is_some_and(|(hi, lo)| hi - lo < 0.5 * vs) {
+            let (hi, lo) = (far(dut, 1.0, RL, near)?, far(dut, -1.0, RL, near)?);
+            if hi.zip(lo).is_some_and(|(hi, lo)| hi - lo > 0.5 * vs) {
+                (r.hi, r.lo, r.near, a) = (hi, lo, true, near);
+            }
+        }
+        r.isc = far(dut, 1.0, 1.0, a)?.filter(|v| *v > 1e-4);
     }
     // slew: a step of 0.6 of the supply at the output, long enough for the bandwidth and the slew
     let f3 = like.and_then(|l| l.f3).or(r.f3).unwrap_or(1e6);
@@ -616,6 +627,8 @@ struct Knobs {
     f_in: Option<f64>,
     /// second pole of the input op-amps (Hz), where the part is wider at its lowest gain than their product allows
     f2: Option<f64>,
+    /// pole of the internal gain resistors with the capacitor across each (Hz)
+    fz: Option<f64>,
     hi: f64,
     lo: f64,
 }
@@ -659,11 +672,26 @@ fn resistor_inputs(m: &Read) -> Option<[f64; 4]> {
 /// Bandwidth of an input op-amp (product `fin`) at the loop gain divider `n`, before an output stage of bandwidth `f`. The
 /// second pole `p2` belongs to the input op-amp.
 fn loop_f3(n: f64, [f, fin, p2]: [f64; 3]) -> f64 {
-    let drop = |w: f64| {
-        let f1 = fin / n;
-        ((1.0 - w * w / (f1 * p2)).powi(2) + (w / f1).powi(2)) * (1.0 + (w / f).powi(2)) - 2.0
-    };
-    let mut hi = f.min(fin / n).min(p2) * 0.1;
+    let f1 = fin / n;
+    crossing(f.min(f1).min(p2) * 0.1, |w| ((1.0 - w * w / (f1 * p2)).powi(2) + (w / f1).powi(2)) * (1.0 + (w / f).powi(2)) - 2.0)
+}
+
+/// The same with a capacitor across each internal gain resistor in place of the second pole (LT1167: 2.5 pF on 24.7 kohm): from the pole
+/// `fz` on, the gain falls to 1.
+fn cap_f3(n: f64, [f, fin, fz]: [f64; 3]) -> f64 {
+    crossing(f.min(fin / n).min(fz) * 0.1, |w| {
+        // gain of the resistors over n, then the loop
+        let d = 1.0 + (w / fz).powi(2);
+        let (a, b) = ((1.0 + (n - 1.0) / d) / n, -(n - 1.0) * (w / fz) / d / n);
+        let g2 = a * a + b * b;
+        let x = w * n / fin;
+        let (c, e) = (1.0 - x * b, x * a);
+        (c * c + e * e) / g2 * (1.0 + (w / f).powi(2)) - 2.0
+    })
+}
+
+/// The lowest frequency at which `drop` turns positive, from `hi` up.
+fn crossing(mut hi: f64, drop: impl Fn(f64) -> f64) -> f64 {
     while drop(hi) < 0.0 {
         hi *= 1.1;
     }
@@ -681,8 +709,8 @@ fn loop_f3(n: f64, [f, fin, p2]: [f64; 3]) -> f64 {
 
 /// Output pole, input product and second input pole that give the bandwidths `want` (gain over the lowest gain, Hz) at
 /// three gains. INA111: 4.5 MHz at a gain of 1 where the input loop rings, 1.7 MHz at 6, 0.6 MHz at 51.
-fn input_loop(want: &[(f64, f64)]) -> [f64; 3] {
-    let cost = |x: [f64; 3]| -> f64 { want.iter().map(|(n, f)| (loop_f3(*n, x.map(f64::exp)) / f).ln().powi(2)).sum() };
+fn input_loop(want: &[(f64, f64)], f3: fn(f64, [f64; 3]) -> f64) -> [f64; 3] {
+    let cost = |x: [f64; 3]| -> f64 { want.iter().map(|(n, f)| (f3(*n, x.map(f64::exp)) / f).ln().powi(2)).sum() };
     let top = want.iter().map(|w| w.1).fold(0.0, f64::max).ln();
     // 1/60 of the widest bandwidth to 60 times it: a pole further out has no part in it
     let grid: Vec<f64> = (-7..=7).map(|i| top + 0.585 * i as f64).collect();
@@ -780,6 +808,9 @@ fn record(st: &Stage, m: &Read, k: &Knobs) -> Option<Value> {
                 }
                 units.push(json!({ "type": "opamp", "variant": "5pin", "p": q, "pins": [inp, p, o, hi, lo] }));
                 units.push(json!({ "type": "res", "p": { "r": sig6(rf) }, "pins": [p, o] }));
+                if let Some(f) = k.fz {
+                    units.push(json!({ "type": "cap", "p": { "c": sig6(1.0 / (std::f64::consts::TAU * rf * f)) }, "pins": [p, o] }));
+                }
             }
             (c, g) = ((o1, o2), gs);
             direct = m.rg0.map(|_| g0 - gs);
@@ -801,8 +832,10 @@ fn record(st: &Stage, m: &Read, k: &Knobs) -> Option<Value> {
                     ctl.push((pin, GND, x));
                 }
             }
+            // half of it from each input: both gains are the part's own (SSM-2017P: 1.02 and -0.96)
+            let halves: &[usize] = if ctl.len() < 3 { &[ip, im] } else { &[ip] };
             if m.cm.abs() >= 1e-5 * m.g && ctl.len() < 4 {
-                ctl.push((ip, GND, m.cm));
+                ctl.extend(halves.iter().map(|&i| (i, GND, m.cm / halves.len() as f64)));
                 p0 -= m.cm * mid;
             }
             ctl.truncate(4);
@@ -885,9 +918,16 @@ fn norms(st: &Stage, o: &Read, m: &Read) -> BTreeMap<String, f64> {
 
 type Fit = (f64, BTreeMap<String, f64>, Value);
 
-/// The output pole, the input product and a second input pole together, for a part whose bandwidth at a gain in the
-/// middle one pole per stage does not give. None when that is not better.
-fn three_bandwidths(st: &Stage, m: &Read, mut k: Knobs, best: Option<&Fit>) -> Result<Option<Fit>, NgFail> {
+/// The output pole, the input product and a third pole together, for a part whose bandwidth at a gain in the middle one pole per stage
+/// does not give: a second pole of the input op-amps, else the capacitor across the gain resistors. None when neither is better.
+fn three_bandwidths(st: &Stage, m: &Read, k: Knobs, best: Option<&Fit>) -> Result<Option<Fit>, NgFail> {
+    let first = third_pole(st, m, k.clone(), best, false)?;
+    let second = third_pole(st, m, k, first.as_ref().or(best), true)?;
+    Ok(second.or(first))
+}
+
+/// One of the two of [`three_bandwidths`]; `cap`: the capacitor.
+fn third_pole(st: &Stage, m: &Read, mut k: Knobs, best: Option<&Fit>, cap: bool) -> Result<Option<Fit>, NgFail> {
     let Some((score, e, _)) = best else { return Ok(None) };
     if !e.iter().any(|(key, x)| key.starts_with("bandwidth") && *x > 0.5) || m.rg.len() != 2 {
         return Ok(None);
@@ -896,8 +936,8 @@ fn three_bandwidths(st: &Stage, m: &Read, mut k: Knobs, best: Option<&Fit>) -> R
     let Some(want) = all.iter().map(|x| x.and_then(|(g, f)| Some((divider(m, g), f?)))).collect::<Option<Vec<(f64, f64)>>>() else { return Ok(None) };
     let mut aim = want.clone();
     for _ in 0..5 {
-        let [f, fin, p2] = input_loop(&aim);
-        (k.f, k.f_in, k.f2) = (f, Some(fin), Some(p2));
+        let [f, fin, p] = input_loop(&aim, if cap { cap_f3 } else { loop_f3 });
+        (k.f, k.f_in, k.f2, k.fz) = (f, Some(fin), Some(p).filter(|_| !cap), Some(p).filter(|_| cap));
         let Some(eq) = record(st, m, &k) else { return Ok(None) };
         let mut dut = Dut::Record(&eq);
         let mut off = 0.0f64;
@@ -962,6 +1002,7 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
         // the input stage's product, from the bandwidth at the highest gain
         f_in: gain_law(&m).map(|_| m.rg.last().and_then(|(g, f)| Some(tau((*f)?, f3) * divider(&m, *g))).unwrap_or(1e9).clamp(1e-3 * f3, 1e12)),
         f2: None,
+        fz: None,
         hi: m.hi.map_or(0.0, |v| (st.vp - v).max(0.0)),
         lo: m.lo.map_or(0.0, |v| (v - st.vn).max(0.0)),
     };
@@ -1069,7 +1110,7 @@ mod tests {
         let st = stage(&["inp", "inn", "rg", "rg", "ref", "out", "vp", "vn"]);
         let k = 49.4e3;
         let m = Read { g: 1.0, gp: 1.0, gn: -1.0, refs: vec![1.0], rg: vec![(1.0 + k / RGS[0], None), (1.0 + k / RGS[1], Some(50e3))], f3: Some(1e6), slew: Some(1.2e6), iq: Some(1e-3), hi: Some(13.8), lo: Some(-13.6), isc: Some(18e-3), ..Default::default() };
-        let o = back(&st, &m, &Knobs { f: 1e6, slew: 1.2e6, f_in: Some(2.5e6), f2: None, hi: 1.2, lo: 1.4 });
+        let o = back(&st, &m, &Knobs { f: 1e6, slew: 1.2e6, f_in: Some(2.5e6), f2: None, fz: None, hi: 1.2, lo: 1.4 });
         assert!((o.g - 1.0).abs() < 1e-3 && (o.refs[0] - 1.0).abs() < 1e-3, "{o:?}");
         assert!((o.rg[0].0 / 5.94 - 1.0).abs() < 2e-3 && (o.rg[1].0 / 50.4 - 1.0).abs() < 2e-3, "{o:?}");
         assert!((o.rg[1].1.unwrap() / 50e3 - 1.0).abs() < 0.1, "{o:?}");
@@ -1081,7 +1122,7 @@ mod tests {
         // AD8235: 84 kHz over the gain, 21 kHz at a gain of 5
         let st = stage(&["inp", "inn", "rg", "rg", "ref", "out", "vp", "vn"]);
         let m = Read { g: 5.0, gp: 5.0, gn: -5.0, refs: vec![1.0], rg: vec![(5.0 + 42e3 * 5.0 / RGS[0], None), (5.0 + 42e3 * 5.0 / RGS[1], Some(390.0))], f3: Some(21e3), iq: Some(30e-6), ..Default::default() };
-        let k = |f2| Knobs { f: 1e6, slew: 1e6, f_in: Some(17e3), f2, hi: 0.1, lo: 0.1 };
+        let k = |f2| Knobs { f: 1e6, slew: 1e6, f_in: Some(17e3), f2, fz: None, hi: 0.1, lo: 0.1 };
         let (flat, rings) = (back(&st, &m, &k(None)).f3.unwrap(), back(&st, &m, &k(Some(82.6e3))).f3.unwrap());
         assert!((flat / 17e3 - 1.0).abs() < 0.03 && (rings / 21e3 - 1.0).abs() < 0.03, "{flat} {rings}");
     }
@@ -1091,7 +1132,7 @@ mod tests {
         let of = [20e6, 40e6, 3e6];
         let want: Vec<(f64, f64)> = [1.0, 6.0, 51.0].iter().map(|n| (*n, loop_f3(*n, of))).collect();
         assert!(want[0].1 > 2.0 * want[1].1, "{want:?}");
-        let got = input_loop(&want);
+        let got = input_loop(&want, loop_f3);
         for (n, f) in &want {
             assert!((loop_f3(*n, got) / f - 1.0).abs() < 0.01, "{got:?} for {want:?}");
         }
@@ -1099,10 +1140,23 @@ mod tests {
         let st = stage(&["inp", "inn", "rg", "rg", "ref", "out", "vp", "vn"]);
         let rg = |r: f64, f: f64| (1.0 + 50e3 / r, Some(f));
         let m = Read { g: 1.0, gp: 1.0, gn: -1.0, refs: vec![1.0], rg: vec![rg(RGS[0], want[1].1), rg(RGS[1], want[2].1)], f3: Some(want[0].1), iq: Some(3e-3), light: 1.0, ..Default::default() };
-        let k = Knobs { f: want[0].1, slew: 1e9, f_in: Some(40e6), f2: None, hi: 1.0, lo: 1.0 };
+        let k = Knobs { f: want[0].1, slew: 1e9, f_in: Some(40e6), f2: None, fz: None, hi: 1.0, lo: 1.0 };
         let one = (1e9, BTreeMap::from([("bandwidth with 10 kohm".to_string(), 9.0)]), Value::Null);
         let (_, e, _) = three_bandwidths(&st, &m, k, Some(&one)).unwrap().unwrap();
         assert!(e.iter().filter(|(k, _)| k.starts_with("bandwidth")).all(|(_, x)| *x < 0.3), "{e:?}");
+    }
+
+    #[test]
+    fn a_capacitor_across_the_gain_resistors_gives_three_bandwidths() {
+        // LT1167: 7.5 MHz at a gain of 1, 1.23 MHz at 5.9 and 218 kHz at 50; no second pole of the input op-amps gives them
+        let st = stage(&["rg", "inn", "inp", "vn", "ref", "out", "vp", "rg"]);
+        let rg = |r: f64, f: f64| (1.0 + 49.4e3 / r, Some(f));
+        let m = Read { g: 1.0, gp: 1.0, gn: -1.0, refs: vec![1.0], rg: vec![rg(RGS[0], 1.226e6), rg(RGS[1], 217.7e3)], f3: Some(7.514e6), iq: Some(9e-4), light: 1.0, ..Default::default() };
+        let k = Knobs { f: 12.5e6, slew: 4.5e8, f_in: Some(11e6), f2: None, fz: None, hi: 0.9, lo: 0.6 };
+        let one = (1e9, BTreeMap::from([("bandwidth with 10 kohm".to_string(), 4.76)]), Value::Null);
+        let (_, e, eq) = three_bandwidths(&st, &m, k, Some(&one)).unwrap().unwrap();
+        assert!(e.iter().filter(|(k, _)| k.starts_with("bandwidth")).all(|(_, x)| *x < 0.3), "{e:?}");
+        assert!(eq["units"].as_array().unwrap().iter().any(|u| u["type"] == "cap"), "{eq}");
     }
 
     #[test]
@@ -1110,7 +1164,7 @@ mod tests {
         // INA105: four 25 kohm resistors, the sense pin on the output
         let st = stage(&["ref", "inn", "inp", "vn", "sense", "out", "vp"]);
         let m = Read { g: 1.0, gp: 1.0, gn: -1.0, refs: vec![1.0], y: [1.0 / 50e3, 1.0 / 25e3, -0.5 / 25e3], f3: Some(1e6), slew: Some(3e6), iq: Some(1.5e-3), ..Default::default() };
-        let k = Knobs { f: 1e6, slew: 3e6, f_in: None, f2: None, hi: 1.5, lo: 1.5 };
+        let k = Knobs { f: 1e6, slew: 3e6, f_in: None, f2: None, fz: None, hi: 1.5, lo: 1.5 };
         assert!(record(&st, &m, &k).unwrap()["units"][0]["type"] == "res");
         let o = back(&st, &m, &k);
         assert!((o.g - 1.0).abs() < 1e-3 && (o.y[0] * 50e3 - 1.0).abs() < 0.01 && (o.y[1] * 25e3 - 1.0).abs() < 0.01, "{o:?}");
@@ -1122,9 +1176,18 @@ mod tests {
         // INA240: gain 20, output at the mean of REF1 and REF2
         let st = stage(&["inp", "inn", "out", "vp", "vn", "ref", "ref"]);
         let m = Read { g: 20.0, gp: 20.0, gn: -20.0, refs: vec![0.5, 0.5], out0: 0.02, f3: Some(400e3), slew: Some(2e6), iq: Some(1.8e-3), ..Default::default() };
-        let o = back(&st, &m, &Knobs { f: 400e3, slew: 2e6, f_in: None, f2: None, hi: 0.1, lo: 0.1 });
+        let o = back(&st, &m, &Knobs { f: 400e3, slew: 2e6, f_in: None, f2: None, fz: None, hi: 0.1, lo: 0.1 });
         assert!((o.g / 20.0 - 1.0).abs() < 1e-3 && (o.refs[0] - 0.5).abs() < 1e-3 && (o.refs[1] - 0.5).abs() < 1e-3, "{o:?}");
         assert!((o.out0 - 0.02).abs() < 1e-3, "{o:?}");
+    }
+
+    #[test]
+    fn unequal_gains_from_the_inputs_are_both_kept() {
+        // SSM-2017P
+        let st = stage(&["inp", "inn", "vp", "vn", "out", "ref", "rg", "rg"]);
+        let m = Read { g: 0.989, gp: 1.023, gn: -0.955, cm: 0.068, refs: vec![1.0], rg: vec![(2.0, None), (11.2, Some(1e6))], f3: Some(3.7e6), slew: Some(1.7e7), iq: Some(1.26e-2), ..Default::default() };
+        let o = back(&st, &m, &Knobs { f: 3.7e6, slew: 1.7e7, f_in: Some(1.2e7), f2: None, fz: None, hi: 1.0, lo: 1.0 });
+        assert!((o.gp - 1.023).abs() < 2e-3 && (o.gn + 0.955).abs() < 2e-3, "{o:?}");
     }
 
     #[test]
@@ -1132,7 +1195,7 @@ mod tests {
         // THS4302: gain 5 from IN+, -4 from IN- through 50 ohm
         let st = stage(&["inp", "inn", "vp", "vn", "out", "en"]);
         let m = Read { g: 4.5, gp: 5.0, gn: -4.0, cm: 1.0, y: [0.0, 1.0 / 50.0, -1.0 / 50.0], f3: Some(2e9), slew: Some(5e9), iq: Some(37e-3), ..Default::default() };
-        let o = back(&st, &m, &Knobs { f: 2e9, slew: 5e9, f_in: None, f2: None, hi: 1.0, lo: 1.0 });
+        let o = back(&st, &m, &Knobs { f: 2e9, slew: 5e9, f_in: None, f2: None, fz: None, hi: 1.0, lo: 1.0 });
         assert!((o.gp - 5.0).abs() < 0.01 && (o.gn + 4.0).abs() < 0.01 && (o.y[1] * 50.0 - 1.0).abs() < 0.01, "{o:?}");
     }
 
@@ -1145,7 +1208,7 @@ mod tests {
         let (g0, kr) = gain_law(&m).unwrap();
         assert!(g0.abs() < 1e-9 && (kr - k).abs() < 1e-3, "{g0} {kr}");
         assert!((divider(&m, 100.0) - 101.0).abs() < 1e-6);
-        let knobs = Knobs { f: 300e3, slew: 0.5e6, f_in: Some(3e6), f2: None, hi: 1.0, lo: 1.0 };
+        let knobs = Knobs { f: 300e3, slew: 0.5e6, f_in: Some(3e6), f2: None, fz: None, hi: 1.0, lo: 1.0 };
         let o = back(&st, &m, &knobs);
         for (g, want) in [(o.g, 1.0), (o.rg[0].0, 10.0), (o.rg[1].0, 100.0), (o.refs[0], 1.0)] {
             assert!((g / want - 1.0).abs() < 2e-3, "{g} for {want}: {o:?}");
@@ -1153,12 +1216,25 @@ mod tests {
         // the swing of the AMP04 on 5/-5 V: the input stage must not limit it
         assert!((o.hi.unwrap() - 4.0).abs() < 0.1 && (o.lo.unwrap() + 4.0).abs() < 0.1, "{o:?}");
         // the knobs of the AMP04 itself: its record had no operating point
-        let o = back(&st, &m, &Knobs { f: 27e6, slew: 53759.0, f_in: Some(383866.0), f2: Some(2.7e6), hi: 1.01, lo: 0.0133 });
+        let o = back(&st, &m, &Knobs { f: 27e6, slew: 53759.0, f_in: Some(383866.0), f2: Some(2.7e6), fz: None, hi: 1.01, lo: 0.0133 });
         assert!((o.slew.unwrap() / 54e3 - 1.0).abs() < 0.02 && (o.rg[0].0 - 10.0).abs() < 0.01, "{o:?}");
         // the pins open: no gain
         let open = Stage { rg0: None, ..st.clone() };
         let eq = record(&st, &m, &knobs).unwrap();
         assert!(gains(&mut Dut::Record(&eq), &open, &open.drive()).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_gain_of_one_swings_with_the_inputs_inside_their_range() {
+        bs_ngspice::require_ngspice!();
+        // INA188 on 5/-5 V: an input above 3.5 V turns its stage over
+        let text = "* INA\n.subckt INA IN+ IN- V+ V- OUT REF\nB1 a 0 V=V(IN+)<V(V+)-1.5 ? V(IN+) : V(V-)\nB2 b 0 V=V(IN-)<V(V+)-1.5 ? V(IN-) : V(V-)\nB3 c 0 V=min(max(V(a)-V(b)+V(REF),V(V-)+0.1),V(V+)-0.1)\nR1 c d 1k\nC1 d 0 160p\nE1 e 0 d 0 1\nR2 e OUT 10\nR3 V+ V- 10k\n.ends\n";
+        let d = super::super::network::tests::deck(text);
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "INA".into(), nodes: vec!["0".into(); 6], timeout: Duration::from_secs(20), dead: false, params: vec![], gentle: false };
+        let st = Stage { roles: vec!["inp", "inn", "vp", "vn", "out", "ref"], vp: 5.0, vn: -5.0, rg0: None };
+        let m = read(&mut Dut::Vendor(&mut rig), &st, None).unwrap_or_else(|e| panic!("{}", e.message)).unwrap();
+        assert!((m.hi.unwrap() - 4.9).abs() < 0.05 && (m.lo.unwrap() + 4.9).abs() < 0.05 && m.near, "{m:?}");
+        assert!(no_stage(&m, &st).is_none());
     }
 
     #[test]
