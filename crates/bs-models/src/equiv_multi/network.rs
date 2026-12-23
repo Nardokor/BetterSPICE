@@ -4909,6 +4909,14 @@ pub(super) mod tests {
         }
     }
 
+    /// FQPF2N60C: a MOSFET card whose values follow the temperature (`temper` once converted), taken at 27 C.
+    #[test]
+    fn a_mosfet_card_that_follows_the_temperature_runs_in_the_network() {
+        let n = translate(&deck(".subckt F d g s\nM1 1 g s s DMOS L=1u W=1u\nRd d 1 3.6\n.model DMOS NMOS(VTO={4.94*(-0.00068*temper+1.017)} KP={0.97*(-0.00071*temper+1.01775)} THETA=0 VMAX=1e5 LEVEL=3)\n.ends\n"), "F", "nmos").unwrap();
+        let v = n.units.iter().find(|u| u.ty == "nmos").unwrap().p["vto"].as_f64().unwrap();
+        assert!((v - 4.94 * (1.017 - 0.00068 * 27.0)).abs() < 1e-9, "{v}");
+    }
+
     /// EPC2219: a GaN transistor with resistors that follow the temperature and capacitors given by their charge.
     #[test]
     fn a_capacitor_given_by_its_charge_and_a_resistor_that_follows_the_temperature_run() {
