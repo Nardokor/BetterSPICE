@@ -1039,7 +1039,12 @@ fn fit_follower(job: &EquivJob, rig: &mut PinRig, pins: &[String], found: &Found
         return Ok(None);
     };
     let mut t_step = (20.0 / fc_v).clamp(2e-6, 20e-3);
-    let follower_benches = |ts: f64| ic::opamp_benches_cm(&br, vp, vn, ts, 0.5, rf, cm, 100);
+    let mut edge = ic::STEP_EDGE;
+    let follower_benches = |ts: f64, edge: f64| {
+        let mut b = ic::opamp_benches_cm(&br, vp, vn, ts, 0.5, rf, cm, 100);
+        b[3] = ic::with_edge(b[3].clone(), edge);
+        b
+    };
     let get = |rig: &mut PinRig, bs: &[Bench], ts: f64| -> Result<Option<BTreeMap<String, f64>>, NgFail> {
         let mut plots: Vec<Plot> = vec![Plot::default(); 7];
         for i in [0usize, 3, 5, 6] {
@@ -1056,11 +1061,21 @@ fn fit_follower(job: &EquivJob, rig: &mut PinRig, pins: &[String], found: &Found
         }
         Ok(Some(ic::opamp_measures_full(&plots, vp, vn, cm)))
     };
-    let Some(mut m) = get(rig, &follower_benches(t_step), t_step)? else {
+    let Some(mut m) = get(rig, &follower_benches(t_step, edge), t_step)? else {
         *why = Some("follower-fit: the follower benches did not run".into());
         return Ok(None);
     };
-    ic::opamp_debug(&format!("opamp {}: follower benches {:?}", job.mpn, m));
+    let fast = m.get("slew").map_or(edge, |s| ic::edge_for(*s, (vp - vn) / 2.0));
+    if fast < edge {
+        if let Some(p) = run_opt(rig, &follower_benches(t_step, fast)[3], comp)? {
+            let step = ic::opamp_measures_full(&[Plot::default(), Plot::default(), Plot::default(), p], vp, vn, cm);
+            if let Some(s) = step.get("slew") {
+                edge = fast;
+                m.insert("slew".into(), *s);
+            }
+        }
+    }
+    ic::opamp_debug(&format!("opamp {}: follower benches {:?} edge {edge:e}", job.mpn, m));
     // sanity: wrong follower pins can look like a follower while the input sinks amperes or the supply current is
     // nonsense (e.g. a model that does not work at the supply the follower was found at)
     let sane = m.get("ib").map_or(true, |x| x.abs() <= 1e-2) && m.get("iq").map_or(true, |x| x.abs() <= 1.0) && m.get("vos").map_or(true, |x| x.abs() <= 0.5) && m.get("slew").map_or(true, |x| *x <= 1e10);
@@ -1073,7 +1088,7 @@ fn fit_follower(job: &EquivJob, rig: &mut PinRig, pins: &[String], found: &Found
         let want = 4.0 / s;
         if want > t_step * 1.2 {
             t_step = want.clamp(2e-6, 20e-3);
-            if let Some(m2) = get(rig, &follower_benches(t_step), t_step)? {
+            if let Some(m2) = get(rig, &follower_benches(t_step, edge), t_step)? {
                 m = m2;
             }
         }
@@ -1093,7 +1108,7 @@ fn fit_follower(job: &EquivJob, rig: &mut PinRig, pins: &[String], found: &Found
         return Ok(None);
     }
     let cfa_record = if cfa && rf > 0.0 { input_resistor(rig, &br, vp, vn, cm, comp)?.map(|rinn| ic::Cfa { rinn, rf }) } else { None };
-    let Some(fit) = ic::fit_opamp_as(&m, &found.roles, (vp, vn, cm), t_step, rf, sweep_end(fc_v), cfa_record) else {
+    let Some(fit) = ic::fit_opamp_as(&m, &found.roles, (vp, vn, cm), (t_step, edge), rf, sweep_end(fc_v), cfa_record) else {
         if std::env::var_os("BSPICE_OPAMP_DEBUG").is_some() {
             ic::opamp_debug(&format!("opamp {}: follower fit none; target {:?}", job.mpn, m));
         }

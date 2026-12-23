@@ -255,6 +255,25 @@ impl Cfa {
     }
 }
 
+/// Rise time of the step bench's input.
+pub const STEP_EDGE: f64 = 1e-9;
+
+/// The step bench with another rise time.
+pub fn with_edge(mut b: Bench, edge: f64) -> Bench {
+    for e in &mut b.els {
+        if let El::V { src: Src::Pulse { tr, .. }, .. } = e {
+            *tr = edge;
+        }
+    }
+    b
+}
+
+/// The rise time a step bench needs: a slew above half the rate of its own input edge says nothing about the part
+/// (THS3491: 4.4 V/ns read with an edge of 2 V/ns), so that part gets an edge ten times as fast.
+pub fn edge_for(slew: f64, vs: f64) -> f64 {
+    if slew > 0.5 * vs.min(2.0) / STEP_EDGE { 0.1 * STEP_EDGE } else { STEP_EDGE }
+}
+
 /// The open-loop bench with 1 kOhm between the feedback and the inverting pin.
 pub fn resistor_in_loop(mut b: Bench) -> Bench {
     for e in &mut b.els {
@@ -555,12 +574,12 @@ pub fn fit_opamp_at(m: &Values, roles: &[&str], vp: f64, vn: f64, cm: f64, t_ste
 /// unity-gain crossing lies above 1 GHz; the vendor's `m` must have been measured on the same sweep).
 #[allow(clippy::too_many_arguments)]
 pub fn fit_opamp_at_fmax(m: &Values, roles: &[&str], vp: f64, vn: f64, cm: f64, t_step: f64, rf: f64, f_max: f64) -> Option<Fit> {
-    fit_opamp_as(m, roles, (vp, vn, cm), t_step, rf, f_max, None)
+    fit_opamp_as(m, roles, (vp, vn, cm), (t_step, STEP_EDGE), rf, f_max, None)
 }
 
 /// `fit_opamp_at_fmax` on [`Cfa::record`] where `cfa` is given: `gbw`, `gbw_lf`, `pm` and `a0_db` of `m` are those of
-/// the loop with `cfa.rf`, and the fit's parameters are the ones that record takes.
-pub fn fit_opamp_as(m: &Values, roles: &[&str], (vp, vn, cm): (f64, f64, f64), t_step: f64, rf: f64, f_max: f64, cfa: Option<Cfa>) -> Option<Fit> {
+/// the loop with `cfa.rf`, and the fit's parameters are the ones that record takes. `edge`: the rise time of the step.
+pub fn fit_opamp_as(m: &Values, roles: &[&str], (vp, vn, cm): (f64, f64, f64), (t_step, edge): (f64, f64), rf: f64, f_max: f64, cfa: Option<Cfa>) -> Option<Fit> {
     opamp_debug(&format!("fit_opamp {vp}/{vn} roles {roles:?} cm {cm:.3} rf {rf:.0} m {m:?}"));
     let gbw_v = *m.get("gbw")?;
     let a0_v = *m.get("a0_db")?;
@@ -583,6 +602,7 @@ pub fn fit_opamp_as(m: &Values, roles: &[&str], (vp, vn, cm): (f64, f64, f64), t
     if cfa.is_some() {
         benches[1] = resistor_in_loop(benches[1].clone());
     }
+    benches[3] = with_edge(benches[3].clone(), edge);
     let rig = OpampRig { benches, m, vp, vn, cm, cfa };
     let t = fit_opamp_core(&rig)?;
     let mut at = BTreeMap::new();
@@ -895,9 +915,25 @@ mod tests {
         for (fc, lf, pm, a0, rinn) in [(1.297e9, 0.655e9, 41.5, 45.5, 20.9), (335e6, 151.7e6, 38.3, 53.1, 12.0), (1.197e9, 526e6, 64.8, 44.45, 25.0), (176e6, 126e6, 81.0, 50.0, 60.0)] {
             let m = vendor(&[("gbw", fc), ("gbw_lf", lf), ("pm", pm), ("a0_db", a0), ("slew", 0.5 * fc), ("iq", 0.0109)]);
             let m: Values = m.into_iter().filter(|(k, _)| !["zout", "cmrr_db"].contains(&k.as_str())).collect();
-            let f = fit_opamp_as(&m, &ROLES, (5.0, -5.0, 0.0), 2e-6, 1e3, 1e11, Some(Cfa { rinn, rf: 1e3 })).expect("a fit");
+            let f = fit_opamp_as(&m, &ROLES, (5.0, -5.0, 0.0), (2e-6, STEP_EDGE), 1e3, 1e11, Some(Cfa { rinn, rf: 1e3 })).expect("a fit");
             assert!(["gbw", "gbw_lf", "pm_deg"].iter().all(|k| f.norm[*k] < 0.3), "{fc}: {:?} {:?}", f.params, f.norm);
         }
+    }
+
+    /// THS3491: 4 V/ns behind an input edge of 2 V/ns read as the edge.
+    #[test]
+    fn a_slew_above_the_input_edge_is_read_with_a_faster_edge() {
+        let slew = |edge: f64| {
+            let b = with_edge(opamp_benches_cm(&ROLES, 5.0, -5.0, 2e-6, 0.5, 0.0, 0.0, 100).remove(3), edge);
+            let q: Values = [("gain", 1e4), ("gbw", 5e9), ("slew", 4e9), ("vos", 0.0), ("iq", 0.01), ("rout", 5.0)].iter().map(|(k, v)| (k.to_string(), *v)).collect();
+            let p = engine_bench(&b, "opamp", Some("5pin"), &q, &[0, 1, 2, 3, 4]).unwrap().unwrap();
+            opamp_measures_full(&[Plot::default(), Plot::default(), Plot::default(), p], 5.0, -5.0, 0.0)["slew"]
+        };
+        let own = slew(STEP_EDGE);
+        assert!(own < 2.2e9 && edge_for(own, 5.0) < STEP_EDGE, "{own:e}");
+        let s = slew(edge_for(own, 5.0));
+        assert!((s / 4e9 - 1.0).abs() < 0.1, "{s:e}");
+        assert_eq!(edge_for(5e8, 5.0), STEP_EDGE);
     }
 
     /// The loop of a current-feedback amplifier depends on the feedback resistor alone: half of it, twice the product.
