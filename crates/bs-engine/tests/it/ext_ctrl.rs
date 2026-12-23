@@ -51,6 +51,44 @@ fn gatedrv_half_bridge_bootstrap_and_uvlo() {
 }
 
 #[test]
+fn gatedrv_least_dead_time_runs_from_the_other_outputs_turn_off() {
+    // UCC27712: 100 ns to turn on, 70 ns to turn off, 150 ns between the outputs, interlocked inputs
+    let edges = |hin: &str, lin: &str, p: &str| -> Waves {
+        let parts: Vec<P> = vec![
+            ("VD", "vdc", &["vdd", "0"], r#"{"v":15}"#),
+            ("VB", "vdc", &["vb", "0"], r#"{"v":15}"#),
+            ("VH", "vpulse", &["hin", "0"], hin),
+            ("VL", "vpulse", &["lin", "0"], lin),
+            ("U1", "gatedrv", &["hin", "lin", "vdd", "0", "ho", "0", "lo", "vb"], p),
+            ("RH", "res", &["ho", "0"], r#"{"r":10000}"#),
+            ("RL", "res", &["lo", "0"], r#"{"r":10000}"#),
+        ];
+        tran(&parts, &[("U1", "half_bridge")], 4e-6, 5e-9)
+    };
+    let p = r#"{"tpd":1e-7,"tpd_off":7e-8,"dt_min":1.5e-7,"interlock":1}"#;
+    let up = r#"{"v1":0,"v2":5,"delay":1e-6,"rise":1e-10,"fall":1e-10,"width":1e-6,"period":1}"#;
+    let down = r#"{"v1":5,"v2":0,"delay":1e-6,"rise":1e-10,"fall":1e-10,"width":1e-6,"period":1}"#;
+    let falling_crossings = |w: &Waves, name: &str, level: f64| -> Vec<f64> {
+        let s = wave(w, name);
+        (1..s.len()).filter(|&k| s[k - 1] > level && s[k] <= level).map(|k| w.t[k - 1] + (s[k - 1] - level) / (s[k - 1] - s[k]) * (w.t[k] - w.t[k - 1])).collect()
+    };
+    let near = |got: f64, want: f64| assert!((got - want).abs() < 2e-9, "{got} against {want}");
+    // the other output is long off: the plain delays
+    let w = edges(up, r#"{"v1":0,"v2":0}"#, p);
+    near(rising_crossings(&w, "V(ho)", 7.5)[0] - 2.5e-9, 1.1e-6);
+    near(falling_crossings(&w, "V(ho)", 7.5)[0] - 2.5e-9, 2.07e-6);
+    // complementary inputs: 150 ns after the other output is off
+    let w = edges(up, down, p);
+    near(falling_crossings(&w, "V(lo)", 7.5)[0] - 2.5e-9, 1.07e-6);
+    near(rising_crossings(&w, "V(ho)", 7.5)[0] - 2.5e-9, 1.22e-6);
+    near(rising_crossings(&w, "V(lo)", 7.5)[0] - 2.5e-9, 2.22e-6);
+    // without the two options one delay holds for both edges
+    let w = edges(up, down, r#"{"tpd":1e-7}"#);
+    near(rising_crossings(&w, "V(ho)", 7.5)[0] - 2.5e-9, 1.1e-6);
+    near(falling_crossings(&w, "V(lo)", 7.5)[0] - 2.5e-9, 1.1e-6);
+}
+
+#[test]
 fn gatedrv_low_side_switches_a_mosfet() {
     let w = tran(
         &[

@@ -78,7 +78,7 @@ pub fn pin_counts(kind: &str, variant: Option<&str>) -> Option<&'static [usize]>
 
 pub fn specs(kind: &str) -> Option<Vec<Spec>> {
     Some(match kind {
-        "gatedrv" => vec![gt0("vdd_uvlo"), ge0("vdd_hys"), gt0("vb_uvlo"), gt0("src_a"), gt0("snk_a"), ge0("tpd"), ge0("deadtime"), gt0("vth"), ge0("vhys"), range("interlock", 0.0, 1.0), range("boot_diode", 0.0, 1.0), gt0("r_iso"), ge0("c_iso")],
+        "gatedrv" => vec![gt0("vdd_uvlo"), ge0("vdd_hys"), gt0("vb_uvlo"), gt0("src_a"), gt0("snk_a"), ge0("tpd"), ge0("tpd_off"), ge0("deadtime"), ge0("dt_min"), gt0("vth"), ge0("vhys"), range("interlock", 0.0, 1.0), range("boot_diode", 0.0, 1.0), gt0("r_iso"), ge0("c_iso")],
         "hbridge" => vec![gt0("rds_on"), ge0("deadtime"), gt0("ilim"), gt0("vth"), gt0("vm_uvlo")],
         "supervisor" => vec![gt0("vth"), ge0("hys"), ge0("delay"), gt0("vth_hi"), gt0("rout"), range("open_drain", 0.0, 1.0), range("active_high", 0.0, 1.0)],
         "pwmctl" => vec![
@@ -351,7 +351,8 @@ impl Pull {
 /// `gatedrv`: `low` (one low-side output OUT between VDD and GND),
 /// `high_boot` (HO between VB and HS, bootstrap diode VDD -> VB),
 /// `half_bridge` (HO from HIN, LO from LIN; optional interlock and dead
-/// time), `isolated` (6 pins IN, VDD1, GND1, OUT, GND2, VDD2 in the `high_boot`
+/// time: `deadtime` adds to every turn-on, `dt_min` holds a turn-on back until
+/// that long after the other output's turn-off; `tpd_off` is the turn-off delay), `isolated` (6 pins IN, VDD1, GND1, OUT, GND2, VDD2 in the `high_boot`
 /// order: the output side OUT between VDD2 and GND2 has its own supply, no
 /// bootstrap diode, and GND2 is tied to GND1 only by the barrier `r_iso`
 /// in parallel with `c_iso`; the older 4-pin form is `low` with one ground).
@@ -377,7 +378,11 @@ pub struct GateDrv {
     uv_off: f64,
     vb_on: f64,
     tpd: f64,
+    tpd_off: f64,
     dt: f64,
+    dt_min: f64,
+    /// the last command of each output and when its last turn-off takes effect
+    cmd: [(bool, f64); 2],
     interlock: bool,
     iq: f64,
     t_acc: f64,
@@ -452,7 +457,10 @@ impl GateDrv {
             uv_off: uv_on - p.num("vdd_hys", 0.3),
             vb_on: p.num("vb_uvlo", 4.2),
             tpd: p.num("tpd", 20e-9),
+            tpd_off: p.num("tpd_off", p.num("tpd", 20e-9)),
             dt: p.num("deadtime", 0.0),
+            dt_min: p.num("dt_min", 0.0),
+            cmd: [(false, f64::NEG_INFINITY); 2],
             interlock: p.num("interlock", 0.0) > 0.5,
             iq: p.num("iq", 0.1e-3),
             t_acc: 0.0,
@@ -549,10 +557,17 @@ impl Device for GateDrv {
         self.uvb = uvb;
         let both = self.lv.len() == 2 && self.lv[0] && self.lv[1];
         let mut ch = false;
-        for (o, k, high) in self.outs.iter_mut() {
-            let on = self.lv[*k] && self.uv && (!*high || self.uvb) && !(self.interlock && both);
-            let delay = self.tpd + if on { self.dt } else { 0.0 };
-            ch |= o.set(a.t, on, delay, a.dc);
+        let mut on = [false; 2];
+        for (j, (_, k, high)) in self.outs.iter().enumerate() {
+            on[j] = self.lv[*k] && self.uv && (!*high || self.uvb) && !(self.interlock && both);
+            if !on[j] && self.cmd[j].0 && !a.dc {
+                self.cmd[j].1 = a.t + self.tpd_off;
+            }
+            self.cmd[j].0 = on[j];
+        }
+        for (j, (o, _, _)) in self.outs.iter_mut().enumerate() {
+            let delay = if on[j] { (self.tpd + self.dt).max(self.cmd[1 - j].1 + self.dt_min - a.t) } else { self.tpd_off };
+            ch |= o.set(a.t, on[j], delay, a.dc);
         }
         ch || a.dc && changed
     }

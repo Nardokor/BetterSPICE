@@ -1,6 +1,7 @@
 // gatedrv: the gate drivers of crates/bs-engine/src/devices/ext/ctrl.rs GateDrv, line for line. low: one output OUT between
 // VDD and GND. high_boot: HO between VB and HS with a bootstrap diode VDD -> VB (is 1e-9, n 1.5). half_bridge: HO from HIN,
-// LO from LIN, with the optional interlock (both inputs high: both outputs low) and the dead time added to every turn-on.
+// LO from LIN, with the optional interlock (both inputs high: both outputs low), the dead time added to every turn-on
+// and dt_min, the least time from the other output's turn-off to a turn-on; tpd_off is the turn-off delay.
 // isolated: the 6-pin form on the high_boot roles (OUT between VDD2 and GND2, no bootstrap diode, GND2 tied to GND1 only
 // by r_iso in parallel with c_iso), the 4-pin form is low. Outputs are ctrl.rs Out Norton drives (source 10 V / src_a, sink
 // 10 V / snk_a, 5 ns edges) after tpd. UVLO on VDD (vdd_uvlo with vdd_hys) and on VB - HS (vb_uvlo, 0.3 V hysteresis) holds
@@ -23,7 +24,7 @@ class GateDrv extends Dev {
   ok = true; gnd = 0; vdd = 0; ins: number[] = []; pulls: number[] = []; outs: [Out, number, boolean][] = [];
   vbhs: [number, number] | null = null; boot: CLed | null = null; bar: [number, number, number, number] | null = null; barC: Cap2 | null = null;
   lv: boolean[] = []; uv = false; uvb = false;
-  vth = 1.65; vhys = 0.8; uvOn = 4.5; uvOff = 4.2; vbOn = 4.2; tpd = 20e-9; dt = 0; interlock = false; iq = 1e-4; tAcc = 0;
+  vth = 1.65; vhys = 0.8; uvOn = 4.5; uvOff = 4.2; vbOn = 4.2; tpd = 20e-9; tpdOff = 20e-9; dt = 0; dtMin = 0; cmd: [boolean, number][] = []; interlock = false; iq = 1e-4; tAcc = 0;
   setup() {
     const p = this.part, v = p.variant ?? 'low', n = this.n;
     this.loadDiags = [];
@@ -57,6 +58,7 @@ class GateDrv extends Dev {
     this.lv = this.ins.map(() => false); this.uv = false; this.uvb = false;
     this.vth = num(p, 'vth', 1.65); this.vhys = num(p, 'vhys', 0.8); this.uvOn = uvOn; this.uvOff = uvOn - num(p, 'vdd_hys', 0.3);
     this.vbOn = num(p, 'vb_uvlo', 4.2); this.tpd = num(p, 'tpd', 20e-9); this.dt = num(p, 'deadtime', 0);
+    this.tpdOff = num(p, 'tpd_off', this.tpd); this.dtMin = num(p, 'dt_min', 0); this.cmd = [[false, -Infinity], [false, -Infinity]];
     this.interlock = num(p, 'interlock', 0) > 0.5; this.iq = num(p, 'iq', 0.1e-3); this.tAcc = 0;
     // the barrier of the 6-pin isolated form, datasheet class of isolated gate drivers (UCC5350, Si823x, ADuM4135): R_IO
     // above 1e12 ohm, C_IO about 1 pF
@@ -101,11 +103,16 @@ class GateDrv extends Dev {
       this.lv = lv; this.uv = uv; this.uvb = uvb;
       const both = this.lv.length === 2 && this.lv[0] && this.lv[1];
       let ch = false;
-      for (const [o, k, high] of this.outs) {
-        const on = this.lv[k] && this.uv && (!high || this.uvb) && !(this.interlock && both);
-        const delay = this.tpd + (on ? this.dt : 0);
-        if (o.set(c.t, on, delay, dc)) ch = true;
-      }
+      const on = this.outs.map(([, k, high], j) => {
+        const x = this.lv[k] && this.uv && (!high || this.uvb) && !(this.interlock && both);
+        if (!x && this.cmd[j][0] && !dc) this.cmd[j][1] = c.t + this.tpdOff;
+        this.cmd[j][0] = x;
+        return x;
+      });
+      this.outs.forEach(([o], j) => {
+        const delay = on[j] ? Math.max(this.tpd + this.dt, this.cmd[1 - j][1] + this.dtMin - c.t) : this.tpdOff;
+        if (o.set(c.t, on[j], delay, dc)) ch = true;
+      });
       if (ch || (dc && changed)) this.changed = true;
     }
     this.pins(c);

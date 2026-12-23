@@ -211,7 +211,7 @@ for (const t of ['irrx', 'photodiode', 'phototr']) if (DEVICES[t]) DEVICES[t].p.
 {
   const CTRL = {
     supervisor: 'vth hys vth_hi delay rout open_drain active_high',
-    gatedrv: 'src_a snk_a tpd vth vhys vdd_uvlo vdd_hys vb_uvlo deadtime interlock boot_diode iq',
+    gatedrv: 'src_a snk_a tpd tpd_off vth vhys vdd_uvlo vdd_hys vb_uvlo deadtime dt_min interlock boot_diode iq',
     hbridge: 'rds_on ilim deadtime vth vm_uvlo',
     pwmctl: 'vref fsw dmax dmin ea_gm ea_gain cs_gain cs_limit slope blanking ss_time uvlo_on uvlo_off deadtime gate_drive vclamp vramp ton toff_min vhys fmin fmax zcd_th t_restart iq',
     ledctl: 'vcs fsw dmax dmin blanking ss_time uvlo_on uvlo_off deadtime gate_drive vclamp iq',

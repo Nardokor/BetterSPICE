@@ -1022,7 +1022,7 @@ Voc, so the I-V curve, the fill factor and the maximum power move with temperatu
 
 **Controllers and drivers** (`supervisor`, `gatedrv`, `hbridge`, `pwmctl`, `ledctl`, `chgctl`): the Inspector now has a labelled field with unit,
 tooltip and the engine's default for every key `devices/ext/ctrl.rs` and `ctrl_pwm.rs` read: supervisor `vth hys vth_hi delay rout open_drain
-active_high`; gatedrv `src_a snk_a tpd vth vhys vdd_uvlo vdd_hys vb_uvlo deadtime interlock boot_diode iq`; hbridge `rds_on ilim deadtime vth vm_uvlo`;
+active_high`; gatedrv `src_a snk_a tpd tpd_off vth vhys vdd_uvlo vdd_hys vb_uvlo deadtime dt_min interlock boot_diode iq`; hbridge `rds_on ilim deadtime vth vm_uvlo`;
 pwmctl `vref fsw dmax dmin ea_gm ea_gain cs_gain cs_limit slope blanking ss_time uvlo_on uvlo_off deadtime gate_drive vclamp vramp ton toff_min vhys
 fmin fmax zcd_th t_restart iq`; ledctl `vcs fsw dmax dmin blanking ss_time uvlo_on uvlo_off deadtime gate_drive vclamp iq`; chgctl `ichg vfloat iterm
 precharge vpre rsense`. No engine change.

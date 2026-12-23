@@ -4154,6 +4154,10 @@
                     "type": "number",
                     "description": "default none"
                   },
+                  "tpd_off": {
+                    "type": "number",
+                    "description": "default none"
+                  },
                   "vth": {
                     "type": "number",
                     "description": "default none"
@@ -4175,6 +4179,10 @@
                     "description": "default none"
                   },
                   "deadtime": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "dt_min": {
                     "type": "number",
                     "description": "default none"
                   },
