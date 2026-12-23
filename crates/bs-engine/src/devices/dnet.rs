@@ -9,7 +9,7 @@
 //!
 //! | Line | Element |
 //! |---|---|
-//! | `adc PIN NODE low high rise fall` | input: 0 up to `low`, 1 from `high`, unknown between them |
+//! | `adc PIN NODE low high rise fall` | input: 0 up to `low`, 1 from `high`, unknown between them. With `low` above `high` a Schmitt input: 1 from `low`, 0 down to `high`, held between them |
 //! | `dac NODE PIN low high unknown trise tfall` | output: a source to ground at the level of the node's value |
 //! | `and` `nand` `or` `nor` `xor` `xnor` `IN.. > OUT rise fall` | gate with any number of inputs |
 //! | `buf` `inv` `IN > OUT rise fall` | buffer, inverter |
@@ -194,9 +194,6 @@ impl Net {
                     return Err("adc needs PIN NET low high rise fall".into());
                 }
                 let v = nums(&tok[3..])?;
-                if v[1] < v[0] {
-                    return Err("high is below low".into());
-                }
                 let t = |k: usize| time(v.get(k).copied().unwrap_or(1e-9));
                 self.adc.push(Adc { pin: pin(tok[1])?, node: node(tok[2])?, lo: v[0], hi: v[1], rise: t(2)?, fall: t(3)? });
             }
@@ -605,6 +602,10 @@ impl DNet {
     fn value(&self, k: usize, x: &[f64]) -> u8 {
         let a = &self.net.adc[k];
         let v = x[self.nets[a.pin]];
+        if a.lo > a.hi {
+            // a Schmitt input (54LS14), which starts at 0 between its levels
+            return if v >= a.lo || (v > a.hi && self.r.raw[k] == L1) { L1 } else { L0 };
+        }
         if v <= a.lo {
             L0
         } else if v >= a.hi {
@@ -621,6 +622,7 @@ impl DNet {
         let Some(&p) = a.x_prev.get(n) else { return a.t };
         let q = a.x[n];
         let vth = match now {
+            _ if b.lo > b.hi => if now == L1 { b.lo } else { b.hi },
             L0 => b.lo,
             L1 => b.hi,
             _ if q > p => b.lo,
@@ -794,7 +796,6 @@ mod tests {
         for (s, want) in [
             ("and 0 1 2 1e-9 1e-9", "it has no >"),
             ("adc 9 0 1 2", "9 is not a pin"),
-            ("adc 0 0 2 1", "high is below low"),
             ("foo 0 > 1", "foo is not an element"),
             ("tri 0 > 1", "tri has 1 inputs"),
             ("inv 0 > 1 -1e-9", "below 0"),

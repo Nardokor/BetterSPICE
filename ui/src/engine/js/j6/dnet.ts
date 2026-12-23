@@ -35,7 +35,6 @@ export function parseNet(src: string, npins: number): DNetText {
     if (tok[0] === 'adc') {
       if (tok.length < 5 || tok.length > 7) throw new Error('adc needs PIN NET low high rise fall');
       const v = tok.slice(3).map(num);
-      if (v[1] < v[0]) throw new Error('high is below low');
       net.adc.push({ pin: pin(tok[1]), node: node(tok[2]), lo: v[0], hi: v[1], rise: time(v[2]), fall: time(v[3]) });
       return;
     }
@@ -219,13 +218,13 @@ class DNet extends Dev {
     this.edges[k] = n;
     return true;
   }
-  private value(k: number, c: Ctx) { const a = this.net.adc[k], v = nv(c, this.n[a.pin]); return v <= a.lo ? L0 : v >= a.hi ? L1 : LU; }
+  private value(k: number, c: Ctx) { const a = this.net.adc[k], v = nv(c, this.n[a.pin]); if (a.lo > a.hi) return v >= a.lo || (v > a.hi && this.raw[k] === L1) ? L1 : L0; return v <= a.lo ? L0 : v >= a.hi ? L1 : LU; }
   private crossing(k: number, now: number, c: Ctx): number {
     const b = this.net.adc[k], n = this.n[b.pin];
     if (!(n > 0) || !c.xp || c.tp === undefined) return c.t;
     const p = c.xp[n - 1], q = c.x[n - 1];
     if (q === p) return c.t;
-    const vth = now === L0 ? b.lo : now === L1 ? b.hi : q > p ? b.lo : b.hi;
+    const vth = b.lo > b.hi ? (now === L1 ? b.lo : b.hi) : now === L0 ? b.lo : now === L1 ? b.hi : q > p ? b.lo : b.hi;
     return c.tp + (c.t - c.tp) * Math.min(1, Math.max(0, (vth - p) / (q - p)));
   }
   event(c: Ctx) { return this.net.adc.some((_, k) => this.value(k, c) !== this.raw[k]); }

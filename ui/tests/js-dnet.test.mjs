@@ -92,8 +92,16 @@ test('a ring of inverters runs at its delays', () => {
   up.slice(1).forEach((t, k) => assert.ok(Math.abs(t - up[k] - 0.15) < 1e-3, JSON.stringify(up)));
 });
 
+test('a Schmitt input holds between its levels as ngspice\'s does', () => {
+  const c = doc([['VA', 'vpwl', ['a', '0'], { points: [[0, 1.3], [50e-6, 1.3], [100e-6, 3], [200e-6, 1.3], [250e-6, 1.3], [300e-6, 0]] }],
+    ['U1', 'dnet', ['a', 'o'], { net: 'adc 0 0 1.7 0.9;dac 0 1 0 3 1' }], ['RL', 'res', ['o', '0'], { r: 1e3 }]], 100e-9);
+  const got = events(start(c), c.at, ['o'], 300e-6).o.filter(e => e[1] === 0 || e[1] === 3);
+  assert.deepEqual(got.map(e => e[1]), [0, 3, 0], JSON.stringify(got));
+  assert.ok(Math.abs(got[1][0] - 61.76) < 0.2 && Math.abs(got[2][0] - 265.38) < 0.2, JSON.stringify(got));
+});
+
 test('a line that does not read is refused with its text', () => {
-  for (const [s, m] of [['and 0 1 2 1e-9 1e-9', 'it has no >'], ['adc 9 0 1 2', '9 is not a pin'], ['adc 0 0 2 1', 'high is below low'], ['foo 0 > 1', 'foo is not an element'], ['tri 0 > 1', 'tri has 1 inputs'], ['inv 0 > 1 -1e-9', 'below 0'], ['inv 0 > 1', 'no adc or dac']]) {
+  for (const [s, m] of [['and 0 1 2 1e-9 1e-9', 'it has no >'], ['adc 9 0 1 2', '9 is not a pin'], ['foo 0 > 1', 'foo is not an element'], ['tri 0 > 1', 'tri has 1 inputs'], ['inv 0 > 1 -1e-9', 'below 0'], ['inv 0 > 1', 'no adc or dac']]) {
     assert.throws(() => parseNet(s, 3), e => e.message.includes(m), s);
   }
 });

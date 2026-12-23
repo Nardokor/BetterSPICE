@@ -78,6 +78,23 @@ fn a_ring_of_inverters_runs_at_its_delays() {
 }
 
 #[test]
+fn a_schmitt_input_holds_between_its_levels_as_ngspices_does() {
+    // ngspice 47, adc_bridge(in_low=1.7 in_high=0.9): 0 at 1.3 V from the start, 1 at 1.7 V rising (61.8 us), still 1 at
+    // 1.3 V on the way down, 0 at 0.9 V (265.4 us)
+    let u = r#"{"net":"adc 0 0 1.7 0.9;dac 0 1 0 3 1"}"#;
+    let c = net(&[
+        ("VA", "vpwl", &["a", "0"], r#"{"points":[[0,1.3],[50e-6,1.3],[100e-6,3],[200e-6,1.3],[250e-6,1.3],[300e-6,0]]}"#),
+        ("U1", "dnet", &["a", "o"], u),
+        ("RL", "res", &["o", "0"], r#"{"r":1000}"#),
+    ]);
+    let w = analysis::tran(&c, 300e-6, 100e-9).unwrap();
+    let got = events(&w, "V(o)");
+    let turns: Vec<_> = got.iter().filter(|e| e.1 == 0 || e.1 == 3).collect();
+    assert_eq!(turns.iter().map(|e| e.1).collect::<Vec<_>>(), [0, 3, 0], "{got:?}");
+    assert!((turns[1].0 - 61.76).abs() < 0.2 && (turns[2].0 - 265.38).abs() < 0.2, "{got:?}");
+}
+
+#[test]
 fn a_net_that_does_not_read_is_refused_by_name() {
     let r = net_unchecked(&[("U1", "dnet", &["a", "o"], r#"{"net":"adc 0 0 1 2;foo 0 > 1;dac 1 1 0 5 2.5"}"#), ("RL", "res", &["o", "0"], r#"{"r":1000}"#)]);
     let msg = match r {
