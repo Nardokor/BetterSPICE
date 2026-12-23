@@ -2,9 +2,9 @@
 // of the program is linked to its part (a pot's `pos`, a slider resistor's `r`), moving P1 of the Baxandall in the
 // document sends `/<name>/P1` to the node and nothing else, the same value coming back from the circuit is not sent
 // twice, and any other change of the circuit changes circuitKey (the program must be exported again). Then the
-// program's render with P1 at 0.25 matches faust-rs's `faustprobe --set P1=0.25` on the same program.
-// Run: node --test ui/tests/faust-link.test.mjs   (the render case needs ui/src/engine/wasm/pkg and faustprobe:
-// FAUSTPROBE=/path/to/faustprobe, else `faustprobe` on PATH; it is skipped without them)
+// program's render with P1 at 0.25 matches the official compiler's: `faustprobe --set P1=0.25` (tools/faust) on the same program.
+// Run: node --test ui/tests/faust-link.test.mjs   (the render case needs ui/src/engine/wasm/pkg, faustprobe
+// and the Faust compiler: BSPICE_FAUSTPROBE and BSPICE_FAUST, else on PATH, see tools/faust/README.md; it is skipped without them)
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -63,14 +63,31 @@ test('circuitKey ignores the linked values and sees every other change', () => {
 // --- the render against faustprobe ---
 
 function findProbe() {
-  if (process.env.FAUSTPROBE) return process.env.FAUSTPROBE;
+  if (process.env.BSPICE_FAUSTPROBE) return process.env.BSPICE_FAUSTPROBE;
   try { return execFileSync(process.platform === 'win32' ? 'where' : 'which', ['faustprobe'], { encoding: 'utf8' }).split(/\r?\n/)[0].trim() || null; }
   catch { return null; }
 }
 const probe = findProbe();
 const pkg = path.join(here, '..', 'src', 'engine', 'wasm', 'pkg');
 const haveWasm = fs.existsSync(path.join(pkg, 'bs_wasm.js'));
-const skip = !haveWasm ? 'no WASM engine package (scripts/ensure-wasm.mjs)' : !probe ? 'no faustprobe (set FAUSTPROBE)' : false;
+const skip = !haveWasm ? 'no WASM engine package (scripts/ensure-wasm.mjs)' : !probe ? 'no faustprobe (set BSPICE_FAUSTPROBE)' : false;
+
+/** A mono 32-bit float WAV file. */
+function wav(x, sr) {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + x.length * 4, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(3, 20); h.writeUInt16LE(1, 22); h.writeUInt32LE(sr, 24); h.writeUInt32LE(sr * 4, 28); h.writeUInt16LE(4, 32); h.writeUInt16LE(32, 34);
+  h.write('data', 36); h.writeUInt32LE(x.length * 4, 40);
+  return Buffer.concat([h, Buffer.from(x.buffer, x.byteOffset, x.byteLength)]);
+}
+
+/** The first column of a float64 .npy file of the shape (rows, columns). */
+function npyColumn(b) {
+  const at = 10 + b.readUInt16LE(8), head = b.toString('latin1', 10, at);
+  const [, rows, cols] = head.match(/'<f8'.*'shape': \((\d+), (\d+)\)/).map(Number);
+  assert.equal(b.length, at + rows * cols * 8, 'the .npy file is whole');
+  return Float64Array.from({ length: rows }, (_, n) => b.readDoubleLE(at + n * cols * 8));
+}
 
 test('the Baxandall with P1 at 0.25 renders as faustprobe --set P1=0.25 renders it', { skip, timeout: 120_000 }, async () => {
   const { faustCompiler } = await import('./faust-node.mjs');
@@ -93,9 +110,9 @@ test('the Baxandall with P1 at 0.25 renders as faustprobe --set P1=0.25 renders 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-faust-link-'));
   after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(path.join(dir, 'bax.dsp'), prog.text);
-  execFileSync(probe, ['--double', '--sr', String(sr), '--block', '128', '--in', 'impulse', '-n', String(frames), '--set', 'P1=0.25', '--quiet', '--out', path.join(dir, 'out.f64'), path.join(dir, 'bax.dsp')], { stdio: 'pipe' });
-  const b = fs.readFileSync(path.join(dir, 'out.f64'));
-  const theirs = new Float64Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+  fs.writeFileSync(path.join(dir, 'in.wav'), wav(impulse, sr));
+  execFileSync(probe, ['--double', '--sr', String(sr), '--in', 'file:' + path.join(dir, 'in.wav'), '-n', String(frames), '--set', 'P1=0.25', '--out', path.join(dir, 'out.npy'), path.join(dir, 'bax.dsp')], { stdio: 'pipe' });
+  const theirs = npyColumn(fs.readFileSync(path.join(dir, 'out.npy')));
   assert.equal(theirs.length, frames);
   let err = 0, peak = 0, moved = 0;
   for (let n = 0; n < frames; n++) {
