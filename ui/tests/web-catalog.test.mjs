@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { register } from 'node:module';
-import { buildWebCatalog, webExample, sourceKey } from '../vite-web.ts';
+import { buildWebCatalog, webExample, sourceKey, withoutCards, noticesPage } from '../vite-web.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiDir = path.dirname(here);
@@ -212,6 +212,31 @@ test('records over the file limit are split, and the first file names the number
   } finally { fs.rmSync(cut, { recursive: true, force: true }); }
 });
 
+test('a vendor card quoted inside a sentence is cut down to its name', () => {
+  // the card behind a prefix, as an indexer took it for a description
+  assert.equal(withoutCards('PSPICE: .MODEL QX_A PNP(IS=1.1E-14 NF=0.99 BR...'), 'PSPICE: .MODEL QX_A');
+  assert.equal(withoutCards('original .SUBCKT AMP5 OUT GND S+ S- VCC'), 'original .SUBCKT AMP5');
+  // a simulator message
+  assert.equal(withoutCards('Check line .subckt cd1 rtc ctc rs vss; converted deck'), 'Check line .subckt cd1; converted deck');
+  assert.equal(withoutCards('Model issue on line 2 : | .model m1 pmos level=14 tox=4e-9 ... | unrecognized parameter'), 'Model issue on line 2 : | .model m1| unrecognized parameter');
+  assert.equal(withoutCards('missing `.MODEL DR` added (.MODEL DR D ( IS=2.2f RS=2.1 ), the next one)'), 'missing `.MODEL DR` added (.MODEL DR, the next one)');
+  // our own sentences stay as they are
+  for (const t of ['malformed .subckt header: catalog [C B E], header [3 1 2]', 'Mismatch of .subckt ... .ends statements!', '.model IXG1 NIGBT: PSpice IGBT models have no ngspice device.', 'Si 625mW 30V 1000mA pkg:TO-92']) assert.equal(withoutCards(t), t);
+});
+
+test('the shipped rows and the retired list quote no vendor card', () => {
+  const { out } = catalogView(); const bad = [];
+  const visit = (v, f) => { if (typeof v === 'string') { if (withoutCards(v) !== v) bad.push(`${f}: ${v.slice(0, 90)}`); } else if (v && typeof v === 'object') for (const x of Object.values(v)) visit(x, f); };
+  for (const f of fs.readdirSync(out)) if (f.endsWith('.json')) visit(JSON.parse(fs.readFileSync(path.join(out, f), 'utf8')), f);
+  assert.deepEqual(bad, []);
+});
+
+test('the notices page says what the web app runs', () => {
+  const { stats } = catalogView(); const page = noticesPage(uiDir, stats, ledgerFile, '0.0.0-test');
+  assert.ok(page.includes(`lists ${stats.kept.toLocaleString('en-US')} models. ${stats.generic.toLocaleString('en-US')} of them run on our own generic models.`));
+  assert.ok(!page.includes('all from open sources') && !page.includes('are not included, and no'));
+});
+
 test('source keys', () => {
   assert.equal(sourceKey('raw', 'murata/x/y.lib'), 'murata');
   assert.equal(sourceKey('rawfix', 'cat/y.lib'), 'rawfix/cat');
@@ -290,8 +315,8 @@ test('the repo catalog ships every catalog URL the page asks for at start, with 
     // every source's models and generic data ship, and no catalog row is dropped
     assert.equal(stats.kept, stats.total);
     // the description filter drops the vendor model lines the indexer copied into descriptions (cards, element lines,
-    // continuations: 632 on this catalog); a regression that keeps element lines shows up here
-    assert.equal(stats.dropped.descriptions, 632, 'the vendor-text description filter did not drop the expected 632 lines');
+    // continuations: 642 on this catalog); a regression that keeps element lines shows up here
+    assert.equal(stats.dropped.descriptions, 642, 'the vendor-text description filter did not drop the expected 642 lines');
     assert.ok(stats.shippedSources.some(s => s.status === 'not-allowed' && s.models > 0), 'no not-allowed source ships');
     assert.ok(stats.shippedSources.some(s => s.status === 'unknown' && s.models > 0), 'no unknown source ships');
     assert.ok(stats.generic > 0 && stats.encrypted.desktopOnly > 0, 'no generic data / encrypted split');
@@ -553,7 +578,7 @@ test('no line of vendor model text is in the emitted web catalog or the web exam
   for (const rel of catalogFiles) scanJson(rel, fs.readFileSync(path.join(out, rel), 'utf8'));
 
   // --- scan the notices page and every example as the web build serves it
-  const notices = (await import('../vite-web.ts')).noticesPage(uiDir, stats, ledgerFile, '0.0.0-test');
+  const notices = noticesPage(uiDir, stats, ledgerFile, '0.0.0-test');
   for (const l of vendorLines) if (notices.includes(l)) hits.push(['notices.html', l.slice(0, 120)]);
 
   let vendorExamples = 0, genericExamples = 0, needsVendorExamples = 0;

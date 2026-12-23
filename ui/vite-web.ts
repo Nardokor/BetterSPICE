@@ -68,6 +68,21 @@ function writeRecords(dir: string, kind: string, j: Entry, max: number): number 
 /** Words that mark a line after the value as prose ("R10 changed from 1k to 10") rather than a SPICE element card. */
 const PROSE_WORDS = new Set(('a an the and or of to from in on at by for with is are was were be been has have had this that these those it its as all any new old changed added removed updated fixed note notes model models version versions see use used using can may will should not no if then else when where which who what how why only also more less than about into over under after before between other others same different value values output input pin pins pinout order configuration connections terminal terminals package diode transistor voltage current power noise low high fast amp amplifier opamp date rev release range typical maximum minimum absolute recommended operating conditions ground supply positive negative temperature').split(' '));
 
+/** `s` with every SPICE card in it cut down to its name: a .MODEL card's parameters and a .SUBCKT card's pins are vendor
+ *  model text. Simulator messages and change notes quote such cards in the middle of a sentence. */
+export function withoutCards(s: string): string {
+  return s
+    .replace(/(\.model\s+[^\s|;(`]+)\s+\w+\s*(?:\([^)|]*\)?|\w+\s*=[^|;]*)/gi, '$1')
+    .replace(/(\.subckt\s+(?!\.|\S+:\s)[^\s|;`]+)[ \t]+(?!\.ends)[^|;\n]+/gi, '$1');
+}
+/** withoutCards on every string inside `v`, in place. */
+function dropCards(v: unknown): void {
+  if (!v || typeof v !== 'object') return;
+  for (const [k, x] of Object.entries(v)) {
+    if (typeof x === 'string') { const y = withoutCards(x); if (y !== x) (v as Entry)[k] = y; } else dropCards(x);
+  }
+}
+
 /** A model description that is a line of vendor model text (a SPICE card, an element line or a continuation) rather
  *  than prose. The indexer sometimes takes such a line from a vendor file as a description (".SUBCKT LM193 1 3 2 4 5",
  *  ".ic v(snap_c_N)=0", "R_par2 d2 a 10Meg", "G_TH 0 Tj VALUE = {...}", "E3 toutp toutn POLY(1) (105,0) 0 0",
@@ -77,6 +92,7 @@ const PROSE_WORDS = new Set(('a an the and or of to from in on at by for with is
 function vendorTextDescription(d: unknown): boolean {
   const s = String(d ?? '').trim();
   if (!s) return false;
+  if (withoutCards(s) !== s) return true; // a card behind a prefix ("PSPICE: .MODEL BC856A PNP(IS=1.17E-14 ...")
   if (/^\.\w/.test(s) || s.startsWith('+')) return true; // .SUBCKT / .MODEL / .ic ..., or a continuation line
   if (/^SRC=/i.test(s)) return false; // the indexer's metadata form ("SRC=<part>;<part>;..."), not model text
   const t = s.split(/\s+/);
@@ -182,6 +198,7 @@ export function buildWebCatalog(srcDir: string, outDir: string, ledgerFile: stri
       shippedKeys.add(key);
       // no vendor model text in the bundle: a description that is a SPICE card, element or continuation line is dropped
       if (vendorTextDescription(e.description)) { e.description = ''; stats.dropped.descriptions++; }
+      dropCards(e);
       // the catalog's encrypted flag, the one live_cover.rs `class_of` reads; `st` also marks PSpice-passed rows that
       // are not encrypted (3 TI rows with plain-text files), so it does not decide this
       if (e.encrypted === true) encryptedIds.add(e.id);
@@ -298,6 +315,7 @@ export function buildWebCatalog(srcDir: string, outDir: string, ledgerFile: stri
     writeJson(join(outDir, 'aliases.json'), { ...j, aliases: a, count: Object.keys(a).length });
   }
   // retired.json: every retired entry, so a circuit that names one says why it is gone (the web app lists none of them)
+  dropCards(retiredAll);
   if (retiredAll) writeJson(join(outDir, 'retired.json'), { ...retiredAll, count: Object.keys(retiredAll.retired ?? {}).length });
   // fragments.json stays out of the web catalog: the page never asks for it. Its ids are the source evidence above.
   // fragment-params/<kind>[-n].json: { kind, about, models: { id: fit } }, the live-view fits of entries taken out of the
@@ -415,7 +433,8 @@ ${(s.texts || []).map(t => `<details><summary>${esc(t.split('/').pop() || t)}</s
 <p>BetterSPICE web app ${esc(version)}. This page lists the third-party parts of the web app and their licences.</p>
 
 <h2>The model library in the web app</h2>
-<p>The web app has ${total} models, all from open sources. A source is included only when its licence allows redistribution. Models from makers (Texas Instruments, Murata, Infineon and others) are not included, and no Cadence-encrypted model is included. The desktop app can use the full vendor library. The licence ledger for this is <code>library/licenses/sources.json</code> in the source repository.</p>
+<p>The web app lists ${total} models. ${stats.generic.toLocaleString('en-US')} of them run on our own generic models. The makers' model files are not included. The desktop app uses them.</p>
+<p>These sources allow redistribution:</p>
 ${models}
 
 <h2>Fonts</h2>
