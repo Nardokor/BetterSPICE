@@ -11,7 +11,8 @@
 //! * power MOSFETs -> `nmos` / `pmos` variant `power`,
 //! * a tri-state buffer -> `gate` variant `tri_buf_p`,
 //! * linear regulators -> `ldo` (`encrypted/ldo.rs`), whose figures are measured on the finished record in the engine,
-//! * converters with the switch inside -> `buckic` or `boostic` (`encrypted/converter.rs`), measured the same way.
+//! * converters with the switch inside -> `buckic` or `boostic` (`encrypted/converter.rs`), measured the same way,
+//! * voltage detectors with a sense and a delay pin -> two `comparator` blocks in a `multi` (`encrypted/detector.rs`).
 //!
 //! The residual of each key figure is computed from the record at the datasheet's own test condition (for a derived
 //! parameter such as the diode series resistance or a MOSFET KP/RD pair); the worst residual over its family limit is
@@ -32,6 +33,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 mod converter;
+mod detector;
 mod efuse;
 mod ldo;
 use converter::fit_converter;
@@ -1619,8 +1621,9 @@ impl DatasheetFamily for EncryptedFamily {
                 "loadsw" => fit_loadsw(job, pins, f),
                 "supervisor" => fit_supervisor(job, pins, f),
                 "ldo" => fit_ldo(job, pins, f),
-        "efuse" => efuse::fit_efuse(job, pins, f),
-        "buck" | "buck_module" | "boost" => fit_converter(job, pins, f),
+                "efuse" => efuse::fit_efuse(job, pins, f),
+                "buck" | "buck_module" | "boost" => fit_converter(job, pins, f),
+                "detector" => detector::fit_detector(job, pins, f),
                 _ => None,
             };
         }
@@ -1693,6 +1696,8 @@ mod tests {
             "fsw", "ilim_valley", "ilim_neg", "ron_hs", "ron_ls", "ss_time", "ss_rise", "i_en", "l_int",
             // eFuses with several supply pins
             "vin_nom", "slew", "ovp", "breaker", "ilim4", "r_ilim4", "phases",
+            // voltage detectors
+            "hys_max", "iq_det", "iq_rel", "iq_rel6", "iol1", "iol2", "iol3", "iol4", "iol5", "iol6", "ioh1", "ioh6", "r_sen", "i_leak", "r_dly", "i_cd", "vtcd1", "vtcd6", "tdf0", "tdr0", "cd_ref", "tdr_ref",
         ];
         let raw: Value = serde_json::from_str(FACTS_JSON).expect("facts json");
         // facts conventions: md lines are 1-based; the file names its source and carries no item name

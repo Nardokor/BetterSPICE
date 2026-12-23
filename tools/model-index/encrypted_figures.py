@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Hand-read datasheet figures of encrypted regulators and converters -> facts for the live stand-ins.
+"""Hand-read datasheet figures of encrypted regulators, converters and voltage detectors -> facts for the live stand-ins.
 
 `encrypted_figures.json` holds figures read from the maker's PDF tables, one group per datasheet and pin family. A PDF
 table often comes apart in extracted text, so a rule cannot read it: the figures are read on the rendered page, and this

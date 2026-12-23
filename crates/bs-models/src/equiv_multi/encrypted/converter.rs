@@ -118,6 +118,10 @@ impl Want {
     fn vout(&self) -> f64 {
         if self.fixed { self.vref } else { (2.0 * self.vref).max(1.8) }
     }
+    /// Input of the step-down bench.
+    fn vin(&self) -> f64 {
+        (2.4 * self.vout()).max(5.0)
+    }
 }
 
 struct Rig<'a> {
@@ -186,7 +190,7 @@ fn put(c: &mut Checks, name: &'static str, got: Option<f64>, lim: f64) {
 fn bench_buck(equiv: &Value, r: &Roles, w: &Want) -> Checks {
     let rig = Rig { equiv, r };
     let vo = w.vout();
-    let vin = (2.4 * vo).max(5.0);
+    let vin = w.vin();
     let on_v = if r.en_low { 0.0 } else { vin };
     // the capacitor takes no more than a tenth of an ampere through the soft start
     let cap = 2.2e-5 * w.ss.map_or(1.0, |t| (t / 1e-3).min(1.0));
@@ -369,7 +373,10 @@ pub(super) fn fit_converter(job: &EquivJob, pins: &[String], f: &PartFacts) -> O
         user_figs.push(format!("supply current {}", amp(q)));
         figs.push(format!("supply current {}", amp(q)));
         if !boost {
-            p.insert("iq".into(), json!(q));
+            // the block's switch pin leaks 1 uS to ground, which the input feeds: part of the datasheet current. Without a
+            // load 3.3 V leave 1.4 uA at the input
+            let leak = if w.fixed { 1e-6 * v0 * v0 / w.vin() } else { 0.0 };
+            p.insert("iq".into(), json!((q - leak).max(0.0)));
         }
     }
     let ven_min = f.v("ven").is_none();
@@ -544,7 +551,7 @@ mod tests {
                 assert!(o.how.chars().count() <= 240 && !o.how.contains('('), "{}", o.how);
             }
         }
-        assert!(n >= 113, "{n} parts");
+        assert!(n >= 131, "{n} parts");
         assert!(bad.is_empty(), "{} of {n} out of limit:\n{}", bad.len(), bad.join("\n"));
     }
 

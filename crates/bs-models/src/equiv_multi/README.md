@@ -27,6 +27,7 @@ Add one line to `families()` in `../equiv_multi.rs` to plug it in.
 | `encrypted.rs` | Datasheet-built live stand-ins for Cadence-encrypted models: gate drivers, TVS/ESD and diodes, references, power MOSFETs, tri-state buffer, load switches/eFuses, supervisors, linear regulators, converters, and nominal inductors from the Murata part-number code (`datasheet_families()`, never runs the vendor file, facts in `encrypted_facts.json`). |
 | `encrypted/ldo.rs` | The linear regulators of `encrypted.rs`: pin roles, the record around the `ldo` block, and a bench that measures each datasheet figure on the record in the live engine. |
 | `encrypted/converter.rs` | The step-down, step-up and module converters of `encrypted.rs` on `buckic` and `boostic`, measured the same way. |
+| `encrypted/detector.rs` | The voltage detectors of `encrypted.rs` with a sense pin and a delay capacitor pin: detect voltage, hysteresis, output and supply currents and delays, measured the same way. |
 | `encrypted/efuse.rs` | The eFuses of `encrypted.rs` with several supply pins: current limit, slew, overvoltage lockout and supply current, measured the same way. |
 | `igbt.rs` | IGBTs: finds collector, gate and emitter by measurement and fits `vth`, `kp` and `vce_sat` of the engine's `igbt` part. |
 | `magnetics.rs` | Coupled inductors and transmission lines: the vendor's own `R`/`C`/`L`/`K`/`T`/`O` network as the engine's `xfmr_wdg`, `ind_matrix`, `tline`, `ind`, `cap` and `res` parts, checked against the vendor model. |

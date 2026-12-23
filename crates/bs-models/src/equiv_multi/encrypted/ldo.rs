@@ -33,7 +33,7 @@ pub(super) const LIM_LDO_VEN: f64 = 0.10;
 const IN_NAMES: &[&str] = &["IN", "VIN", "I", "P_I", "P_IN", "INPUT", "VCC"];
 const OUT_NAMES: &[&str] = &["OUT", "VOUT", "Q", "P_Q", "OUTPUT"];
 const GND_NAMES: &[&str] = &["GND", "VSS", "P_GND"];
-const EN_NAMES: &[&str] = &["EN", "VEN", "ON_OFF", "SD_N", "SHDNB", "SHDWN", "SHUTDOWN", "INH", "P_EN"];
+const EN_NAMES: &[&str] = &["EN", "CE", "VEN", "ON_OFF", "SD_N", "SHDNB", "SHDWN", "SHUTDOWN", "INH", "P_EN"];
 const FB_NAMES: &[&str] = &["FB", "ADJ", "VA", "P_ADJ", "SENSE_ADJ", "VSET_FB", "FEEDBACK", "NR_FB"];
 const NR_NAMES: &[&str] = &["NR", "NR_FB", "BYPASS", "BP", "BYP", "FB"];
 const RO_NAMES: &[&str] = &["RO", "P_RO", "PF"];
@@ -735,7 +735,7 @@ mod tests {
                 }
             }
         }
-        assert!(n >= 200, "{n} parts");
+        assert!(n >= 216, "{n} parts");
         assert!(bad.is_empty(), "{} of {n} out of limit:\n{}", bad.len(), bad.join("\n"));
     }
 
