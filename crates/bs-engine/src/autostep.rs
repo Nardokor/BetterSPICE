@@ -355,7 +355,10 @@ pub fn pin_caps(q: &Part) -> Vec<f64> {
         }
         "nmos" | "pmos" => {
             let body = or(c(&["cj0"]), c(&["cjo"]));
-            vec![c(&["cgd", "cbd"]) + body, c(&["cgs", "cgd"]), c(&["cgs", "cbs"]) + body, 0.0]
+            // the gate-drain curve of a level 1 to 3 part stands in for its `cgd`
+            let level1 = !crate::devices::semi::is_vdmos(q) && !crate::devices::semi::bsim3::is_bsim3(q);
+            let gd = if level1 && c(&["cgdmax"]) > 0.0 { "cgdmax" } else { "cgd" };
+            vec![c(&[gd, "cbd"]) + body, c(&["cgs", gd]), c(&["cgs", "cbs"]) + body, 0.0]
         }
         "igbt" | "njf" | "pjf" => vec![c(&["cgd"]), c(&["cgs", "cgd"]), c(&["cgs"])],
         "npn" | "pnp" => vec![c(&["cjc", "cjs"]), c(&["cje", "cjc"]), c(&["cje"])],

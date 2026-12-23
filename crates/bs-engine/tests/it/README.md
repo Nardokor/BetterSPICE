@@ -131,6 +131,7 @@ The modules of the one `it` test binary of the engine. `crates/bs-engine/tests/i
 | `misc_devices.rs` | Engine tests of misc devices. |
 | `mission.rs` | Mission-time failure probability (tracker item E4, failure analysis stage 3): the tests-first contract for the |
 | `models_a.rs` | The models-a types (darr, timer556, digipot, inamp, mult, ota, audioamp, pot_dual, xfmr_multi, |
+| `mos1_gate_curve.rs` | The level 1 MOSFET with the VDMOS gate-drain curve and `rg`: gate charging against a numerical reference, charge kept over cycles, DC unchanged. |
 | `mos_body_bias_fixed_nodes.rs` | RV2-6 (0.8.0): a MOSFET with every terminal held by a source and a strong reverse body bias. |
 | `n4_thermal_relay.rs` | A transient from rest starts thermal, relay and SSR parts at their physical rest state. |
 | `p17_hier.rs` | P17 hierarchical SPICE export: deck shapes and refusals on the `tests/circuits/p17/` fixtures. |

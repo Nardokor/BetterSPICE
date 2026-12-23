@@ -638,7 +638,10 @@ pub fn specs_of(part: &Part) -> Vec<Spec> {
                 _ => {}
             }
         }
-    } else if matches!(part.kind.as_str(), "nmos" | "pmos") && crate::devices::semi::bsim3::is_bsim3(part) {
+    } else if matches!(part.kind.as_str(), "nmos" | "pmos") && !crate::devices::semi::bsim3::is_bsim3(part) {
+        // the gate-drain curve of levels 1 to 3 (mos.rs)
+        v.extend([ge0("cgdmin"), ge0("cgdmax"), gt0("a")]);
+    } else if matches!(part.kind.as_str(), "nmos" | "pmos") {
         for s in v.iter_mut() {
             match s.key {
                 "level" => *s = range(s.key, 7.0, 49.0),

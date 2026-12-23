@@ -380,6 +380,31 @@ struct VdT {
     reltol: f64,
 }
 
+/// The gate-drain capacitance curve of the VDMOS on its own (`cgdmin`, `cgdmax`, `a`), for the level 1 MOSFET: the
+/// capacitance of [`devcap`] and the charge as its closed integral, so a cycle returns the charge it took.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CgdCurve {
+    pub cmin: f64,
+    pub cmax: f64,
+    pub a: f64,
+}
+
+impl CgdCurve {
+    /// Set by `cgdmax`. `cgdmin` is 0 and `a` 1 when not given.
+    pub fn from_part(p: &Part) -> Option<CgdCurve> {
+        let cmax = p.num("cgdmax", 0.0);
+        (cmax > 0.0).then(|| CgdCurve { cmin: p.num("cgdmin", 0.0), cmax, a: p.num("a", 1.0) })
+    }
+    /// Capacitance at Vgd (n-type sign).
+    pub fn cap(&self, vgd: f64) -> f64 {
+        2.0 * devcap(vgd, self.cmin, self.cmax, self.a, 0.0).1
+    }
+    /// Charge at Vgd (n-type sign), 0 at 0 V.
+    pub fn charge(&self, vgd: f64) -> f64 {
+        super::datasheet::cgd_charge(vgd, 0.0, self.cmin, self.cmax, self.a)
+    }
+}
+
 /// devsup.c `DevCapVDMOS`: half capacitances (gs, gd).
 fn devcap(vgd: f64, cgdmin: f64, cgdmax: f64, a: f64, cgs: f64) -> (f64, f64) {
     let s = (cgdmax - cgdmin) / (1.0 + std::f64::consts::PI / 2.0);

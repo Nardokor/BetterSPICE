@@ -73,6 +73,8 @@ DIODE.push(...TVS_X, ...DIODE_DS);
 const isVdmos = (part: Part) => part.variant === 'vdmos' || num(part, 'vdmos', 0) !== 0;
 const level = (part: Part) => Math.round(num(part, 'level', 1));
 const L1 = (part: Part) => !isVdmos(part);
+/** levels 1 to 3 with the VDMOS gate-drain curve in place of a fixed cgd */
+const CURVE = (part: Part) => isVdmos(part) || num(part, 'cgdmax', 0) > 0;
 const L23 = (part: Part) => !isVdmos(part) && level(part) >= 2;
 const L2 = (part: Part) => !isVdmos(part) && level(part) === 2;
 const L3 = (part: Part) => !isVdmos(part) && level(part) === 3;
@@ -80,7 +82,7 @@ const MOS: ParamDef[] = [
   { key: 'vdmos', label: 'VDMOS power model', def: 0, options: YES_NO, when: isVdmos, note: 'The ngspice VDMOS model of a vendor power-MOSFET card.' },
   P('vto', 'Threshold', 'V', 2, { main: true, min: -10, max: 10, aliases: ['vt0', 'vth0'] }), P('kp', 'Transconductance', 'A/V²', 0.1), P('lambda', 'Channel-length modulation', '1/V', 0.01),
   { key: 'level', label: 'Model level', def: 1, options: ['1', '2', '3'], when: L1 },
-  P('cgs', 'Gate-source capacitance', 'F', 0), P('cgd', 'Gate-drain capacitance', 'F', 0, { when: L1 }),
+  P('cgs', 'Gate-source capacitance', 'F', 0), P('cgd', 'Gate-drain capacitance', 'F', 0, { when: (p: Part) => !CURVE(p) }),
   { key: 'bodyDiode', label: 'Body diode', def: 0, options: YES_NO, when: L1 },
   P('rd', 'Drain resistance', 'Ω', 0), P('rs', 'Source resistance', 'Ω', 0),
   P('l', 'Channel length', 'm', 1e-4, { when: L1 }), P('w', 'Channel width', 'm', 1e-4, { when: L1 }),
@@ -93,10 +95,11 @@ const MOS: ParamDef[] = [
   P('ucrit', 'Critical field for mobility', 'V/cm', 1e4, { when: L2 }), P('uexp', 'Mobility exponent', '', 0, { when: L2 }), P('neff', 'Channel charge coefficient', '', 1, { when: L2 }),
   P('theta', 'Mobility modulation', '1/V', 0, { when: (p: Part) => isVdmos(p) || L3(p) }), P('eta', 'Static feedback', '', 0, { when: L3 }), P('kappa', 'Saturation field factor', '', 0.2, { when: L3 }),
   // VDMOS (ngspice vdmos): gate charge, body diode, subthreshold
-  P('rg', 'Gate resistance', 'Ω', 0, { when: isVdmos }), P('rds', 'Drain-source shunt resistance', 'Ω', Infinity, { when: isVdmos }),
+  P('rg', 'Gate resistance', 'Ω', 0), P('rds', 'Drain-source shunt resistance', 'Ω', Infinity, { when: isVdmos }),
   P('rq', 'Quasi-saturation resistance', 'Ω', 0, { when: isVdmos }), P('vq', 'Quasi-saturation voltage', 'V', 0, { when: isVdmos }),
   P('mtriode', 'Triode-region factor', '', 1, { when: isVdmos }), P('ksubthres', 'Subthreshold slope', 'V', 0.1, { when: isVdmos }), P('subshift', 'Subthreshold shift', 'V', 0, { when: isVdmos }),
-  P('cgdmin', 'Minimum gate-drain capacitance', 'F', 2e-11, { when: isVdmos }), P('cgdmax', 'Maximum gate-drain capacitance', 'F', 2e-9, { when: isVdmos }), P('a', 'Gate-drain capacitance curve', '', 1, { when: isVdmos }),
+  P('cgdmin', 'Minimum gate-drain capacitance', 'F', 2e-11, { when: isVdmos }), P('cgdmin', 'Minimum gate-drain capacitance', 'F', 0, { when: (p: Part) => L1(p) && CURVE(p) }), P('cgdmax', 'Maximum gate-drain capacitance', 'F', 2e-9, { when: isVdmos }),
+  P('cgdmax', 'Maximum gate-drain capacitance', 'F', 0, { when: L1 }), P('a', 'Gate-drain capacitance curve', '', 1, { when: CURVE }),
   P('is', 'Junction saturation current', 'A', 1e-14, { when: L1 }), P('is', 'Body diode saturation current', 'A', 1e-14, { when: isVdmos }), P('n', 'Body diode emission coefficient', '', 1, { when: isVdmos }), P('rb', 'Body diode resistance', 'Ω', 0, { when: isVdmos }),
   P('cjo', 'Body diode capacitance', 'F', 5e-10, { aliases: ['cj0'], when: isVdmos }), P('vj', 'Body diode junction potential', 'V', 0.8, { when: isVdmos }), P('m', 'Body diode grading coefficient', '', 0.5, { aliases: ['mj'], when: isVdmos }),
   P('tt', 'Body diode transit time', 's', 0, { when: isVdmos }), P('bv', 'Breakdown voltage', 'V', Infinity, { when: isVdmos }), P('ibv', 'Current at breakdown', 'A', 1e-10, { when: isVdmos }),

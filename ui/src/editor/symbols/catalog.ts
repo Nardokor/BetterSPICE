@@ -273,14 +273,14 @@ export function placePins(type: string, variant: string | undefined, at: Pt, o: 
  *  part) placed or assigned as `variant`: the fit is the whole device, so every key of the type's variant presets it does
  *  not set is cleared (null: the add op and a variant change drop it), as for a vendor .model card. A level-1 fit on a
  *  power, GaN or SiC symbol keeps what that symbol always gave it (MOS_LEVEL1_POWER) where the fit has nothing, never the
- *  VDMOS preset. */
+ *  VDMOS preset, and no fixed `cgd` beside the fit's own gate-drain curve (`cgdmax`). */
 export function mosFitDefaults(type: string, variant: string | undefined, fit: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (type !== 'nmos' && type !== 'pmos') return out;
   const vp = CATALOG[type]?.variantParams ?? {};
   for (const k of new Set(Object.values(vp).flatMap(o => Object.keys(o)))) if (!(k in fit)) out[k] = null;
   const vdmos = fit.vdmos !== undefined && fit.vdmos !== null && Number(fit.vdmos) !== 0;
-  if (!vdmos && ['power', 'gan', 'sic'].includes(variant ?? '')) for (const [k, v] of Object.entries(MOS_LEVEL1_POWER[type])) if (!(k in fit)) out[k] = v;
+  if (!vdmos && ['power', 'gan', 'sic'].includes(variant ?? '')) for (const [k, v] of Object.entries(MOS_LEVEL1_POWER[type])) if (!(k in fit) && !(k === 'cgd' && fit.cgdmax != null)) out[k] = v;
   return out;
 }
 

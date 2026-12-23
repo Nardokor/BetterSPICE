@@ -29,7 +29,7 @@ export function gateCapsHint(part: Part): string | null {
   const pr = part.type === 'nmos' ? MOS_PRESETS.find(x => Object.entries(x.p).every(([k, v]) => num(part.p?.[k]) === v)) : undefined;
   if (pr) return `Values of the ${pr.part} (${pr.label}). For package inductance, draw inductors or assign a vendor model.`;
   // a part saved before the defaults (or set to 0): its gate has no charge to move
-  if (!vdmos && !(num(part.p?.cgs) > 0) && !(num(part.p?.cgd) > 0))
+  if (!vdmos && !['cgs', 'cgd', 'cgdmax'].some(k => num(part.p?.[k]) > 0))
     return 'No gate capacitance set: the gate switches at once. For package inductance, draw inductors or assign a vendor model.';
   return `Capacitances typical of ${cls}. For package inductance, draw inductors or assign a vendor model.`;
 }

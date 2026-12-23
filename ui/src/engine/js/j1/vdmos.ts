@@ -10,6 +10,7 @@ import { Dev, nv, at, ag0, recState, fetlim, limvds, CONV, MOS_ALT, type Ctx, ty
 import { pnjlimL } from '../solver';
 import type { DevCtor } from './index';
 import { partNum } from '../../format';
+import { cgdCharge, devcap } from '../cgdCurve';
 
 const CHARGE = 1.6021766208e-19, BOLTZ = 1.38064852e-23, KOQ = BOLTZ / CHARGE, CTOK = 273.15, REFTEMP = 27 + CTOK, EPSMIN = 1e-28;
 
@@ -103,15 +104,6 @@ function rdsTFit(part: BscPart, m: Map<string, number>, g: G, or: Or, ty: number
   const det = s2 * s4 - s3 * s3;
   const [a, b] = n >= 2 && det > 1e-12 * s2 * s4 ? [(b1 * s4 - b2 * s3) / det, (s2 * b2 - s3 * b1) / det] : [b1 / s2, 0];
   if (Number.isFinite(a) && Number.isFinite(b)) { if (!m.has('trd1')) m.set('trd1', a); if (!m.has('trd2')) m.set('trd2', b); }
-}
-/** datasheet.rs cgd_charge: the integral of the gate-drain capacitance from Vgd = -vds to v */
-function cgdCharge(v: number, vds: number, cmin: number, cmax: number, a: number): number {
-  const s = (cmax - cmin) / (1 + Math.PI / 2), y = cmax - s;
-  const gg = (u: number) => u * Math.atan(a * u) - Math.log(1 + a * a * u * u) / (2 * a);
-  const neg = (w: number) => y * (w + vds) + s * (gg(w) - gg(-vds));
-  if (v <= 0) return neg(v);
-  const x = a * v, lncosh = x + Math.log(1 + Math.exp(-2 * x)) - Math.LN2;
-  return neg(0) + y * v + s * lncosh / a;
 }
 /** datasheet.rs bisect: geometric bisection of f(x) = 0 on [lo, hi] */
 function bisect(lo: number, hi: number, f: (x: number) => number, increasing: boolean): number {
@@ -222,12 +214,6 @@ function tempUpdate(md: Md, reltol: number) {
   const gdsr = md.rds !== undefined && md.rds > 0 ? m / md.rds : 1e-15;
   return { vt, beta, tvth, tksub, rd0, rq, gg, gs, gds: gdsr, cgdmin: m * md.cgdmin, cgdmax: m * md.cgdmax, cgs: m * md.cgs, tgrad, tcj, tpot, tsat, tf1, tdepcap, tvcrit, tbv,
     ttt, gbpr, tf2: Math.exp((1 + tgrad) * xfc), tf3: 1 - md.fc * (1 + tgrad), reltol };
-}
-
-/** devsup.c DevCapVDMOS: half capacitances (gs, gd) */
-function devcap(vgd: number, cgdmin: number, cgdmax: number, a: number, cgs: number): [number, number] {
-  const s = (cgdmax - cgdmin) / (1 + Math.PI / 2), y = cgdmax - s;
-  return [0.5 * cgs, vgd > 0 ? 0.5 * (s * Math.tanh(a * vgd) + y) : 0.5 * (s * Math.atan(a * vgd) + y)];
 }
 
 // terminals: d g s d' g' s' r' (body diode anode)

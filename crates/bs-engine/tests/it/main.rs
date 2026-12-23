@@ -125,6 +125,7 @@ mod measure;
 mod misc_devices;
 mod mission;
 mod models_a;
+mod mos1_gate_curve;
 mod mos_body_bias_fixed_nodes;
 mod n4_thermal_relay;
 mod p17_hier;

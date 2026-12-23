@@ -24,7 +24,7 @@
 use crate::math::CrMath as _;
 use super::{exp_c, Diode, DiodeModel, Pr, BOLTZ, CHARGE, CTOK, KOQ, REFTEMP, ROOT2};
 use crate::circuit::Part;
-use crate::device::{Cap2, Device, Keep};
+use crate::device::{Cap2, Device, G2, Keep};
 use crate::diag::Diag;
 use crate::engine::{AcceptCtx, LoadCtx, Setup, States};
 use crate::num::{fetlim, limvds, pnjlim};
@@ -96,7 +96,12 @@ pub struct MosModel {
     pub dtemp: f64,
     // BetterSPICE extras
     pub cgs_ext: f64,
+    /// fixed gate-drain capacitor, not used with `cgd_curve`
     pub cgd_ext: f64,
+    /// the VDMOS gate-drain curve (`cgdmin`, `cgdmax`, `a`)
+    pub cgd_curve: Option<super::vdmos::CgdCurve>,
+    /// gate resistance: the channel and the gate capacitors sit behind it
+    pub rg: f64,
     pub body: bool,
 }
 
@@ -196,7 +201,9 @@ impl MosModel {
             temp: r.get(&["temp"]).map(|t| t + CTOK),
             dtemp: r.or(&["dtemp"], 0.0),
             cgs_ext: p.num("cgs", 0.0),
-            cgd_ext: p.num("cgd", 0.0),
+            cgd_ext: if p.num("cgdmax", 0.0) > 0.0 { 0.0 } else { p.num("cgd", 0.0) },
+            cgd_curve: super::vdmos::CgdCurve::from_part(p),
+            rg: p.num("rg", 0.0),
             body: p.num("bodyDiode", if power { 1.0 } else { 0.0 }) != 0.0,
         }
     }
@@ -1463,6 +1470,9 @@ pub struct Mos {
     body: Option<Diode>,
     c_gs: Cap2,
     c_gd: Cap2,
+    /// the gate pin (`n[1]` is the node behind `rg`) and the resistor between them
+    gate: usize,
+    r_g: G2,
     // last load (ngspice state0)
     vgs: f64,
     vds: f64,
@@ -1514,6 +1524,8 @@ impl Mos {
             body,
             c_gs: Cap2::default(),
             c_gd: Cap2::default(),
+            gate: p.nets[1],
+            r_g: G2::default(),
             vgs: 0.0,
             vds: 0.0,
             vbs: 0.0,
@@ -1540,6 +1552,7 @@ impl Mos {
 
     pub(crate) fn set_nodes(&mut self, n: [usize; 4]) {
         self.n = [n[0], n[1], n[2], n[3], n[0], n[2]];
+        self.gate = n[1];
     }
 
     /// Terminal voltages (vgs, vds, vbs) in n-type convention at the internal nodes.
@@ -1577,12 +1590,17 @@ impl Mos {
 
 impl Device for Mos {
     fn setup(&mut self, s: &mut Setup) {
-        let [d, g, sn, _, _, _] = self.n;
+        let [d, _, sn, _, _, _] = self.n;
         // ngspice mosXset.c: internal nodes only with a series resistance
         let dp = if self.t.gdr != 0.0 { s.internal("drain'") } else { d };
         let sp = if self.t.gsr != 0.0 { s.internal("source'") } else { sn };
         self.n[4] = dp;
         self.n[5] = sp;
+        let g = if self.md.rg > 0.0 { s.internal("gate'") } else { self.gate };
+        self.n[1] = g;
+        if self.md.rg > 0.0 {
+            self.r_g = G2::new(s, self.gate, g);
+        }
         for (k, &(r, c)) in STAMPS.iter().enumerate() {
             self.h[k] = s.entry(self.n[r], self.n[c]);
         }
@@ -1595,7 +1613,7 @@ impl Device for Mos {
         if self.md.cgs_ext > 0.0 {
             self.c_gs = Cap2::new(s, g, sn);
         }
-        if self.md.cgd_ext > 0.0 {
+        if self.md.cgd_ext > 0.0 || self.md.cgd_curve.is_some() {
             self.c_gd = Cap2::new(s, g, d);
         }
     }
@@ -1762,6 +1780,18 @@ impl Device for Mos {
         if self.md.cgd_ext > 0.0 {
             self.c_gd.load(cx, self.md.cgd_ext);
         }
+        if let Some(c) = self.md.cgd_curve {
+            let (v, ty) = (self.c_gd.g.v(cx.x), self.md.ty());
+            let (cq, ag0) = cx.integrate(self.c_gd.st, ty * c.charge(ty * v));
+            if ag0 != 0.0 {
+                let geq = ag0 * c.cap(ty * v);
+                self.c_gd.g.conductance(cx, geq);
+                self.c_gd.g.current(cx, cq - geq * v);
+            }
+        }
+        if self.md.rg > 0.0 {
+            self.r_g.conductance(cx, 1.0 / self.md.rg);
+        }
     }
     fn accept(&mut self, _a: &AcceptCtx) -> bool {
         // the converged point becomes ngspice's state1 for the Meyer charges
@@ -1823,7 +1853,7 @@ impl Device for Mos {
             ig += i;
             is -= i;
         }
-        if self.md.cgd_ext > 0.0 {
+        if self.md.cgd_ext > 0.0 || self.md.cgd_curve.is_some() {
             let i = self.c_gd.current(st);
             ig += i;
             id -= i;
@@ -1862,7 +1892,7 @@ impl Device for Mos {
     fn update(&mut self, p: &Part) -> Result<bool, Diag> {
         let md = MosModel::from_part(p);
         let t = md.temp_update();
-        if md.body != self.md.body || (md.cgs_ext > 0.0) != (self.md.cgs_ext > 0.0) || (md.cgd_ext > 0.0) != (self.md.cgd_ext > 0.0) || (t.gdr != 0.0) != (self.t.gdr != 0.0) || (t.gsr != 0.0) != (self.t.gsr != 0.0) || md.pmos != self.md.pmos {
+        if md.body != self.md.body || (md.cgs_ext > 0.0) != (self.md.cgs_ext > 0.0) || (md.cgd_ext > 0.0) != (self.md.cgd_ext > 0.0) || md.cgd_curve.is_some() != self.md.cgd_curve.is_some() || (md.rg > 0.0) != (self.md.rg > 0.0) || (t.gdr != 0.0) != (self.t.gdr != 0.0) || (t.gsr != 0.0) != (self.t.gsr != 0.0) || md.pmos != self.md.pmos {
             return Ok(false);
         }
         self.md = md;
@@ -1870,7 +1900,7 @@ impl Device for Mos {
         Ok(true)
     }
     /// The external gate capacitors (cgs, cgd) keep their voltage when edited.
-    fn keep_on_update(&self, old: &Part, new: &Part, _x: &[f64]) -> Vec<Keep> {
+    fn keep_on_update(&self, old: &Part, new: &Part, x: &[f64]) -> Vec<Keep> {
         let ratio = |key: &str| {
             let (o, n) = (old.num(key, 0.0), new.num(key, 0.0));
             (o > 0.0 && n > 0.0 && o != n).then(|| n / o)
@@ -1881,6 +1911,13 @@ impl Device for Mos {
         }
         if self.md.cgd_ext > 0.0 {
             v.extend(ratio("cgd").map(|r| Keep::Scale(self.c_gd.st, r)));
+        }
+        if let (Some(o), Some(n)) = (super::vdmos::CgdCurve::from_part(old), super::vdmos::CgdCurve::from_part(new)) {
+            if o != n {
+                let ty = self.md.ty();
+                let vgd = ty * self.c_gd.g.v(x);
+                v.push(Keep::Shift(self.c_gd.st, ty * (n.charge(vgd) - o.charge(vgd))));
+            }
         }
         v
     }
@@ -1904,6 +1941,9 @@ impl Mos {
         }
         if s != sp && t.gsr != 0.0 {
             out.push(NoiseSrc::thermal("rs", s, sp, t.gsr, temp));
+        }
+        if self.md.rg > 0.0 {
+            out.push(NoiseSrc::thermal("rg", self.gate, self.n[1], 1.0 / self.md.rg, temp));
         }
         let (vgs, vds, vbs) = self.volts(x);
         let (vbd, vgd) = (vbs - vds, vgs - vds);

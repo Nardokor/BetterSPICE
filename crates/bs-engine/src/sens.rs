@@ -609,7 +609,7 @@ fn unit_of(kind: &str, key: &str) -> &'static str {
         ("vccs", "imax" | "imin") => "A",
         _ => match key {
             "r" | "rs" | "esr" | "dcr" | "rp" | "r_end" | "rt" | "ron" | "roff" | "rd" | "rg" | "rb" | "rc" | "re" | "r_iso" => "ohm",
-            "c" | "cj0" | "cjo" | "cp" | "c_iso" | "cgd" | "cgs" | "cbd" | "cbs" => "F",
+            "c" | "cj0" | "cjo" | "cp" | "c_iso" | "cgd" | "cgdmin" | "cgdmax" | "cgs" | "cbd" | "cbs" => "F",
             "l" | "esl" | "ls" | "lp" => "H",
             "v" | "v1" | "v2" | "vlo" | "vhi" | "offset" | "vto" | "bv" | "vmax" | "vmin" | "vo" | "va" | "vpp" | "vcm" => "V",
             "i" | "is" | "ipp" | "ibv" | "icc" => "A",

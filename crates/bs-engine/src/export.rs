@@ -789,8 +789,13 @@ pub(crate) fn part_lines(names: &[String], p: &Part, out: &mut String, models: &
             let pm = md.pmos;
             let b = if p.nets.len() >= 4 { n(3) } else { n(2) };
             let mname = format!("MM_{}", elem(id, 'M'));
+            // the node behind the gate resistance
+            let g = if md.rg > 0.0 { format!("{}_g", elem(id, 'M')) } else { n(1) };
+            if md.rg > 0.0 {
+                out.push_str(&format!("{}_RG {} {} {}\n", elem(id, 'R'), n(1), g, num(md.rg)));
+            }
             out.push_str(&format!("{} {} {} {} {} {}{}
-", elem(id, 'M'), n(0), n(1), n(2), b, mname, md.spice_instance()));
+", elem(id, 'M'), n(0), g, n(2), b, mname, md.spice_instance()));
             models.push_str(&format!(".model {} {}({}{})
 ", mname, if pm { "PMOS" } else { "NMOS" }, md.spice_params(), noise_params(p)));
             if md.body {
@@ -802,11 +807,25 @@ pub(crate) fn part_lines(names: &[String], p: &Part, out: &mut String, models: &
             }
             if md.cgs_ext > 0.0 {
                 out.push_str(&format!("{}_GS {} {} {}
-", elem(id, 'C'), n(1), n(2), num(md.cgs_ext)));
+", elem(id, 'C'), g, n(2), num(md.cgs_ext)));
             }
             if md.cgd_ext > 0.0 {
                 out.push_str(&format!("{}_GD {} {} {}
-", elem(id, 'C'), n(1), n(0), num(md.cgd_ext)));
+", elem(id, 'C'), g, n(0), num(md.cgd_ext)));
+            }
+            if let Some(c) = md.cgd_curve {
+                // the engine's charge of the VDMOS gate-drain curve (CgdCurve::charge), as a behavioural capacitor
+                let s = (c.cmax - c.cmin) / (1.0 + std::f64::consts::FRAC_PI_2);
+                let (y, a, sa) = (num(c.cmax - s), num(c.a), num(s / c.a));
+                let (v, sign) = if pm { (format!("v({},{})", n(0), g), "-") } else { (format!("v({},{})", g, n(0)), "") };
+                let x = format!("({a}*{v})");
+                out.push_str(&format!(
+                    "{}_GD {} {} Q='{sign}({y}*{v}+{sa}*({v}<=0 ? {x}*atan({x})-ln(1+{x}*{x})/2 : {x}+ln(1+exp(-2*abs({x})))-{}))'\n",
+                    elem(id, 'C'),
+                    g,
+                    n(0),
+                    num(std::f64::consts::LN_2)
+                ));
             }
         }
         "igbt" => {

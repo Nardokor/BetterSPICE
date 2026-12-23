@@ -47,6 +47,12 @@ test('a new power, GaN or SiC MOSFET runs the VDMOS model with its class values'
   for (const p of [pw, pp, gan, sic]) assert.equal(p.bv, undefined);
 });
 
+test('a level-1 fit with its own gate-drain curve gets no fixed cgd beside it', () => {
+  const fit = { bodyDiode: 1, vto: 3, kp: 5, cgs: 1e-9, cgdmin: 2e-11, cgdmax: 1e-9, a: 0.7, rg: 2 };
+  assert.deepEqual(placed({ type: 'nmos', variant: 'power', p: fit }).p, fit);
+  assert.equal(mosFitDefaults('nmos', 'power', { bodyDiode: 1, vto: 3 }).cgd, MOS_LEVEL1_POWER.nmos.cgd);
+});
+
 test('a new IGBT has IKW20N60T class gate capacitances', () => {
   const q = placed({ type: 'igbt' }).p;
   assert.deepEqual([q.vth, q.cgs, q.cgd], [5, 9e-10, 2e-10]);

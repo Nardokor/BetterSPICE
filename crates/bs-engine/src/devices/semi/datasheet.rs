@@ -323,7 +323,7 @@ fn rds_t_fit(p: &Part, pr: &mut Pr) {
 
 /// Integral of the gate-drain capacitance from Vgd = -vds to `v`: Cgd(v) = s atan(a v) + y below 0, s tanh(a v) + y above
 /// (devsup.c DevCapVDMOS), s = (cgdmax - cgdmin) / (1 + pi / 2), y = cgdmax - s.
-fn cgd_charge(v: f64, vds: f64, cmin: f64, cmax: f64, a: f64) -> f64 {
+pub(super) fn cgd_charge(v: f64, vds: f64, cmin: f64, cmax: f64, a: f64) -> f64 {
     let s = (cmax - cmin) / (1.0 + std::f64::consts::FRAC_PI_2);
     let y = cmax - s;
     let g = |u: f64| u * (a * u).cr_atan() - (1.0 + a * a * u * u).cr_ln() / (2.0 * a);

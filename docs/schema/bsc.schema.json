@@ -2272,6 +2272,22 @@
                     "type": "number",
                     "description": "default 0"
                   },
+                  "cgdmin": {
+                    "type": "number",
+                    "description": "default 0"
+                  },
+                  "cgdmax": {
+                    "type": "number",
+                    "description": "default 0"
+                  },
+                  "a": {
+                    "type": "number",
+                    "description": "default 1"
+                  },
+                  "rg": {
+                    "type": "number",
+                    "description": "default 0"
+                  },
                   "rds_on": {
                     "type": "number",
                     "description": "default none"
@@ -2428,6 +2444,22 @@
                     "description": "default 0"
                   },
                   "cgd": {
+                    "type": "number",
+                    "description": "default 0"
+                  },
+                  "cgdmin": {
+                    "type": "number",
+                    "description": "default 0"
+                  },
+                  "cgdmax": {
+                    "type": "number",
+                    "description": "default 0"
+                  },
+                  "a": {
+                    "type": "number",
+                    "description": "default 1"
+                  },
+                  "rg": {
                     "type": "number",
                     "description": "default 0"
                   },
@@ -10002,6 +10034,10 @@
                     "type": "number",
                     "description": "default 0.015"
                   },
+                  "ih_neg": {
+                    "type": "number",
+                    "description": "default none"
+                  },
                   "vtm": {
                     "type": "number",
                     "description": "default none"
@@ -10663,6 +10699,18 @@
                     "description": "default none"
                   },
                   "gm": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "rdis": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "ren": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "lnr_dc": {
                     "type": "number",
                     "description": "default none"
                   },

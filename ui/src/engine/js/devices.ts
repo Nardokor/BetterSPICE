@@ -11,6 +11,7 @@ import { engineValue } from '../format';
 import { DioModel, type DioT } from './dioModel';
 import { lossWants } from '../lossModel';
 import { isBsim3 } from './bsim3';
+import { cgdCharge, devcap } from './cgdCurve';
 
 // the thermal voltage at 300.15 K, the Rust engine's num::VT (k / q x 300.15): 0.025852 (300 K) put every junction about 0.05 % off
 export const VT = 1.38064852e-23 / 1.6021766208e-19 * 300.15;
@@ -1615,6 +1616,13 @@ class Mos extends Dev {
   body: Diode | null = null;
   ccgs = new JCapState(); ccgd = new JCapState();
   cgsX = 0; cgdX = 0;
+  /** the VDMOS gate-drain curve in place of cgd (cgdmin, cgdmax, a), and the gate resistance */
+  curve: { cmin: number; cmax: number; a: number } | null = null;
+  rg = 0;
+  /** the node of the channel's gate: behind rg when there is one */
+  gi() { return this.rg > 0 ? this.internal[this.nInternal - 1] : this.n[1]; }
+  /** charge of the gate-drain curve at v = V(g) - V(d) (vdmos.rs CgdCurve) */
+  qgd(v: number) { const k = this.curve!, t = this.ty; return t * cgdCharge(t * v, 0, k.cmin, k.cmax, k.a); }
   private started = false;
   setup() {
     const part = this.part, pmos = part.type === 'pmos';
@@ -1653,12 +1661,14 @@ class Mos extends Dev {
       mult: or(['mult', 'm'], 1), tnom: tn !== undefined ? tn + M_CTOK : NaN, temp: tp !== undefined ? tp + M_CTOK : NaN, dtemp: or(['dtemp'], 0),
     };
     const num = (k: string) => { const raw = (part.p ?? {})[k], v = typeof raw === 'boolean' ? (raw ? 1 : 0) : Number(raw); return Number.isFinite(v) ? v : 0; };
-    this.cgsX = num('cgs'); this.cgdX = num('cgd');
+    const cmax = num('cgdmax'), numOr = (k: string, d: number) => ((part.p ?? {})[k] ?? null) === null ? d : num(k);
+    this.curve = cmax > 0 ? { cmin: num('cgdmin'), cmax, a: numOr('a', 1) } : null;
+    this.cgsX = num('cgs'); this.cgdX = this.curve ? 0 : num('cgd'); this.rg = Math.max(num('rg'), 0);
     const bodyRaw = (part.p ?? {}).bodyDiode;
     const body = (bodyRaw === undefined || bodyRaw === null ? (power ? 1 : 0) : num('bodyDiode')) !== 0;
     this.level = level;
     this.T = this.temp();
-    this.nInternal = (this.T.gdr !== 0 ? 1 : 0) + (this.T.gsr !== 0 ? 1 : 0);
+    this.nInternal = (this.T.gdr !== 0 ? 1 : 0) + (this.T.gsr !== 0 ? 1 : 0) + (this.rg > 0 ? 1 : 0);
     if (body) {
       if (!this.body) { this.body = new Diode({ id: part.id, type: 'diode', pins: [], p: { is: 1e-12, n: 1 } } as unknown as BscPart, [0, 0]); this.body.init(); }
     } else this.body = null;
@@ -1758,7 +1768,7 @@ class Mos extends Dev {
   nodes6(): number[] {
     const n = this.n, n6 = this.n6;
     let k = 0;
-    n6[0] = n[0]; n6[1] = n[1]; n6[2] = n[2]; n6[3] = n.length >= 4 ? n[3] : n[2];
+    n6[0] = n[0]; n6[1] = this.gi(); n6[2] = n[2]; n6[3] = n.length >= 4 ? n[3] : n[2];
     n6[4] = this.T.gdr !== 0 ? this.internal[k++] : n[0];
     n6[5] = this.T.gsr !== 0 ? this.internal[k++] : n[2];
     return n6;
@@ -1892,6 +1902,12 @@ class Mos extends Dev {
     for (let k = 0; k < 6; k++) if (n[k] > 0) c.z[n[k] - 1] += rhs[k];
     const b = this.body;
     if (b) { this.bodyNodes(b); b.stampNL(c); }
+    if (this.curve) {
+      const k = this.curve, g = this.gi(), d = this.n[0], v = nv(c, g) - nv(c, d);
+      const G = this.ccgd.k(c) * 2 * devcap(ty * v, k.cmin, k.cmax, k.a, 0)[1];
+      stG(c, g, d, G);
+      stI(c, g, d, this.ccgd.k(c) * this.qgd(v) + this.ccgd.hist(c, this.qgd(this.ccgd.v)) - G * v);
+    }
   }
   /** ngspice MOS1convTest (mos.rs converged): the drain and bulk currents predicted at the solution, then the body diode */
   converged(c: Ctx) {
@@ -1911,12 +1927,13 @@ class Mos extends Dev {
     return true;
   }
   stampA(c: Ctx) {
-    const [d, g, s] = this.n;
+    const [d, , s] = this.n, g = this.gi();
+    if (this.rg > 0) stG(c, this.n[1], g, 1 / this.rg);
     if (this.cgsX > 0) stG(c, g, s, this.ccgs.k(c) * this.cgsX);
     if (this.cgdX > 0) stG(c, g, d, this.ccgd.k(c) * this.cgdX);
   }
   stampZ(c: Ctx) {
-    const [d, g, s] = this.n;
+    const [d, , s] = this.n, g = this.gi();
     if (this.cgsX > 0) stI(c, g, s, this.ccgs.hist(c, this.cgsX * this.ccgs.v));
     if (this.cgdX > 0) stI(c, g, d, this.ccgd.hist(c, this.cgdX * this.ccgd.v));
   }
@@ -1925,11 +1942,12 @@ class Mos extends Dev {
     const n = this.nodes6(), it = [0, 0, 0, 0, 0, 0], sv = this.sv;
     for (let k = 0; k < 22; k++) it[MOS_STAMPS[k][0]] += sv[k] * nv(c, n[MOS_STAMPS[k][1]]);
     for (let k = 0; k < 6; k++) it[k] -= this.rhs[k];
-    const [d, g, s] = this.n;
+    const [d, , s] = this.n, g = n[1];
     let id = it[0] + (n[4] === d ? it[4] : 0), is = it[2] + (n[5] === s ? it[5] : 0), ig = it[1];
     const ib = it[3];
     if (this.cgsX > 0) { const v = nv(c, g) - nv(c, s); this.ccgs.accept(c, this.cgsX * v, this.cgsX * this.ccgs.v, v); ig += this.ccgs.i; is -= this.ccgs.i; }
     if (this.cgdX > 0) { const v = nv(c, g) - nv(c, d); this.ccgd.accept(c, this.cgdX * v, this.cgdX * this.ccgd.v, v); ig += this.ccgd.i; id -= this.ccgd.i; }
+    if (this.curve) { const v = nv(c, g) - nv(c, d); this.ccgd.accept(c, this.qgd(v), this.qgd(this.ccgd.v), v); ig += this.ccgd.i; id -= this.ccgd.i; }
     const b = this.body;
     if (b) {
       this.bodyNodes(b); b.accept(c);
@@ -1945,9 +1963,10 @@ class Mos extends Dev {
     if (this.hasQ) for (const q of this.qs) recState(c, o, c.dc ? q.q1 : q.q0, q.c0);
     const b = this.body;
     if (b) { this.bodyNodes(b); b.lte(c, o); }
-    const [d, g, s] = this.n;
+    const [d, , s] = this.n, g = this.gi();
     if (this.cgsX > 0) this.ccgs.rec(c, o, this.cgsX * (nv(c, g) - nv(c, s)), this.cgsX * this.ccgs.v);
     if (this.cgdX > 0) this.ccgd.rec(c, o, this.cgdX * (nv(c, g) - nv(c, d)), this.cgdX * this.ccgd.v);
+    if (this.curve) this.ccgd.rec(c, o, this.qgd(nv(c, g) - nv(c, d)), this.qgd(this.ccgd.v));
   }
   save() {
     return {
