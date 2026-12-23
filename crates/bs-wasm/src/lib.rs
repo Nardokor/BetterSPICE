@@ -598,10 +598,10 @@ mod imp {
     }
     /// The failure estimate options' `structure`, read by the engine's parser: a group that leaves `k` out is parallel,
     /// as in the desktop app and bspice (a plain serde read refused the shipped examples, which leave it out).
-    pub fn fmea_structure(o: &serde_json::Value) -> Result<Option<e::probability::Structure>, String> {
+    pub fn fmea_structure(o: &serde_json::Value) -> Result<Option<e::probability::Structure>, e::Diag> {
         match o.get("structure") {
             None | Some(serde_json::Value::Null) => Ok(None),
-            Some(v) => e::probability::Structure::from_json(v).map(Some).map_err(|d| format!("{} {}", d.message, d.fix).trim().to_string()),
+            Some(v) => e::probability::Structure::from_json(v).map(Some),
         }
     }
     /// Every part's failure modes, shares and rate as the failure estimate uses them (the setup's rates table).
@@ -624,7 +624,7 @@ mod imp {
             None => e::tolerance::Base::Op,
         };
         let f = |k: &str| o.get(k).and_then(|v| v.as_f64());
-        let structure = fmea_structure(&o).map_err(|m| JsValue::from_str(&m))?;
+        let structure = fmea_structure(&o).map_err(|d| JsValue::from_str(format!("{} {}", d.message, d.fix).trim()))?;
         let opts = e::fmea::FmeaOptions {
             base,
             mission_hours: f("missionHours").unwrap_or(0.0),
@@ -1295,7 +1295,7 @@ mod tests {
             if st.is_null() { continue }
             n += 1;
             super::imp::fmea_structure(&serde_json::json!({ "structure": st }))
-                .unwrap_or_else(|m| panic!("{}: {m}", f.display()));
+                .unwrap_or_else(|d| panic!("{}: {} {}", f.display(), d.message, d.fix));
         }
         assert!(n >= 1, "no example has a failure structure");
     }
