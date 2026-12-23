@@ -19,6 +19,7 @@ Command line programs built on `bs-engine` for looking into a circuit file: timi
 | `float_sweep.rs` | Lists the W_FLOATING_INPUT warnings of every example circuit. |
 | `livebench.rs` | Live speed of every circuit under a folder: the fraction of real time reached, steps, microseconds per step and the share of rejected steps. |
 | `measure_dump.rs` | Reads waveforms and measurement definitions as JSON on stdin and prints the results of `measure::eval_all`. |
+| `mos_cap_cost.rs` | Steps, Newton iterations and CPU time of the live engine for one circuit with different MOSFET parameters, run in turn. |
 | `netinfo.rs` | Prints the members of a named net with their part types. |
 | `ngcmp.py` | Python script that compares `bs-engine` with the ngspice shared library for an operating point, transient or AC run, using the `verify` example. |
 | `prof.rs` | Times the engine phases on a circuit. |

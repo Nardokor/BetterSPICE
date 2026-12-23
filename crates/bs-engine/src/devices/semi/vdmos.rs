@@ -403,6 +403,21 @@ impl CgdCurve {
     pub fn charge(&self, vgd: f64) -> f64 {
         super::datasheet::cgd_charge(vgd, 0.0, self.cmin, self.cmax, self.a)
     }
+    /// ([`charge`](Self::charge), [`cap`](Self::cap)) at Vgd for the load of every Newton iteration: the same numbers bit
+    /// for bit, with one arc tangent instead of two and without the terms of the charge that are 0.
+    pub fn charge_and_cap(&self, vgd: f64) -> (f64, f64) {
+        let a = self.a;
+        let s = (self.cmax - self.cmin) / (1.0 + std::f64::consts::FRAC_PI_2);
+        let y = self.cmax - s;
+        if vgd > 0.0 {
+            let x = a * vgd;
+            let lncosh = x + (1.0 + (-2.0 * x).cr_exp()).cr_ln() - std::f64::consts::LN_2;
+            (y * vgd + s * lncosh / a, s * x.cr_tanh() + y)
+        } else {
+            let at = (a * vgd).cr_atan();
+            (y * vgd + s * (vgd * at - (1.0 + a * a * vgd * vgd).cr_ln() / (2.0 * a)), s * at + y)
+        }
+    }
 }
 
 /// devsup.c `DevCapVDMOS`: half capacitances (gs, gd).
@@ -815,5 +830,30 @@ impl Device for Vdmos {
         self.t = md.temp_update(crate::num::conv_tol().0);
         self.md = md;
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::CgdCurve;
+    use crate::math::CrMath;
+
+    #[test]
+    fn charge_and_cap_in_one_call_are_the_two_calls_bit_for_bit() {
+        for (cmin, cmax, a) in [(5.666e-11, 2.284e-9, 0.5012), (7.249e-11, 1.09e-9, 25.12), (0.0, 1.826e-9, 0.4299), (1.253e-12, 4.599e-9, 100.0), (1.5e-10, 1.5e-10, 1.0)] {
+            let c = CgdCurve { cmin, cmax, a };
+            let same = |v: f64| {
+                let (q, k) = c.charge_and_cap(v);
+                assert_eq!((q.to_bits(), k.to_bits()), (c.charge(v).to_bits(), c.cap(v).to_bits()), "{c:?} at {v} V");
+            };
+            for i in -40_000..=40_000 {
+                same(i as f64 * 0.0123457);
+            }
+            for e in -300..=3 {
+                same(10f64.cr_powi(e));
+                same(-10f64.cr_powi(e));
+            }
+            same(-0.0);
+        }
     }
 }

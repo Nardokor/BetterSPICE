@@ -55,3 +55,13 @@ test('rg is in series with the capacitances', () => {
   const want = exact();
   run(1, R / 2, { rg: 500 }).forEach((v, k) => { const pin = (10 + want[k]) / 2; assert.ok(Math.abs(v - pin) < 1e-3, `t ${TS[k]}: ${v} V, reference ${pin} V`); });
 });
+
+test('charge and capacitance in one call are the two calls bit for bit', async () => {
+  const { cgdCharge, chargeAndCap, devcap } = await vite.ssrLoadModule('/src/engine/js/cgdCurve.ts');
+  for (const [cmin, cmax, a] of [[5.666e-11, 2.284e-9, 0.5012], [7.249e-11, 1.09e-9, 25.12], [0, 1.826e-9, 0.4299], [1.5e-10, 1.5e-10, 1]]) {
+    for (let i = -20000; i <= 20000; i++) {
+      const v = i * 0.0123457, [q, c] = chargeAndCap(v, cmin, cmax, a);
+      if (q !== cgdCharge(v, 0, cmin, cmax, a) || c !== 2 * devcap(v, cmin, cmax, a, 0)[1]) assert.fail(`${cmin} ${cmax} ${a} at ${v} V`);
+    }
+  }
+});

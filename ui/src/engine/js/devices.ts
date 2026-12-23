@@ -11,7 +11,7 @@ import { engineValue } from '../format';
 import { DioModel, type DioT } from './dioModel';
 import { lossWants } from '../lossModel';
 import { isBsim3 } from './bsim3';
-import { cgdCharge, devcap } from './cgdCurve';
+import { cgdCharge, chargeAndCap } from './cgdCurve';
 
 // the thermal voltage at 300.15 K, the Rust engine's num::VT (k / q x 300.15): 0.025852 (300 K) put every junction about 0.05 % off
 export const VT = 1.38064852e-23 / 1.6021766208e-19 * 300.15;
@@ -1623,6 +1623,9 @@ class Mos extends Dev {
   gi() { return this.rg > 0 ? this.internal[this.nInternal - 1] : this.n[1]; }
   /** charge of the gate-drain curve at v = V(g) - V(d) (vdmos.rs CgdCurve) */
   qgd(v: number) { const k = this.curve!, t = this.ty; return t * cgdCharge(t * v, 0, k.cmin, k.cmax, k.a); }
+  /** its charge at the last accepted point, worked out once per point: every iteration of a step needs it */
+  qgdLast() { if (this.ccgd.v !== this.lastV) { this.lastV = this.ccgd.v; this.lastQ = this.qgd(this.lastV); } return this.lastQ; }
+  private lastV = NaN; private lastQ = 0;
   private started = false;
   setup() {
     const part = this.part, pmos = part.type === 'pmos';
@@ -1663,6 +1666,7 @@ class Mos extends Dev {
     const num = (k: string) => { const raw = (part.p ?? {})[k], v = typeof raw === 'boolean' ? (raw ? 1 : 0) : Number(raw); return Number.isFinite(v) ? v : 0; };
     const cmax = num('cgdmax'), numOr = (k: string, d: number) => ((part.p ?? {})[k] ?? null) === null ? d : num(k);
     this.curve = cmax > 0 ? { cmin: num('cgdmin'), cmax, a: numOr('a', 1) } : null;
+    this.lastV = NaN;
     this.cgsX = num('cgs'); this.cgdX = this.curve ? 0 : num('cgd'); this.rg = Math.max(num('rg'), 0);
     const bodyRaw = (part.p ?? {}).bodyDiode;
     const body = (bodyRaw === undefined || bodyRaw === null ? (power ? 1 : 0) : num('bodyDiode')) !== 0;
@@ -1904,9 +1908,9 @@ class Mos extends Dev {
     if (b) { this.bodyNodes(b); b.stampNL(c); }
     if (this.curve) {
       const k = this.curve, g = this.gi(), d = this.n[0], v = nv(c, g) - nv(c, d);
-      const G = this.ccgd.k(c) * 2 * devcap(ty * v, k.cmin, k.cmax, k.a, 0)[1];
+      const [q, cap] = chargeAndCap(ty * v, k.cmin, k.cmax, k.a), G = this.ccgd.k(c) * cap;
       stG(c, g, d, G);
-      stI(c, g, d, this.ccgd.k(c) * this.qgd(v) + this.ccgd.hist(c, this.qgd(this.ccgd.v)) - G * v);
+      stI(c, g, d, this.ccgd.k(c) * (ty * q) + this.ccgd.hist(c, this.qgdLast()) - G * v);
     }
   }
   /** ngspice MOS1convTest (mos.rs converged): the drain and bulk currents predicted at the solution, then the body diode */
@@ -1947,7 +1951,7 @@ class Mos extends Dev {
     const ib = it[3];
     if (this.cgsX > 0) { const v = nv(c, g) - nv(c, s); this.ccgs.accept(c, this.cgsX * v, this.cgsX * this.ccgs.v, v); ig += this.ccgs.i; is -= this.ccgs.i; }
     if (this.cgdX > 0) { const v = nv(c, g) - nv(c, d); this.ccgd.accept(c, this.cgdX * v, this.cgdX * this.ccgd.v, v); ig += this.ccgd.i; id -= this.ccgd.i; }
-    if (this.curve) { const v = nv(c, g) - nv(c, d); this.ccgd.accept(c, this.qgd(v), this.qgd(this.ccgd.v), v); ig += this.ccgd.i; id -= this.ccgd.i; }
+    if (this.curve) { const v = nv(c, g) - nv(c, d); this.ccgd.accept(c, this.qgd(v), this.qgdLast(), v); ig += this.ccgd.i; id -= this.ccgd.i; }
     const b = this.body;
     if (b) {
       this.bodyNodes(b); b.accept(c);
@@ -1966,7 +1970,7 @@ class Mos extends Dev {
     const [d, , s] = this.n, g = this.gi();
     if (this.cgsX > 0) this.ccgs.rec(c, o, this.cgsX * (nv(c, g) - nv(c, s)), this.cgsX * this.ccgs.v);
     if (this.cgdX > 0) this.ccgd.rec(c, o, this.cgdX * (nv(c, g) - nv(c, d)), this.cgdX * this.ccgd.v);
-    if (this.curve) this.ccgd.rec(c, o, this.qgd(nv(c, g) - nv(c, d)), this.qgd(this.ccgd.v));
+    if (this.curve) this.ccgd.rec(c, o, this.qgd(nv(c, g) - nv(c, d)), this.qgdLast());
   }
   save() {
     return {

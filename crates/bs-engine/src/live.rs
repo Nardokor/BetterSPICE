@@ -713,6 +713,11 @@ impl Live {
         std::mem::take(&mut self.eng.logs)
     }
 
+    /// Newton iterations of the run since it was built, rejected steps included.
+    pub fn newton_iterations(&self) -> u64 {
+        self.eng.total_iters
+    }
+
     /// True if an error stopped the simulation.
     pub fn is_stopped(&self) -> bool {
         self.stopped.is_some()

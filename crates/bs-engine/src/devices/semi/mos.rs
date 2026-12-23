@@ -1782,9 +1782,10 @@ impl Device for Mos {
         }
         if let Some(c) = self.md.cgd_curve {
             let (v, ty) = (self.c_gd.g.v(cx.x), self.md.ty());
-            let (cq, ag0) = cx.integrate(self.c_gd.st, ty * c.charge(ty * v));
+            let (q, cap) = c.charge_and_cap(ty * v);
+            let (cq, ag0) = cx.integrate(self.c_gd.st, ty * q);
             if ag0 != 0.0 {
-                let geq = ag0 * c.cap(ty * v);
+                let geq = ag0 * cap;
                 self.c_gd.g.conductance(cx, geq);
                 self.c_gd.g.current(cx, cq - geq * v);
             }
