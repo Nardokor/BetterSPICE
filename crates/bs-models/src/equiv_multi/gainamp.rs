@@ -40,6 +40,8 @@ const MIN_GAIN: f64 = 0.09;
 const RL: f64 = 10e3;
 /// Gain resistors tried between two pins (ohm).
 const RGS: [f64; 2] = [10e3, 1e3];
+/// Gain resistor of the first readings on a part that has no gain without one (AMP04: 100 kohm / RG).
+const RG0: f64 = 100e3;
 /// The circuit ground among a record's nodes, until the number of internal nodes is known.
 const GND: usize = usize::MAX;
 
@@ -80,6 +82,8 @@ struct Stage {
     roles: Vec<&'static str>,
     vp: f64,
     vn: f64,
+    /// the gain resistor of every bench, on a part without gain when its pins are open
+    rg0: Option<f64>,
 }
 
 /// What a bench drives: input levels against mid-supply, reference level, gain resistor, load, and the supplies' offset.
@@ -106,7 +110,7 @@ impl Stage {
     }
     fn drive(&self) -> Drive {
         let c = self.mid();
-        Drive { p: Src::Dc(c), n: Src::Dc(c), vref: vec![Src::Dc(c); self.all("ref").len()], rg: None, rl: RL, dvp: 0.0, dvn: 0.0 }
+        Drive { p: Src::Dc(c), n: Src::Dc(c), vref: vec![Src::Dc(c); self.all("ref").len()], rg: self.rg0, rl: RL, dvp: 0.0, dvn: 0.0 }
     }
     fn bench(&self, name: &str, d: &Drive, ana: Ana) -> Bench {
         let v = |name: &str, p: &str, src: Src| El::V { name: name.into(), p: p.into(), n: "0".into(), src };
@@ -162,7 +166,10 @@ impl Dut<'_, '_> {
         match self {
             Dut::Vendor(rig) => match super::opamp::run_bench(rig, b) {
                 Ok(p) => Ok(Some(p)),
-                Err(e) if e.fatal || e.kind == "timeout" => Err(e),
+                Err(e) if e.fatal || e.kind == "timeout" => {
+                    ic::opamp_debug(&format!("gainamp bench {} stopped ngspice: {:?} {:?}", b.name, b.ana, b.els.iter().filter(|e| matches!(e, El::V { .. })).collect::<Vec<_>>()));
+                    Err(e)
+                }
                 Err(_) => Ok(None),
             },
             Dut::Record(eq) => match ic::engine_record_bench(b, eq) {
@@ -336,7 +343,7 @@ fn find_stage(job: &EquivJob, rig: &mut PinRig, pins: &[String], t0: Instant) ->
                 if t0.elapsed() > Duration::from_secs(60) || rig.dead {
                     return Ok(fallback);
                 }
-                let mut st = Stage { roles: roles.clone(), vp, vn };
+                let mut st = Stage { roles: roles.clone(), vp, vn, rg0: None };
                 for (j, &i) in free.iter().enumerate() {
                     st.roles[i] = ["x", "ref", "sense"][t[j]];
                 }
@@ -365,6 +372,52 @@ fn find_stage(job: &EquivJob, rig: &mut PinRig, pins: &[String], t0: Instant) ->
         }
         if fallback.is_some() {
             return Ok(fallback);
+        }
+    }
+    // no gain without a gain resistor (AMP04)
+    for (vp, vn) in ic::opamp_supply_order(&job.mpn, &header).into_iter().take(2) {
+        for c in cands.iter().take(2) {
+            if t0.elapsed() > Duration::from_secs(60) || rig.dead {
+                return Ok(None);
+            }
+            let st = Stage { roles: c.iter().map(|r| if *r == "fb" { "x" } else { *r }).collect(), vp, vn, rg0: Some(RG0) };
+            if let Some(s) = resistor_stage(rig, &st)? {
+                ic::opamp_debug(&format!("gainamp {}: {:?} on {vp}/{vn}: a gain with {RG0} ohm only", job.mpn, s.roles));
+                return Ok(Some(s));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// A stage that needs its gain resistor: `RG0` between two of the free pins gives equal and opposite gains, and the
+/// output rests on another one, the reference, where there is one.
+fn resistor_stage(rig: &mut PinRig, st: &Stage) -> Result<Option<Stage>, NgFail> {
+    let free = st.all("x");
+    if !(2..=4).contains(&free.len()) {
+        return Ok(None);
+    }
+    for (a, &i) in free.iter().enumerate() {
+        for &j in &free[a + 1..] {
+            let mut s = st.clone();
+            (s.roles[i], s.roles[j]) = ("rg", "rg");
+            let refs: Vec<Option<usize>> = free.iter().filter(|&&k| k != i && k != j).map(|&k| Some(k)).chain([None]).collect();
+            for r in refs {
+                let mut s = s.clone();
+                if let Some(k) = r {
+                    s.roles[k] = "ref";
+                }
+                let d = s.drive();
+                let mut dut = Dut::Vendor(rig);
+                let Some((gp, gn, _, dv)) = gains(&mut dut, &s, &d)? else { continue };
+                if !is_stage(gp, gn) {
+                    continue;
+                }
+                if r.is_some() && !small(&mut dut, &s, &d, Sweep::Ref(0), (dv * gp).clamp(0.01, 0.2))?.is_some_and(|x| (x.0 - 1.0).abs() < 0.03) {
+                    continue;
+                }
+                return Ok(Some(s));
+            }
         }
     }
     Ok(None)
@@ -419,6 +472,8 @@ struct Read {
     light: f64,
     /// gain (and bandwidth) with each resistor of `RGS`
     rg: Vec<(f64, Option<f64>)>,
+    /// the gain resistor of the other figures ([`Stage::rg0`])
+    rg0: Option<f64>,
 }
 
 pub(super) fn at_center(p: &Plot, k: &str) -> Option<f64> {
@@ -438,7 +493,7 @@ fn f3db(p: &Plot) -> Option<f64> {
 fn bandwidth(dut: &mut Dut, st: &Stage, rg: Option<f64>) -> Result<Option<f64>, NgFail> {
     let mut d = st.drive();
     d.p = Src::Ac(st.mid());
-    d.rg = rg;
+    d.rg = rg.or(st.rg0);
     Ok(dut.run(&st.bench("ac", &d, Ana::Ac { f1: 1.0, f2: 1e10, ppd: 20 }))?.and_then(|p| f3db(&p)))
 }
 
@@ -461,7 +516,7 @@ fn read(dut: &mut Dut, st: &Stage, like: Option<&Read>) -> Result<Option<Read>, 
     if !is_stage(gp, gn) {
         return Ok(None);
     }
-    (r.g, r.gp, r.gn, r.cm, r.out0) = (0.5 * (gp - gn), gp, gn, gp + gn, out0);
+    (r.g, r.gp, r.gn, r.cm, r.out0, r.rg0) = (0.5 * (gp - gn), gp, gn, gp + gn, out0, st.rg0);
     let g = r.g;
     // input currents and the supply current
     if let Some((_, _, p)) = small(dut, st, &d, Sweep::InP, dv)? {
@@ -495,16 +550,21 @@ fn read(dut: &mut Dut, st: &Stage, like: Option<&Read>) -> Result<Option<Read>, 
     // output swing: the inputs apart by 0.65 of the supply over the gain, each way
     let vs = st.vp - st.vn;
     let a = (0.65 * vs / g).min(0.45 * vs);
+    // an amplifier with its own feedback is driven at one input only: OPA693 stops ngspice with both far apart
+    let one_sided = own_feedback(gp, gn);
     let c = st.mid();
     let far = |dut: &mut Dut, s: f64, rl: f64| -> Result<Option<f64>, NgFail> {
         let mut e = d.clone();
-        e.n = Src::Dc(c - s * a);
+        if !one_sided {
+            e.n = Src::Dc(c - s * a);
+        }
         e.rl = rl;
         let b = st.bench("swing", &e, Ana::Dc { src: "VINP".into(), start: c - s * a, stop: c + s * a, step: s * a / 20.0 });
         Ok(dut.run(&b)?.and_then(|p| p.get("v(bsout)").and_then(|v| v.last()).copied()))
     };
     // only where the drive takes the output past the supply
-    if 2.0 * a * g > 0.6 * vs {
+    let reach = if one_sided { a * gp } else { 2.0 * a * g };
+    if reach > 0.6 * vs {
         r.hi = far(dut, 1.0, RL)?;
         r.lo = far(dut, -1.0, RL)?;
         r.isc = far(dut, 1.0, 1.0)?.filter(|v| *v > 1e-4);
@@ -560,11 +620,25 @@ struct Knobs {
     lo: f64,
 }
 
-/// `G = g0 + k / RG`: (g0, k) from the open gain and the gain with the first resistor.
+/// `G = g0 + k / RG`: (g0, k) from the open gain, or the gain with `rg0`, and the gain with the first resistor.
 fn gain_law(m: &Read) -> Option<(f64, f64)> {
     let (g1, _) = m.rg.first()?;
-    let k = (g1 - m.g) * RGS[0];
-    (k > 0.0).then_some((m.g, k))
+    let open = m.rg0.map_or(0.0, |r| 1.0 / r);
+    let k = (g1 - m.g) / (1.0 / RGS[0] - open);
+    (k > 0.0).then_some((m.g - k * open, k))
+}
+
+/// Gain of the difference stage behind the input op-amps: the open gain, or 1 for a part without one.
+fn stage_gain(m: &Read, g0: f64) -> f64 {
+    if m.rg0.is_some() { 1.0 } else { g0 }
+}
+
+/// Loop gain divider of the input op-amps at the gain `g`.
+fn divider(m: &Read, g: f64) -> f64 {
+    match (m.rg0, gain_law(m)) {
+        (Some(_), Some((g0, _))) => g - g0 + 1.0,
+        _ => g / m.g,
+    }
 }
 
 /// Resistor inputs: the input currents are those of four resistors around an op-amp (the inverting input sees R1 to a
@@ -686,26 +760,38 @@ fn record(st: &Stage, m: &Read, k: &Knobs) -> Option<Value> {
         let d = node();
         // the controls of the difference stage: the inputs, or the input op-amps with the gain resistors
         let (mut c, mut g) = ((ip, im), m.g);
+        // the gain straight from the inputs, on a part without gain when its resistor pins are open
+        let mut direct = None;
         if let (Some((g0, kr)), &[p1, p2]) = (gain_law(m), st.all("rg").as_slice()) {
             let (o1, o2) = (node(), node());
-            let rf = kr / (2.0 * g0);
+            let gs = stage_gain(m, g0);
+            let rf = kr / (2.0 * gs);
+            // without an open gain their outputs reach twice the input difference: rails of three times the supply
+            let (mut hi, mut lo) = (vp, vn);
+            if m.rg0.is_some() {
+                (hi, lo) = (node(), node());
+                units.push(json!({ "type": "vcvs", "p": { "gain": 1 }, "pins": [hi, vp, vp, vn] }));
+                units.push(json!({ "type": "vcvs", "p": { "gain": 1 }, "pins": [lo, vn, vn, vp] }));
+            }
             for (inp, p, o) in [(ip, p1, o1), (im, p2, o2)] {
                 let mut q = json!({ "gain": 1e6, "gbw": sig(k.f_in.unwrap_or(1e9)), "slew": sig(k.slew * 100.0), "iq": 0, "rout": 1.0 });
                 if let Some(f) = k.f2 {
                     q["fp2"] = json!(sig(f));
                 }
-                units.push(json!({ "type": "opamp", "variant": "5pin", "p": q, "pins": [inp, p, o, vp, vn] }));
+                units.push(json!({ "type": "opamp", "variant": "5pin", "p": q, "pins": [inp, p, o, hi, lo] }));
                 units.push(json!({ "type": "res", "p": { "r": sig6(rf) }, "pins": [p, o] }));
             }
-            (c, g) = ((o1, o2), g0);
+            (c, g) = ((o1, o2), gs);
+            direct = m.rg0.map(|_| g0 - gs);
         }
         stage["gbw"] = json!(sig(k.f));
-        if one_ref && m.cm.abs() < 1e-5 * m.g {
+        if one_ref && direct.is_none() && m.cm.abs() < 1e-5 * m.g {
             stage["vos"] = json!(sig(off));
             units.push(json!({ "type": "vcvs", "p": { "gain": sig6(g) }, "pins": [d, refs[0], c.0, c.1] }));
         } else {
             // offset, inputs, common mode, references and supplies in one sum
             let mut ctl: Vec<(usize, usize, f64)> = vec![(c.0, c.1, g)];
+            ctl.extend(direct.map(|x| (ip, im, x)));
             let mut p0 = off;
             for (i, &r) in refs.iter().enumerate() {
                 ctl.push((r, GND, m.refs[i]));
@@ -807,7 +893,7 @@ fn three_bandwidths(st: &Stage, m: &Read, mut k: Knobs, best: Option<&Fit>) -> R
         return Ok(None);
     }
     let all = [Some((m.g, m.f3)), Some(m.rg[0]), Some(m.rg[1])];
-    let Some(want) = all.iter().map(|x| x.and_then(|(g, f)| Some((g / m.g, f?)))).collect::<Option<Vec<(f64, f64)>>>() else { return Ok(None) };
+    let Some(want) = all.iter().map(|x| x.and_then(|(g, f)| Some((divider(m, g), f?)))).collect::<Option<Vec<(f64, f64)>>>() else { return Ok(None) };
     let mut aim = want.clone();
     for _ in 0..5 {
         let [f, fin, p2] = input_loop(&aim);
@@ -874,7 +960,7 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
         f: f3,
         slew: m.slew.unwrap_or(f3 * 6.0 * (st.vp - st.vn)),
         // the input stage's product, from the bandwidth at the highest gain
-        f_in: gain_law(&m).map(|(g0, _)| m.rg.last().and_then(|(g, f)| Some(tau((*f)?, f3) * g / g0)).unwrap_or(1e9).clamp(1e-3 * f3, 1e12)),
+        f_in: gain_law(&m).map(|_| m.rg.last().and_then(|(g, f)| Some(tau((*f)?, f3) * divider(&m, *g))).unwrap_or(1e9).clamp(1e-3 * f3, 1e12)),
         f2: None,
         hi: m.hi.map_or(0.0, |v| (st.vp - v).max(0.0)),
         lo: m.lo.map_or(0.0, |v| (v - st.vn).max(0.0)),
@@ -941,7 +1027,7 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
         t.figure(format!("slew {}", fmt_si(s, "V/s")));
     }
     if let Some((g0, kr)) = gain_law(&m) {
-        t.figure(format!("gain resistor constant {}", fmt_si(kr / g0, "ohm")));
+        t.figure(format!("gain resistor constant {}", fmt_si(kr / stage_gain(&m, g0), "ohm")));
     }
     if let Some(i) = m.iq {
         t.figure(format!("supply current {}", fmt_si(i, "A")));
@@ -969,7 +1055,7 @@ mod tests {
     use super::*;
 
     fn stage(roles: &[&'static str]) -> Stage {
-        Stage { roles: roles.to_vec(), vp: 15.0, vn: -15.0 }
+        Stage { roles: roles.to_vec(), vp: 15.0, vn: -15.0, rg0: None }
     }
 
     fn back(st: &Stage, m: &Read, k: &Knobs) -> Read {
@@ -1051,9 +1137,34 @@ mod tests {
     }
 
     #[test]
+    fn a_part_without_gain_when_its_resistor_pins_are_open() {
+        // AMP04: G = 100 k / RG, read with 100 kohm
+        let st = Stage { roles: vec!["rg", "inn", "inp", "vn", "ref", "out", "vp", "rg"], vp: 5.0, vn: -5.0, rg0: Some(RG0) };
+        let k = 100e3;
+        let m = Read { g: 1.0, gp: 1.0, gn: -1.0, refs: vec![1.0], rg: vec![(k / RGS[0], None), (k / RGS[1], Some(30e3))], rg0: Some(RG0), f3: Some(300e3), slew: Some(0.5e6), iq: Some(0.7e-3), hi: Some(4.0), lo: Some(-4.0), ..Default::default() };
+        let (g0, kr) = gain_law(&m).unwrap();
+        assert!(g0.abs() < 1e-9 && (kr - k).abs() < 1e-3, "{g0} {kr}");
+        assert!((divider(&m, 100.0) - 101.0).abs() < 1e-6);
+        let knobs = Knobs { f: 300e3, slew: 0.5e6, f_in: Some(3e6), f2: None, hi: 1.0, lo: 1.0 };
+        let o = back(&st, &m, &knobs);
+        for (g, want) in [(o.g, 1.0), (o.rg[0].0, 10.0), (o.rg[1].0, 100.0), (o.refs[0], 1.0)] {
+            assert!((g / want - 1.0).abs() < 2e-3, "{g} for {want}: {o:?}");
+        }
+        // the swing of the AMP04 on 5/-5 V: the input stage must not limit it
+        assert!((o.hi.unwrap() - 4.0).abs() < 0.1 && (o.lo.unwrap() + 4.0).abs() < 0.1, "{o:?}");
+        // the knobs of the AMP04 itself: its record had no operating point
+        let o = back(&st, &m, &Knobs { f: 27e6, slew: 53759.0, f_in: Some(383866.0), f2: Some(2.7e6), hi: 1.01, lo: 0.0133 });
+        assert!((o.slew.unwrap() / 54e3 - 1.0).abs() < 0.02 && (o.rg[0].0 - 10.0).abs() < 0.01, "{o:?}");
+        // the pins open: no gain
+        let open = Stage { rg0: None, ..st.clone() };
+        let eq = record(&st, &m, &knobs).unwrap();
+        assert!(gains(&mut Dut::Record(&eq), &open, &open.drive()).unwrap().is_none());
+    }
+
+    #[test]
     fn a_transconductance_amplifier_is_no_gain_stage() {
         let m = Read { light: 1.0, hi: Some(4.0), lo: Some(-4.0), ..Default::default() };
-        let st = Stage { roles: vec![], vp: 5.0, vn: -5.0 };
+        let st = Stage { roles: vec![], vp: 5.0, vn: -5.0, rg0: None };
         assert!(no_stage(&m, &st).is_none());
         let stuck = Read { kn: 1.0024, out0: -3.9, ..m.clone() };
         assert!(no_stage(&stuck, &st).unwrap().contains("gainamp-rail") && no_stage(&Read { out0: -4.99, ..stuck }, &st).is_none());
