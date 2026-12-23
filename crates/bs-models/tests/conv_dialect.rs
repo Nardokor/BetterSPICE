@@ -390,3 +390,53 @@ fn a_gnd_pin_stays_a_pin() {
     lines.push(".end".into());
     ok(&run(&lines, Mode::Ltpsa, Duration::from_secs(20)).unwrap(), "raw");
 }
+
+/// Two power blocks, each with a model named like its type and other values in it (TI CSD86330Q3D): the second one was
+/// renamed together with its type, "can't find model 'nmos_n2'".
+#[test]
+fn a_model_named_like_its_type_keeps_the_type() {
+    let c = conv(
+        ".SUBCKT BLK d g s\nX1 d g m N1\nX2 m g s N2\n.ENDS\n.SUBCKT N1 d g s\nM1 d g s s NMOS W=1 L=1\n.MODEL NMOS NMOS (LEVEL=1 VTO=1 KP=10)\n.ENDS\n.SUBCKT N2 d g s\nM1 d g s s NMOS W=1 L=1\n.MODEL NMOS NMOS (LEVEL=1 VTO=2 KP=10)\n.ENDS\n",
+        "BLK",
+    );
+    bs_ngspice::require_ngspice!();
+    let p = ngrun(&c, &["VD d 0 5", "VG g 0 10", "VS s 0 0", "X1 d g s BLK", ".op"]);
+    assert!(v(&p, "i(vd)") < -10.0, "{}", v(&p, "i(vd)"));
+}
+
+/// Values PSpice reads and ngspice refuses: a second exponent, a tolerance in its own parentheses, a second temperature
+/// coefficient in parentheses.
+#[test]
+fn odd_values_load_with_their_meaning() {
+    let c = conv(
+        ".SUBCKT ODD a b c\nR1 a 0 RM 1k\n.MODEL RM RES (TC1=1.42e-3e-3 TC2=0)\nR2 b 0 1k TC= 1.0E-03 (2.0E-05) \nM1 c c 0 0 NM\n.MODEL NM NMOS (LEVEL=1\n+ (VTO=1.6 LOT=0.16)\n+ (KP=2 DEV=10%))\n.ENDS\n",
+        "ODD",
+    );
+    let t = c.deck.text().to_ascii_lowercase();
+    assert!(!t.contains("lot") && !t.contains("dev"), "{t}");
+    bs_ngspice::require_ngspice!();
+    let p = ngrun(&c, &[".temp 127", "X1 a b c ODD", "I1 0 a 1m", "I2 0 b 1m", "I3 0 c 0", ".op"]);
+    assert!((v(&p, "v(a)") - 1.142).abs() < 1e-6, "{}", v(&p, "v(a)"));
+    assert!((v(&p, "v(b)") - (1.0 + 0.1 + 0.2)).abs() < 1e-6, "{}", v(&p, "v(b)"));
+}
+
+/// A `+` stuck to a number of a model card is the start of a continuation line that lost its line break.
+#[test]
+fn a_model_card_with_a_lost_line_break_loads() {
+    let c = conv(".SUBCKT DUAL 1 2 3\nD1 1 2 DX\nD2 3 2 DX\n.MODEL DX D(IS=1E-6 N=2 RS=0 IKF=1000+ EG=1.11 XTI=3)\n.PARAM B=2\n.PARAM A={1+ B}\nR1 2 0 {A}\n.ENDS\n", "DUAL");
+    let t = c.deck.text().to_ascii_lowercase();
+    assert!(!t.contains("1000+"), "{t}");
+    bs_ngspice::require_ngspice!();
+    let p = ngrun(&c, &["X1 a k a DUAL", "V1 a 0 2", ".op"]);
+    let (d, i) = (2.0 - v(&p, "v(k)"), v(&p, "v(k)") / 3.0);
+    assert!((d - 2.0 * 0.025864 * (i / 2e-6).ln()).abs() < 2e-3, "{d} V at {i} A");
+}
+
+/// PSpice names the arc tangent ATAN and ARCTAN; ngspice stopped on the second.
+#[test]
+fn arctan_is_atan() {
+    let c = conv(".SUBCKT ARC a PARAMS: K=1\n.PARAM W={2*ARCTAN(K)}\nE1 a 0 VALUE={W+ARCTAN(V(b))}\nV1 b 0 1\n.ENDS\n", "ARC");
+    bs_ngspice::require_ngspice!();
+    let p = ngrun(&c, &["X1 a ARC", "R1 a 0 1k", ".op"]);
+    assert!((v(&p, "v(a)") - 3.0 * 1f64.atan()).abs() < 1e-6, "{}", v(&p, "v(a)"));
+}

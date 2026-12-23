@@ -262,6 +262,8 @@ pub fn convert(lib: &Library, src: &Deck, dialect: &str) -> Converted {
     let src = params_kw.as_ref().map(|p| &p.0).unwrap_or(src);
     let num_res = numeric_resistor_models(src);
     let src = num_res.as_ref().unwrap_or(src);
+    let tidied = tidy_values(src);
+    let src = tidied.as_ref().unwrap_or(src);
     let scoped_models = scope_duplicate_models(src);
     let src = scoped_models.as_ref().unwrap_or(src);
     let spaces = split_model_namespaces(src);
@@ -1750,6 +1752,126 @@ fn break_circular_defaults(src: &Deck) -> Option<Deck> {
     Some(d)
 }
 
+/// Ways of writing a value that ngspice refuses and PSpice reads:
+/// * `TC1=1.42e-3e-3` (Diodes ZXMN6A25DN8): the number ends at the second exponent;
+/// * `+ (VTO=1.6 LOT=0.16)` on a `.model` card (Infineon smart switches): a tolerance in its own parentheses, which only a
+///   Monte Carlo run uses;
+/// * `R 1 2 1 TC= 1.99E-03 (-1.24E-04)` (Intersil op-amps): the second coefficient in parentheses;
+/// * `ARCTAN(x)`, PSpice's other name of `ATAN(x)` (Infineon SiC diodes), unless the file defines a function of that name;
+/// * `IKF=1+ EG=1.11` on a `.model` card (ST diodes): the `+` of a continuation line whose line break was lost.
+fn tidy_values(src: &Deck) -> Option<Deck> {
+    let mut lines = src.lines.clone();
+    let mut any = false;
+    let own = lines.iter().any(|l| l.trim_start().to_ascii_lowercase().strip_prefix(".func").is_some_and(|r| r.trim_start().starts_with("arctan")));
+    let mut card = false;
+    for l in lines.iter_mut().filter(|l| !l.trim_start().starts_with('*')) {
+        let t = l.trim_start().to_ascii_lowercase();
+        card = t.starts_with(".model") || (card && (t.starts_with('+') || t.is_empty()));
+        if let Some(n) = drop_lost_continuation(l).filter(|_| card) {
+            *l = n;
+            any = true;
+        }
+        if !own && l.to_ascii_lowercase().contains("arctan") {
+            let n = rename_calls(l, &["arctan"], "atan");
+            any |= n != *l;
+            *l = n;
+        }
+        for f in [cut_second_exponent, drop_grouped_tolerance, open_second_tc] {
+            if let Some(n) = f(l) {
+                *l = n;
+                any = true;
+            }
+        }
+    }
+    any.then(|| Deck { lines, origin: src.origin.clone(), ..empty_like(src) })
+}
+
+/// Bytes of an exponent (`e-3`) at the start of `b`, 0 for none.
+fn exponent_len(b: &[u8]) -> usize {
+    if !matches!(b.first(), Some(b'e' | b'E')) {
+        return 0;
+    }
+    let sign = usize::from(matches!(b.get(1), Some(b'+' | b'-')));
+    let digits = b[1 + sign..].iter().take_while(|c| c.is_ascii_digit()).count();
+    if digits == 0 { 0 } else { 1 + sign + digits }
+}
+
+fn drop_lost_continuation(l: &str) -> Option<String> {
+    let mut any = false;
+    let words: Vec<&str> = l
+        .split(' ')
+        .map(|w| match w.trim_end().strip_suffix('+') {
+            Some(v) if v.split_once('=').is_some_and(|(_, n)| n.parse::<f64>().is_ok()) => {
+                any = true;
+                v
+            }
+            _ => w,
+        })
+        .collect();
+    any.then(|| words.join(" "))
+}
+
+fn cut_second_exponent(l: &str) -> Option<String> {
+    let b = l.as_bytes();
+    let mut i = 0;
+    let mut out: Option<(usize, usize)> = None;
+    while i < b.len() {
+        let fresh = i == 0 || !(b[i - 1].is_ascii_alphanumeric() || matches!(b[i - 1], b'_' | b'.' | b'$' | b'#'));
+        if !fresh || !(b[i].is_ascii_digit() || b[i] == b'.') {
+            i += 1;
+            continue;
+        }
+        let m = b[i..].iter().take_while(|c| c.is_ascii_digit() || **c == b'.').count();
+        let e1 = exponent_len(&b[i + m..]);
+        let end = i + m + e1;
+        let e2 = if e1 > 0 { exponent_len(&b[end..]) } else { 0 };
+        if e2 > 0 && !b.get(end + e2).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_') {
+            out = Some((end, end + e2));
+            break;
+        }
+        i = end.max(i + 1);
+    }
+    let (a, z) = out?;
+    let n = format!("{}{}", &l[..a], &l[z..]);
+    Some(cut_second_exponent(&n).unwrap_or(n))
+}
+
+fn drop_grouped_tolerance(l: &str) -> Option<String> {
+    if first_lower(l) != ".model" {
+        return None;
+    }
+    // an innermost group `( NAME=VALUE LOT=VALUE )`, spaces around `=` allowed
+    for (a, _) in l.match_indices('(') {
+        let Some(len) = l[a + 1..].find(['(', ')']) else { break };
+        let z = a + 1 + len;
+        if !l[z..].starts_with(')') {
+            continue;
+        }
+        let group = l[a + 1..z].replace('=', " = ");
+        let w: Vec<&str> = group.split_whitespace().collect();
+        if let [name, "=", value, tol, "=", _] = w[..] {
+            if matches!(tol.to_ascii_lowercase().as_str(), "lot" | "dev") {
+                let n = format!("{} {name}={value} {}", &l[..a], &l[z + 1..]);
+                return Some(drop_grouped_tolerance(&n).unwrap_or(n));
+            }
+        }
+    }
+    None
+}
+
+fn open_second_tc(l: &str) -> Option<String> {
+    if !l.trim_start().starts_with(['R', 'r']) {
+        return None;
+    }
+    let tc = l.to_ascii_lowercase().find(" tc")?;
+    let a = tc + l[tc..].find('(')?;
+    let z = a + l[a..].find(')')?;
+    // `TC = number (number)` and nothing else between
+    let first = l[tc + 3..a].trim().strip_prefix('=')?.trim();
+    let second = l[a + 1..z].trim();
+    (spice_num(first).is_some() && spice_num(second).is_some()).then(|| format!("{} TC={first},{second}{}", &l[..tc], &l[z + 1..]))
+}
+
 /// The same `.model` name defined in two scopes (`RMOD2 RES (TC1={TC1})` in BANDGAP_0 and `RMOD2 RES (TC1={RG_Tc})` in GAINSET_0
 /// of the TI REF70xx references; `DZ` in three comparators inside ROHM's BD46xx detectors; a card of a block beside a top-level
 /// one): each scope sees its own, but the converter keeps one model per name, and the last card's values went into all of them
@@ -1834,8 +1956,11 @@ fn scope_duplicate_models(src: &Deck) -> Option<Deck> {
                 }
                 let toks: Vec<&str> = lines[k].split_whitespace().collect();
                 let from = model_at(&toks);
-                if toks.iter().skip(from).any(|t| t.eq_ignore_ascii_case(n)) {
-                    let r: Vec<&str> = toks.iter().enumerate().map(|(i, t)| if i >= from && t.eq_ignore_ascii_case(n) { new.as_str() } else { *t }).collect();
+                // the third word of a model card is its type: `.MODEL NMOS NMOS (...)` keeps it (TI power blocks)
+                let kind = if from == 1 { 2 } else { usize::MAX };
+                let named = |i: usize, t: &str| i >= from && i != kind && t.eq_ignore_ascii_case(n);
+                if toks.iter().enumerate().any(|(i, t)| named(i, t)) {
+                    let r: Vec<&str> = toks.iter().enumerate().map(|(i, t)| if named(i, t) { new.as_str() } else { *t }).collect();
                     lines[k] = r.join(" ");
                     any = true;
                 }
