@@ -2714,6 +2714,14 @@ fn lexical(cx: &mut Ctx, _k: usize, line: &str, _prelude: &mut bool) -> String {
     }
     // a positional value with a sign or a signed exponent on a semiconductor (`Q13 5 113 4 0 NPN +1.60e+02 OFF`,
     // Harris op-amps): ngspice 47 reads it as the model name ("could not find a valid modelname"; `160` runs)
+    // `Q1 c b e [s] QM` (PSpice / LTspice): brackets mark the substrate node, natively ngspice makes `[s]` a node of its own
+    if matches!(first_lower(&s).chars().next(), Some('q')) {
+        let sub = s.split_whitespace().nth(4).filter(|t| t.len() > 2 && t.starts_with('[') && t.ends_with(']')).map(String::from);
+        if let Some(t) = sub {
+            s = s.replacen(&t, &t[1..t.len() - 1], 1);
+            cx.rule("Q [substrate]->plain node");
+        }
+    }
     if matches!(first_lower(&s).chars().next(), Some('q' | 'd' | 'j' | 'm' | 'z')) && s.contains('+') {
         let toks: Vec<&str> = s.split_whitespace().collect();
         let odd = |t: &str| !t.contains('=') && (t.starts_with('+') || t.to_ascii_lowercase().contains("e+")) && spice_num(t.trim_start_matches('+')).is_some();
@@ -6279,6 +6287,16 @@ X0 SOURCE GATE DRAIN SUBSTRATE sky130_fd_pr__nfet_01v8 w=1.65e+06u l=150000u
         let bin1 = t.lines().find(|l| l.contains("model.1")).unwrap();
         assert!(bin1.contains("wmin=1.47e-6") || bin1.contains("wmin = 1.47e-6"), "{bin1}");
         assert!(c.rules.contains_key("binned model: gaps between bins closed (nearest bin)"));
+    }
+
+    /// N1-Schottky: natively ngspice reads the bracketed substrate `[s]` as a node of its own, open.
+    #[test]
+    fn a_substrate_node_in_brackets_is_the_pin() {
+        let mut lib = Library::new();
+        lib.load_text(Path::new("mem/n1.lib"), ".subckt N1 c b e s\nQ1 c b e [s] N1s 2\n.model N1s NPN(IS=1f CJS=0.5p)\n.ends\n");
+        let d = closure(&lib, lib.find("N1").unwrap());
+        let t = convert(&lib, &d, "pspice").deck.text().to_ascii_lowercase();
+        assert!(t.contains("q1 c b e s n1s"), "{t}");
     }
 
     #[test]
