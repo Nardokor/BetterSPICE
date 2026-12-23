@@ -3412,7 +3412,8 @@ fn convert_model(cx: &mut Ctx, k: usize, line: &str) {
                 format!("{}={}", p.key, t)
             }
             Some((_, false)) => format!("{}={}", p.key, v),
-            None => match crate::map::ngspice_number_prefix_text(v) {
+            // (ngspice reads VERSION as text: `3.2.4` stays whole)
+            None => match crate::map::ngspice_number_prefix_text(v).filter(|_| !(p.key == "version" && is_version(v))) {
                 // `VTO=-5.00-5` (2N3993 / 2N3994 / JN3993 cards): ngspice reads -5.00, numparam would make it the expression -10
                 Some(t) => {
                     cx.rule("number with a stray +n / -n suffix->leading number");
