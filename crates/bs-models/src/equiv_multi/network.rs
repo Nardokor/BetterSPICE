@@ -3104,6 +3104,17 @@ fn driven_pins(net: &Network) -> HashSet<usize> {
             if v_out && (on.contains(&u.pins[0]) || on.contains(&u.pins[1])) {
                 on.extend([u.pins[0], u.pins[1]]);
             }
+            // a current is read across 0 V, so a pin behind it is held too (LMZ31710: a pin, two sensed currents and a 0.5 V source)
+            let sensed = match u.ty {
+                "bsrc" => 2 * u.p.get("ns").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
+                "ccvs" | "cccs" if u.pins.len() == 4 => 2,
+                _ => 0,
+            };
+            for s in u.pins[u.pins.len() - sensed.min(u.pins.len())..].chunks_exact(2) {
+                if on.contains(&s[0]) || on.contains(&s[1]) {
+                    on.extend([s[0], s[1]]);
+                }
+            }
         }
         if on.len() == n {
             on.retain(|&k| k < net.npins);
@@ -4818,6 +4829,16 @@ pub(super) mod tests {
     }
 
     const MODEL: &str = ".model DS D(IS=2.5n N=1.06 RS=1.6 BV=30 IBV=10u CJO=10p M=0.33 TT=5n)";
+
+    /// A pin behind the current sense of a controlled source and a voltage source to ground: grounding it shorts the source.
+    #[test]
+    fn a_pin_behind_a_sensed_current_and_a_source_is_no_ground_of_a_pair() {
+        let d = deck(".subckt P A B C\nVS A m 0\nV5 m 0 0.5\nB1 B 0 I=2*I(VS)\nR1 B C 1k\nR2 A C 10k\n.ends\n");
+        let n = translate(&d, "P", "other").unwrap();
+        assert!(n.units.iter().any(|u| u.ty == "bsrc" && u.p["ns"] == json!(1)), "{:?}", n.units);
+        assert_eq!(driven_pins(&n), HashSet::from([0]));
+        assert!(bench_pairs(&n, vec![(1, 0), (0, 2), (1, 2)]).iter().all(|&(_, b)| b != 0));
+    }
 
     /// `PARAMS:` with its first value glued to it, after a tab, in lower case or at the end of a line: the instance's value, not the default.
     #[test]
