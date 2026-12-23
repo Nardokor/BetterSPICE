@@ -28,7 +28,7 @@ use std::collections::HashMap;
 
 mod held;
 mod supplied;
-pub use supplied::{HUNG_MODE, SUPPLIED_MODE};
+pub use supplied::{has_supplies, HUNG_MODE, SUPPLIED_MODE};
 mod islands;
 
 /// Worst relative DC current deviation of the network from the vendor model (floor 1 nA + 1e-6 of the sweep's largest
@@ -4004,7 +4004,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     let rails = rails(&job.id, &job.mpn, names);
     let mosfets = net.units.iter().any(|u| matches!(u.ty, "nmos" | "pmos"));
     let powered_ic = rails.is_some() && (mosfets || matches!(supply::need(&job.id), Some(Need::Supply(_))));
-    let diode_like = !powered_ic && (diode_kind || (job.mode != GROUND_MODE && diode_bench(&net)));
+    let diode_like = !powered_ic && !supplied::is_mode(&job.mode) && (diode_kind || (job.mode != GROUND_MODE && diode_bench(&net)));
     let ground_pin = rails.as_ref().and_then(|r| r.grounds.first().copied());
     let vmax_cap = if diode_like { 1500.0 } else { MAX_IC_V };
     let r_first = if diode_like { BENCH_R } else { ACTIVE_R };
@@ -4155,6 +4155,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     // +-10 mV and the outputs on 10 kOhm. An active network whose pin names give one supply and one ground pin is
     // compared powered; a part without recognised supplies is checked unpowered (pair sweep only) and says so in `how`.
     // An op-amp or comparator runs with its inputs driven, on the first bench where the vendor model answers.
+    let rails = on_supplies.as_ref().filter(|s| !s.amplifier).map(|s| s.rails.clone()).or(rails);
     let amplifier = if rails.is_none() { amplifier_rails(job, names) } else { vec![] };
     let powered = if !amplifier.is_empty() {
         match amplifier_check(rig, &net, names, &amplifier) {

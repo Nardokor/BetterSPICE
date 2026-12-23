@@ -4,6 +4,9 @@
 //! The pair sweep leaves the supply pins open. An amplifier has no defined state there: its bias chain is off and its gain stages float, so
 //! some vendor models never finish in ngspice, have no operating point, or rest in one of two states. Only then does this bench stand in, with the
 //! limits of the pair sweep, on supplies at which the vendor model answers its inputs.
+//!
+//! Another part with supply pins (MIC4429, a gate driver) gets the same with its inputs all low and then all high, and no loop. Its supplies are
+//! its row in the supply table or its pin names; every pin that is neither a supply nor named an output is an input.
 
 use super::*;
 use crate::fit_error::FitError;
@@ -31,8 +34,68 @@ pub(super) struct Supplied {
     pub rails: Rails,
     /// the loop was closed from the output to the inverting input
     pub looped: bool,
-    /// operating points of the vendor model for the live engine: loop closed, voltage of the non-inverting input's source, every pin's voltage
-    pub points: Vec<(bool, f64, Vec<f64>)>,
+    /// an op-amp or comparator: a non-inverting and an inverting input around mid-supply
+    pub amplifier: bool,
+    /// operating points of the vendor model for the live engine
+    pub points: Vec<Point>,
+}
+
+/// One operating point: `bias` is the pin whose source is at a voltage of its own, `volts` every pin of the vendor model.
+#[derive(Clone, Debug)]
+pub(super) struct Point {
+    pub looped: bool,
+    pub high: bool,
+    pub bias: (usize, f64),
+    pub volts: Vec<f64>,
+}
+
+/// The positive and negative supplies and the grounds the pin names say.
+fn named_supplies(names: &[String]) -> (Vec<usize>, Vec<usize>, Vec<usize>) {
+    let (mut pos, mut neg, mut gnd) = (vec![], vec![], vec![]);
+    for (k, n) in names.iter().enumerate() {
+        let u = n.trim().to_ascii_uppercase();
+        match u.as_str() {
+            "V-" | "VEE" | "-V" | "-VS" | "VS-" | "VNEG" | "VSN" | "VBN" | "-VCC" | "VCC-" => neg.push(k),
+            "VSP" | "VBP" | "+VS" | "VS+" | "PVCC" | "PVDD" | "VCC+" | "+VCC" | "NVCC" => pos.push(k),
+            "NVSS" => gnd.push(k),
+            _ => match super::super::role(&u) {
+                super::super::Role::Supply => pos.push(k),
+                super::super::Role::Ground => gnd.push(k),
+                _ => {}
+            },
+        }
+    }
+    (pos, neg, gnd)
+}
+
+/// The supplies of a part that is no amplifier with stated inputs, the ones to try in turn. Empty when it needs none or they are not known.
+fn part_rails(id: &str, mpn: &str, names: &[String]) -> Vec<Rails> {
+    let mut list = match supply::need(id) {
+        Some(Need::Supply(r)) => vec![r.clone()],
+        Some(Need::None | Need::Unknown) => vec![],
+        None => {
+            let (pos, neg, gnd) = named_supplies(names);
+            if pos.is_empty() || (neg.is_empty() && gnd.is_empty()) {
+                return vec![];
+            }
+            let v = supply_voltage(mpn);
+            let of = |p: f64, n: f64| Rails { rails: pos.iter().map(|k| (*k, p)).chain(neg.iter().map(|k| (*k, n))).collect(), grounds: gnd.clone(), ..Default::default() };
+            let logic = v != 5.0;
+            if logic { vec![of(v, -v)] } else { vec![of(v, -v), of(12.0, -12.0)] }
+        }
+    };
+    for r in &mut list {
+        if r.driven.is_empty() {
+            r.driven = (0..names.len()).filter(|&k| !r.takes(k) && !is_output(&names[k]) && !matches!(names[k].trim(), "?" | "NC" | "nc")).collect();
+        }
+    }
+    list.retain(|r| !r.driven.is_empty());
+    list
+}
+
+/// The part has supplies this bench can use.
+pub fn has_supplies(id: &str, mpn: &str, names: &[String]) -> bool {
+    !part_rails(id, mpn, names).is_empty()
 }
 
 /// The job runs this bench.
@@ -44,7 +107,12 @@ pub(super) fn is_mode(mode: &str) -> bool {
 pub(super) fn bench(job: &EquivJob, rig: &mut PinRig, net: &Network, names: &[String]) -> Result<Result<(Checked, Supplied), FitError>, NgFail> {
     // the output answers, else anything of the part: MAX4362 stopped by its shut-down pin still moves a supply current
     let mut rails = None;
-    for r in more_amplifier_rails(job, names) {
+    let mut benches = more_amplifier_rails(job, names);
+    let amplifier = !benches.is_empty();
+    if !amplifier {
+        benches = part_rails(&job.id, &job.mpn, names);
+    }
+    for r in benches {
         match powered_check(rig, net, names, &r) {
             Ok(p) if p.answers => {
                 rails = Some(r);
@@ -58,7 +126,7 @@ pub(super) fn bench(job: &EquivJob, rig: &mut PinRig, net: &Network, names: &[St
     let Some(rails) = rails else { return Ok(Err("the part does not answer its inputs on the supplies tried".into())) };
     let open = if job.mode == HUNG_MODE { Some(Open::Hung) } else { open_state(rig, net, sweep_end(net, false, MAX_IC_V), ACTIVE_R)? };
     let Some(open) = open else { return Ok(Err("with its supplies open the vendor model has one operating point everywhere, and the network differs there".into())) };
-    match check(rig, net, names, &rails, open, job.kind != "comparator") {
+    match if amplifier { check(rig, net, names, &rails, open, job.kind != "comparator") } else { check_part(rig, net, names, &rails, open) } {
         Ok(r) => Ok(Ok(r)),
         Err(e) if e.fatal || rig.dead => Err(e),
         Err(e) => Ok(Err(e.message.chars().take(160).collect::<String>().into())),
@@ -92,6 +160,12 @@ pub(super) fn open_state(rig: &mut PinRig, net: &Network, vmax: f64, r: f64) -> 
 
 /// One run of both copies. `ac`: the pin excited; `looped`: the inverting input on the output through [`IN_R`] instead of on its source.
 fn run(rig: &mut PinRig, net: &Network, rails: &Rails, ac: Option<usize>, looped: bool, bias: Option<(usize, f64)>, ana: &str) -> Result<Plot, NgFail> {
+    run_at(rig, net, rails, None, ac, looped, bias, ana)
+}
+
+/// [`run`] with every input at `level` instead of around mid-supply.
+#[allow(clippy::too_many_arguments)]
+fn run_at(rig: &mut PinRig, net: &Network, rails: &Rails, level: Option<f64>, ac: Option<usize>, looped: bool, bias: Option<(usize, f64)>, ana: &str) -> Result<Plot, NgFail> {
     let ground = |k: usize| rails.grounds.contains(&k);
     let mut src = spice_subckt(net, "md1_equiv_net");
     let feedback = looped.then(|| (rails.output.unwrap_or(0), rails.driven[1]));
@@ -100,7 +174,7 @@ fn run(rig: &mut PinRig, net: &Network, rails: &Rails, ac: Option<usize>, looped
         let input = rails.driven.contains(&k) || rails.held.iter().any(|h| h.0 == k);
         let rest = match rails.driven.iter().position(|&d| d == k) {
             _ if net.heat.contains(&k) => 25.0,
-            Some(n) => rails.mid() + if n % 2 == 0 { 0.01 } else { -0.01 },
+            Some(n) => level.unwrap_or(rails.mid() + if n % 2 == 0 { 0.01 } else { -0.01 }),
             None => rail.or_else(|| rails.held.iter().find(|h| h.0 == k).map(|h| h.1)).unwrap_or(rails.mid()),
         };
         let v = bias.filter(|b| b.0 == k).map_or(rest, |b| b.1);
@@ -182,13 +256,44 @@ pub(super) fn check(rig: &mut PinRig, net: &Network, names: &[String], rails: &R
     for (looped, v) in [(false, trip - 0.05), (false, trip + 0.05)].into_iter().chain([-0.1, 0.0, 0.1].map(|f| (true, rails.mid() + f * (hi - lo)))).filter(|p| looped || !p.0) {
         let p = run(rig, net, rails, None, looped, Some((inp, v)), ".op")?;
         let at = |k: usize| if rails.grounds.contains(&k) { Some(0.0) } else { p.get(&format!("v(p{k})")).and_then(|v| v.first().copied()) };
-        points.push((looped, v, (0..net.npins).map(at).collect::<Option<Vec<f64>>>().ok_or_else(|| nofail("no pin voltages on the supplied bench"))?));
+        let volts = (0..net.npins).map(at).collect::<Option<Vec<f64>>>().ok_or_else(|| nofail("no pin voltages on the supplied bench"))?;
+        points.push(Point { looped, high: false, bias: (inp, v), volts });
     }
-    Ok((out, Supplied { open, rails: rails.clone(), looped, points }))
+    Ok((out, Supplied { open, rails: rails.clone(), looped, amplifier: true, points }))
 }
 
-/// The bench circuit in the live engine, the non-inverting input at `v`, or on a 1 kHz sine of `amp` around it.
-fn live_doc(net: &Network, rails: &Rails, looped: bool, v: f64, amp: Option<f64>) -> Value {
+/// The bench of a part that is no amplifier: with its inputs all low and then all high, every pin that is no supply swept over the supply range,
+/// and 1 kHz to 100 MHz from every pin.
+pub(super) fn check_part(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rails, open: Open) -> Result<(Checked, Supplied), NgFail> {
+    let signals: Vec<usize> = (0..net.npins).filter(|k| !rails.grounds.contains(k) && !net.heat.contains(k) && !rails.rails.iter().any(|r| r.0 == *k)).collect();
+    let v: Vec<f64> = rails.rails.iter().map(|r| r.1).chain([rails.mid()]).chain(rails.grounds.first().map(|_| 0.0)).collect();
+    let (lo, hi) = (v.iter().copied().fold(f64::INFINITY, f64::min), v.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+    let mut out = Checked { pairs: signals.len(), all_pairs: signals.len(), vmax: rails.span(), bench_r: IN_R, ..Default::default() };
+    let pin = |k: usize| names.get(k).cloned().unwrap_or_else(|| (k + 1).to_string());
+    let (low, high) = rails.levels();
+    let mut points = vec![];
+    for level in [low, high] {
+        let state = if level == high { "high" } else { "low" };
+        for &k in &signals {
+            let p = run_at(rig, net, rails, Some(level), None, false, None, &format!(".dc v{k} {} {} {}", spnum(lo), spnum(hi), spnum((hi - lo) / 100.0)))?;
+            compare(&p, net, rails, names, &format!("inputs {state}, pin {} swept", pin(k)), false, &mut out)?;
+            let p = run_at(rig, net, rails, Some(level), Some(k), false, None, ".ac dec 2 1k 100meg")?;
+            compare(&p, net, rails, names, "", true, &mut out)?;
+        }
+        let first = rails.driven[0];
+        for v in [low, high] {
+            let p = run_at(rig, net, rails, Some(level), None, false, Some((first, v)), ".op")?;
+            let at = |k: usize| if rails.grounds.contains(&k) { Some(0.0) } else { p.get(&format!("v(p{k})")).and_then(|v| v.first().copied()) };
+            let volts = (0..net.npins).map(at).collect::<Option<Vec<f64>>>().ok_or_else(|| nofail("no pin voltages on the supplied bench"))?;
+            points.push(Point { looped: false, high: level == high, bias: (first, v), volts });
+        }
+    }
+    Ok((out, Supplied { open, rails: rails.clone(), looped: false, amplifier: false, points }))
+}
+
+/// The bench circuit in the live engine, the first input at `v`, or on a 1 kHz sine of `amp` around it. `level`: the other inputs of a part
+/// that is no amplifier.
+fn live_doc(net: &Network, rails: &Rails, looped: bool, level: Option<f64>, v: f64, amp: Option<f64>) -> Value {
     let (mut parts, mut labels, mut x): (Vec<Value>, Vec<Value>, i64) = (vec![], vec![], 0);
     let mut place = |id: String, ty: &str, nets: Vec<String>, p: Value| {
         let mut pins = vec![];
@@ -205,7 +310,7 @@ fn live_doc(net: &Network, rails: &Rails, looped: bool, v: f64, amp: Option<f64>
     };
     let ground = |k: usize| rails.grounds.contains(&k);
     let pin = |k: usize| if ground(k) { "0".to_string() } else { format!("P{k}") };
-    let (inp, inn) = (rails.driven[0], rails.driven[1]);
+    let (inp, inn) = (rails.driven[0], rails.driven.get(1).copied().filter(|_| level.is_none()));
     for k in (0..net.npins).filter(|&k| !ground(k)) {
         let rail = rails.rails.iter().find(|r| r.0 == k).map(|r| r.1).or(net.heat.contains(&k).then_some(25.0));
         if let Some(v) = rail {
@@ -213,12 +318,13 @@ fn live_doc(net: &Network, rails: &Rails, looped: bool, v: f64, amp: Option<f64>
             continue;
         }
         let held = rails.held.iter().find(|h| h.0 == k).map(|h| h.1);
-        let to = if looped && k == inn { pin(rails.output.unwrap_or(0)) } else { format!("X{k}") };
+        let to = if looped && inn == Some(k) { pin(rails.output.unwrap_or(0)) } else { format!("X{k}") };
         if to.starts_with('X') {
             match amp.filter(|_| k == inp) {
                 Some(a) => place(format!("V{k}"), "vsin", vec![to.clone(), "0".into()], json!({"amp": a, "freq": 1000.0, "offset": v})),
                 None => {
-                    let rest = if k == inp { v } else if k == inn { rails.mid() - 0.01 } else { held.unwrap_or(rails.mid()) };
+                    let input = level.filter(|_| rails.driven.contains(&k));
+                    let rest = if k == inp { v } else if inn == Some(k) { rails.mid() - 0.01 } else { held.or(input).unwrap_or(rails.mid()) };
                     place(format!("V{k}"), "vdc", vec![to.clone(), "0".into()], json!({"v": rest}));
                 }
             }
@@ -236,9 +342,11 @@ pub(super) fn live(net: &Network, s: &Supplied) -> Result<LiveCost, FitError> {
     let t0 = std::time::Instant::now();
     let mut out = LiveCost::default();
     let first = |d: &[bs_engine::Diag]| d.first().map(|d| d.message.chars().take(120).collect::<String>()).unwrap_or_default();
-    for (looped, v, want) in &s.points {
-        let at = format!("with {v:.3} V on the non-inverting input{}", if *looped { " as a follower" } else { "" });
-        let c = bs_engine::load(&live_doc(net, &s.rails, *looped, *v, None).to_string()).map_err(|d| format!("the live engine refuses the record: {}", first(&d)))?;
+    let (low, high) = s.rails.levels();
+    for Point { looped, high: up, bias: (pin, v), volts: want } in &s.points {
+        let at = format!("with {v:.3} V on {}{}", if s.amplifier { "the non-inverting input".to_string() } else { format!("pin {}, the other inputs {}", pin + 1, if *up { "high" } else { "low" }) }, if *looped { " as a follower" } else { "" });
+        let level = (!s.amplifier).then_some(if *up { high } else { low });
+        let c = bs_engine::load(&live_doc(net, &s.rails, *looped, level, *v, None).to_string()).map_err(|d| format!("the live engine refuses the record: {}", first(&d)))?;
         let op = bs_engine::analysis::op(&c).map_err(|d| format!("the live engine finds no operating point {at}: {}", first(&d)))?;
         out.ops += 1;
         out.shunt |= op.diags.iter().any(|d| d.code == "W_GMIN_SHUNT");
@@ -255,11 +363,12 @@ pub(super) fn live(net: &Network, s: &Supplied) -> Result<LiveCost, FitError> {
     let equiv = equiv_value(net);
     let mut found = 0;
     for v in [2.0, -2.0] {
-        let doc = smoke_doc(net, &equiv, s.rails.driven[0], s.rails.driven[1], false, v).to_string();
+        let other = s.rails.driven.get(1).copied().unwrap_or(s.rails.rails[0].0);
+        let doc = smoke_doc(net, &equiv, s.rails.driven[0], other, false, v).to_string();
         found += bs_engine::load(&doc).is_ok_and(|c| bs_engine::analysis::op(&c).is_ok()) as usize;
     }
     out.open = Some((found, 2));
-    match bs_engine::load(&live_doc(net, &s.rails, s.looped, s.rails.mid(), Some(0.1 * s.rails.span())).to_string()) {
+    match bs_engine::load(&live_doc(net, &s.rails, s.looped, (!s.amplifier).then_some(low), s.rails.mid(), Some(if s.amplifier { 0.1 } else { 0.5 } * s.rails.span())).to_string()) {
         Ok(c) => live_steps(&c, "on its supplies", &mut out),
         Err(d) => out.tran_note = Some(format!("the live engine refuses the transient circuit: {}", first(&d))),
     }
@@ -360,5 +469,43 @@ RO o OUT 50
         let (o, why) = run(&AMP.replace("tanh(3*V(t)", "tanh(0.3*V(t)"), SUPPLIED_MODE, None);
         assert!(o.is_none() && why.starts_with("network-supplied: with its supplies open the vendor model has one operating point"), "{why}");
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_gate_driver_with_two_states_with_open_supplies_is_compared_on_them() {
+        bs_ngspice::require_ngspice!();
+        let text = ".subckt DRV A VDD GND OUT
+RA A GND 100k
+RQ VDD GND 10k
+BL s 0 V=(V(VDD,GND)<1) ? tanh(3*V(t)+V(A,GND)) : 0
+RL1 s t 1k
+RL2 t 0 1meg
+BI A GND I=1e-5*V(s)
+BO o GND V=0.5*V(VDD,GND)*(1+tanh(8*(V(A,GND)-0.4*V(VDD,GND))))
+RO o OUT 7
+CO OUT GND 10p
+.ends
+";
+        let names = ["A", "VDD", "GND", "OUT"].map(String::from);
+        assert!(has_supplies("", "DRV", &names) && !has_supplies("", "TRI", &["A", "G", "K"].map(String::from)) && !has_supplies("", "BUF", &["VCC", "GND", "OUT"].map(String::from)));
+        let d = super::super::tests::deck(text);
+        let run = |plant: Option<fn(&mut Network)>| {
+            let job = EquivJob { id: "DRV".into(), mpn: "DRV".into(), kind: "other".into(), path: "none".into(), line: 1, native_only: false, mode: SUPPLIED_MODE.into() };
+            let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "DRV".into(), nodes: vec!["0".into(); 4], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![], gentle: false };
+            let mut why = None;
+            MUTATE.with(|m| *m.borrow_mut() = plant);
+            let o = try_network(&job, &mut rig, &names, &mut why);
+            MUTATE.with(|m| *m.borrow_mut() = None);
+            (o.unwrap_or_else(|e| panic!("{}", e.message)), why.unwrap_or_default())
+        };
+        let (o, why) = run(None);
+        let o = o.unwrap_or_else(|| panic!("{why}"));
+        assert!(!o.over_limit && o.err < 0.5, "{} {}", o.err, o.detail);
+        assert!(o.detail.contains("on its supplies at 5.0 V: with them open the vendor model alone has two states") && o.detail.contains("driven input"), "{}", o.detail);
+        let plants: [(&str, fn(&mut Network)); 3] = [("output resistor", |n| res(n, 7.0, 70.0)), ("supply current", |n| res(n, 1e4, 1.03e4)), ("input resistor", |n| res(n, 1e5, 1.1e5))];
+        for (what, plant) in plants {
+            let (o, why) = run(Some(plant));
+            assert!(o.as_ref().map_or(why.starts_with("network-live"), |o| o.over_limit), "{what}: {why} {:?}", o.map(|o| (o.err, o.detail)));
+        }
     }
 }

@@ -1709,9 +1709,10 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
     let mut cpu = None;
     let (o, tried) = run_ladder(job, cfg, exe, args, proc, say, None, &mut cpu);
     let mut o = o;
-    // the last readings of an amplifier: its network on its supplies when the pair sweep with them open did not pass, the coarse
-    // options, then the gentle benches when a bench had stopped ngspice
-    let supplied = if amplifier(job) { on_supplies(&o) } else { None };
+    // the last readings: the network of a part with supply pins on its supplies when the pair sweep with them open did not pass, and of an
+    // amplifier the coarse options, then the gentle benches when a bench had stopped ngspice
+    let multi = !job.ty.starts_with("model:") && !job.encrypted && (3..=64).contains(&job.pins.len());
+    let supplied = if amplifier(job) || (multi && crate::equiv_multi::network::has_supplies(&job.id, &job.mpn, &job.pins)) { on_supplies(&o) } else { None };
     for last in supplied.into_iter().chain(["hung", "relax", "blocks"]) {
         // the look at the vendor model with its supplies open never finished either: its supplies alone
         let last = if last == "hung" { crate::equiv_multi::network::HUNG_MODE } else { last };
