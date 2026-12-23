@@ -4304,10 +4304,19 @@ fn convert_eg(cx: &mut Ctx, k: usize, line: &str) {
                     cx.rule("TABLE trailing word dropped");
                     cx.note(k, format!("{name}: a word after the last TABLE pair was ignored."), line);
                 }
+                if t.closed_points > 0 {
+                    cx.rule("TABLE point without its closing bracket");
+                    cx.note(k, format!("{name}: a TABLE point has no closing bracket. It was added."), line);
+                }
                 (t.expr, t.pts)
             }
             Err(TableErr::NoInput) => {
                 cx.err(k, format!("{name}: TABLE without an input expression."), line);
+                cx.emit(k, format!("* unsupported: {line}"));
+                return;
+            }
+            Err(TableErr::Bracket) => {
+                cx.err(k, format!("{name}: a TABLE point has no closing bracket and its x values do not rise."), line);
                 cx.emit(k, format!("* unsupported: {line}"));
                 return;
             }
@@ -4447,11 +4456,46 @@ pub(crate) struct TableCard {
     pub four_node: bool,
     /// a bare word after the last pair was dropped
     pub dropped_word: bool,
+    /// points that got their missing closing bracket ([`close_points`])
+    pub closed_points: usize,
 }
 
 pub(crate) enum TableErr {
     NoInput,
     Odd(usize),
+    /// a point without its closing bracket whose repair gives x values that do not rise
+    Bracket,
+}
+
+/// Close a TABLE point that the next one follows without a bracket: `(1,3)(1.2,2.8(1.5,2.7)` (TPS61220) reads
+/// `(1,3)(1.2,2.8)(1.5,2.7)`. Only where a whole number stands right before the bracket and is the second value of its
+/// group: `x2(`, `V1(` and `2*(` are expressions and stay. Returns the list and how many points were closed.
+fn close_points(list: &str) -> (String, usize) {
+    let mut out = String::with_capacity(list.len() + 1);
+    // where the open groups start in `out`
+    let mut open: Vec<usize> = vec![];
+    let mut closed = 0;
+    for ch in list.chars() {
+        if ch == '(' {
+            if let Some(&at) = open.last() {
+                let group = &out[at..];
+                let values: Vec<&str> = group.split(|c: char| c == ',' || c.is_whitespace()).filter(|v| !v.is_empty()).collect();
+                if group.ends_with(|c: char| c.is_ascii_alphanumeric() || c == '.') && values.len() == 2 && values.iter().all(|v| spice_num(v).is_some()) {
+                    out.push(')');
+                    open.pop();
+                    closed += 1;
+                }
+            }
+            out.push(ch);
+            open.push(out.len());
+            continue;
+        }
+        if ch == ')' {
+            open.pop();
+        }
+        out.push(ch);
+    }
+    (out, closed)
 }
 
 /// Parse the `TABLE` of an E / G card: PSpice `TABLE {expr} [=] (x1,y1) (x2,y2) ...` (also `((x,y)...)`, stray or
@@ -4468,6 +4512,7 @@ pub(crate) fn table_parts(line: &str) -> Result<TableCard, TableErr> {
         let Some((e, rest)) = brace_group(rest) else { return Err(TableErr::NoInput) };
         (e, rest.to_string())
     };
+    let (list, closed_points) = close_points(&list);
     // a stray closing parenthesis after the last pair (`((-1,-1n)(0,0)(2.00,1n))(2.2,1))`, Bordodynov MCP65xx_my)
     let list = {
         let (mut d, mut out) = (0i32, String::with_capacity(list.len()));
@@ -4500,7 +4545,13 @@ pub(crate) fn table_parts(line: &str) -> Result<TableCard, TableErr> {
     if pts.len() < 2 || pts.len() % 2 != 0 {
         return Err(TableErr::Odd(pts.len()));
     }
-    Ok(TableCard { head, expr: e, pts, four_node, dropped_word })
+    if closed_points > 0 {
+        let x: Vec<Option<f64>> = pts.iter().step_by(2).map(|p| spice_num(p)).collect();
+        if !x.windows(2).all(|w| matches!((w[0], w[1]), (Some(a), Some(b)) if a < b)) {
+            return Err(TableErr::Bracket);
+        }
+    }
+    Ok(TableCard { head, expr: e, pts, four_node, dropped_word, closed_points })
 }
 
 /// The values of a TABLE point list: `(0,0) (1,1m)`, `0.0, 0.0 1e-10, 2.6e-10`, `(5 0,7 96.2m)`,
@@ -6862,6 +6913,25 @@ R2 a b RM 1k
 .ends
 ", "T");
         assert!(c.rules.contains_key("same .model name in two subcircuits->suffixed per subcircuit"), "{:?}", c.rules);
+    }
+
+    /// TPS61220: a TABLE point without its closing bracket is closed and reported. Before, the converted deck was a syntax error.
+    #[test]
+    fn a_table_point_without_its_closing_bracket_is_closed_and_reported() {
+        let deck = |pts: &str| conv(&format!(".subckt T a y\nR1 a 0 1k\nE1 y 0 TABLE {{ V(a, 0) }}\n+ {pts}\n.ends\n"), "T");
+        let line = |c: &Converted| c.deck.text().lines().find(|l| l.starts_with("BE1")).unwrap_or_default().to_string();
+        let whole = deck("( (0.7,7.5)(0.8,5.1)(1,3)(1.2,2.8)(1.5,2.7)(1.7,2.6) )");
+        let open = deck("( (0.7,7.5)(0.8,5.1)(1,3)(1.2,2.8(1.5,2.7)(1.7,2.6) )");
+        assert!(line(&whole).contains("2.8") && line(&open) == line(&whole), "{}", open.deck.text());
+        let notes = |c: &Converted| c.diags.iter().filter(|d| d.message.contains("closing bracket")).count();
+        assert_eq!((notes(&whole), notes(&open)), (0, 1), "{:?}", open.diags);
+        // x values that do not rise after the repair: the line is reported and the part keeps failing
+        let bad = deck("( (0.7,7.5)(1.2,2.8(1,2.7)(1.7,2.6) )");
+        assert!(line(&bad).is_empty() && notes(&bad) == 1, "{}", bad.deck.text());
+        // a name, a call and a product before a bracket are no numbers
+        for s in ["(0,x2(1))(1,V1(2))", "(0,0)(1,{2*(3)})", "(0 0 10 {2*slew*Cout})", "((-1,-1n)(0,0)(2.00,1n))"] {
+            assert_eq!(close_points(s), (s.to_string(), 0));
+        }
     }
 
     /// Every scope keeps its own card of a name: blocks inside a subcircuit, the subcircuit around them, a block beside a

@@ -221,7 +221,8 @@ fn table_value(line: &str) -> Option<String> {
         return None;
     }
     let tc = crate::convert::table_parts(t).ok()?;
-    if tc.four_node || tc.head.len() != 3 || tc.pts.len() < 4 {
+    // a point without its closing bracket: only the converter closes it, because it can say so
+    if tc.four_node || tc.head.len() != 3 || tc.pts.len() < 4 || tc.closed_points > 0 {
         return None;
     }
     // more than two points: only a straight line (collinear points). A curved table (`(-100,-1f) (0,0) (1m,1u)
