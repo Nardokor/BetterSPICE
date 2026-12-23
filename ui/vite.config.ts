@@ -201,6 +201,15 @@ function mcpConfig(): UserConfig {
   };
 }
 
+/** What a dev server of the app needs in every mode. fs.allow: parts/, examples/ and library/ sit next to ui/, and since
+ *  Vite 8.3.7 an import of theirs with `?raw` outside the allowed folders comes back as the plain file, not as a module.
+ *  optimizeDeps: faustwasm is pre-bundled at start-up (found only when the Faust worker first loads, it would reload the
+ *  page); libfaust's ES module form imports nothing, so it is served as it is (src/faust/libfaust.ts). */
+const DEV: Pick<UserConfig, 'server' | 'optimizeDeps'> = {
+  server: { port: 5173, strictPort: true, fs: { allow: ['..'] } },
+  optimizeDeps: { include: ['@grame/faustwasm/dist/esm/index.js'], exclude: ['@grame/faustwasm/libfaust-wasm/libfaust-wasm.mjs'] },
+};
+
 export default defineConfig(({ mode }) => {
   if (mode === 'mcp') return mcpConfig();
   if (mode === 'viewer') return viewerConfig(false);
@@ -209,8 +218,9 @@ export default defineConfig(({ mode }) => {
   // catalog (vite-web.ts) and the notices page, written to dist-web
   if (mode === 'web') {
     return {
+      ...DEV,
       define: { __BS_COMMIT__: JSON.stringify(COMMIT), __BS_VERSION__: JSON.stringify(VERSION) },
-    plugins: [preact(), carryViewerTemplate(), webBuild(JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')).version)],
+      plugins: [preact(), carryViewerTemplate(), webBuild(JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')).version)],
       resolve: { alias },
       clearScreen: false,
       build: { target: 'es2022', outDir: 'dist-web', chunkSizeWarningLimit: 1000 },
@@ -218,13 +228,10 @@ export default defineConfig(({ mode }) => {
     };
   }
   return {
+    ...DEV,
     define: { __BS_COMMIT__: JSON.stringify(COMMIT), __BS_VERSION__: JSON.stringify(VERSION) },
     plugins: [preact(), dropPipelineData(), carryViewerTemplate()],
     resolve: { alias },
-    server: { port: 5173, strictPort: true, fs: { allow: ['..'] } },
-    // faustwasm is pre-bundled at start-up: found only when the Faust worker first loads, it would reload the page
-    // libfaust's ES module form imports nothing, so it is served as it is (src/faust/libfaust.ts)
-    optimizeDeps: { include: ['@grame/faustwasm/dist/esm/index.js'], exclude: ['@grame/faustwasm/libfaust-wasm/libfaust-wasm.mjs'] },
     clearScreen: false,
     // the app shell is one 725 kB chunk, loaded from disk by the desktop app: the 500 kB default is meant for web pages
     build: { target: 'es2022', outDir: 'dist', chunkSizeWarningLimit: 1000 },

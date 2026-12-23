@@ -48,6 +48,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `decoders-more.test.mjs` | CAN, 1-Wire, PWM and Manchester decoders of the logic analyzer on good and broken synthetic frames. |
 | `decoders.test.mjs` | UART and the other protocol decoders, timing measurements and trigger patterns of the logic analyzer. |
 | `derate-view.test.mjs` | The Derating tab's rows: sorting, counts and states. |
+| `dev-server-library.test.mjs` | The dev server serves every `parts/library` file and the examples index as modules, in the app's mode and in the web app's mode. |
 | `diagtag.test.mjs` | The note tag fill is darkened until white text reads at a contrast of 4.5 to 1. |
 | `disk-change.test.mjs` | A file touched on disk never reloads, a real change reloads a clean tab, and unsaved edits stay with a notice. |
 | `docs-cli-commands.test.mjs` | The docs name `bspice <command>` only for commands the command line really has. |
