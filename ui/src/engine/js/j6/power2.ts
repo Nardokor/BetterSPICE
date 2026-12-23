@@ -2,7 +2,7 @@
 // PsuModule and Offline line for line, with the 1 nS leaks power2.rs build gives the pins they read but do not drive
 // (common.rs WithLeaks: boostic FB, charger TEMP and CE, batprot CS and TD, each to GND).
 // - boostic (async: SW GND FB EN VIN, sync: and VOUT): peak current mode at fsw. A clock tick samples FB once (a PI loop:
-//   integ += e ilim period / 1e-4, icmd = 2 ilim e + integ, both clamped to [0, ilim]) and closes the low side switch
+//   integ += e ilim period / 1e-4, icmd = 2 ilim e + integ, both clamped to [0, ilim + the whole slope ramp]) and closes the low side switch
 //   (common.rs Contact, ron to 10 MOhm over 5 ns); it opens at the command less the slope ramp after 60 ns of blanking, at
 //   ilim (both located as events) or at dmax. sync: the rectifier is complementary with 10 ns of dead time, the body diodes
 //   carry the current between. Soft start ramps vref over ss_time, EN > 1.2 V and VIN > 2 V enable it (an event), EN has
@@ -146,8 +146,9 @@ class BoostIc extends P2 {
     if (this.on && t >= this.tCycle - eps) {
       const vr = this.vref * Math.min(Math.max((t - this.tEn) / Math.max(this.ss, 1e-12), 0), 1);
       const e = vr - this.v(c, this.fb);
-      this.integ = Math.min(Math.max(this.integ + e * this.ilim * this.period / 1e-4, 0), this.ilim);
-      this.icmd = Math.min(Math.max(2 * this.ilim * e + this.integ, 0), this.ilim);
+      const top = this.ilim + this.slope * this.dmax * this.period;
+      this.integ = Math.min(Math.max(this.integ + e * this.ilim * this.period / 1e-4, 0), top);
+      this.icmd = Math.min(Math.max(2 * this.ilim * e + this.integ, 0), top);
       this.tCycle = t + this.period;
       if (this.icmd > 1e-3 * this.ilim) { this.tOff = t + this.dmax * this.period; this.tOn = t; this.setSw(t, true); }
       else this.tOff = Infinity;

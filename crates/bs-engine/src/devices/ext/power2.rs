@@ -240,8 +240,11 @@ impl Device for BoostIc {
             // the switch opens at the command (peak current mode) or at dmax
             let vr = self.vref * ((t - self.t_en) / self.ss.max(1e-12)).clamp(0.0, 1.0);
             let e = vr - self.v(a.x, self.fb);
-            self.integ = (self.integ + e * self.ilim * self.period / 1e-4).clampf(0.0, self.ilim);
-            self.icmd = (2.0 * self.ilim * e + self.integ).clampf(0.0, self.ilim);
+            // the command may exceed `ilim` by the whole slope ramp: clamped to `ilim` the ramp took its share off the limit
+            // and the switch opened 18 % below it at a duty of 0.6. The comparator holds the switch to `ilim`.
+            let top = self.ilim + self.slope * self.dmax * self.period;
+            self.integ = (self.integ + e * self.ilim * self.period / 1e-4).clampf(0.0, top);
+            self.icmd = (2.0 * self.ilim * e + self.integ).clampf(0.0, top);
             self.t_cycle = t + self.period;
             if self.icmd > 1e-3 * self.ilim {
                 self.t_off = t + self.dmax * self.period;

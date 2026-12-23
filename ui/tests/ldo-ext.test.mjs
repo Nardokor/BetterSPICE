@@ -126,3 +126,18 @@ test('JS buckic: an unloaded output regulates and the input draws the supply cur
     assert.ok(Math.abs(i - 35.7e-6) < 1.2e-6, `${variant} input ${i}`);
   }
 });
+
+test('JS boostic: the switch opens at its current limit at any duty', () => {
+  // the output held 10 % low, duty 0.55, limit 6.6 A: the slope ramp took its share off the limit and the peak was 5.4 A
+  const d = doc([['V1', 'vdc', null, { v: 5 }, ['in', '0']], ['RS', 'res', null, { r: 1e-3 }, ['in', 's']], ['L1', 'ind', null, { l: 2.6e-6 }, ['s', 'sw']],
+    ['U1', 'boostic', 'async', { fsw: 577e3, ilim: 6.6, ron: 0.06, vref: 1.229, ss_time: 1e-4 }, ['sw', '0', 'fb', 'in', 'in']], ['D1', 'diode', null, {}, ['sw', 'out']],
+    ['VO', 'vdc', null, { v: 10.8 }, ['out', '0']], ['R1', 'res', null, { r: 87640 }, ['out', 'fb']], ['R2', 'res', null, { r: 1e4 }, ['fb', '0']]], 5e-8);
+  const e = new JsEngine();
+  assert.deepEqual(e.load(d).filter(x => x.severity === 'error'), []);
+  e.setDt(5e-8);
+  const at = n => d.labels.find(l => l.name === n).at.join(',');
+  let peak = 0;
+  e.onStep = () => { const f = e.frame(); if (f.t > 1.4e-3) peak = Math.max(peak, (f.nodeV[f.netOfPoint.get(at('in'))] - f.nodeV[f.netOfPoint.get(at('s'))]) / 1e-3); };
+  while (e.frame().t < 1.5e-3) e.advance(5e-6, 60000);
+  assert.ok(Math.abs(peak - 6.6) < 0.2, `peak ${peak} A`);
+});

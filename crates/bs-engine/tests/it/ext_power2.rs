@@ -36,6 +36,26 @@ fn boost_3v7_to_5v() {
     assert!(iavg > 0.12 && iavg < 0.16 && ipk > iavg && ipk < 0.6, "{iavg} {ipk}");
 }
 
+#[test]
+fn boost_switch_opens_at_the_current_limit() {
+    // the output held 10 % low at a duty near 0.55: the peak was 5.44 A for a limit of 6.6 A
+    let c = net_var(
+        &[
+            ("V1", "vdc", &["vin", "0"], r#"{"v":5}"#),
+            ("L1", "ind", &["vin", "sw"], r#"{"l":2.6e-6}"#),
+            ("U1", "boostic", &["sw", "0", "fb", "vin", "vin"], r#"{"fsw":577e3,"ilim":6.6,"ron":0.06,"vref":1.229,"ss_time":1e-4}"#),
+            ("D1", "diode", &["sw", "out"], "{}"),
+            ("VO", "vdc", &["out", "0"], r#"{"v":10.8}"#),
+            ("R1", "res", &["out", "fb"], r#"{"r":87640}"#),
+            ("R2", "res", &["fb", "0"], r#"{"r":10000}"#),
+        ],
+        &[("U1", "async")],
+    );
+    let w = analysis::tran(&c, 2e-3, 1e-7).unwrap();
+    let ipk = w.t.iter().zip(wave(&w, "I(L1)")).filter(|(t, _)| **t > 1.8e-3).map(|(_, i)| *i).fold(0.0, f64::max);
+    assert!(close(ipk, 6.6, 3e-2), "{ipk}");
+}
+
 fn tp4056(vbat: f64, rprog: f64) -> OpResult {
     let (sb, sr) = (format!(r#"{{"v":{vbat}}}"#), format!(r#"{{"r":{rprog}}}"#));
     op_of(
