@@ -1,0 +1,88 @@
+BetterSPICE 1.3.0 is out
+
+Vendor parts run live, losses come from the datasheet, and you can hear your circuit.
+
+Hi,
+
+Hear your circuit. File > Export Faust program, then Listen. The Faust tab plays the circuit in the app. Move a pot in the schematic and the sound follows.
+
+- More vendor models: {{MODELS-LIVE}} of 160,784 catalog models run in the live view, up from 132,348.
+- Losses from the datasheet: A MOSFET, IGBT or diode adds up its conduction and switching loss.
+- Install for everyone: The setup asks Just me or Everyone on this PC. Updates work for both.
+- Three more languages: German, Polish and Turkish, next to Chinese (Simplified).
+
+Download 1.3.0: https://bspicesim.com/#download
+Installed apps offer the update. Help > Check for updates gets it now.
+Browser app: https://app.bspicesim.com. The desktop app simulates the vendor models.
+
+
+EVERYTHING IN 1.3.0
+
+MODELS AND LIVE VIEW
+
+More vendor models run live
+Regulators, voltage references, voltage detectors, load switches, op-amps, comparators, logic parts, transformers, coax lines and varistors. Each is fitted to the vendor model or built from its datasheet. Simulate still runs the vendor model.
+
+Generic tag
+A part on a generic model shows a tag with its error against the vendor model. You see it in the parts list, the Inspector and the live card.
+
+Loss model
+Set Loss model to Yes on a MOSFET, IGBT or diode and copy the energies from the datasheet. The part shows its conduction loss, its switching loss and its junction temperature. The Energy view has a row for the switching loss, and the Loss measurement takes a limit.
+
+Live view equals Simulate
+The live view uses the integration method of the Simulation setup, Gear included. At the same step both give the same numbers on every example.
+
+AUDIO
+
+Play a Faust program
+Feed the circuit a sine, a sweep, noise, an audio file or your guitar. Every pot is a slider. Render draws the program against the transient analysis, and Save WAV keeps the sound.
+
+Germanium transistors and three pedals
+Germanium transistors export to Faust as they run in the simulator. New examples: a RAT distortion, a Bad Monkey overdrive and a Harmonic Percolator fuzz.
+
+APP AND BROWSER
+
+Install for everyone on a PC
+The Windows setup installs for you or for every user. /S /AllUsers does it without questions. Settings and parts stay separate for each user.
+
+German, Polish and Turkish
+Pick a language in the Languages menu. Every app text is in one editable language file.
+
+Vendor parts in the browser
+The browser app lists the whole model catalog. A part with a Generic tag runs there, live and in Simulate. The desktop app simulates the vendor model.
+
+ANALYSIS AND PARTS
+
+Your own probe names in Math
+V(V3 PIN 1) reads a probe name with spaces. A probe named INP answers to INP and V(INP).
+
+Panel switches in Simulate
+Every switch goes to ngspice at the position it has in the schematic.
+
+New fields on regulators and load switches
+PSRR corner, Dropout at zero current and Negative output on regulators. Enable hysteresis and Enable active low on load switches.
+
+COMMAND LINE AND AGENTS
+
+Report a problem from a terminal
+bspice report-problem and the MCP tool report_problem send the same report as the app. You see every field before anything is sent.
+
+FIXES
+
+- Batteries, thermal parts, relays, motors and fuses start from rest when a run starts from initial conditions.
+- An eFuse ramps its output linearly.
+- Long coupled cables give the right AC, noise and transient result.
+- A damaged EasyEDA, Altium or Multisim file no longer stops the import.
+
+Get 1.3.0: https://bspicesim.com/#download
+Windows, macOS on Apple Silicon, Ubuntu, Arch, AppImage and NixOS. Free and open source.
+Browser app: https://app.bspicesim.com. The desktop app simulates the vendor models.
+
+Full notes: {{RELEASE_URL}}
+Found a bug? Help > Report a problem in the app, or reply to this e-mail.
+
+Arwid
+
+--
+You get this because you asked for release e-mails on bspicesim.com. One e-mail per release.
+Unsubscribe: {{UNSUB_URL}}
