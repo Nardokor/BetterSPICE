@@ -340,6 +340,10 @@ pub fn windings(q: &Part) -> Vec<(f64, [usize; 2])> {
 /// and cbs on the source; a BJT's cjc (+ cjs) on the collector, cje + cjc on the base, cje on the emitter; an IGBT's and
 /// a JFET's cgd / cgs like a MOSFET's. Zero-bias values: the most a junction has.
 pub fn pin_caps(q: &Part) -> Vec<f64> {
+    // a loss model is an ideal switch: its part's capacitances take no part in the run
+    if crate::devices::loss::wants(q) {
+        return vec![];
+    }
     let c = |keys: &[&str]| {
         keys.iter().map(|k| num(q.p.get(*k))).filter(|v| pos(*v)).sum::<f64>()
     };

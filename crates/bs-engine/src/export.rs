@@ -175,6 +175,7 @@ pub fn to_spice_ac_ids(c: &Circuit, ac_source: Option<&str>) -> (String, Vec<Str
     let mut out = String::new();
     let title = if c.file.name.is_empty() { "BetterSPICE export".to_string() } else { comment_text(&c.file.name) };
     out.push_str(&format!("* {title}\n* exported by bs-engine for ngspice\n"));
+    out.push_str(loss_note(&c.parts));
     // bypassed parts are not in the netlist: an open one is left out, a shorted one is a wire (its two nets are one)
     for b in &c.bypassed {
         let how = if b.mode == crate::circuit::BYPASS_SHORT { "short: its pins are joined, no element" } else { "open: left out" };
@@ -679,6 +680,8 @@ pub(crate) fn part_lines(names: &[String], p: &Part, out: &mut String, models: &
                 out.push_str(&format!("{} {} {} {}\n", elem(&format!("{id}_cj"), 'C'), n(0), n(1), num(cj)));
             }
         }
+        // the ideal switch of a loss model: the losses are added up in this engine only (devices/loss.rs)
+        _ if crate::devices::loss::wants(p) => export_loss(p, id, &n, out, models),
         "diode" | "led" => {
             let md = crate::devices::semi::DiodeModel::from_part(p, p.kind == "led");
             let mname = format!("DM_{}", elem(id, 'D'));
@@ -859,6 +862,61 @@ pub(crate) fn part_lines(names: &[String], p: &Part, out: &mut String, models: &
 fn sp_pos(x: &str, w: f64) -> String {
     // pos(x, w): 0 for x <= 0, x^2 / 2w up to w, then x - w/2
     format!("(({x}) > 0 ? (({x}) < {w} ? ({x})*({x})/(2*{w}) : ({x}) - 0.5*{w}) : 0)", w = num(w))
+}
+
+/// A loss-model part (devices/loss.rs) as ngspice's voltage-controlled switch with hysteresis for the channel and one B
+/// source for the knees: the same equations, without the bookkeeping of the losses.
+fn export_loss(p: &Part, id: &str, n: &dyn Fn(usize) -> String, out: &mut String, models: &mut String) {
+    use crate::devices::loss;
+    let m = loss::Model::new(p);
+    let (b, r) = (elem(id, 'B'), elem(id, 'R'));
+    // current from `a` to `k` of a knee: g w ln(1 + exp((v - v0) / w))
+    let knee = |k: &loss::Knee, a: &str, b: &str| format!("{}*{}", num(k.g * loss::KNEE_W), sp_softplus(&format!("(({} - {}) - ({}))/{}", sp_v(a), sp_v(b), num(k.v0), num(loss::KNEE_W))));
+    let (d, s) = if m.gate.is_none() { (n(1), n(0)) } else { (n(0), n(2)) };
+    // P-channel: the same part with drain and source exchanged
+    let (hi, lo) = if m.pol < 0.0 { (s.clone(), d.clone()) } else { (d.clone(), s.clone()) };
+    if let Some((von, voff)) = m.gate {
+        let g = n(1);
+        let ctrl = if m.pol < 0.0 { format!("{s} {g}") } else { format!("{g} {s}") };
+        // an IGBT's switch is a thousandth of its slope, in series with the knee
+        let (end, ron) = match &m.fwd {
+            Some(k) => (format!("{}_on", elem(id, 'Q')), 1e-3 / k.g),
+            None => (lo.clone(), m.fig.ron),
+        };
+        out.push_str(&format!("{}_CH {hi} {end} {ctrl} SW_{}\n", elem(id, 'S'), elem(id, 'S')));
+        models.push_str(&format!(
+            ".model SW_{} SW(VT={} VH={} RON={} ROFF={})\n",
+            elem(id, 'S'),
+            num(0.5 * (von + voff)),
+            num(0.5 * (von - voff)),
+            num(ron),
+            num(1.0 / loss::GOFF)
+        ));
+        if let Some(k) = &m.fwd {
+            out.push_str(&format!("{b}_ON {end} {lo} I='{}'\n", knee(k, &end, &lo)));
+        }
+        out.push_str(&format!("{r}_G {g} {s} {}\n", num(1.0 / loss::GOFF)));
+        if p.nets.len() >= 4 {
+            out.push_str(&format!("{r}_B {} {s} {}\n", n(3), num(1.0 / loss::GOFF)));
+        }
+    } else {
+        out.push_str(&format!("{r}_OFF {hi} {lo} {}\n", num(1.0 / loss::GOFF)));
+    }
+    if let Some(k) = &m.rev {
+        out.push_str(&format!("{b}_D {lo} {hi} I='{}'\n", knee(k, &lo, &hi)));
+    }
+    if let Some(k) = &m.bv {
+        out.push_str(&format!("{b}_BV {hi} {lo} I='{}'\n", knee(k, &hi, &lo)));
+    }
+}
+
+/// The line a deck with loss-model parts carries once.
+pub(crate) fn loss_note(parts: &[Part]) -> &'static str {
+    if parts.iter().any(crate::devices::loss::wants) {
+        "* loss models: ideal switches, no losses\n"
+    } else {
+        ""
+    }
 }
 
 /// `V(node)` of a net in a B-source expression; ngspice's ground is plain 0.

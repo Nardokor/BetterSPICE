@@ -123,6 +123,18 @@ struct Sampler<'a> {
     t: Vec<f64>,
     volt: Box<dyn Fn(usize, usize) -> f64 + 'a>,
     cur: Box<dyn Fn(usize, usize, usize) -> f64 + 'a>,
+    /// Switching energy of a loss-model part up to a sample (J): heat that its pins do not carry (devices/loss.rs).
+    esw: Box<dyn Fn(usize, usize) -> f64 + 'a>,
+}
+
+/// The [`Sampler::esw`] of a recorded run: the part's `e_sw` readout, 0 for every other part.
+fn switching_energy<'a>(c: &'a Circuit, w: &'a Waves) -> Box<dyn Fn(usize, usize) -> f64 + 'a> {
+    let of: Vec<Option<&Vec<f64>>> = c
+        .parts
+        .iter()
+        .map(|p| crate::devices::loss::wants(p).then(|| crate::readouts::signal(&p.id, "e_sw")).and_then(|n| w.series.iter().find(|s| s.name == n)).map(|s| &s.values))
+        .collect();
+    Box::new(move |p, j| of[p].and_then(|v| v.get(j)).copied().filter(|e| e.is_finite()).unwrap_or(0.0))
 }
 
 /// (V across first and last pin, I into the first pin, power taken in) of part `pi` at sample `j`.
@@ -167,7 +179,7 @@ fn run(s: &Sampler) -> Vec<Diag> {
         let mut acc = 0.0;
         for (j, &(v, i, pw)) in fig.iter().enumerate() {
             if j > 0 {
-                acc += 0.5 * (fig[j - 1].2.abs() + pw.abs()) * (s.t[j] - s.t[j - 1]);
+                acc += 0.5 * (fig[j - 1].2.abs() + pw.abs()) * (s.t[j] - s.t[j - 1]) + (s.esw)(pi, j) - (s.esw)(pi, j - 1);
             }
             cum.push(acc);
             for m in 0..3 {
@@ -282,6 +294,7 @@ pub fn check_op(c: &Circuit, r: &OpResult) -> Vec<Diag> {
         t: vec![0.0],
         volt: Box::new(|n, _| if n == 0 { 0.0 } else { r.node_v.get(n).copied().unwrap_or(f64::NAN) }),
         cur: Box::new(|p, k, _| r.pin_i.get(p).and_then(|v| v.get(k)).copied().unwrap_or(f64::NAN)),
+        esw: Box::new(|_, _| 0.0),
     };
     let mut out = run(&s);
     let wv = r.node_v.iter().enumerate().filter(|(_, v)| v.is_finite()).map(|(n, v)| (v.abs(), n, None)).fold(None, |m: Option<(f64, usize, Option<f64>)>, x| if m.is_none_or(|y| x.0 > y.0) { Some(x) } else { m });
@@ -324,6 +337,7 @@ pub fn rating_lines_op(c: &Circuit, r: &OpResult) -> Vec<RatingLine> {
         t: vec![0.0],
         volt: Box::new(|n, _| if n == 0 { 0.0 } else { r.node_v.get(n).copied().unwrap_or(f64::NAN) }),
         cur: Box::new(|p, k, _| r.pin_i.get(p).and_then(|v| v.get(k)).copied().unwrap_or(f64::NAN)),
+        esw: Box::new(|_, _| 0.0),
     };
     let mut out = vec![];
     for (pi, p) in c.parts.iter().enumerate() {
@@ -408,7 +422,7 @@ fn peaks_full(s: &Sampler, pi: usize) -> Option<FullPeaks> {
     for (j, &(v, i, pw)) in fig.iter().enumerate() {
         if j > 0 {
             let dt = s.t[j] - s.t[j - 1];
-            acc += 0.5 * (fig[j - 1].2.abs() + pw.abs()) * dt;
+            acc += 0.5 * (fig[j - 1].2.abs() + pw.abs()) * dt + (s.esw)(pi, j) - (s.esw)(pi, j - 1);
             sa_v += 0.5 * (fig[j - 1].0 * fig[j - 1].0 + v * v) * dt;
             sa_i += 0.5 * (fig[j - 1].1 * fig[j - 1].1 + i * i) * dt;
             sa_p += 0.5 * (fig[j - 1].2 * fig[j - 1].2 + pw * pw) * dt;
@@ -486,6 +500,7 @@ pub fn rating_lines_waves(c: &Circuit, w: &Waves) -> Vec<RatingLine> {
             }
             idx.get(&(p, k)).map(|&i| get(i, j)).unwrap_or(f64::NAN)
         }),
+        esw: switching_energy(c, w),
     };
     let mut out = vec![];
     for (pi, p) in c.parts.iter().enumerate() {
@@ -535,6 +550,7 @@ pub fn check_waves(c: &Circuit, w: &Waves) -> Vec<Diag> {
             }
             idx.get(&(p, k)).map(|&i| get(i, j)).unwrap_or(f64::NAN)
         }),
+        esw: switching_energy(c, w),
     };
     let mut out = run(&s);
     // the largest voltage and current of the whole run, with the first time each passes its limit
@@ -666,6 +682,7 @@ fn op_sampler<'a>(c: &'a Circuit, r: &'a OpResult) -> Sampler<'a> {
         t: vec![0.0],
         volt: Box::new(|n, _| if n == 0 { 0.0 } else { r.node_v.get(n).copied().unwrap_or(f64::NAN) }),
         cur: Box::new(|p, k, _| r.pin_i.get(p).and_then(|v| v.get(k)).copied().unwrap_or(f64::NAN)),
+        esw: Box::new(|_, _| 0.0),
     }
 }
 
@@ -688,6 +705,7 @@ fn waves_sampler<'a>(c: &'a Circuit, w: &'a Waves) -> Sampler<'a> {
             }
             idx.get(&(p, k)).map(|&i| get(i, j)).unwrap_or(f64::NAN)
         }),
+        esw: switching_energy(c, w),
     }
 }
 

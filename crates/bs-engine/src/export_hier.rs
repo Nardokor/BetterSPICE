@@ -1130,6 +1130,7 @@ impl Builder {
         let title = if self.raw.name.is_empty() { "BetterSPICE export".to_string() } else { export::comment_text(&self.raw.name) };
         out.push_str(&format!("* {title}\n* exported by bs-engine for ngspice\n"));
         // the flat deck's own order: bypass notes, .temp, then the cards
+        out.push_str(export::loss_note(&self.flat.parts));
         for p in &self.raw.parts {
             let Some(v) = p.bypass_raw() else { continue };
             let how = if v.as_str() == Some(circuit::BYPASS_SHORT) { "short: its pins are joined, no element" } else { "open: left out" };

@@ -40,10 +40,10 @@ use crate::types::{AcResult, OpResult, Waves};
 pub struct MeasureDef {
     pub name: String,
     /// `min` `max` `mean` `rms` `pp` `final` `value` `at` `freq` `duty` `rise` `fall` `overshoot` `settling` `ripple`
-    /// `delay` `efficiency` `thd` `thdn` (also written `thd+n`), and for an AC result `gain` `phase` `bw3db` `ugf`
+    /// `delay` `efficiency` `loss` `thd` `thdn` (also written `thd+n`), and for an AC result `gain` `phase` `bw3db` `ugf`
     /// `phase_margin` `gain_margin`.
     pub kind: String,
-    /// The signal: a series name ("V(OUT)", a probe label) or, for `efficiency`, the output power expression.
+    /// The signal: a series name ("V(OUT)", a probe label) or, for `efficiency`, the output power expression, or, for `loss`, a part's id.
     #[serde(default)]
     pub signal: String,
     /// Second signal: `delay` target, or the input power expression of `efficiency`.
@@ -137,7 +137,7 @@ pub struct MeasureResult {
 pub const KINDS: &[(&str, &str)] = &[
     ("min", "time"), ("max", "time"), ("mean", "time"), ("rms", "time"), ("pp", "time"), ("final", "time"), ("value", "time"), ("at", "time"),
     ("freq", "time"), ("duty", "time"), ("rise", "time"), ("fall", "time"), ("overshoot", "time"), ("settling", "time"), ("ripple", "time"),
-    ("delay", "time"), ("efficiency", "time"), ("thd", "time"), ("thdn", "time"),
+    ("delay", "time"), ("efficiency", "time"), ("loss", "time"), ("thd", "time"), ("thdn", "time"),
     ("gain", "ac"), ("phase", "ac"), ("bw3db", "ac"), ("ugf", "ac"), ("phase_margin", "ac"), ("gain_margin", "ac"),
 ];
 
@@ -229,6 +229,7 @@ fn unit_of(m: &MeasureDef, sig_unit: &str) -> String {
     match canonical_kind(&m.kind) {
         "freq" | "bw3db" | "ugf" => "Hz".into(),
         "duty" | "overshoot" | "efficiency" => "%".into(),
+        "loss" => "W".into(),
         "thd" | "thdn" => match unit_choice(m) {
             Ok(Unit::Db) => "dB".into(),
             _ => "%".into(),
@@ -310,7 +311,8 @@ pub fn eval_with_detail(m: &MeasureDef, d: &Data) -> (MeasureResult, Vec<Diag>, 
             // Waveform math (`ddt(V(OUT))`, `avg(I(R1))`, ...): a signal that is no series of the run is evaluated on
             // the run and joins the signals the kind code reads. `efficiency` is left out: its two fields are power
             // expressions (`V(OUT)*I(RL)`), read by the same parser in `expr_series`, not one signal.
-            if kind != "efficiency" {
+            // (`loss` names a part, not a signal)
+            if kind != "efficiency" && kind != "loss" {
                 for name in [&m.signal, &m.signal2] {
                     if name.trim().is_empty() || find(&sigs, name).is_some() {
                         continue;
@@ -325,6 +327,9 @@ pub fn eval_with_detail(m: &MeasureDef, d: &Data) -> (MeasureResult, Vec<Diag>, 
             }
             if kind == "efficiency" {
                 unit = "%".into();
+            }
+            if kind == "loss" {
+                unit = "W".into();
             }
             if is_fourier_kind(kind) {
                 // the core's window is the last whole periods of a time axis: a DC sweep's x is a source value, not time
@@ -1152,6 +1157,38 @@ fn step_levels(y: &[f64]) -> (f64, f64, bool) {
     }
 }
 
+/// Average loss of a loss-model part (W): what its conduction and switching energies gained over the window, by its length.
+/// `signal` is the part's id, empty for every loss-model part of the run. A window of whole switching periods gives
+/// energy per cycle times frequency.
+fn part_loss(m: &MeasureDef, x_name: &str, t: &[f64], sigs: &[Sig]) -> Result<f64, String> {
+    if !is_time_axis(x_name) {
+        return Err("loss needs a transient result, not a DC sweep.".into());
+    }
+    let id = m.signal.trim();
+    let mut any = false;
+    let mut sum = 0.0;
+    for s in sigs {
+        let Some((part, key)) = crate::readouts::parse(&s.name) else { continue };
+        if !matches!(key, "e_cond" | "e_sw") || !(id.is_empty() || part.eq_ignore_ascii_case(id)) {
+            continue;
+        }
+        let (x, y) = window_ends(t, &s.y, m.from, m.to);
+        let (Some(a), Some(b)) = (x.first(), x.last()) else { return Err("The window holds no points.".into()) };
+        if !(b > a) {
+            return Err("The window holds fewer than two points.".into());
+        }
+        any = true;
+        sum += (y[y.len() - 1] - y[0]) / (b - a);
+    }
+    if any {
+        Ok(sum)
+    } else if id.is_empty() {
+        Err("No part of this result has losses. Turn on a loss model.".into())
+    } else {
+        Err(format!("{id} has no losses in this result. Turn on its loss model."))
+    }
+}
+
 fn time_value(m: &MeasureDef, x_name: &str, t: &[f64], sigs: &[Sig]) -> Result<f64, String> {
     let kind = m.kind.as_str();
     if kind == "efficiency" {
@@ -1165,6 +1202,9 @@ fn time_value(m: &MeasureDef, x_name: &str, t: &[f64], sigs: &[Sig]) -> Result<f
             return Err("The window holds fewer than two points.".into());
         }
         return ratio_pct(mean_rms(&tx, &py).0, mean_rms(&tx, &qy).0);
+    }
+    if kind == "loss" {
+        return part_loss(m, x_name, t, sigs);
     }
     let s = find(sigs, &m.signal).ok_or_else(|| no_signal(&m.signal, sigs))?;
     if kind == "at" || kind == "value" {

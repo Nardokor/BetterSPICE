@@ -21,8 +21,16 @@ use bs_engine::{Circuit, Diag};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-/// Does this part ask for a vendor model?
+/// Code of the note an ngspice run gives once when it holds loss-model parts.
+pub const W_LOSS_IDEAL: &str = "W_LOSS_IDEAL";
+
+/// Does this part run its vendor model? A part with its loss model on is an ideal switch, whatever model it carries.
 pub fn has_vendor_model(p: &bs_engine::Part) -> bool {
+    carries_vendor_model(p) && !bs_engine::devices::loss::wants(p)
+}
+
+/// Does this part name a vendor model, in use or not?
+fn carries_vendor_model(p: &bs_engine::Part) -> bool {
     // a part that carries its own definition (p.modelText: an imported model or netlist) needs no file - for every
     // kind, not only `subckt`: that is what makes a discrete part imported from a maker's file run in Simulate
     p.p.get("model").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false) && (p.p.contains_key("lib") || p.p.contains_key("modelId") || edited_text(p).is_some())
@@ -176,7 +184,7 @@ pub fn model_text_json(json: &str, part_id: &str, base_dir: &Path) -> Result<(St
     let Some(p) = c.parts.iter().find(|p| p.id == part_id) else {
         return Err(vec![err(format!("There is no part {part_id}."), "Select a part with a vendor model.", part_id)]);
     };
-    if !has_vendor_model(p) {
+    if !carries_vendor_model(p) {
         return Err(vec![err(format!("{part_id} has no vendor model."), "Assign a model first (Assign model…).", part_id)]);
     }
     let mut cat: Option<Option<Catalog>> = None;
@@ -569,6 +577,10 @@ fn prepare_tapped_inner(c: &Circuit, base_dir: &Path, ac_source: Option<&str>, c
     }
     if !errors.is_empty() {
         return Err(errors);
+    }
+    let lossy: Vec<String> = c.parts.iter().filter(|p| bs_engine::devices::loss::wants(p)).map(|p| p.id.clone()).collect();
+    if !lossy.is_empty() {
+        diags.push(Diag::warning(W_LOSS_IDEAL, "ngspice runs loss models as ideal switches, without losses.", "Read the losses in the live view.").with_parts(lossy));
     }
     // export everything else with the engine's exact-class exporter
     let mut rest = c.clone();
@@ -2452,6 +2464,9 @@ mod tests {
             (r#"{"bsc":1,"parts":[{"id":"U1","type":"subckt","pins":[[0,0],[8,0],[8,4]],"p":{"model":"BUF","lib":"v.lib"},"bypass":"short"}]}"#, true),
             (r#"{"bsc":1,"parts":[{"id":"U1","type":"subckt","pins":[[0,0]],"p":{"model":"BUF","lib":"v.lib"},"bypass":"opne"}]}"#, true),
             (r#"{"bsc":1,"parts":[{"id":"U1","type":"subckt","pins":[[0,0]],"p":{"model":"BUF","lib":"v.lib"},"bypass":null}]}"#, true),
+            // a part whose loss model is on is an ideal switch: its vendor model does not run
+            (r#"{"bsc":1,"parts":[{"id":"D1","type":"diode","pins":[[0,0],[8,0]],"p":{"model":"DV","lib":"v.lib","loss_model":1}}]}"#, false),
+            (r#"{"bsc":1,"parts":[{"id":"D1","type":"diode","pins":[[0,0],[8,0]],"p":{"model":"DV","lib":"v.lib","loss_model":0}}]}"#, true),
             // power flags make a file hierarchical (the netlist flattens it) without changing a part
             (r#"{"bsc":1,"power":[{"net":"VCC","at":[0,0]}],"parts":[{"id":"R1","type":"res","pins":[[0,0],[0,4]],"p":{"r":1000}}]}"#, false),
             // an inline sheet carries its own parts into the netlist
@@ -2952,7 +2967,7 @@ fn netlist_keeps(p: &bs_engine::PartDef) -> bool {
 fn has_vendor_model_def(p: &bs_engine::PartDef) -> bool {
     let model = p.p.get("model").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false);
     let edited = p.p.get("modelText").and_then(|v| v.as_str()).is_some_and(|s| !s.trim().is_empty());
-    (model && (p.p.contains_key("lib") || p.p.contains_key("modelId") || edited))
-        || p.p.get("modelId").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false)
-        || p.kind == "subckt"
+    let named = (model && (p.p.contains_key("lib") || p.p.contains_key("modelId") || edited))
+        || p.p.get("modelId").and_then(|v| v.as_str()).map(|s| !s.is_empty()).unwrap_or(false);
+    (named && !bs_engine::devices::loss::wants_def(p)) || p.kind == "subckt"
 }

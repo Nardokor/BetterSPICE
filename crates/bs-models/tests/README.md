@@ -25,6 +25,7 @@ Integration tests for `bs-models`. Most of them reduce a construct that broke a 
 | `kind_fit.rs` | Parts that only needed a wider bench (electrical pin search, depletion mode) are classified as what they are. |
 | `lib_resolve.rs` | A `.lib` path from the model library is relative to its catalog source root, not to the circuit file. |
 | `parse2.rs` | Parse and conversion fixes for catalog entries whose converted deck ngspice still rejected. |
+| `loss_model_ngspice.rs` | A part with its loss model on runs as the same ideal switch in ngspice. |
 | `power_flag_ngspice.rs` | A power flag with a voltage exports as a voltage source and gives the same operating point in ngspice. |
 | `pspice.rs` | A Cadence-encrypted TI model runs through PSpice and returns the ngspice result shape. Skipped without PSpice. |
 | `pspice_start_fail.rs` | A PSpice run that cannot start leaves no work folder in the temp folder. |

@@ -4,7 +4,8 @@
 //! Every expected number is worked out here from the circuit (inductor volt-second balance), not read from the engine.
 
 use bs_engine::analysis::{tran_with, SimOptions};
-use bs_engine::load;
+use bs_engine::measure::{eval, Data, MeasureDef};
+use bs_engine::{load, Live};
 use bs_engine::types::Waves;
 
 /// (value at the end) - (value at `t0`) of a series, per second.
@@ -240,4 +241,100 @@ fn a_source_that_follows_the_gate_is_reported() {
     let c = load(json).unwrap();
     let w = tran_with(&c, 1.5e-6, 1e-7, &SimOptions::default()).unwrap();
     assert!(w.diags.iter().any(|d| d.code == "W_LOSS_GATE" && d.parts == ["M1"]), "{:?}", w.diags);
+}
+
+/// The `loss` measurement: a part's average loss in W, or that of every loss-model part when no part is named. Over whole
+/// periods it is the energy per cycle times the frequency.
+#[test]
+fn the_loss_measurement_reads_energy_over_time() {
+    let w = run(&buck(9.0, 11.0), 1e-4, 1e-7);
+    let m = |signal: &str, from: Option<f64>, to: Option<f64>| {
+        let r = eval(&MeasureDef { name: "P".into(), kind: "loss".into(), signal: signal.into(), from, to, ..Default::default() }, &Data::Waves(&w));
+        assert_eq!(r.unit, "W");
+        r.value.ok_or(r.note.unwrap_or_default())
+    };
+    let e = |s: &str| slope(&w, s, 5e-5);
+    let m1 = m("M1", Some(5e-5), None).unwrap();
+    close("M1", m1, e("@M1[e_cond]") + e("@M1[e_sw]"), 2e-3);
+    let d1 = m("D1", Some(5e-5), None).unwrap();
+    close("all", m("", Some(5e-5), None).unwrap(), m1 + d1, 1e-9);
+    assert_eq!(m("L1", None, None).unwrap_err(), "L1 has no losses in this result. Turn on its loss model.");
+}
+
+/// The live view steps the same device: after the same time its totals are the transient's. A switch of the loss model
+/// while the circuit runs takes effect at once, both ways.
+#[test]
+fn the_live_view_agrees_with_the_transient_and_switches_on_the_fly() {
+    let json = buck(9.0, 11.0);
+    let c = load(&json).unwrap();
+    let mut l = Live::new(&c).unwrap();
+    l.set_dt(1e-7);
+    let read = |l: &Live, id: &str, key: &str| {
+        let i = l.circuit().part_index(id).unwrap();
+        let f = l.frame();
+        f.extra_names[i].iter().position(|n| n == key).map(|k| f.extra[i][k])
+    };
+    while l.frame().t < 2e-4 - 1e-9 {
+        let r = l.advance(1e-6, 1e4);
+        assert!(!r.diags.iter().any(|d| d.severity == bs_engine::Severity::Error), "{:?}", r.diags);
+    }
+    // the live view stops at its own step: the transient runs to that very time
+    let w = run(&json, l.frame().t, 1e-7);
+    for (id, k) in [("M1", "e_sw"), ("M1", "e_cond"), ("D1", "e_sw"), ("D1", "e_cond"), ("M1", "p_loss")] {
+        close(&format!("{id} {k}"), read(&l, id, k).unwrap(), last(&w, &format!("@{id}[{k}]")), 0.01);
+    }
+    l.set_param("M1", "loss_model", 0.0).unwrap();
+    l.advance(2e-5, 1e4);
+    assert_eq!(read(&l, "M1", "p_loss"), None, "the analog model has no loss readout");
+    l.set_param("M1", "loss_model", 1.0).unwrap();
+    let t0 = l.frame().t;
+    while l.frame().t < t0 + 3e-5 {
+        l.advance(1e-6, 1e4);
+    }
+    assert!(read(&l, "M1", "p_sw").unwrap() > 1.0);
+}
+
+/// Every current sample is one that flowed: at the instant of a flip the pins show the old state's current, never the new
+/// channel at the old voltage (400 V / 60 mOhm = 6.7 kA).
+#[test]
+fn no_current_spike_at_a_switching_instant() {
+    for kind in ["nmos", "igbt"] {
+        let w = run(&leg(kind, LEG, 20.0, 0.1), 1e-4, 1e-7);
+        for s in w.series.iter().filter(|s| s.name.starts_with("I(")) {
+            let peak = s.values.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+            assert!(peak < 20.1, "{kind}: {} peaks at {peak} A", s.name);
+        }
+    }
+}
+
+/// The power rating counts the switching loss: 20 A through 60 mOhm for half the time are 12 W, with 70 W of switching.
+#[test]
+fn a_power_rating_sees_the_switching_loss() {
+    // the rating is a note beside `p`
+    let rated = |w: f64| load(&leg("nmos", LEG, 20.0, 0.1).replace(r#""type":"nmos","#, &format!(r#""type":"nmos","pmax":{w},"#))).unwrap();
+    let over = |c: &bs_engine::Circuit| {
+        // the rating judges the average over 1 % of the run: ten periods here
+        let w = tran_with(c, 1e-2, 1e-7, &SimOptions::default()).unwrap();
+        bs_engine::stress::check_waves(c, &w).into_iter().filter(|d| d.code == "W_OVER_POWER").flat_map(|d| d.parts).collect::<Vec<_>>()
+    };
+    assert_eq!(over(&rated(60.0)), ["HI"]);
+    assert!(over(&rated(100.0)).is_empty());
+}
+
+/// The ngspice deck has the ideal switch and says once that the losses stay behind; Faust has no such part.
+#[test]
+fn the_exports_carry_the_ideal_switch_only() {
+    let c = load(&leg("igbt", LEG, 20.0, 0.1)).unwrap();
+    let deck = bs_engine::export::to_spice(&c);
+    assert_eq!(deck.matches("loss models").count(), 1, "{deck}");
+    assert_eq!(deck.matches(" SW(VT=").count(), 2, "{deck}");
+    assert!(!deck.contains("NMOS"), "{deck}");
+    assert!(!bs_engine::export::to_spice(&load(&buck(9.0, 11.0).replace("\"loss_model\":1", "\"loss_model\":0")).unwrap()).contains("loss models"));
+}
+
+/// A slope that takes more than the whole drop has no knee: the part is refused with the value to stay below.
+#[test]
+fn a_slope_above_the_whole_drop_is_refused() {
+    let d = load(&leg("igbt", &format!("{LEG},{:?}:0.1", "lm_rd"), 20.0, 0.1)).unwrap_err();
+    assert!(d.iter().any(|d| d.code == "E_PARAM" && d.parts == ["HI"] && d.fix.contains("lm_rd")), "{d:?}");
 }

@@ -605,6 +605,9 @@ fn check_limits(c: &Circuit, o: &FaustOpts) -> Result<(), Vec<Diag>> {
 /// The Faust program of a circuit by the `sos` method (see the module docs).
 pub fn to_faust(c: &Circuit, o: &FaustOpts) -> Result<FaustExport, Vec<Diag>> {
     check_limits(c, o)?;
+    if let Some(p) = c.parts.iter().find(|p| crate::devices::loss::wants(p)) {
+        return Err(err(format!("{} is a loss model, which has no Faust export.", p.id), format!("Turn the loss model of {} off.", p.id)));
+    }
     let io = interface(c);
     let inputs: Vec<String> = if o.inputs.is_empty() { io.inputs.iter().filter(|p| p.default).map(|p| p.name.clone()).collect() } else { o.inputs.clone() };
     let outputs: Vec<String> = if o.outputs.is_empty() { io.outputs.iter().filter(|p| p.default).map(|p| p.name.clone()).collect() } else { o.outputs.clone() };

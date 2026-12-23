@@ -20,8 +20,12 @@
 //!
 //! `E = E_test (I / I_test) (V / V_test)`
 //!
-//! which is the linear scaling of the IGBT application notes (Infineon AN2011-05 "Industrial IGBT modules, explanation
-//! of technical information"; Mohan, Undeland and Robbins, Power Electronics, 3rd ed., eq. 2-6: P = V I (tc,on + tc,off) f / 2).
+//! the energy of the textbook hard-switched transition, a triangle of height V I over the crossover time (Mohan, Undeland
+//! and Robbins, Power Electronics, 3rd ed., chapter 2: P = V I (tc,on + tc,off) f / 2). The datasheet defines Eon and Eoff
+//! as the energy per pulse at one current and voltage (Infineon AN2011-05, "Dynamic behavior"). Measured parts bend away
+//! from the straight line: SEMIKRON AN 1403 eq. 4 gives E ~ I^Ki V^Kv with Ki 1 and Kv 1.2 to 1.4 for an IGBT and Ki 0.5 to
+//! 0.6 and Kv 0.6 for a freewheel diode. So take the figures near the working point: at half the current the straight line
+//! gives half the recovery energy, SEMIKRON's exponent 0.66 to 0.71 of it.
 //! With the datasheet's own I and V it gives the datasheet's own energy, and a converter's switching loss is
 //! `(Eon + Eoff + Err) f`.
 //!
@@ -78,6 +82,18 @@ pub fn applies(kind: &str, variant: Option<&str>) -> bool {
 /// Does this part run as a loss model?
 pub fn wants(p: &Part) -> bool {
     applies(&p.kind, p.variant.as_deref()) && p.num("loss_model", 0.0) != 0.0
+}
+
+/// [`wants`] on a part of the file, before it is netlisted.
+pub fn wants_def(p: &crate::circuit::PartDef) -> bool {
+    use serde_json::Value;
+    applies(&p.kind, p.variant.as_deref())
+        && match p.p.get("loss_model") {
+            Some(Value::Number(n)) => n.as_f64() != Some(0.0),
+            Some(Value::Bool(b)) => *b,
+            Some(Value::String(s)) => crate::params::part_value(&p.kind, "loss_model", s).is_some_and(|v| v.is_finite() && v != 0.0),
+            _ => false,
+        }
 }
 
 /// The datasheet figures a loss model works with (`figures`).
@@ -347,6 +363,9 @@ struct Run {
     cond: bool,
     /// The gate flipped at the last accepted point: the power of the next step is the new state's.
     flipped: bool,
+    /// The channel's share the last accepted point was solved with. Its currents belong to this one, also when the gate
+    /// flipped there: the new state's channel at the old state's voltage would show V / Ron, a current that never flowed.
+    m: f64,
     last: Sample,
     p: f64,
     hist: VecDeque<(f64, f64)>,
@@ -372,6 +391,7 @@ impl Run {
             on: false,
             cond: false,
             flipped: false,
+            m: 0.0,
             last: Sample::default(),
             p: 0.0,
             hist: VecDeque::new(),
@@ -466,12 +486,12 @@ impl LossSwitch {
     fn v(&self, x: &[f64]) -> (f64, f64) {
         (self.md.pol * (x[self.d] - x[self.s]), self.md.pol * (x[self.g] - x[self.s]))
     }
-    /// The channel's share at `vgs` in the present state.
+    /// The channel's share at the last solution, with the gate at `vgs`.
     fn m(&self, vgs: f64) -> f64 {
         if self.run.dc || self.run.fresh {
             self.md.share(vgs).0
         } else {
-            self.run.on as u8 as f64
+            self.run.m
         }
     }
     fn mid(&self) -> f64 {
@@ -602,9 +622,11 @@ impl Device for LossSwitch {
             if a.dc {
                 self.run.dc = true;
             }
-            let (i, _) = self.md.drain(v, self.m(vgs));
+            let m = self.m(vgs);
+            let (i, _) = self.md.drain(v, m);
             let id = self.md.diode(v);
             let r = &mut self.run;
+            r.m = m;
             r.fresh = false;
             r.start.0 = a.t;
             r.last = Sample { t: a.t, v, i };
@@ -618,7 +640,8 @@ impl Device for LossSwitch {
             return false;
         }
         self.run.dc = false;
-        let (i, _) = self.md.drain(v, self.run.on as u8 as f64);
+        self.run.m = self.run.on as u8 as f64;
+        let (i, _) = self.md.drain(v, self.run.m);
         let id = self.md.diode(v);
         let now = Sample { t: a.t, v, i };
         let h = a.t - a.t_prev;
