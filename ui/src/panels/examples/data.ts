@@ -11,6 +11,10 @@ import { MSG_VENDOR_MISSING } from '@/web/vendorModels';
 
 export interface ExampleEntry { path: string; name: string; category: string; description: string; thumb?: string; tags?: string[]; /** web build: the circuit names a vendor model that the web app does not ship */ needsVendor?: boolean }
 
+/** The example needs a vendor chip model: the web build looks at the circuit itself (a chip with our own generic model runs
+ *  there), the desktop app goes by the example's tag (Simulate runs the vendor model). */
+export const needsVendorModel = (e: ExampleEntry): boolean => IS_WEB_APP ? !!e.needsVendor : !!e.tags?.includes('vendor-models');
+
 const indexFiles = import.meta.glob('../../../../examples/index.json', { import: 'default' });
 const bscFiles = import.meta.glob('../../../../examples/**/*.bsc', { query: '?raw', import: 'default' });
 
@@ -84,5 +88,5 @@ export async function openExample(e: ExampleEntry, replace: boolean) {
   if (openDoc(d, undefined, { newTab: !replace || keep })) markExample();
   if (keep) showToast('The open circuit has unsaved changes, so the example opened in a new tab.', 5000);
   // the web app does not ship this example's vendor chip model: say so once, the part itself carries the same notice
-  if (IS_WEB_APP && (e.needsVendor || e.tags?.includes('vendor-models'))) showToast(MSG_VENDOR_MISSING, 12000);
+  if (IS_WEB_APP && needsVendorModel(e)) showToast(MSG_VENDOR_MISSING, 12000);
 }

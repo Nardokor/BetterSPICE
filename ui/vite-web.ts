@@ -13,6 +13,7 @@ import type { Plugin } from 'vite';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { shareTags } from '../web/share-tags.js';
+import { hasGeneric } from './src/web/ownGeneric.ts';
 
 interface Source {
   source: string; origin: string; models: number; status: 'allowed' | 'not-allowed' | 'unknown';
@@ -367,16 +368,6 @@ export function buildWebCatalog(srcDir: string, outDir: string, ledgerFile: stri
   const walk = (d: string, base = ''): void => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p, base + e.name + '/'); else stats.files[base + e.name] = statSync(p).size; } };
   walk(outDir);
   return stats;
-}
-
-/** Part keys that name or frame a model rather than carry fitted values (a placed part holds the fit's numbers next to
- *  them); `equiv` is our generic stand-in and is checked on its own. */
-const REF_KEYS = new Set(['model', 'modelId', 'modelLine', 'modelText', 'lib', 'libSource', 'title', 'pinout', 'pinmap', 'equiv', 'color', 'temp', 'dtemp', 'mult', 'area', 'r1', 'r2', 'sliders', 'userModel', 'note']);
-
-/** Does this part carry our own generic model data? An equivalent, a fitted parameter, or a model card's own values. */
-function hasGeneric(q: Entry): boolean {
-  if (q.equiv !== undefined && q.equiv !== null) return true;
-  return Object.keys(q).some(k => !REF_KEYS.has(k) && q[k] !== null && q[k] !== undefined && typeof q[k] !== 'string');
 }
 
 /** An example .bsc for the web app: an edited copy of a vendor model (`p.modelText`) is vendor model text and is dropped

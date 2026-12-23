@@ -57,9 +57,12 @@ export function genericNotice(p: NoticePart, noun: string, desktop = true): Diag
   };
 }
 
-/** The engine's own W_LIVE_GENERIC notice (bs-engine devices/subckt.rs, engine/js/j6/subckt.ts) as the web app says it:
- *  there Simulate runs the generic model too. Any other notice comes back as it is. */
+/** The engine's own notices of a box with a vendor model (bs-engine devices/subckt.rs, engine/js/j6/subckt.ts) as the web
+ *  app says them: there Simulate runs the generic model too, and a box without one has open pins in both. Any other
+ *  notice comes back as it is. */
 export function webGenericNotice(d: Diag): Diag {
+  const box = d.code === 'E_MODEL' ? /^(.*) (?:is accurate-only\. .* ngspice|runs only in Simulate\. .* live view)\.$/s.exec(d.message)?.[1] : undefined;
+  if (box) return { ...d, message: `${box} has no generic model. Its pins are open. The desktop app simulates it.`, fix: 'Use the desktop app for the vendor model.' };
   if (d.code !== W_LIVE_GENERIC || !d.message.endsWith('Simulate runs the vendor model.')) return d;
   return {
     ...d,

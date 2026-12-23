@@ -117,5 +117,12 @@ test('the web app never says that its Simulate runs the vendor model', async () 
     assert.equal(w.fix, 'Use the desktop app for the vendor model.');
   }
   assert.equal(webGenericNotice(d(said[0], 'Press Simulate for the vendor model itself. The live view only loads the pins (supply current).')).fix, 'This app only loads its pins. Use the desktop app for the vendor model.');
+  // a box with no generic model: the web app has no ngspice
+  const [bare] = new JsEngine().load({ bsc: 1, name: 'n', parts: [box(3, { model: 'ODDCHIP', lib: 'a/x.lib', pinout: 'A:l B:r C:b' }), { id: 'G', type: 'gnd', pins: [[0, 0]] }], wires: [], labels: [], probes: [] }).filter(x => x.code === 'E_MODEL');
+  // the sentence of the script engine, then the one of the Rust engine (devices/subckt.rs), which words it differently
+  for (const m of [bare.message, 'C1 (vendor model ODDCHIP from a/x.lib) is accurate-only. The live view leaves its pins open. Simulate runs it in ngspice.']) {
+    const b = webGenericNotice({ ...d(m, bare.fix), code: 'E_MODEL' });
+    assert.deepEqual([b.message, b.fix], ['C1 (vendor model ODDCHIP from a/x.lib) has no generic model. Its pins are open. The desktop app simulates it.', 'Use the desktop app for the vendor model.']);
+  }
   const other = { ...d('x Simulate runs the vendor model.', 'y'), code: 'W_NO_MODEL' }; assert.equal(webGenericNotice(other), other);
 });

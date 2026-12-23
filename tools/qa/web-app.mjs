@@ -1,7 +1,7 @@
 // QA of the hosted web build (npm run build:web): serve ui/dist-web (npx vite preview --outDir dist-web --port 4321) and
 //   node tools/qa/web-app.mjs --url http://localhost:4321/ [--out <folder for screenshots>]
-// Checks: the library finds a part of an open source and says what to do for a vendor part, an example that needs a vendor
-// model carries the badge and the message on open, a placed open-source part runs in the live view and in Simulate, the
+// Checks: the library finds parts of open and vendor sources, an example whose vendor chip has our generic model opens
+// without a warning, one whose chip has none carries the badge, the message on open and the notice in Diagnostics, a placed open-source part runs in the live view and in Simulate, the
 // About dialog links the notices page, no console errors, no failed requests (404 included) for the catalog.
 import path from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -24,9 +24,9 @@ check(await ev(() => !!document.querySelector('canvas')), 'the editor canvas is 
 await page.evaluate(async () => { await window.__bsLib.loadCatalog(); await window.__bsLib.ensureAll(); });
 const total = await ev(() => window.__bsLib.models.peek().length);
 console.log('models in the web catalog:', total);
-// the open part was 1,983 models until NP1 (21 Nov) took the SKY130 / CMOS process cards and the generic blocks out of the
-// library (1,400 of them, all open-source cards): 583 open models + 23 BetterSPICE parts = 606 since
-check(total > 550 && total < 5000, `the web catalog lists only the open part (${total} models)`);
+// 1.3.0: every catalog row ships (the vendor model text does not), so the library lists what the web build counted
+const shipped = await ev(async () => (await (await fetch('/catalog/web-models.json')).json()).ids.length);
+check(shipped > 150000 && total >= shipped, `the library lists the whole catalog (${total} of ${shipped} models)`);
 const kinds = await ev(() => { const k = {}; for (const m of window.__bsLib.models.peek()) k[m.dialect === 'BSPART' ? 'BSPART' : m.kind] = (k[m.dialect === 'BSPART' ? 'BSPART' : m.kind] || 0) + 1; return k; });
 console.log(JSON.stringify(kinds));
 await shot('01-app-start');
@@ -35,7 +35,7 @@ await shot('01-app-start');
 const search = async q => { await ev(q => { window.__bsLib.query.value = q; }, q); await sleep(500); };
 const sel = await ev(() => { const el = document.querySelector('input[type=search], input[placeholder*="Search"], input[aria-label*="earch"]'); return el ? el.outerHTML.slice(0, 160) : null; });
 console.log('search input:', sel);
-const openSource = await ev(() => { const m = window.__bsLib.models.peek().find(x => x.id && x.origin && /FOSSEE|sky130|skywater|DDD|eduardobehr/i.test(x.origin) && x.kind === 'nmos'); return m ? { mpn: m.mpn, origin: m.origin, id: m.id } : null; });
+const openSource = await ev(() => { const m = window.__bsLib.models.peek().find(x => x.id && x.origin && /^gh-/.test(x.origin) && x.kind === 'nmos'); return m ? { mpn: m.mpn, origin: m.origin, id: m.id } : null; });
 console.log('open-source model:', JSON.stringify(openSource));
 if (openSource) { await search(openSource.mpn); await shot('02-library-open-source-part'); check(await ev(q => window.__bsLib.filterModels ? window.__bsLib.filterModels(q, null, ['All']).length > 0 : true, openSource.mpn), `search finds ${openSource.mpn}`); }
 // 1.3.0: the web app lists the whole catalog, so a vendor part is found, and only a name nobody has shows the note
@@ -48,24 +48,30 @@ check(!!note, 'a search without a match shows the note with the Part Wizard butt
 await shot('03b-library-no-match');
 if (note) { await page.click('[data-web-wizard]'); await sleep(800); check(await ev(() => !!document.querySelector('[role=dialog]')), 'the Part Wizard opens from the note'); await shot('04-part-wizard'); await page.keyboard.press('Escape'); await sleep(300); }
 
-// ---- example that needs a vendor model
-await page.keyboard.press('Escape');
-await ev(() => { window.__bs && 0; });
-await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true })));
-await sleep(900);
-await ev(() => { const i = document.querySelector('.ex input'); if (i) { i.focus(); } });
-await page.keyboard.type('uc3843 flyback');
-await sleep(500);
-check(await ev(() => !!document.querySelector('[data-ex-vendor]')), 'the example list shows the "needs a vendor model" badge');
-await shot('05-examples-badge');
-await page.keyboard.press('Enter');
-await sleep(2500);
-const toast = await ev(() => document.body.innerText.includes("vendor model isn't included in the web app"));
-check(toast, 'opening the example says the vendor model is not included');
-await shot('06-example-opened');
-const diag = await ev(() => window.__bsState.S.diags.peek().filter(d => /^W_WEB_/.test(d.code)).map(d => `${d.code} ${d.parts.join(',')}: ${d.message}`));
-console.log(JSON.stringify(diag, null, 1));
-check(diag.length >= 1, 'Diagnostics lists the vendor-model notice for the part(s)');
+// ---- examples with a vendor chip: one that runs on our generic model, one that has none in the web app
+const openEx = async query => {
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'e', bubbles: true })));
+  await sleep(900);
+  await ev(() => { const i = document.querySelector('.ex input'); if (i) { i.focus(); } });
+  await page.keyboard.type(query);
+  await sleep(500);
+  const badge = await ev(() => !!document.querySelector('.ex-item [data-ex-vendor]'));
+  await shot(`05-examples-${query.split(' ')[0]}`);
+  await page.keyboard.press('Enter');
+  await sleep(3000);
+  await shot(`06-example-${query.split(' ')[0]}`);
+  return { badge, name: await ev(() => window.__bsState.C.doc.peek().name),
+    toast: await ev(() => document.body.innerText.includes("vendor model isn't included in the web app")),
+    diag: await ev(() => window.__bsState.S.diags.peek().filter(d => /^W_WEB_/.test(d.code)).map(d => `${d.code} ${d.parts.join(',')}: ${d.message}`)) };
+};
+const own = await openEx('uc3843 flyback');
+check(/UC3843/.test(own.name) && !own.badge && !own.toast && !own.diag.length, `an example that runs on our generic model carries no vendor warning ${JSON.stringify(own)}`);
+const none = await openEx('tps54160');
+check(/TPS54160/.test(none.name) && none.badge, 'the example list shows the "needs a vendor model" badge');
+check(none.toast, 'opening the example says the vendor model is not included');
+console.log(JSON.stringify(none.diag, null, 1));
+check(none.diag.length >= 1, 'Diagnostics lists the vendor-model notice for the part(s)');
 const engineE = await ev(() => window.__bsState.S.diags.peek().filter(d => d.code === 'E_MODEL').length);
 check(engineE === 0, 'no contradicting engine E_MODEL ("Simulate runs it in ngspice") for those parts');
 

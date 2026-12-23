@@ -243,6 +243,14 @@ test('source keys', () => {
   assert.equal(sourceKey('kicad', 'Diode/y.lib'), 'kicad');
 });
 
+test('the page says of a part what the web build says of its example', async () => {
+  const { hasGeneric } = await import('../src/web/ownGeneric.ts');
+  const q = { model: 'TPS54160_AVG', lib: 'ti-regulators/TPS54160/a.LIB', libSource: 'raw', title: 'TPS54160_AVG', pinout: 'COMP:l GND:b' };
+  assert.equal(hasGeneric(q), false);
+  assert.equal(hasGeneric({ ...q, equiv: { type: 'uc384x' } }), true);
+  assert.equal(webExample(JSON.stringify({ parts: [{ id: 'U1', type: 'subckt', p: q }] })).needsVendor, true);
+});
+
 test('a web example never carries vendor model text; our generic data stays and is what the web app runs', () => {
   const rules = new Map(ledger.sources.map(s => [s.source, s])); // the ledger rules a caller may still pass; they decide nothing now
   // a vendor part with our equivalent keeps it and needs no warning (whatever source the vendor model came from)
@@ -469,6 +477,12 @@ test('a web catalog built into tmp places and runs a part of a not-allowed sourc
   assert.equal(await fitsMod.loadFit({ kind: noneRow.kind, id: noneRow.id }), undefined);
   assert.equal(equivsMod.lookupIn(await equivsMod.ensureEquivs(noneRow.kind), noneRow.id, resolve), undefined);
   assert.equal(vm.vendorState({ id: 'U3', type: 'subckt', pins: [], p: { modelId: noneRow.id } }, web, aliases, resolve), 'ok');
+
+  // --- a vendor model file with no catalog id (four examples): no vendor text ships, so it is missing unless it carries its own data
+  const fileOnly = { id: 'U6', type: 'subckt', pins: [[0, 0]], p: { model: 'X', lib: noneRow.file, libSource: noneRow.source } };
+  assert.equal(vm.vendorState(fileOnly, web, aliases, resolve), 'missing');
+  assert.deepEqual((await vm.webModelNotices([fileOnly], async () => aliases, resolve)).map(d => d.code), ['W_WEB_MODEL']);
+  assert.equal(vm.vendorState({ ...fileOnly, p: { ...fileOnly.p, equiv: { type: 'uc384x' } } }, web, aliases, resolve), 'ok');
 
   // --- encrypted: a catalog entry with no live generic stand-in is desktop only, with its warning
   const desktopOnly = web.encrypted.values().next().value;

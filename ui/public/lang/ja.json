@@ -14107,5 +14107,7 @@
  "the time {x} is below 0": "時間{x}が0未満です",
  "Used instead of the phase margin.": "位相余裕の代わりに使います。",
  "Write net in the grammar of DEVICES.md, dnet.": "netはDEVICES.mdのdnetの文法で記述してください。",
- "Zero beside the second pole": "第2極に対応するゼロ点"
+ "Zero beside the second pole": "第2極に対応するゼロ点",
+ "{x} has no generic model. Its pins are open. The desktop app simulates it.": "{x} には汎用モデルがありません。ピンは開放です。デスクトップアプリではシミュレーションできます。",
+ "Use the desktop app for the vendor model.": "ベンダーモデルを使うには、デスクトップアプリを使用してください。"
 }

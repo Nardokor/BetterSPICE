@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { closeDialog } from '@/state/ui';
 import { Icon } from '@/shell/icons';
-import { examples, categories, loadExamples, openExample, type ExampleEntry } from './data';
+import { examples, categories, loadExamples, needsVendorModel, openExample, type ExampleEntry } from './data';
 import { exCategory, exQuery } from './state';
 import { Thumb } from './thumbs';
 import { IS_WEB_APP } from '@/web/mode';
@@ -68,7 +68,7 @@ export function Examples() {
           {list.map((e, i) => (
             <button key={e.path} role="option" aria-selected={i === sel} class={'ex-item' + (i === sel ? ' on' : '')}
               onMouseMove={() => setSel(i)} onClick={ev => openExample(e, ev.shiftKey)} title={e.description}>
-              <Thumb e={e} /><b>{e.name}{(e.tags?.includes('vendor-models') || e.needsVendor) && (IS_WEB_APP
+              <Thumb e={e} /><b>{e.name}{needsVendorModel(e) && (IS_WEB_APP
               ? <i class="ex-tag" data-ex-vendor title={MSG_VENDOR_MISSING}>needs a vendor model</i>
               : <i class="ex-tag" title="Simulate runs the vendor chip model from the BetterSPICE Model library. Without that library Simulate reports that the Model library is not installed, and the live view leaves the chip's pins open.">needs the model library</i>)}</b><span>{firstSentence(e.description)}</span>
             </button>

@@ -14384,5 +14384,7 @@
  "the time {x} is below 0": "die Zeit {x} liegt unter 0",
  "Used instead of the phase margin.": "Ersetzt die Phasenreserve.",
  "Write net in the grammar of DEVICES.md, dnet.": "net in der Grammatik von DEVICES.md, dnet, schreiben.",
- "Zero beside the second pole": "Nullstelle beim zweiten Pol"
+ "Zero beside the second pole": "Nullstelle beim zweiten Pol",
+ "{x} has no generic model. Its pins are open. The desktop app simulates it.": "{x} hat kein generisches Modell. Die Pins sind offen. Die Desktop-App simuliert das Bauteil.",
+ "Use the desktop app for the vendor model.": "Für das Herstellermodell die Desktop-App verwenden."
 }
