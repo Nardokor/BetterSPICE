@@ -134,6 +134,80 @@ pub(crate) fn dump_file(path: &std::path::Path, text: &str) {
     }
 }
 
+/// Processor time a process has used since it started (seconds). `handle`: a process handle with query rights, valid during the call.
+#[cfg(windows)]
+unsafe fn cpu_of(handle: windows_sys::Win32::Foundation::HANDLE) -> Option<f64> {
+    use windows_sys::Win32::Foundation::FILETIME;
+    let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let (mut made, mut ended, mut kernel, mut user) = (zero, zero, zero, zero);
+    // SAFETY: the caller's handle; the four outputs are plain structs
+    let ok = unsafe { windows_sys::Win32::System::Threading::GetProcessTimes(handle, &mut made, &mut ended, &mut kernel, &mut user) };
+    let s = |t: FILETIME| (((t.dwHighDateTime as u64) << 32) | t.dwLowDateTime as u64) as f64 * 1e-7;
+    (ok != 0).then(|| s(kernel) + s(user))
+}
+
+/// Processor time of a child process; it can still be read after the process ended.
+#[cfg(windows)]
+pub(crate) fn child_cpu(child: &std::process::Child) -> Option<f64> {
+    use std::os::windows::io::AsRawHandle;
+    // SAFETY: the handle belongs to `child`, which outlives the call
+    unsafe { cpu_of(child.as_raw_handle() as _) }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn child_cpu(_child: &std::process::Child) -> Option<f64> {
+    None
+}
+
+/// Processor time of this process.
+#[cfg(windows)]
+fn own_cpu() -> Option<f64> {
+    // SAFETY: the pseudo handle of this process is always valid
+    unsafe { cpu_of(windows_sys::Win32::System::Threading::GetCurrentProcess()) }
+}
+
+#[cfg(not(windows))]
+fn own_cpu() -> Option<f64> {
+    None
+}
+
+/// A time limit in processor time. On a busy PC a run gets a part of a processor: 20 s on the clock were 3 s of work, and parts that
+/// need 5 s ended as "did not finish".
+pub(crate) struct CpuLimit {
+    limit: f64,
+    start: Option<f64>,
+    seen: (f64, f64),
+}
+
+impl CpuLimit {
+    /// The clock may run this many times the limit.
+    const WALL: f64 = 6.0;
+
+    pub(crate) fn new(limit: Duration, cpu: Option<f64>) -> CpuLimit {
+        CpuLimit { limit: limit.as_secs_f64(), start: cpu, seen: (0.0, cpu.unwrap_or(0.0)) }
+    }
+
+    /// After `wall` seconds on the clock and with the processor time `cpu`: how long to wait on, or None at the limit. A process that
+    /// no longer works (a tenth of a second in five) is at its limit too.
+    pub(crate) fn left(&mut self, wall: f64, cpu: Option<f64>) -> Option<Duration> {
+        if wall < self.limit {
+            return Some(Duration::from_secs_f64(self.limit - wall));
+        }
+        let (start, now) = (self.start?, cpu?);
+        let used = now - start;
+        if used >= self.limit || wall >= Self::WALL * self.limit {
+            return None;
+        }
+        if wall - self.seen.0 >= 5.0 {
+            if self.seen.0 > 0.0 && now - self.seen.1 < 0.1 {
+                return None;
+            }
+            self.seen = (wall, now);
+        }
+        Some(Duration::from_secs_f64((self.limit - used).clamp(0.25, 5.0)))
+    }
+}
+
 /// Load `lines` (title first; `.end` appended when missing) in `mode` and run its analysis.
 pub fn run(lines: &[String], mode: Mode, timeout: Duration) -> Result<Plot, NgFail> {
     dump_deck(lines, mode);
@@ -154,7 +228,16 @@ pub fn run(lines: &[String], mode: Mode, timeout: Duration) -> Result<Plot, NgFa
     let _ = s.command(mode_cmd);
     s.load_netlist(lines).map_err(|e| fail_from("load", &e))?;
     s.bg_run().map_err(|e| fail_from("run", &e))?;
-    if let Err(e) = s.wait(timeout) {
+    let t0 = std::time::Instant::now();
+    let mut limit = CpuLimit::new(timeout, own_cpu());
+    let waited = loop {
+        let left = limit.left(t0.elapsed().as_secs_f64(), own_cpu());
+        match s.wait(left.unwrap_or(Duration::ZERO)) {
+            Err(e) if e.code == "NG_TIMEOUT" && left.is_some() => {}
+            r => break r,
+        }
+    };
+    if let Err(e) = waited {
         if e.code == "NG_TIMEOUT" {
             crate::ic::opamp_debug(&format!("ngspice over {:.0} s: {}", timeout.as_secs_f64(), lines.iter().rev().find(|l| l.starts_with('.')).cloned().unwrap_or_default()));
             let _ = s.halt();
@@ -240,6 +323,24 @@ mod tests {
         let ng = bs_ngspice::NgSpice::get(None).unwrap();
         let o = ng.session().command_output("set");
         assert!(!o.iter().any(|l| l.contains("cshunt_value")), "{o:?}");
+    }
+
+    #[test]
+    fn a_time_limit_counts_the_processor_time() {
+        let limit = || CpuLimit::new(Duration::from_secs(20), Some(100.0));
+        // an idle PC: 20 s on the clock are 20 s of work
+        assert_eq!(limit().left(5.0, Some(105.0)), Some(Duration::from_secs(15)));
+        assert_eq!(limit().left(20.0, Some(120.0)), None);
+        // a busy one: 3 s of work in 20 s, so it goes on, up to 20 s of work or six times the limit
+        assert_eq!(limit().left(20.0, Some(103.0)), Some(Duration::from_secs(5)));
+        assert_eq!(limit().left(100.0, Some(120.5)), None);
+        assert_eq!(limit().left(120.0, Some(112.0)), None);
+        // no work any more
+        let mut dead = limit();
+        assert!(dead.left(20.0, Some(103.0)).is_some());
+        assert_eq!(dead.left(25.0, Some(103.05)), None);
+        // no processor time to read: the clock
+        assert_eq!(CpuLimit::new(Duration::from_secs(20), None).left(20.0, None), None);
     }
 
     #[test]
