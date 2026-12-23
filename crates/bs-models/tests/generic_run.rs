@@ -750,7 +750,8 @@ fn encrypted_stand_ins_count_as_live_and_part_number_inductors_are_functional() 
     assert_eq!(gd.class, "equivalent", "{} / {}", gd.class, gd.reason);
     assert_eq!(gd.family, "datasheet-gatedrv");
     assert!(gd.built_from_datasheet, "a datasheet stand-in is flagged");
-    assert_eq!((gd.err, gd.limit, gd.over_limit), (Some(0.0), Some(1.0), false));
+    // measured on the finished part, so never exactly the datasheet value
+    assert!(gd.err.is_some_and(|e| e > 0.0 && e < 0.06) && gd.limit == Some(1.0) && !gd.over_limit, "{:?} {}", gd.err, gd.reason);
     assert_eq!(gd.attempts[0].stage, "datasheet");
     assert!(gd.reason.contains("datasheet-built") && gd.reason.contains("encrypted"), "{}", gd.reason);
     let e = gd.equiv.as_ref().expect("equiv record");

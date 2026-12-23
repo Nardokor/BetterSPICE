@@ -248,9 +248,7 @@ mod tests {
                 let o = fit_efuse(&job, &pins, facts().get(id).unwrap()).unwrap_or_else(|| panic!("{mpn}: no record"));
                 n += 1;
                 assert!(super::super::nodes_match(o.equiv.as_ref().unwrap(), pins.len()), "{mpn}: {}", o.equiv.as_ref().unwrap());
-                if o.over_limit {
-                    bad.push(format!("{mpn}: {}", o.detail));
-                }
+                super::super::note_checked(id, &o, &mut bad);
                 assert!(o.how.chars().count() <= 240 && !o.how.contains('('), "{}", o.how);
             }
         }

@@ -807,9 +807,7 @@ mod tests {
                 let o = real(id, p["mpn"].as_str().unwrap(), &pins);
                 n += 1;
                 assert!(super::super::nodes_match(o.equiv.as_ref().unwrap(), pins.len()), "{}: {}", o.mpn, o.equiv.as_ref().unwrap());
-                if o.over_limit {
-                    bad.push(format!("{}: {}", o.mpn, o.detail.rsplit("; ").next().unwrap_or("")));
-                }
+                super::super::note_checked(id, &o, &mut bad);
             }
         }
         assert!(n >= 216, "{n} parts");

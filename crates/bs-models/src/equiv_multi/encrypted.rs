@@ -241,6 +241,24 @@ fn rel(used: f64, ds: f64) -> f64 {
     }
 }
 
+/// Adds a line to `bad` when a real part is out of its limit, or when `encrypted/checked.json` names another number of
+/// checked figures or a lower error ceiling: a figure that drops out of the list is seen.
+#[cfg(test)]
+fn note_checked(id: &str, o: &EquivOut, bad: &mut Vec<String>) {
+    static WANT: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let want = WANT.get_or_init(|| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/src/equiv_multi/encrypted/checked.json");
+        std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
+    });
+    let last = o.detail.rsplit("; ").next().unwrap_or("");
+    let n = last.rsplit(", ").next().and_then(|t| t.split(' ').next()).and_then(|t| t.parse::<u64>().ok()).unwrap_or(0);
+    println!("CHECKED {id} {} {n} {:.4}", o.mpn, o.err);
+    let w = &want[id];
+    if o.over_limit || w[0].as_u64() != Some(n) || !w[1].as_f64().is_some_and(|top| o.err <= top) {
+        bad.push(format!("{} {id}: err {:.4}, {last}; expected {w}", o.mpn, o.err));
+    }
+}
+
 /// Worst residual over the family limits: (worst ratio, worst residual, its figure, that figure's limit, count).
 fn worst(checks: &[(&'static str, f64, f64)]) -> (f64, f64, &'static str, f64, usize) {
     let mut w = (0.0f64, 0.0f64, "", 0.0f64);
@@ -255,14 +273,15 @@ fn worst(checks: &[(&'static str, f64, f64)]) -> (f64, f64, &'static str, f64, u
 
 fn check_text(checks: &[(&'static str, f64, f64)]) -> String {
     let (ratio, r, name, lim, n) = worst(checks);
+    let many = format!("{n} figure{} checked", if n == 1 { "" } else { "s" });
     if n == 0 {
         "no key figure to compare".into()
     } else if r <= 1e-12 {
-        format!("residual 0 on the {n} checked figure{}", if n == 1 { "" } else { "s" })
+        format!("residual 0, {many}")
     } else if r >= 1e-4 {
-        format!("worst residual {:.2} % on the {} (limit {} % = {:.0} % of the limit)", r * 100.0, name, n3(lim * 100.0), ratio * 100.0)
+        format!("worst residual {:.2} % on the {} (limit {} % = {:.0} % of the limit), {many}", r * 100.0, name, n3(lim * 100.0), ratio * 100.0)
     } else {
-        format!("worst residual {:.0} ppm on the {} (limit {} % = {:.1} % of the limit)", r * 1e6, name, n3(lim * 100.0), ratio * 100.0)
+        format!("worst residual {:.0} ppm on the {} (limit {} % = {:.1} % of the limit), {many}", r * 1e6, name, n3(lim * 100.0), ratio * 100.0)
     }
 }
 

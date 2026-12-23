@@ -348,6 +348,18 @@ pub(super) fn clamp(equiv: &Value, n: usize, hot: &[usize], cold: &[usize], w: &
     if let Some((_, i)) = w.leak {
         fig("leakage", 3, i, LIM_LEAK);
     }
+    // each further pin pair alone: it only conducts when the record ties its pins to the first pair
+    if hot.len().max(cold.len()) > 1 {
+        let one = |a: &[usize], b: &[usize], k: usize| {
+            let (h, l) = (a[k % a.len()], b[k % b.len()]);
+            Rig::new(equiv, n, &[(h, "io"), (l, "0")]).op(&[into("IT", IBRK, "io")]).and_then(|p| p.v("io"))
+        };
+        let r = (1..hot.len().max(cold.len())).try_fold(0.0f64, |x, k| {
+            let y = rel(one(hot, cold, k)?, w.vbr);
+            Some(x.max(if w.bidir { y.max(rel(one(cold, hot, k)?, w.vbr)) } else { y }))
+        });
+        put(&mut c, "breakdown per pin pair", r, LIM_VBRK);
+    }
     c
 }
 
@@ -673,16 +685,36 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_tie_between_clamp_pins_is_seen() {
+        let (o, n) = real("TVS0701_TRANS");
+        let w = Clamp { vbr: 10.0, vclamp: 11.0, ipp: 30.0, cj: 77e-12, cj_v: 7.0, leak: None, bidir: true };
+        let whole = o.equiv.unwrap();
+        let ties: Vec<usize> = (0..).zip(whole["units"].as_array().unwrap()).filter(|(_, u)| u["type"] == "res").map(|(k, _)| k).collect();
+        assert_eq!(ties.len(), 6, "{whole}");
+        let (hot, cold): (Vec<usize>, Vec<usize>) = ((0..4).collect(), (4..8).collect());
+        assert!(residual(&clamp(&whole, n, &hot, &cold, &w), "breakdown per pin pair") < LIM_VBRK);
+        for k in ties {
+            let mut e = whole.clone();
+            e["units"].as_array_mut().unwrap().remove(k);
+            assert!(residual(&clamp(&e, n, &hot, &cold, &w), "breakdown per pin pair") > LIM_VBRK, "tie {k} of {whole}");
+        }
+    }
+
+    #[test]
+    fn the_2n7002_meets_its_body_diode_and_on_resistance_closely() {
+        let (o, n) = real("2N7002_0");
+        let w = Mos { vth: (2.0, 1e-3), rds: vec![(10.0, 1e-3, 5.0)], gm: None, vsd: Some((0.85, 0.3)), vbr: None, ciss: None, coss: None, crss: None };
+        let c = mosfet(o.equiv.as_ref().unwrap(), n, [2, 0, 1], &w);
+        assert!(residual(&c, "body diode") < 0.0118 && residual(&c, "Rds(on)") < 0.01, "{c:?}");
+    }
+
+    #[test]
     fn every_part_read_from_a_text_meets_its_datasheet_in_the_engine() {
         let mut bad = Vec::new();
-        for (_, mpn, _) in PARTS {
+        for (id, mpn, _) in PARTS {
             let (o, n) = real(mpn);
             assert!(super::super::nodes_match(o.equiv.as_ref().unwrap(), n), "{mpn}: {}", o.equiv.as_ref().unwrap());
-            let last = o.detail.rsplit("; ").next().unwrap_or("").to_string();
-            eprintln!("{mpn}: err {:.3}, {last}", o.err);
-            if o.over_limit {
-                bad.push(format!("{mpn}: {last}"));
-            }
+            super::super::note_checked(id, &o, &mut bad);
         }
         assert!(bad.is_empty(), "{} of {} out of limit:\n{}", bad.len(), PARTS.len(), bad.join("\n"));
     }
