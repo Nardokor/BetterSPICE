@@ -337,7 +337,7 @@ impl Live {
                 }
                 let Ok(mut e2) = Engine::new(c) else { break };
                 r.opts.apply(&mut e2);
-                match e2.op() {
+                match e2.op_in(c) {
                     Ok(_) => {
                         found = Some((e2, r));
                         break;
@@ -585,7 +585,8 @@ impl Live {
         if crate::analysis::needs_uic(&c) || starts_at_rest(&c) {
             ne.uic_start();
         } else {
-            ne.op().map_err(|_| ())?;
+            ne.opts.from_rest = self.eng.opts.from_rest;
+            ne.op_in(&c).map_err(|_| ())?;
         }
         ne.start_tran(self.kept_max_step(&c));
         ne.ring_note_once = true;

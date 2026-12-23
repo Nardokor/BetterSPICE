@@ -59,7 +59,7 @@ fn the_ladder_has_its_rungs_in_order() {
     let o = SimOptions::default();
     let r = doctor::rungs(&o, 1e-6, true);
     let w: Vec<&str> = r.iter().map(|x| x.words.as_str()).collect();
-    assert_eq!(w.len(), 8, "{w:?}");
+    assert_eq!(w.len(), 9, "{w:?}");
     assert!(w[0].contains("slower, finer DC solve") && r[0].opts.patient && r[0].opts.itl_dc >= 400 && r[0].apply.is_null());
     assert!(w[1].contains("gmin of 1 nS") && r[1].opts.gmin == 1e-9, "{}", w[1]);
     assert!(w[2].contains("100 nS") && r[2].opts.gmin == 1e-7, "{}", w[2]);
@@ -67,10 +67,11 @@ fn the_ladder_has_its_rungs_in_order() {
     assert!(w[4].contains("maximum step of 100 ns") && r[4].max_step == 1e-7 && r[4].apply["maxStep"] == 1e-7);
     assert!(r[5].opts.method == Method::Gear && r[5].max_step == 1e-7);
     assert!(r[6].opts.gmin == 1e-9 && r[6].opts.method == Method::Gear && r[6].max_step == 1e-7 && r[6].apply["gmin"] == 1e-9);
-    // the last resort is backward Euler, and its words say it also damps real ringing
+    // the last resort of the integration is backward Euler, and its words say it also damps real ringing
     assert!(w[7].starts_with("backward Euler") && w[7].contains("damps real ringing") && r[7].opts.method == Method::Euler && r[7].apply["method"] == "be");
+    assert!(w[8].contains("short transient from rest") && r[8].opts.from_rest && r[8].apply.is_null() && r[..8].iter().all(|x| !x.opts.from_rest));
     // an operating point has no step or integration method to change
-    assert_eq!(doctor::rungs(&o, 0.0, false).len(), 3);
+    assert_eq!(doctor::rungs(&o, 0.0, false).len(), 4);
     // Gear is not offered when it is already set, and a gmin already above a rung is skipped
     let g = SimOptions { method: Method::Gear, gmin: 1e-8, ..SimOptions::default() };
     let w: Vec<String> = doctor::rungs(&g, 1e-6, true).into_iter().map(|x| x.words).collect();
@@ -165,4 +166,28 @@ fn a_hopeless_operating_point_ends_within_its_budget() {
     let used = doctor::dc_work() - w0;
     assert!(aids(&e) && used <= most, "live: {used} DC iterations (budget {most}), {e:?}");
     eprintln!("first {first}, budget {most}");
+}
+
+/// V = tanh(V) + 0.1 through a wire of 1 nOhm: at 0 V the loop gain is just 1 and the matrix is singular, also with 100 nS on every node.
+/// The capacitor carries the loop away from there, so a transient from rest arrives at the solution.
+#[test]
+fn a_loop_that_is_singular_at_rest_has_an_operating_point_by_a_short_transient() {
+    let doc = r#"{"bsc":1,"parts":[
+        {"id":"B1","type":"bsrc","pins":[[0,0],[2,0],[4,0]],"p":{"expr":"tanh(v(2))+0.1","ns":0,"out":"v"}},
+        {"id":"R1","type":"res","pins":[[6,0],[8,0]],"p":{"r":1e-9}},{"id":"C1","type":"cap","pins":[[10,0],[12,0]],"p":{"c":1e-6}},
+        {"id":"G1","type":"gnd","pins":[[2,0]]},{"id":"G2","type":"gnd","pins":[[12,0]]}],
+        "wires":[],"labels":[{"name":"a","at":[0,0]},{"name":"b","at":[4,0]},{"name":"a","at":[6,0]},{"name":"b","at":[8,0]},{"name":"b","at":[10,0]}],
+        "sim":{"dt":1e-6}}"#;
+    let c = load(doc).unwrap_or_else(|d| panic!("{d:#?}"));
+    let r = analysis::op(&c).unwrap_or_else(|d| panic!("{d:#?}"));
+    let k = r.net_names.iter().position(|n| n == "a").unwrap();
+    let v = r.node_v[k];
+    // a DC solution, not the end of the transient
+    assert!((v - v.tanh() - 0.1).abs() < 1e-9 && v > 0.0, "{v}");
+    assert_eq!(r.method, "transient");
+    assert!(r.diags.len() == 1 && r.diags[0].message.contains("a short transient from rest"), "{:?}", r.diags);
+    let mut l = Live::new(&c).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert!((l.frame().node_v[k] - v).abs() < 1e-9, "{:?}", l.frame().node_v);
+    let rep = l.advance(1e-5, 1e4);
+    assert!(!rep.stopped && (l.frame().node_v[k] - v).abs() < 1e-6, "{:?}", rep.diags);
 }

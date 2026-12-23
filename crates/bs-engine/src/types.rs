@@ -94,7 +94,7 @@ pub struct OpResult {
     pub power: Vec<f64>,
     /// Newton iterations in total.
     pub iters: u32,
-    /// How the point was found: "newton", "gmin", "source".
+    /// How the point was found: "newton", "gmin", "source", "pseudo-transient", "transient".
     pub method: String,
     /// Warnings.
     pub diags: Vec<Diag>,

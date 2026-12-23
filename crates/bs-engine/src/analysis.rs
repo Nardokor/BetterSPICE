@@ -506,6 +506,8 @@ pub struct SimOptions {
     pub rescue: bool,
     /// Slow, fine DC solve (see `Opts::patient`); set by the doctor.
     pub patient: bool,
+    /// The operating point from a short transient (see `Opts::from_rest`); set by the doctor.
+    pub from_rest: bool,
     /// The trapezoidal ringing guard (`Engine::ring_guard`): a few Gear-2 steps where the trapezoidal rule rings. On by
     /// default; off only for a comparison with the plain trapezoidal rule.
     pub trap_guard: bool,
@@ -531,6 +533,7 @@ impl Default for SimOptions {
             max_points: 0,
             rescue: true,
             patient: false,
+            from_rest: false,
             trap_guard: true,
             predictor: false,
         }
@@ -563,6 +566,7 @@ impl SimOptions {
             itl_tran: self.itl_tran,
             hmin: self.hmin,
             patient: self.patient,
+            from_rest: self.from_rest,
         };
         e.force_be = self.method == Method::Euler;
         e.gear2 = self.method == Method::Gear;
@@ -646,7 +650,7 @@ pub fn op_with(c: &Circuit, o: &SimOptions) -> Result<OpResult, Vec<Diag>> {
 
 fn op_once(c: &Circuit, o: &SimOptions) -> Result<OpResult, Vec<Diag>> {
     let mut e = engine(c, o)?;
-    let method = e.op().map_err(|d| vec![d])?;
+    let method = e.op_in(c).map_err(|d| vec![d])?;
     let pin_i = e.pin_currents();
     if let Some(d) = e.nonfinite_diag(&pin_i) {
         return Err(vec![d]);
@@ -812,11 +816,11 @@ fn tran_once(c: &Circuit, stop: f64, max_step: f64, o: &SimOptions, keep: Option
     if needs_uic(c) {
         e.uic_start();
     } else {
-        e.op().map_err(|d| vec![d])?;
+        e.op_in(c).map_err(|d| vec![d])?;
         // the leakage check linearises the circuit, which can disturb the device state a transient starts from:
         // it runs on a second engine's operating point
         if let Ok(mut e2) = engine(c, o) {
-            if e2.op().is_ok() {
+            if e2.op_in(c).is_ok() {
                 leakage_note(c, &mut e2);
                 let ds: Vec<Diag> = e2.diags.drain(..).filter(|d| d.code == crate::checks::W_LEAKAGE_NODE).collect();
                 e.diags.extend(ds);
@@ -1536,7 +1540,8 @@ pub fn dc_sweep_keep(c: &Circuit, source: &str, start: f64, stop: f64, step: f64
     }
     let mut tried: Vec<String> = Vec::new();
     let budget = crate::doctor::Budget::new(took);
-    for r in crate::doctor::rungs(o, 0.0, false) {
+    // (a sweep walks from point to point: no start from rest)
+    for r in crate::doctor::rungs(o, 0.0, false).into_iter().filter(|r| !r.opts.from_rest) {
         if budget.spent() {
             break;
         }

@@ -235,6 +235,8 @@ pub struct Opts {
     /// The convergence doctor's slower DC solve: smaller increments in gmin, source and pseudo-transient stepping and many
     /// more of them. Off in every ordinary run, so those take the same steps as before.
     pub patient: bool,
+    /// The convergence doctor's last start: the operating point from a short transient from rest (`op_in`).
+    pub from_rest: bool,
 }
 
 impl Default for Opts {
@@ -250,6 +252,7 @@ impl Default for Opts {
             itl_tran: DEFAULT_ITL_TRAN,
             hmin: 1e-15,
             patient: false,
+            from_rest: false,
         }
     }
 }
@@ -1129,6 +1132,45 @@ impl Engine {
         let mut d = Diag::error(codes::E_NEWTON, msg, fix).with_parts(names).with_at(at);
         d.time = t;
         d
+    }
+
+    /// The operating point of `c`, the circuit of this engine. With `from_rest` it starts where a short transient from rest arrives, on an
+    /// engine of its own, as ngspice's last try does: capacitors and inductors walk hard limits and switches to a state that
+    /// gmin and source stepping jump over. The result is a full DC solution, not the end of the transient.
+    pub fn op_in(&mut self, c: &Circuit) -> Result<&'static str, Diag> {
+        if !self.opts.from_rest {
+            return self.op();
+        }
+        let mut why = None;
+        for stop in [1e-5, 1e-3] {
+            let mut e = Engine::new(c).map_err(|mut d| d.remove(0))?;
+            e.opts = self.opts.clone();
+            e.uic_start();
+            e.start_tran(stop / 20.0);
+            let mut steps = 0;
+            let ran = loop {
+                if e.t >= stop {
+                    break Ok(());
+                }
+                // 60 to 110 steps are usual
+                if steps == 1000 {
+                    break Err(e.newton_diag(Some(e.t), None));
+                }
+                if let Err(d) = e.step() {
+                    break Err(d);
+                }
+                steps += 1;
+            };
+            let r = ran.and_then(|_| {
+                self.x.copy_from_slice(&e.x);
+                self.op_from(true)
+            });
+            match r {
+                Ok(_) => return Ok("transient"),
+                Err(d) => why = Some(d),
+            }
+        }
+        Err(why.unwrap_or_else(|| self.newton_diag(None, None)))
     }
 
     /// DC operating point. On success `x` holds the solution and states are frozen.
