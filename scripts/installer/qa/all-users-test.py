@@ -137,11 +137,9 @@ class Copy:
         command = value(self.pc, UNINST, 'UninstallString')
         if not check('Windows knows the uninstaller', bool(command)):
             return
-        run([command.strip('"'), '/S'])
-        # the uninstaller goes on from a temporary copy of itself
-        end = time.time() + 300
-        while time.time() < end and (os.path.exists(self.dir) or there(self.pc, UNINST)):
-            time.sleep(1)
+        # the uninstaller goes on from a temporary copy of itself: -Wait ends when that copy has ended too
+        exe = command.strip('"').replace("'", "''")
+        run(['powershell', '-NoProfile', '-NonInteractive', '-Command', f"Start-Process -Wait -WindowStyle Hidden -FilePath '{exe}' -ArgumentList '/S'"], 300)
         left = [os.path.relpath(os.path.join(b, n), self.dir) for b, _, names in os.walk(self.dir) for n in names]
         check('the program folder is gone', not os.path.exists(self.dir), left[:10])
         check('it is off the list of installed apps', not there(self.pc, UNINST))
@@ -241,6 +239,7 @@ def steps(a, c):
         c.uninstall()
 
 
-main()
-print('install for everyone: all passed' if not bad else f'install for everyone: {bad} FAILED', flush=True)
-sys.exit(1 if bad else 0)
+if __name__ == '__main__':
+    main()
+    print('install for everyone: all passed' if not bad else f'install for everyone: {bad} FAILED', flush=True)
+    sys.exit(1 if bad else 0)
