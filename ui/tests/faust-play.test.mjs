@@ -13,6 +13,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { register } from 'node:module';
@@ -99,8 +100,11 @@ const PAGE_CSP = "script-src 'self' 'wasm-unsafe-eval'";
  *  src/faust. */
 async function page() {
   const { createServer } = await import('vite');
+  // its own cache: node_modules/.vite is shared by every checkout linked to it, and another run may empty it
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-faust-vite-'));
+  cleanup.push(() => fs.rmSync(cacheDir, { recursive: true, force: true }));
   const vite = await createServer({
-    root: path.join(here, '..'), configFile: path.join(here, '..', 'vite.config.ts'), logLevel: 'silent',
+    root: path.join(here, '..'), configFile: path.join(here, '..', 'vite.config.ts'), logLevel: 'silent', cacheDir,
     server: { port: 0, host: '127.0.0.1', hmr: false },
     plugins: [{ name: 'faust-play-test', configureServer(s) { s.middlewares.use('/__faust-play', (_q, res) => { res.setHeader('content-type', 'text/html'); res.end(`<!doctype html><meta http-equiv="Content-Security-Policy" content="${PAGE_CSP}"><title>faust-play</title>`); }); } }],
   });
@@ -415,6 +419,9 @@ test('in Chrome, a live input reaches the program at its full scale in volts, on
     for (const ch of ['mix', 0, 1]) {
       g.setLive(dst.stream, ch);
       g.setSignal({ kind: 'live', freq: 1000, volts: 2 });
+      await wait(300);
+      // a busy machine can take longer to bring the first samples of the stream
+      for (let ms = 0; g.peaks().input === 0 && ms < 10_000; ms += 300) await wait(300);
       await wait(300);
       out[ch] = g.peaks();
     }
