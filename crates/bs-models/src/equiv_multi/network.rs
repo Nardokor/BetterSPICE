@@ -785,10 +785,11 @@ impl Flat<'_> {
                 }
             }
             if dt != 0.0 {
-                if nums.contains_key("tce") {
-                    return Err(format!("{} model {mname}: an exponential temperature coefficient away from TNOM", letter.to_ascii_uppercase()));
-                }
-                scale *= 1.0 + nums.get("tc1").copied().unwrap_or(0.0) * dt + nums.get("tc2").copied().unwrap_or(0.0) * dt * dt;
+                scale *= match nums.get("tce") {
+                    // R * 1.01^(TCE (T - TNOM)); TI's R_NOISELESS has TCE = 0
+                    Some(e) => 1.01f64.powf(e * dt),
+                    None => 1.0 + nums.get("tc1").copied().unwrap_or(0.0) * dt + nums.get("tc2").copied().unwrap_or(0.0) * dt * dt,
+                };
             }
         }
         let txt = kv.iter().find(|(k, _)| k == key || k == "value").map(|(_, v)| v.clone()).or_else(|| vals.first().cloned()).ok_or_else(|| format!("a {} without a value", letter.to_ascii_uppercase()))?;
@@ -1395,7 +1396,7 @@ impl Flat<'_> {
                 }
                 'q' | 'j' => {
                     // Q c b e [s] model [area], J d g s model [area]
-                    let nn = if letter == 'q' { 3 } else { 3 };
+                    let nn = 3;
                     need(nn + 2)?;
                     let mut nodes: Vec<String> = vec![];
                     for t in &toks[1..=nn] {
@@ -2376,7 +2377,21 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
                     continue;
                 }
                 if c < 0.0 {
-                    return Err(format!("a negative capacitance ({c} F)"));
+                    // Analog Devices' right-half-plane zero (`RNZ1 19 20 1` beside `CNZ 19 20 -53nF`). Into each node flows the
+                    // current of the positive capacitor from a source at 2 v(node) - v(other): C d(node - other)
+                    let (ia, ib) = (idx(&mut uf, &a), idx(&mut uf, &b));
+                    let g = idx(&mut uf, GND_NODE);
+                    for (n, other) in [(ia, ib), (ib, ia)] {
+                        if n == g {
+                            continue;
+                        }
+                        let m = idx(&mut uf, &format!("mirror:{}", net.units.len()));
+                        let e = Map::from_iter([("out".to_string(), json!("v")), ("expr".to_string(), json!("2*v(2)-v(3)")), ("ns".to_string(), json!(0))]);
+                        net.units.push(NetUnit { ty: "bsrc", variant: None, p: e, pins: vec![m, g, n, other] });
+                        net.units.push(NetUnit { ty: "cap", variant: None, p: Map::from_iter([("c".to_string(), num(-c))]), pins: vec![m, n] });
+                        net.dmodel.extend([None, None]);
+                    }
+                    continue;
                 }
                 ("cap", Map::from_iter([("c".to_string(), num(c))]), vec![idx(&mut uf, &a), idx(&mut uf, &b)], None)
             }
@@ -4753,6 +4768,29 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_negative_capacitor_gives_the_right_half_plane_zero_it_stands_for() {
+        // Analog Devices' zero at -3 MHz (AD706): H = 1 - j f / 3 MHz, 45 degrees behind at 3 MHz where the gain is 3 dB up
+        let d = deck(".subckt NZ 1 2 3\nE1 19 3 1 3 1E6\nR1 19 2 1\nC1 19 2 -53.052E-9\nR2 2 3 1E-6\n.ends\n");
+        let n = translate(&d, "NZ", "opamp").unwrap();
+        let v = |name: &str, p: &str, src| crate::bench::El::V { name: name.into(), p: p.into(), n: "0".into(), src };
+        let b = crate::bench::Bench {
+            name: "zero".into(),
+            els: vec![
+                v("VIN", "in", crate::bench::Src::Ac(0.0)),
+                crate::bench::El::R { name: "RL".into(), a: "out".into(), b: "0".into(), r: 1e6 },
+                crate::bench::El::Dut { nodes: vec!["in".into(), "out".into(), "0".into()] },
+            ],
+            ana: crate::bench::Ana::Ac { f1: 3e4, f2: 3e6, ppd: 1 },
+            reltol: 1e-4,
+        };
+        let p = crate::ic::engine_record_bench(&b, &equiv_value(&n)).unwrap().expect("a response");
+        let h = p.cget("v(out)").unwrap();
+        let (a, z) = (h[0], h[h.len() - 1]);
+        assert!((a.0 - 1.0).abs() < 1e-3 && a.1.abs() < 0.02, "{a:?}");
+        assert!((z.0 - 1.0).abs() < 5e-3 && (z.1 + 1.0).abs() < 5e-3, "{z:?}");
+    }
+
+    #[test]
     fn micro_cap_node_pairs_poly_tuples_bare_polynomials_and_dc_sources_translate() {
         // Micro-Cap writes a control node pair as (a,b), a polynomial's coefficients as (c0,c1,...), and leaves the POLY
         // keyword out of E sources; ngspice reads all three (tested against the vendor dll: E o 0 (in,0) 1 = V(in), and
@@ -4790,6 +4828,10 @@ pub(super) mod tests {
         let d = deck(".subckt RT 1 2 3\nR1 1 2 R_NOISELESS 1e-3\nR2 2 3 RX1 250K\n.ends\n.model R_NOISELESS RES(T_ABS=-273.15)\n.model RX1 Res(T_abs=0)\n");
         let n = translate(&d, "RT", "opamp").unwrap();
         assert_eq!(n.units.iter().map(|u| u.p["r"].as_f64().unwrap()).collect::<Vec<_>>(), vec![1e-3, 250e3]);
+        // INA848: `R_NOISELESS RES (TCE=0 T_ABS=-273.15)`; a coefficient of 1 is 1.01 to the power of the 10 degrees
+        let e = deck(".subckt RE 1 2 3\nR1 1 2 R_NOISELESS 1e3\nR2 2 3 RX1 1e3\n.ends\n.model R_NOISELESS RES(TCE=0 T_ABS=-273.15)\n.model RX1 RES(TCE=1 T_ABS=37)\n");
+        let r = translate(&e, "RE", "opamp").unwrap().units.iter().map(|u| u.p["r"].as_f64().unwrap()).collect::<Vec<_>>();
+        assert!(r[0] == 1e3 && (r[1] / 1104.62 - 1.0).abs() < 1e-5, "{r:?}");
         // ngspice's numparam resolves a parameter defined later and IF in a .param (TLC555: CGSON before COX, RDELLH)
         let p = deck(".subckt P 1 2 3\n.param a={b*2}\n.param b=3\n.param c={IF((1>0) & (2<3), 4000, 5000)}\nR1 1 2 {a}\nR2 2 3 {c}\n.ends\n");
         let np = translate(&p, "P", "opamp").unwrap();
@@ -4813,6 +4855,7 @@ pub(super) mod tests {
         let nl = translate(&l, "L", "timer").unwrap();
         assert_eq!(nl.units[0].ty, "pnp");
     }
+
 
     #[test]
     fn a_network_over_200_units_translates_and_is_timed_in_the_live_engine() {
