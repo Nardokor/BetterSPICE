@@ -2411,7 +2411,8 @@ pub fn translate_in(deck: &Deck, model: &str, kind: &str, lt: bool) -> Result<Ne
     for e in f.els.drain(..) {
         let short = match &e {
             El::V { name, a, b, v } if *v == 0.0 && !sensed.contains(name) => Some((a.clone(), b.clone())),
-            El::R { a, b, r } if *r == 0.0 => Some((a.clone(), b.clone())),
+            // (a trillionth of an ohm, BFP640FESD's RSUB, is a wire too: ngspice's AC solution loses its digits on it)
+            El::R { a, b, r } if (0.0..1e-9).contains(r) => Some((a.clone(), b.clone())),
             El::V { name, .. } if sensed.contains(name) => continue,
             El::Wave { name, .. } if sensed.contains(name) => continue,
             _ => None,
@@ -4928,6 +4929,15 @@ pub(super) mod tests {
         let r = check(&mut rig, &n, 1e9, false, 12.0, None).unwrap_or_else(|e| panic!("{}", e.message));
         assert!(r.dc < 1e-3 && r.ac < 1e-3, "dc {} ac {} ({})", r.dc, r.ac, r.worst);
         engine_smoke(&n, &["g".into(), "d".into(), "s".into()]).unwrap();
+    }
+
+    /// BFP640FESD: 1e-12 Ohm between the die and the lead. Its AC current came out 400 times too high.
+    #[test]
+    fn a_resistor_of_a_trillionth_of_an_ohm_is_a_wire() {
+        for (r, res) in [("1e-12", 1), ("1e-6", 2)] {
+            let n = translate(&deck(&format!(".subckt W a b\nR1 a m {r}\nR2 m b 10\n.ends\n")), "W", "other").unwrap();
+            assert_eq!(n.units.iter().filter(|u| u.ty == "res").count(), res, "{r}");
+        }
     }
 
     /// An RF transistor in its package (BFP640, BFU610F): the substrate junction of the inner transistor counts once.
