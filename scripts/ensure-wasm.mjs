@@ -11,7 +11,9 @@ const newest = dir => readdirSync(dir, { withFileTypes: true }).reduce((m, e) =>
   const p = join(dir, e.name);
   return Math.max(m, e.isDirectory() ? newest(p) : statSync(p).mtimeMs);
 }, 0);
-const srcTime = Math.max(...['bs-engine', 'bs-wasm', 'bs-parts', 'bs-import'].map(c => join(root, 'crates', c, 'src')).filter(existsSync).map(newest));
+const srcTime = Math.max(...['bs-engine', 'bs-wasm', 'bs-parts', 'bs-import', 'bs-cols', 'pxfm-fma'].map(c => join(root, 'crates', c, 'src')).filter(existsSync).map(newest),
+  // the package carries the version (a Faust export names it) and the dependencies: a version step builds it again
+  ...['Cargo.toml', 'Cargo.lock'].map(f => statSync(join(root, f)).mtimeMs));
 if (existsSync(pkg) && statSync(pkg).mtimeMs >= srcTime) process.exit(0);
 console.log('[ensure-wasm] building the WASM engine (crates/bs-engine changed or package missing)...');
 const isWin = process.platform === 'win32';
