@@ -488,7 +488,7 @@ impl GenericWorker {
                 Mode::Ltpsa => (&loaded.raw, loaded.name.clone()),
                 Mode::Native => (&loaded.conv.deck, loaded.conv.native_name(&loaded.name).to_string()),
             };
-            let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model, nodes: vec!["0".into(); loaded.pins.len()], timeout: Duration::from_secs(job.timeout.max(1)), dead: false, params: vec![] };
+            let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model, nodes: vec!["0".into(); loaded.pins.len()], timeout: Duration::from_secs(job.timeout.max(1)), dead: false, params: vec![], gentle: false };
             match crate::equiv_multi::try_model_families(&ejob, &mut rig, &loaded.pins) {
                 Ok(t) => {
                     self.dead |= rig.dead;
@@ -518,7 +518,7 @@ impl GenericWorker {
         // a diode card no live diode takes (LTspice's ideal diode): the card as a network of one element
         if let Some((d, model)) = crate::cardnet::diode_deck(&loaded.raw, &loaded.name) {
             let pins = ["a".to_string(), "k".to_string()];
-            let mut rig = crate::equiv_multi::PinRig { deck: &d, mode: Mode::Ltpsa, model, nodes: vec!["0".into(); 2], timeout: Duration::from_secs(job.timeout.max(1)), dead: false, params: vec![] };
+            let mut rig = crate::equiv_multi::PinRig { deck: &d, mode: Mode::Ltpsa, model, nodes: vec!["0".into(); 2], timeout: Duration::from_secs(job.timeout.max(1)), dead: false, params: vec![], gentle: false };
             let r = crate::equiv_multi::try_network_only(&ejob, &mut rig, &pins);
             self.dead |= rig.dead;
             if let Ok(o) = r.map(|t| t.chosen) {
@@ -1332,11 +1332,16 @@ fn own_bench(why: &str) -> bool {
     ["network dc", "network ac", "network op", "network tran", "network drive", "network powered", "network check"].iter().any(|b| why.contains(b))
 }
 
-/// The attempt after the network's own and before the N-port: when the check of the vendor's own network stopped ngspice
-/// (or the worker died without a word, and that check is the bench that does it), the families after it never
-/// had their turn, so every family but the network runs once, on the raw text and then on the converted text.
+/// A bench ran out of time or took ngspice down, not a deck that fails to load.
+fn stopped(why: &str) -> bool {
+    why.contains("no-run: timeout") || why.contains(" died in ") || why.starts_with("crash:") || why.starts_with("hang:")
+}
+
+/// The attempt after the network's own and before the N-port: when a bench stopped ngspice (or the worker died without a word), the families after it
+/// never had their turn, so every family but the network runs once more on gentler benches (`PinRig::gentle`), on the raw
+/// text and then on the converted text.
 fn blocks_first(next: String, tried: &mut bool, acc: &[Attempt]) -> String {
-    if next != "nport" || *tried || !acc.iter().any(|a| own_bench(&a.why) || a.why.starts_with("crash:") || a.why.starts_with("hang:")) {
+    if next != "nport" || *tried || !acc.iter().any(|a| stopped(&a.why)) {
         return next;
     }
     *tried = true;
@@ -1346,6 +1351,32 @@ fn blocks_first(next: String, tried: &mut bool, acc: &[Attempt]) -> String {
 /// A retry that runs one stage only: the N-port, the network, or every family but the network.
 fn alone(repair: &str) -> bool {
     repair == "nport" || repair.starts_with("network") || repair.starts_with("blocks")
+}
+
+/// The attempt after the ladder is used up on a subcircuit no family got through, because the bench of its kind took the
+/// attempts (an IGBT filed as a MOSFET) or the network check stopped ngspice: the families run on their gentle benches, see
+/// [`blocks_first`].
+fn families_left(job: &GenericJob, tried: &mut bool, acc: &[Attempt]) -> Option<String> {
+    let multi = !job.ty.starts_with("model:") && !job.encrypted && (3..=64).contains(&job.pins.len());
+    if !multi || *tried || acc.iter().any(|a| a.stage == "family" && !stopped(&a.why)) {
+        return None;
+    }
+    *tried = true;
+    Some("blocks".into())
+}
+
+/// The attempts a part gets: one more for the network-only retry, two for the gentle families on both texts, three when
+/// they come after a ladder that never reached the N-port.
+fn budget(network: bool, blocks: bool, late: bool) -> u32 {
+    MAX_ATTEMPTS + u32::from(network) + if late { 3 } else if blocks { 2 } else { 0 }
+}
+
+/// The result of the network-only retry, when the families after it brought nothing at all.
+fn or_held(o: GenericOut, held: Option<GenericOut>) -> GenericOut {
+    match held {
+        Some(h) if o.class == "none" && !o.no_verdict => GenericOut { attempts: o.attempts, retries: o.retries, ..h },
+        _ => o,
+    }
 }
 
 /// Run one model with its retry ladder on this thread's worker process. The RAM gate is checked before every
@@ -1361,9 +1392,10 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
     let mut acc: Vec<Attempt> = vec![];
     let mut attempt = 0u32;
     let mut repair = String::new();
-    // one attempt more for a part that gets the network-only retry, two for one whose network check stopped ngspice
     let mut network = false;
     let mut blocks = false;
+    let mut late = false;
+    let mut held: Option<GenericOut> = None;
     loop {
         let ready = wait_for_ram(cfg.min_free_ram, &job.id, cfg.max_wait_secs, available_memory, |d| std::thread::sleep(d), say);
         if !ready {
@@ -1389,13 +1421,13 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                 if let Some(next) = o.retry.take() {
                     let next = if attempt + 1 < MAX_ATTEMPTS { network_first(next, &mut network, &acc) } else { next };
                     let next = blocks_first(next, &mut blocks, &acc);
-                    if attempt + 1 < MAX_ATTEMPTS + u32::from(network) + if blocks { 2 } else { 0 } {
+                    if attempt + 1 < budget(network, blocks, late) {
                         retire(proc);
                         repair = next;
                         attempt += 1;
                         continue;
                     }
-                    if let Some(next) = model_only_repair(job, &repair) {
+                    if let Some(next) = families_left(job, &mut blocks, &acc).inspect(|_| late = true).or_else(|| model_only_repair(job, &repair)) {
                         retire(proc);
                         repair = next;
                         attempt += 1;
@@ -1404,12 +1436,22 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                     o.class = "none".into();
                     o.reason = format!("retry attempts exhausted after {}: {}", attempt + 1, short(&o.reason));
                     o.no_verdict = false;
-                    return o;
+                    return or_held(o, held);
                 }
                 if o.dead {
                     retire(proc);
                 }
-                return o;
+                // the network alone did not fit: the families the stopped bench cut off still have their turn
+                if repair.starts_with("network") && matches!(o.class.as_str(), "none" | "placeholder") {
+                    let next = blocks_first("nport".into(), &mut blocks, &acc);
+                    if next == "blocks" {
+                        held = Some(o);
+                        repair = next;
+                        attempt += 1;
+                        continue;
+                    }
+                }
+                return or_held(o, held);
             }
             no => {
                 let why = match &no {
@@ -1427,13 +1469,13 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                     _ => driver_repair(job, attempt, &repair),
                 };
                 let next = blocks_first(next, &mut blocks, &acc);
-                if attempt + 1 < MAX_ATTEMPTS + u32::from(network) + if blocks { 2 } else { 0 } {
+                if attempt + 1 < budget(network, blocks, late) {
                     repair = next;
                     attempt += 1;
                     continue;
                 }
                 if !matches!(no, AttemptRes::NoRun) {
-                    if let Some(next) = model_only_repair(job, &repair) {
+                    if let Some(next) = families_left(job, &mut blocks, &acc).inspect(|_| late = true).or_else(|| model_only_repair(job, &repair)) {
                         repair = next;
                         attempt += 1;
                         continue;
@@ -1446,7 +1488,7 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
                 o.retries = attempt;
                 // a job no worker ever took says nothing about the model: --resume tries it again
                 o.no_verdict = matches!(no, AttemptRes::NoRun);
-                return o;
+                return or_held(o, held);
             }
         }
     }
@@ -1985,9 +2027,17 @@ mod tests {
         let net = [at("families: no-run: timeout (Native): network dc: ngspice did not finish within 40 s.")];
         let mut tried = false;
         assert_eq!(blocks_first("converted".into(), &mut tried, &net), "converted");
-        assert_eq!(blocks_first("nport".into(), &mut tried, &[at("families: no-run: timeout (Native): mos output: ngspice did not finish")]), "nport");
+        assert_eq!(blocks_first("nport".into(), &mut tried, &[at("families: no-run: load (Native): nport op: Undefined parameter")]), "nport", "a deck that does not load");
+        assert_eq!(blocks_first("nport".into(), &mut false.clone(), &[at("families: no-run: timeout (Native): mos output: ngspice did not finish")]), "blocks");
         assert_eq!(blocks_first("nport".into(), &mut tried, &net), "blocks");
         assert_eq!(blocks_first("nport".into(), &mut tried, &net), "nport", "once only");
+        // the bench of the part's kind stopped ngspice each time and no family saw the part
+        let params = Attempt { stage: "params".into(), ..at("params: the raw text stopped ngspice") };
+        let mut tried = false;
+        assert_eq!(families_left(&multi, &mut tried, &[params.clone()]).as_deref(), Some("blocks"));
+        assert_eq!(families_left(&multi, &mut tried, &[params.clone()]), None, "once only");
+        assert_eq!(families_left(&multi, &mut false.clone(), &[params.clone(), net[0].clone()]).as_deref(), Some("blocks"), "the network check stopped them");
+        assert_eq!(families_left(&multi, &mut false.clone(), &[params, at("families: no family fits")]), None, "the families had their turn");
         let mut j = multi.clone();
         for next in ["blocks-converted", "nport"] {
             j.repair = if next == "nport" { "blocks-converted".into() } else { "blocks".into() };

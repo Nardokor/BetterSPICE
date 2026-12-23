@@ -1286,7 +1286,7 @@ impl EquivWorker {
                 }
                 r
             } else {
-                let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model: model.clone(), nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![] };
+                let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model: model.clone(), nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![], gentle: false };
                 // `mode: "nport"` is the N-port-only retry after a family killed the worker: the generic loading model
                 // is measured on the fresh worker instead of running the same families again (they would fail again).
                 let r = if job.mode == "nport" {
@@ -1680,7 +1680,7 @@ impl EquivWorker {
     /// A register whose tri-state outputs make the other benches use the converted text: the raw text first, register
     /// families only. It proves the register in about a second, where the converted text can run into the time limit.
     fn raw_register(&mut self, job: &EquivJob, deck: &Deck, name: &str, pins: &[String]) -> Option<EquivOut> {
-        let mut rig = crate::equiv_multi::PinRig { deck, mode: Mode::Ltpsa, model: name.to_string(), nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![] };
+        let mut rig = crate::equiv_multi::PinRig { deck, mode: Mode::Ltpsa, model: name.to_string(), nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![], gentle: false };
         let r = crate::equiv_multi::try_registers(job, &mut rig, pins);
         self.dead |= rig.dead;
         r.ok().flatten()
@@ -1760,7 +1760,7 @@ impl EquivWorker {
                 Mode::Ltpsa => (&deck, name.clone()),
                 Mode::Native => (&conv.deck, conv.native_name(&name).to_string()),
             };
-            let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model, nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![] };
+            let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model, nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![], gentle: false };
             // `mode: "nport"` is the N-port-only retry: no family is tried, the generic loading record is measured
             // and `mode: "blocks"` the retry of a part whose network check stopped ngspice: every family but the network
             let trial = match job.mode.as_str() {
@@ -1776,7 +1776,7 @@ impl EquivWorker {
                     // XSPICE gate with the same function, delay and thresholds (74AC800, 74F37, CD4056B). The same for a raw text
                     // the network cannot read or run (an optocoupler's BV=0 card, A4N25)
                     let unread = t.why.as_deref().is_some_and(|w| w.starts_with("network-run:") || w.starts_with("network:"));
-                    if t.chosen.is_none() && mode == Mode::Ltpsa && native && job.mode != "nport" && (unread || deck.lines.iter().any(|l| u_card(l).is_some())) {
+                    if t.chosen.is_none() && mode == Mode::Ltpsa && native && !matches!(job.mode.as_str(), "nport" | "blocks") && (unread || deck.lines.iter().any(|l| u_card(l).is_some())) {
                         let mut on = crate::equiv_multi::PinRig {
                             deck: &conv.deck,
                             mode: Mode::Native,
@@ -1785,6 +1785,7 @@ impl EquivWorker {
                             timeout: self.timeout,
                             dead: false,
                             params: vec![],
+                            gentle: false,
                         };
                         let r = crate::equiv_multi::try_network_only(job, &mut on, &pins);
                         self.dead |= on.dead;

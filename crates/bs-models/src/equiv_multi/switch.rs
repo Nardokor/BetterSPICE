@@ -1634,7 +1634,7 @@ mod tests {
                     crate::ng::Mode::Ltpsa => (&deck, name.clone(), "raw"),
                     crate::ng::Mode::Native => (&conv.deck, conv.native_name(&name).to_string(), "native"),
                 };
-                let mut rig = PinRig { deck: d, mode, model: m, nodes: vec!["0".into(); pins.len()], timeout: std::time::Duration::from_secs(25), dead: false, params: vec![] };
+                let mut rig = PinRig { deck: d, mode, model: m, nodes: vec!["0".into(); pins.len()], timeout: std::time::Duration::from_secs(25), dead: false, params: vec![], gentle: false };
                 let mut why = None;
                 let t0 = std::time::Instant::now();
                 let short = |s: &str| s.lines().find(|l| !l.trim().is_empty()).unwrap_or("").chars().take(140).collect::<String>();

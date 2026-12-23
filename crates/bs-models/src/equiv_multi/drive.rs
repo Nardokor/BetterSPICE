@@ -393,7 +393,7 @@ mod tests {
             f(&mut net);
         }
         let n = net.npins;
-        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: name.into(), nodes: vec!["0".into(); n], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![] };
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: name.into(), nodes: vec!["0".into(); n], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![], gentle: false };
         let names: Vec<String> = (1..=n).map(|k| k.to_string()).collect();
         check(&mut rig, &net, &names, &[row]).unwrap()
     }

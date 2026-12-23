@@ -90,6 +90,10 @@ pub struct PinRig<'a> {
     pub dead: bool,
     /// global `.param`s some libraries expect the test bench to define (`vcc`, `speed` ...), found from "Undefined parameter"
     pub params: Vec<(String, f64)>,
+    /// the retry of a part whose bench stopped ngspice: sweeps are slow ramps from the unpowered state, or start beside
+    /// zero instead of on it (a vendor expression such as `tanh(x^(1/k))^k` has no slope there), and the breakdown sweep
+    /// has a series resistor
+    pub gentle: bool,
 }
 
 /// A guess for a global parameter a vendor library leaves to the bench: supplies at 5 V, `speed` 1, `pi`.
@@ -136,6 +140,11 @@ impl PinRig<'_> {
                 // the bench ngspice stops on or never ends
                 if let Some(f) = std::env::var_os("BSPICE_EQUIV_DUMP") {
                     let _ = std::fs::write(f, a.lines.join("\n"));
+                }
+                // BSPICE_RIG_DUMP=<folder>: every bench deck as a file `bspice models ngrun` takes, the last one on top
+                if let Some(d) = std::env::var_os("BSPICE_RIG_DUMP") {
+                    let f = format!("{}-{}-{:?}.cir", self.model.replace(|c: char| !c.is_ascii_alphanumeric(), "_"), title.replace(' ', "_"), self.mode);
+                    let _ = std::fs::write(std::path::Path::new(&d).join(f), a.lines.join("\n"));
                 }
                 match ng::run(&a.lines, self.mode, self.timeout) {
                     Ok(p) => return Ok(p),
@@ -433,7 +442,60 @@ fn x_at_level(pts: &[(f64, f64)], level: f64) -> Option<f64> {
     None
 }
 
+/// The sources of a static sweep of `var` as a slow transient from the unpowered state: the fixed ones rise in 0.1 ms,
+/// the swept one runs from `a` to `b` between 0.2 ms and 10.2 ms.
+fn ramp_sources(src: &[String], var: &str, a: f64, b: f64) -> Vec<String> {
+    src.iter()
+        .map(|l| {
+            let w: Vec<&str> = l.split_whitespace().collect();
+            match w[..] {
+                [n, p, m, ..] if n.eq_ignore_ascii_case(var) => format!("{n} {p} {m} PWL(0 {a} 0.2m {a} 10.2m {b})"),
+                [n, p, m, dc, v] if n.starts_with(['V', 'v']) && dc.eq_ignore_ascii_case("dc") => format!("{n} {p} {m} PWL(0 0 0.1m {v})"),
+                _ => l.clone(),
+            }
+        })
+        .collect()
+}
+
+/// A current between two points of a ramp, `f` of the way: on a straight line of ln(i), which a junction follows and a
+/// channel is close to over a short step. A change of sign or a zero is read on a straight line of i.
+fn current_between(a: f64, b: f64, f: f64) -> f64 {
+    if a * b > 0.0 {
+        a * (b / a).powf(f)
+    } else {
+        a + f * (b - a)
+    }
+}
+
+/// The traces of such a transient at the points of the static sweep, each read between its two neighbours in time.
+fn at_sweep_points(p: &Plot, a: f64, b: f64, step: f64) -> Plot {
+    let n = ((b - a) / step).round().max(1.0) as usize;
+    let mut out = Plot { x: (0..=n).map(|k| a + step * k as f64).collect(), ..Default::default() };
+    let at: Vec<(usize, f64)> = (0..=n)
+        .map(|k| {
+            let t = 0.2e-3 + 10e-3 * k as f64 / n as f64;
+            let i = p.x.partition_point(|&x| x < t).clamp(1, p.x.len() - 1);
+            let d = p.x[i] - p.x[i - 1];
+            (i, if d > 0.0 { ((t - p.x[i - 1]) / d).clamp(0.0, 1.0) } else { 1.0 })
+        })
+        .collect();
+    for (name, v) in p.v.iter().filter(|(_, v)| v.len() == p.x.len()) {
+        out.v.insert(name.clone(), at.iter().map(|&(i, f)| if name.starts_with("i(") { current_between(v[i - 1], v[i], f) } else { v[i - 1] + f * (v[i] - v[i - 1]) }).collect());
+    }
+    out
+}
+
 fn sweep(rig: &mut PinRig, title: &str, src: &[String], var: &str, a: f64, b: f64, step: f64) -> Result<Plot, NgFail> {
+    if rig.gentle {
+        // a power stage whose static sweep never ends solves a slow ramp in a second; a part that fails the ramp gets the
+        // static sweep below, started beside zero
+        match rig.run(title, &ramp_sources(src, var, a, b), ".tran 50u 10.2m 0 50u uic") {
+            Ok(p) if p.x.len() > 2 => return Ok(at_sweep_points(&p, a, b, step)),
+            Err(e) if e.fatal || rig.dead => return Err(e),
+            _ => {}
+        }
+    }
+    let a = if rig.gentle && a == 0.0 { a + 0.5 * step } else { a };
     rig.run(title, src, &format!(".dc {var} {a} {b} {step}"))
 }
 
@@ -470,11 +532,18 @@ pub fn measure_mos(rig: &mut PinRig, thermal: bool) -> Result<MosData, NgFail> {
     }
     // breakdown below 60 V: Vds at which the off device (Vgs = 0) passes 1 mA (a model that hangs or fails higher up is not
     // worth the wait, so the sweep stops at 60 V; a part with no breakdown there is a high-voltage part)
-    let bvr = sweep(rig, "mos breakdown", &mos_src(0.0, 0.0, thermal, false, false), "VD", 0.0, sgn * 60.0, sgn * 1.0);
+    let mut src = mos_src(0.0, 0.0, thermal, false, false);
+    if rig.gentle {
+        // 1 kOhm between the source and the drain: past the breakdown the current stays below 60 mA
+        src[0] = "VD vb 0 DC 0".into();
+        src.push("RB vb d 1k".into());
+    }
+    let bvr = sweep(rig, "mos breakdown", &src, "VD", 0.0, sgn * 60.0, sgn * 1.0);
     match bvr {
         Ok(p) => {
+            let vd = if rig.gentle { p.get("v(d)").cloned() } else { None };
             if let Some(id) = p.get("i(vd)") {
-                let pts: Vec<(f64, f64)> = p.x.iter().zip(id).map(|(&x, &i)| (sgn * x, -sgn * i)).collect();
+                let pts: Vec<(f64, f64)> = vd.as_ref().unwrap_or(&p.x).iter().zip(id).map(|(&x, &i)| (sgn * x, -sgn * i)).collect();
                 data.bv = x_at_level(&pts, 1e-3);
             }
         }
@@ -2335,6 +2404,7 @@ mod supply;
 mod switch;
 #[cfg(test)]
 mod retext;
+mod thyristor;
 mod timer;
 
 pub use family::{within, DatasheetFamily, Family};
@@ -2451,10 +2521,12 @@ pub fn families() -> &'static [&'static dyn Family] {
         &switch::SwitchFamily,
         &detector::DetectorFamily,
         &builtin::CombFamily,
+        &thyristor::ThyristorFamily,
         &timer::TimerFamily,
         &builtin::NetworkFamily,
         &builtin::IgbtFamily,
         &crate::equiv::terminals::ThermalDiodeFamily,
+        &mos_pair::NumberedMosPairFamily,
         &accurate::AccurateFamily,
     ];
     FAMILIES
@@ -2490,6 +2562,7 @@ pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Resul
 /// Every family but the vendor's own network: the retry of a part whose network check stopped ngspice, which ended the
 /// part before the families after it had their turn and dropped what the families before it had measured.
 pub fn try_blocks(job: &EquivJob, rig: &mut PinRig, names: &[String]) -> Result<FamilyTrial, NgFail> {
+    rig.gentle = true;
     try_families_but(Some("network"), &EquivJob { mode: "multi".into(), ..job.clone() }, rig, names)
 }
 
@@ -2963,6 +3036,8 @@ E1 OUT GND VALUE = {1000*(V(INP,GND)-V(INN,GND))}
         assert_eq!(o.status, "fit", "{}", o.reason);
         assert_eq!(o.family, "mos", "{}", o.how);
         let e = o.equiv.as_ref().unwrap();
+        assert_eq!((e["units"][1]["type"].as_str(), &e["units"][1]["pins"]), (Some("res"), &json!([3, 2])), "the Kelvin source: {e}");
+        let e = &e["units"][0];
         assert_eq!((e["type"].as_str(), e["variant"].as_str()), (Some("nmos"), Some("power")));
         assert_eq!(e["pins"], json!([0, 1, 2]));
         let p = &e["p"];

@@ -376,7 +376,7 @@ fn planted_catalog_of_fifty_runs_unattended_and_resumes() {
     // the three planted faults
     let hang = full.values().find(|o| o.mpn == "HANGX").expect("HANGX");
     assert_eq!(hang.class, "placeholder", "the hanging model ends on the N-port: {:?} {:?}", hang.class, hang.reason);
-    assert_eq!(hang.retries, 2, "the hang was retried twice: attempts {:?}", hang.attempts.iter().map(|a| (&a.stage, &a.why)).collect::<Vec<_>>());
+    assert_eq!(hang.retries, 4, "the hang was retried once, then twice on the gentle benches, then the N-port: attempts {:?}", hang.attempts.iter().map(|a| (&a.stage, &a.why)).collect::<Vec<_>>());
     assert!(hang.attempts.len() >= 3, "every try is recorded (one note per try at least): {:?}", hang.attempts.iter().map(|a| a.why.clone()).collect::<Vec<_>>());
     assert!(
         hang.attempts.iter().any(|a| a.why.contains("did not finish") || a.why.contains("timeout") || a.why.contains("hang")),

@@ -72,7 +72,7 @@ fn fit_with(cat: &Catalog, kind: &str, mpn: &str, only: Option<Mode>) -> (Option
             Mode::Ltpsa => (&raw, name.clone()),
             Mode::Native => (&conv.deck, conv.native_name(&name).to_string()),
         };
-        let mut rig = PinRig { deck: d, mode, model, nodes: vec![], timeout: Duration::from_secs(90), dead: false, params: vec![] };
+        let mut rig = PinRig { deck: d, mode, model, nodes: vec![], timeout: Duration::from_secs(90), dead: false, params: vec![], gentle: false };
         match try_model_families(&job, &mut rig, &[]) {
             Ok(t) => {
                 if let Some(c) = t.chosen {
@@ -353,7 +353,7 @@ fn a_non_transistor_accurate_only_card_is_not_this_family() {
     let deck = Deck::default();
     for (kind, mode) in [("schottky", "accurate"), ("nmos", "multi")] {
         let job = EquivJob { id: e.id.clone(), mpn: e.mpn.clone(), kind: kind.into(), path: path.clone(), line: e.line, native_only: false, mode: mode.into() };
-        let mut rig = PinRig { deck: &deck, mode: Mode::Ltpsa, model: "X".into(), nodes: vec![], timeout: Duration::from_secs(1), dead: false, params: vec![] };
+        let mut rig = PinRig { deck: &deck, mode: Mode::Ltpsa, model: "X".into(), nodes: vec![], timeout: Duration::from_secs(1), dead: false, params: vec![], gentle: false };
         let t = try_model_families(&job, &mut rig, &[]).expect("no bench runs for a job the family does not serve");
         assert!(t.chosen.is_none() && t.over.is_empty(), "{kind} {mode}: {:?}", t.chosen.map(|o| o.family));
     }
@@ -365,7 +365,7 @@ fn a_mos_card_with_no_size_anywhere_is_not_live() {
     // range: the family refuses it with the reason (no default size, no ngspice run)
     let deck = Deck { lines: vec![".model 2SK9999 NMOS (level=1 vto=2 kp=1e-3)".into()], ..Default::default() };
     let job = EquivJob { id: "none".into(), mpn: "2SK9999".into(), kind: "nmos".into(), path: PathBuf::from("nonexistent-2sk9999.lib"), line: 1, native_only: false, mode: "accurate".into() };
-    let mut rig = PinRig { deck: &deck, mode: Mode::Ltpsa, model: "2SK9999".into(), nodes: vec![], timeout: Duration::from_secs(1), dead: false, params: vec![] };
+    let mut rig = PinRig { deck: &deck, mode: Mode::Ltpsa, model: "2SK9999".into(), nodes: vec![], timeout: Duration::from_secs(1), dead: false, params: vec![], gentle: false };
     let t = try_model_families(&job, &mut rig, &[]).expect("a card without a size runs no bench");
     assert!(t.chosen.is_none() && t.over.is_empty(), "{:?}", t.chosen.map(|o| o.family));
     assert_eq!(t.why.as_deref(), Some("the card needs W and L"), "the reason must name the missing size: {:?}", t.why);

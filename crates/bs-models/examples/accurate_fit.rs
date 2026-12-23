@@ -110,7 +110,7 @@ fn run_one(job: &EquivJob, timeout: u64, how_mode: &str) -> Run {
             Mode::Ltpsa => (&raw, name.clone()),
             Mode::Native => (&conv.deck, conv.native_name(&name).to_string()),
         };
-        let mut rig = PinRig { deck: d, mode, model, nodes: vec![], timeout: Duration::from_secs(timeout.max(1)), dead: false, params: vec![] };
+        let mut rig = PinRig { deck: d, mode, model, nodes: vec![], timeout: Duration::from_secs(timeout.max(1)), dead: false, params: vec![], gentle: false };
         match try_model_families(job, &mut rig, &[]) {
             Ok(t) => {
                 if let Some(o) = t.chosen {

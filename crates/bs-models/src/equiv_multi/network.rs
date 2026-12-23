@@ -3616,7 +3616,7 @@ fn true_bench_deck(deck: &Deck) -> Option<Deck> {
 pub fn try_network(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut Option<String>) -> Result<Option<EquivOut>, NgFail> {
     if job.mode != "nport" {
         if let Some(deck) = true_bench_deck(rig.deck) {
-            let mut own = PinRig { deck: &deck, mode: rig.mode, model: rig.model.clone(), nodes: rig.nodes.clone(), timeout: rig.timeout, dead: rig.dead, params: rig.params.clone() };
+            let mut own = PinRig { deck: &deck, mode: rig.mode, model: rig.model.clone(), nodes: rig.nodes.clone(), timeout: rig.timeout, dead: rig.dead, params: rig.params.clone(), gentle: false };
             let r = try_network_on(job, &mut own, names, why);
             rig.dead = own.dead;
             // the exact corners may not converge where the rounded ones do: then the deck as ngspice reads it is the reference
@@ -4025,7 +4025,7 @@ pub fn try_two_terminal(job: &EquivJob, deck: &Deck, mode: crate::ng::Mode, mode
     let lib = read_deck(deck);
     let Some(sub) = lib.subs.get(&model.to_ascii_lowercase()) else { return Ok(None) };
     let pins = sub.pins.clone();
-    let mut rig = PinRig { deck, mode, model: model.to_string(), nodes: vec!["0".into(); pins.len()], timeout, dead: *dead, params: vec![] };
+    let mut rig = PinRig { deck, mode, model: model.to_string(), nodes: vec!["0".into(); pins.len()], timeout, dead: *dead, params: vec![], gentle: false };
     let r = try_network(job, &mut rig, &pins, why);
     *dead |= rig.dead;
     match r? {
@@ -5249,7 +5249,7 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
     }
 
     fn planted_rig(d: &Deck) -> PinRig<'_> {
-        PinRig { deck: d, mode: crate::ng::Mode::Ltpsa, model: "AMP".into(), nodes: vec!["0".into(); 5], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![] }
+        PinRig { deck: d, mode: crate::ng::Mode::Ltpsa, model: "AMP".into(), nodes: vec!["0".into(); 5], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![], gentle: false }
     }
 
     /// Driven inputs: the amplifier's output must move with them, a part that never answers is idle and proves nothing.
@@ -5270,14 +5270,14 @@ Rq VCC 0 10k\nGv VCC 0 POLY(1) (n2,0) 0 0.0001\n\
         assert!(powered_check(&mut rig, &n, &planted_names(), &driven).unwrap().worst_raw() > MAX_POWERED_ERR, "{what}");
         let d = deck(".subckt DEAD A VCC GND\nR1 VCC GND 10k\nR2 A GND 1meg\nD1 GND A DX\n.model DX D(IS=1e-15)\n.ends\n");
         let net = translate(&d, "DEAD", "other").unwrap();
-        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "DEAD".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![] };
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "DEAD".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![], gentle: false };
         let names: Vec<String> = ["A", "VCC", "GND"].map(String::from).to_vec();
         let p = powered_check(&mut rig, &net, &names, &Rails { driven: vec![0], ..Rails::plain(1, 2, 5.0) }).unwrap();
         assert!(p.worst_raw() <= MAX_POWERED_ERR && p.idle(), "{p:?}");
         // an analog switch between two pins at the same voltage shows nothing: they are taken apart
         let d = deck(".subckt ASW A B IN VCC GND\nR1 VCC GND 10k\nR2 IN GND 1meg\nB1 A B I=V(A,B)*(1e-9+1e-2*V(IN,GND)/5)\n.ends\n");
         let net = translate(&d, "ASW", "other").unwrap();
-        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "ASW".into(), nodes: vec!["0".into(); 5], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![] };
+        let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "ASW".into(), nodes: vec!["0".into(); 5], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![], gentle: false };
         let names: Vec<String> = ["1", "2", "IN", "VCC", "GND"].map(String::from).to_vec();
         let p = powered_check(&mut rig, &net, &names, &Rails { driven: vec![2], ..Rails::plain(3, 4, 5.0) }).unwrap();
         assert!(p.worst_raw() <= MAX_POWERED_ERR && !p.idle(), "{p:?}");

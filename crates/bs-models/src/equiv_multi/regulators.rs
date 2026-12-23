@@ -2897,7 +2897,7 @@ mod tests {
         lib.load_file(&job.path);
         let def = lib.at_line(lib.file_index(&job.path).unwrap(), 1).unwrap();
         let deck = crate::deck::closure_full(&mut lib, def);
-        let mut rig = PinRig { deck: &deck, mode: crate::ng::Mode::Native, model: "REGX".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(25), dead: false, params: vec![] };
+        let mut rig = PinRig { deck: &deck, mode: crate::ng::Mode::Native, model: "REGX".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(25), dead: false, params: vec![], gentle: false };
         let mut why = None;
         let block = RegulatorFamily.fit(&job, &mut rig, &pins, &mut why).unwrap_or_else(|f| panic!("{}", f.message)).unwrap_or_else(|| panic!("{why:?}"));
         assert!(super::super::within(&block) && block.family == "regulator", "{} {}", block.family, block.how);

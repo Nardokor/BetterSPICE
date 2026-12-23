@@ -1478,7 +1478,7 @@ mod tests {
     }
 
     fn ltra_test_rig(d: &Deck) -> PinRig<'_> {
-        PinRig { deck: d, mode: crate::ng::Mode::Ltpsa, model: "rgtest".into(), nodes: vec![], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![] }
+        PinRig { deck: d, mode: crate::ng::Mode::Ltpsa, model: "rgtest".into(), nodes: vec![], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![], gentle: false }
     }
 
     fn ltra_test_job() -> EquivJob {

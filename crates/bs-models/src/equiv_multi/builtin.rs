@@ -70,7 +70,8 @@ impl Family for MosFamily {
         match measure_mos(rig, thermal) {
             Ok(data) => match fit_mos(&data.curves) {
                 Some(f) => {
-                    let o = mos_record_any(job, &data, &f, [d, g, s]);
+                    let kelvin: Vec<(usize, usize)> = (0..pins.len()).filter(|&k| role(&pins[k]) == Role::SourceAlias).map(|k| (k, s)).collect();
+                    let o = mos_pair::with_leads(mos_record_any(job, &data, &f, [d, g, s]), &kelvin);
                     if let Some(m) = mos_fit_problem(&f) {
                         *why = Some(m);
                     }

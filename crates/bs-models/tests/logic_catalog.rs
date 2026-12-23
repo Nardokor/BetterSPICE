@@ -53,7 +53,7 @@ fn a_gate_model_without_supply_pins_is_also_read_at_5_v() {
     let deck = closure_full(&mut lib, def);
     let DefRef::Subckt(k) = def else { panic!("not a subcircuit") };
     let (model, pins) = (lib.subckts[k].name.clone(), lib.subckts[k].pins.clone());
-    let mut rig = PinRig { deck: &deck, mode: Mode::Ltpsa, model, nodes: vec!["0".into(); pins.len()], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![] };
+    let mut rig = PinRig { deck: &deck, mode: Mode::Ltpsa, model, nodes: vec!["0".into(); pins.len()], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![], gentle: false };
     let job = EquivJob { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), path, line: e.line as usize, native_only: false, mode: "multi".into() };
     let mut fits = families().iter().filter(|f| f.name() != "network" && f.applies(&job, &pins)).filter_map(|f| f.fit(&job, &mut rig, &pins, &mut None).ok().flatten());
     let gate = fits.next().expect("a truth table");

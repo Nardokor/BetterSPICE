@@ -180,6 +180,9 @@ fn nodes_for(rig: &mut PinRig, o: [usize; 3]) {
 
 /// Find the collector / gate / emitter order and measure the two sweeps. Ok(Err(why)) when no order conducts like an IGBT.
 pub fn measure_igbt(rig: &mut PinRig, names: &[String]) -> Result<Result<([usize; 3], IgbtData), String>, NgFail> {
+    if rig.gentle {
+        return measure_ramped(rig, names);
+    }
     let mut best: Option<([usize; 3], f64)> = None;
     let mut last = String::new();
     for o in guess_order(names) {
@@ -239,6 +242,85 @@ pub fn measure_igbt(rig: &mut PinRig, names: &[String]) -> Result<Result<([usize
         }
     }
     Ok(Ok((o, data)))
+}
+
+/// Gate voltages of the collector ramps that stand in for a gate ramp ngspice cannot finish.
+const RAMP_GATES: [f64; 11] = [2.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0, 15.0, 18.0, 20.0];
+
+/// The bench of [`measure_igbt`] for a model ngspice cannot start at 15 V on the gate: slow ramps from the unpowered
+/// state, 1 V/ms on the collector at Vge 15 V, then 2 V/ms on the gate from 20 V down at Vce 10 V. At that rate 10 nF
+/// carry 20 uA, so the currents are the static ones; they are read at the points of the static sweeps. Where the gate ramp
+/// does not finish, one collector ramp per gate voltage gives the transfer curve, with the weight of the full one.
+fn measure_ramped(rig: &mut PinRig, names: &[String]) -> Result<Result<([usize; 3], IgbtData), String>, NgFail> {
+    let grid = |n: usize, top: f64| (0..=n).map(move |k| top * k as f64 / n as f64);
+    let collector = "VC c 0 PWL(0 0 0.2m 0 10.2m 10)".to_string();
+    let mut last = String::from("no order was tried");
+    for o in guess_order(names) {
+        nodes_for(rig, o);
+        let both = rig.run("igbt ramps", &[collector.clone(), "VG g 0 PWL(0 0 0.1m 15 10.2m 15 10.4m 20 20.4m 0)".into()], ".tran 20u 20.4m 0 20u uic");
+        let (transfer, output, gate) = match both {
+            Ok(p) => {
+                let down: Vec<(f64, f64)> = ramp(&p, "v(g)", 10.4e-3, 20.4e-3)?.into_iter().rev().collect();
+                let ig = ramp_gate(&p, 10.0e-3);
+                (at_points(&down, grid(80, 20.0)), at_points(&ramp(&p, "v(c)", 0.2e-3, 10.2e-3)?, grid(200, 10.0)), ig)
+            }
+            Err(e) if e.fatal || rig.dead => return Err(e),
+            Err(e) => {
+                last = e.message.chars().take(140).collect();
+                let mut one = |rig: &mut PinRig, vg: f64| -> Result<Plot, NgFail> { rig.run("igbt collector ramp", &[collector.clone(), format!("VG g 0 PWL(0 0 0.1m {vg})")], ".tran 20u 10.2m 0 20u uic") };
+                let p = match one(rig, 15.0) {
+                    Ok(p) => p,
+                    Err(e) if e.fatal || rig.dead => return Err(e),
+                    Err(_) => continue,
+                };
+                let output = at_points(&ramp(&p, "v(c)", 0.2e-3, 10.2e-3)?, grid(200, 10.0));
+                let mut transfer = vec![];
+                for vg in RAMP_GATES {
+                    let p = if vg == 15.0 { None } else { Some(one(rig, vg)?) };
+                    let i = match &p {
+                        Some(p) => ramp(p, "v(c)", 0.2e-3, 10.2e-3)?.last().map_or(0.0, |q| q.1),
+                        None => output.last().map_or(0.0, |q| q.1),
+                    };
+                    transfer.extend(std::iter::repeat_n((vg, i), 81 / RAMP_GATES.len()));
+                }
+                (transfer, output, ramp_gate(&p, 10.0e-3))
+            }
+        };
+        let near = |x: f64| transfer.iter().min_by(|a, b| (a.0 - x).abs().total_cmp(&(b.0 - x).abs())).map_or(0.0, |q| q.1);
+        let (on, off) = (near(15.0), near(0.0));
+        last = format!("best order: on {on:.3e} A, off {off:.3e} A, gate {gate:.1e} A");
+        if on > 1e-3 && gate < 5e-3 && gate < 0.05 * on && on > 100.0 * off.abs().max(1e-9) {
+            return Ok(Ok((o, IgbtData { transfer, output })));
+        }
+    }
+    Ok(Err(format!("igbt-pins: no order of the three pins conducts with the gate at 15 V and blocks at 0 V ({last})")))
+}
+
+/// The gate current of a ramp run at time `t`, amperes.
+fn ramp_gate(p: &Plot, t: f64) -> f64 {
+    let k = p.x.iter().position(|&x| x >= t).unwrap_or(0);
+    p.get("i(vg)").and_then(|i| i.get(k).copied()).unwrap_or(0.0).abs()
+}
+
+/// (voltage of the ramped node, collector current) between two times of a ramp run.
+fn ramp(p: &Plot, node: &str, t0: f64, t1: f64) -> Result<Vec<(f64, f64)>, NgFail> {
+    let (Some(v), Some(i)) = (p.get(node), p.get("i(vc)")) else { return Err(nofail("no collector current in the ramp")) };
+    Ok((0..p.x.len().min(v.len()).min(i.len())).filter(|&k| p.x[k] >= 0.999 * t0 && p.x[k] <= 1.001 * t1).map(|k| (v[k], -i[k])).collect())
+}
+
+/// A rising curve at the given voltages, read between its two neighbours.
+fn at_points(c: &[(f64, f64)], at: impl Iterator<Item = f64>) -> Vec<(f64, f64)> {
+    let mut k = 0;
+    let mut out = vec![];
+    for x in at {
+        while k + 2 < c.len() && c[k + 1].0 < x {
+            k += 1;
+        }
+        let (Some(a), Some(b)) = (c.get(k), c.get(k + 1)) else { break };
+        let f = if b.0 > a.0 { ((x - a.0) / (b.0 - a.0)).clamp(0.0, 1.0) } else { 0.0 };
+        out.push((x, current_between(a.1, b.1, f)));
+    }
+    out
 }
 
 /// The reason an IGBT fit is over its limit (None when it is within it).
@@ -306,6 +388,29 @@ mod tests {
     fn collector_current_falls_to_zero_below_threshold_and_rises_with_vce() {
         assert_eq!(igbt_ic(3.0, 5.0, 5.0, 1.0, 1.0), 0.0);
         assert!(igbt_ic(10.0, 2.0, 5.0, 1.0, 1.0) > igbt_ic(10.0, 1.0, 5.0, 1.0, 1.0));
+    }
+
+    #[test]
+    fn the_ramped_bench_reads_the_same_curves_as_the_static_one() {
+        let lib = "* t\n.subckt QX C G E\nM1 d G E E NX W=1 L=1\nD1 C d DX\nCG G E 2n\nCC C G 100p\nRL C E 1g\n.model NX NMOS(level=1 vto=5 kp=8)\n.model DX D(is=1e-12 n=1.2)\n.ends\n.end\n";
+        let mut l = crate::parse::Library::new();
+        l.load_text(std::path::Path::new("mem/q.lib"), lib);
+        let i = l.find_subckt("QX", None).unwrap();
+        let deck = crate::deck::closure(&l, crate::parse::DefRef::Subckt(i));
+        let mut data = vec![];
+        for gentle in [false, true] {
+            let mut rig = PinRig { deck: &deck, mode: crate::ng::Mode::Native, model: "QX".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(25), dead: false, params: vec![], gentle };
+            data.push(measure_igbt(&mut rig, &["C", "G", "E"].map(String::from)).unwrap().unwrap());
+        }
+        assert_eq!(data[0].0, data[1].0);
+        // in the measure of the fit: ln of the current over a floor of 0.1 % of the largest
+        let eps = 1e-3 * data[0].1.transfer.iter().map(|p| p.1).fold(0.0, f64::max);
+        for (a, b) in [(&data[0].1.transfer, &data[1].1.transfer), (&data[0].1.output, &data[1].1.output)] {
+            assert_eq!(a.len(), b.len());
+            for (x, y) in a.iter().zip(b) {
+                assert!((x.0 - y.0).abs() < 1e-6 && ((x.1 + eps) / (y.1 + eps)).ln().abs() < 0.02, "{x:?} {y:?}");
+            }
+        }
     }
 
     #[test]

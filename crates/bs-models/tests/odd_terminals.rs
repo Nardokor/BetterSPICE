@@ -1,5 +1,5 @@
 //! Parts whose pin list is not that of their kind: one-pin parts (the circuit ground is the second terminal), diodes
-//! with temperature pins and gates without supply pins. Each gets the live part of its kind within the usual limits.
+//! with temperature pins, gates without supply pins and dual MOSFETs with numbered pins, AC switches. Each gets the live part of its kind within the usual limits.
 
 use bs_models::generic::{GenericJob, GenericOut, GenericWorker};
 use serde_json::{json, Value};
@@ -24,6 +24,37 @@ R2 TJ TCASE 1.2
 R3 TJ TREF 10
 VREF TREF 0 25
 .model DSD D(IS=1e-12 N=1.1 CJO=200p)
+.ends
+.subckt QDUAL8 1 2 3 4 5 6 7 8
+X1 8 2 1 CHX
+X2 6 4 3 CHX
+R1 8 7 10u
+R2 6 5 10u
+.ends
+.subckt KFET drain gate source source_k
+X1 drain gate source CHX
+R1 source_k source 1m
+.ends
+.subckt CHX d g s
+M1 d g s s NX W=1 L=1
+D1 s d DX
+R1 d s 1e9
+B1 d s I=1e-9*tanh(V(d,s))
+.model NX NMOS(LEVEL=1 VTO=2 KP=20 RD=0.02)
+.model DX D(IS=1e-11 BV=40)
+.ends
+.subckt ACS999-1 A G K
+RG G g1 8
+VG g1 K 0
+B1 c 0 V = (I(VG) < -10m || abs(I(VA)) > 20m || abs(V(A,K)) > 600) ? 1 : 0
+R1 c d 100
+C1 d 0 10n
+S1 A x d 0 SX
+VA x y 0
+D1 y K DX2
+D2 K y DX2
+.model SX SW(VT=0.5 VH=0 RON=0.3 ROFF=1e7)
+.model DX2 D(IS=1e-12 N=1.1)
 .ends
 .subckt 74HC04X in out
 B1 out 0 V = V(in) > 2.5 ? 0 : 5
@@ -113,4 +144,40 @@ fn a_grounded_digital_output_does_not_end_the_process() {
     let again = w.run(&job);
     assert_eq!(first.class, again.class, "{} / {}", first.reason, again.reason);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_dual_mosfet_with_numbered_pins_is_two_mosfets() {
+    let o = run("QDUAL8", "other");
+    assert_eq!(o.family, "mos-pair", "{o:?}");
+    let u = o.equiv.as_ref().unwrap()["units"].as_array().unwrap().iter().filter(|u| u["type"] == "nmos").map(|u| u["pins"].clone()).collect::<Vec<_>>();
+    assert_eq!(u, [serde_json::json!([7, 1, 0]), serde_json::json!([5, 3, 2])]);
+}
+
+#[test]
+fn an_ac_switch_keeps_its_trigger_quadrants() {
+    let o = run("ACS999-1", "other");
+    assert_eq!((o.family.as_str(), o.over_limit), ("thyristor", false), "{o:?}");
+    let e = o.equiv.as_ref().unwrap();
+    assert_eq!((&e["type"], &e["pins"], &e["p"]["quadrants"]), (&json!("triac"), &json!([2, 0, 1]), &json!("23")));
+    for (k, want) in [("igt", 10e-3), ("ih", 20e-3), ("vdrm", 600.0)] {
+        let x = e["p"][k].as_f64().unwrap();
+        assert!((x / want - 1.0).abs() < 0.1, "{k}: {x} is not {want}");
+    }
+}
+
+/// The gate driver returns through the Kelvin source pin only, as in the application circuits: the MOSFET turns on.
+#[test]
+fn a_kelvin_source_pin_is_joined_to_the_source() {
+    let o = run("KFET", "other");
+    let e = o.equiv.as_ref().unwrap_or_else(|| panic!("{o:?}"));
+    let doc = json!({ "bsc": 1, "name": "t", "parts": [
+        { "id": "U1", "type": "subckt", "pins": [[0, 0], [0, 10], [10, 0], [10, 10]], "p": { "model": "X", "modelId": "x", "pinout": "drain:t gate:l source:b source_k:b", "equiv": e } },
+        { "id": "VD", "type": "vdc", "pins": [[20, 0], [10, 0]], "p": { "v": 5 } },
+        { "id": "RL", "type": "res", "pins": [[20, 0], [0, 0]], "p": { "r": 10 } },
+        { "id": "VG", "type": "vdc", "pins": [[0, 10], [10, 10]], "p": { "v": 10 } },
+        { "id": "G", "type": "gnd", "pins": [[10, 0]] }], "wires": [], "labels": [] });
+    let op = bs_engine::analysis::op(&bs_engine::load(&doc.to_string()).unwrap()).unwrap();
+    let k = op.part_ids.iter().position(|i| i == "RL").unwrap();
+    assert!(op.pin_i[k][0] > 0.45, "{} A", op.pin_i[k][0]);
 }
