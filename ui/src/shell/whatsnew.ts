@@ -7,6 +7,23 @@ export interface Release { version: string; items: WhatsNewItem[] }
 
 export const WHATS_NEW: Release[] = [
   {
+    version: '1.3.0',
+    items: [
+      { title: "More vendor models live", text: "Regulators, op-amps, logic, load switches, transformers and varistors run live. Simulate still runs the vendor model." },
+      { title: "Loss model", text: "A MOSFET, IGBT or diode adds up its own losses. Set Loss model to Yes and copy the energies from the datasheet." },
+      { title: "Play a Faust program", text: "File > Export Faust program > Listen plays your audio circuit. Move a pot in the schematic and the sound follows." },
+      { title: "German, Polish and Turkish", text: "The Languages menu has three more languages, next to Chinese (Simplified)." },
+      { title: "Install for everyone", text: "The Windows setup asks Just me or Everyone on this PC. The app updates both." },
+      { title: "Generic tag", text: "A part on a generic model shows a tag with its error against the vendor model." },
+      { title: "Every model in the browser", text: "The web app places and simulates every model of the catalog, on generic models of its own." },
+      { title: "Live view equals Simulate", text: "The live view uses the integration method of the Simulation setup, Gear included." },
+      { title: "Report from the command line", text: "bspice report-problem and the MCP tool report_problem send a problem report. You see it before it is sent." },
+      { title: "Probe names in Math", text: "V(V3 PIN 1) reads a probe name with spaces. A probe named INP answers to INP and V(INP)." },
+      { title: "Switches in Simulate", text: "Panel switches run in Simulate at the position they have in the schematic." },
+      { title: "Guitar pedals", text: "New examples: a RAT distortion, a Bad Monkey overdrive and a Harmonic Percolator fuzz." },
+    ],
+  },
+  {
     version: '1.2.0',
     items: [
       { title: "BetterSPICE in Claude", text: "bspice mcp shows the schematic and the plot as a card in the Claude chat. Open in BetterSPICE continues there." },
