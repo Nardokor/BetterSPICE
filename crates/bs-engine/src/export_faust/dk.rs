@@ -780,7 +780,12 @@ fn build_opamp(c: &Circuit, idx: usize, nd: &OpampNodes, lin: &mut Vec<(usize, u
     let clamp = mul(k(ilim / s), over);
     // the output stage: rounds into the swing limit over half the rail headroom, at most 2 % of the span
     let w = (0.5 * 0.5 * (m.rail_hi + m.rail_lo)).clamp(1e-3, 0.02 * (hi - lo).abs().max(0.1)).min(0.25 * (hi - lo));
-    let vs = if stage.is_some() { var(1) } else { v0 };
+    let vs = match stage {
+        None => v0,
+        Some(_) if m.z2 == 0.0 => var(1),
+        // the zero beside the second pole: part of the first pole node passes it
+        Some(_) => add(mul(k(m.z2), v0), mul(k(1.0 - m.z2), var(1))),
+    };
     let drive = mul(k(g), sclamp(vs, lo, hi, w));
     let mut vpairs = vec![(ni, 0, 1.0)];
     if let Some(n2) = stage {

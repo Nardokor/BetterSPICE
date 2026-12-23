@@ -137,6 +137,8 @@ const OPAMP: ParamDef[] = [
   P('gain', 'Open-loop gain', 'V/V', 1e5, { group: 'Dynamics', note: 'DC gain. 100 dB is 1e5.' }), P('gbw', 'Gain-bandwidth', 'Hz', 1e6, { main: true, min: 1e3, max: 1e9, group: 'Dynamics' }),
   P('slew', 'Slew rate', 'V/s', 1e6, { group: 'Dynamics', note: '1 V/µs is 1e6 V/s.' }),
   P('pm', 'Phase margin', '°', 90, { group: 'Dynamics', unset: 'single pole (90°)', min: 1, max: 90, note: 'Datasheet phase margin at unity gain, no load. Below 90° the amp can ring with a capacitive load. Empty: 90°.' }),
+  P('fp2', 'Second pole', 'Hz', 1e7, { group: 'Dynamics', unset: 'from the phase margin', note: 'Used instead of the phase margin.' }),
+  P('fz2', 'Zero beside the second pole', 'Hz', 1e7, { group: 'Dynamics', unset: 'none', note: 'Negative: takes phase, not gain.' }),
   P('vos', 'Offset', 'V', 0, { group: 'Offset and bias' }),
   P('vos_tc', 'Offset drift', 'µV/°C', 0, { group: 'Offset and bias', note: 'How the offset moves with temperature, from the model temperature to the device temperature.' }),
   P('temp', 'Device temperature', '°C', 25, { group: 'Offset and bias' }), P('tnom', 'Model temperature', '°C', 25, { group: 'Offset and bias', note: 'The temperature the offset is given at.' }),
@@ -164,6 +166,7 @@ const COMPARATOR: ParamDef[] = [
   P('tpd', 'Rising output transition time', 's', 1e-7, { group: 'Output', note: 'Datasheet propagation delay.' }),
   P('tpd_f', 'Falling output transition time', 's', 1e-7, { group: 'Output', note: 'The same for the falling output. Default: the rising time.' }),
   { key: 'opendrain', label: 'Open drain', def: 0, options: ['0', '1'], group: 'Output' }, P('rout', 'Output resistance', 'Ω', 10, { group: 'Output' }),
+  P('voh_drop', 'High level below the supply', 'V', 0, { group: 'Output', note: 'Push-pull output only.' }), P('vol', 'Low level', 'V', 0, { group: 'Output', note: 'Push-pull output only.' }),
   { key: 'tpd_od', label: TPD_OD_CURVE.title, def: '', curve: TPD_OD_CURVE, group: 'Output', note: 'Empty: no delay.' },
   P('iq', 'Supply current', 'A', 1e-4, { group: 'Supply' }),
 ];

@@ -38,7 +38,7 @@ test('every new field has a tooltip or a plain default and a unit where it has o
 
 test('op-amp datasheet fields', () => {
   const k = keys({ type: 'opamp', variant: '5pin', p: {} });
-  for (const x of ['gain', 'gbw', 'slew', 'pm', 'vos', 'vos_tc', 'ib', 'ios', 'cmrr_db', 'psrr_db', 'vs_nom', 'rail_hi', 'rail_lo', 'isc', 'icmr_hi', 'icmr_lo', 'cin', 'en', 'en_fc', 'inoise']) assert.ok(k.includes(x), x);
+  for (const x of ['gain', 'gbw', 'slew', 'pm', 'vos', 'vos_tc', 'ib', 'ios', 'cmrr_db', 'psrr_db', 'vs_nom', 'rail_hi', 'rail_lo', 'isc', 'icmr_hi', 'icmr_lo', 'cin', 'en', 'en_fc', 'inoise', 'fp2', 'fz2']) assert.ok(k.includes(x), x);
   const t = keys({ type: 'opamp', variant: '3pin', p: {} });
   assert.ok(!t.includes('psrr_db') && !t.includes('iq'));
   // the swing headroom defaults to the Rail headroom the part sets
@@ -47,7 +47,7 @@ test('op-amp datasheet fields', () => {
 
 test('comparator and power block fields', () => {
   const c = keys({ type: 'comparator', p: {} });
-  for (const x of ['hyst', 'vos', 'vos_tc', 'ib', 'tpd', 'tpd_f', 'opendrain', 'rout', 'iq']) assert.ok(c.includes(x), x);
+  for (const x of ['hyst', 'vos', 'vos_tc', 'ib', 'tpd', 'tpd_f', 'opendrain', 'rout', 'iq', 'voh_drop', 'vol']) assert.ok(c.includes(x), x);
   assert.equal(def({ type: 'comparator', p: { tpd: 5e-8 } }, 'tpd_f').def, 5e-8);
   const l = keys({ type: 'reg', p: { kind: 'ldo' } });
   for (const x of ['lnr', 'vin_nom', 'tc', 'en']) assert.ok(l.includes(x), x);

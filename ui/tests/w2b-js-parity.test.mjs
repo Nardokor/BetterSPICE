@@ -86,3 +86,30 @@ test('shunt reference minimum cathode current (ikmin) moves the regulation knee'
   assert.ok(Math.abs(go({}) - solve(1e-5)) < 5e-5, `${go({})} ${solve(1e-5)}`);
   assert.ok(Math.abs(go({ ikmin: 1e-3 }) - solve(1e-3)) < 5e-5, `${go({ ikmin: 1e-3 })} ${solve(1e-3)}`);
 });
+
+test('op-amp: second pole and zero, comparator output levels', () => {
+  // a 10 mV step into a follower: pole node x1' = w1 (a0 vd - x1), second pole x2' = w2 (x1 - x2), output
+  // z x1 + (1 - z) x2 with z = fp2 / fz2, integrated here on a fine grid
+  const a0 = 1e5, gbw = 1e6, fp2 = 1.5e6, fz2 = -1.8e6, z = fp2 / fz2, w1 = 2 * Math.PI * gbw / a0, w2 = 2 * Math.PI * fp2;
+  const linear = t => {
+    let x1 = 0, x2 = 0; const n = 200000, h = t / n;
+    const f = (a, b) => { const o = z * a + (1 - z) * b; return [w1 * (a0 * (0.01 - o) - a), w2 * (a - b)]; };
+    for (let k = 0; k < n; k++) { const [p, q] = f(x1, x2), [r, s] = f(x1 + h / 2 * p, x2 + h / 2 * q); x1 += h * r; x2 += h * s; }
+    return z * x1 + (1 - z) * x2;
+  };
+  const follow = t => { const r = settle(doc([
+    ['U1', 'opamp', '5pin', { gain: a0, gbw, slew: 1e8, rout: 0.001, fp2, fz2 }, ['IP', 'OUT', 'OUT', 'VCC', 'VEE']],
+    ['V1', 'vdc', null, { v: 5 }, ['VCC', '0']], ['V2', 'vdc', null, { v: -5 }, ['VEE', '0']],
+    ['V3', 'vpulse', null, { v1: 0, v2: 0.01, delay: 1e-6, rise: 1e-10, fall: 1e-10, width: 1, period: 2 }, ['IP', '0']],
+    // a 100 MHz source on its own load keeps the engine's steps small
+    ['V4', 'vsin', null, { amp: 1, freq: 1e8 }, ['F', '0']], ['R1', 'res', null, { r: 1000 }, ['F', '0']],
+  ]), 1e-6 + t, 40000); return [r.v.OUT, linear(r.f.t - 1e-6)]; }; // the frame's own time: the engine picks its steps
+  for (const t of [1e-7, 2e-7, 3e-7, 6e-7, 2e-6]) { const [got, want] = follow(t); assert.ok(Math.abs(got - want) < 1e-4, `${t} s: ${got} V, ${want} V`); }
+  const cmp = (p, vin, vcc = 5) => settle(doc([
+    ['U1', 'comparator', null, p, ['IP', 'IN', 'OUT', 'VCC', '0']], ['V1', 'vdc', null, { v: vin }, ['IP', '0']], ['V2', 'vdc', null, { v: 1 }, ['IN', '0']],
+    ['V3', 'vdc', null, { v: vcc }, ['VCC', '0']], ['RL', 'res', null, { r: 1e6 }, ['OUT', '0']]]), 1e-5, 100).v.OUT;
+  const p = { voh_drop: 1.6, vol: 0.35 };
+  assert.ok(Math.abs(cmp(p, 2) - 3.4) < 1e-3, String(cmp(p, 2)));
+  assert.ok(Math.abs(cmp(p, 0) - 0.35) < 1e-4, String(cmp(p, 0)));
+  assert.ok(Math.abs(cmp(p, 0, 0)) < 1e-6, String(cmp(p, 0, 0)));
+});

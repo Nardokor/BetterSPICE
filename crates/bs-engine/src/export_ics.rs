@@ -140,7 +140,14 @@ pub(crate) fn export_comparator(p: &Part, n: &dyn Fn(usize) -> String, out: &mut
         isrc = format!("(-{i})");
     } else {
         let oi = dg.d("oi");
-        out.push_str(&format!("{} {oi} {vn} V = {vpn}*{s}\n", bx("o")));
+        let (drop, vol) = (p.num("voh_drop", 0.0), p.num("vol", 0.0));
+        let vt = if drop != 0.0 || vol != 0.0 {
+            let lo = format!("{}*{}", q(vol), ss(&format!("({vpn} - 0.5)/1")));
+            format!("{lo} + {}*{s}", smax(&format!("{vpn} - {} - {lo}", q(drop)), "0", 0.05))
+        } else {
+            format!("{vpn}*{s}")
+        };
+        out.push_str(&format!("{} {oi} {vn} V = {vt}\n", bx("o")));
         out.push_str(&format!("{} {oi} {o} {}\n", elem(&format!("{id}_o"), 'R'), num(rout)));
         isrc = format!("((V({oi}) - {})/{})", sp_v(&o), num(rout));
     }

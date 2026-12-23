@@ -556,8 +556,8 @@ fn specs_raw(kind: &str) -> Vec<Spec> {
         ],
         "njf" | "pjf" => vec![any("vto"), gt0("beta"), ge0("lambda"), ge0("rd"), ge0("rs"), ge0("cgs"), ge0("cgd"), gt0("pb"), ge0("is"), gt0("n"), gt0("area"), gt0("mult"), range("temp", -273.0, 1000.0)],
         "igbt" => vec![any("vth"), gt0("kp"), ge0("vce_sat")],
-        "opamp" => vec![gt0("gain"), gt0("gbw"), gt0("slew"), any("vos"), ge0("rail"), ge0("iq"), gt0("rout"), any("vos_tc"), range("temp", -273.0, 1000.0), range("tnom", -273.0, 1000.0), any("ib"), any("ios"), any("cmrr_db"), any("psrr_db"), any("vs_nom"), gt0("isc"), ge0("rail_hi"), ge0("rail_lo"), any("icmr_hi"), any("icmr_lo"), ge0("en"), ge0("en_fc"), ge0("inoise"), ge0("cin"), range("pm", 1.0, 90.0)],
-        "comparator" => vec![ge0("hyst"), ge0("tpd"), gt0("tpd_f"), any("vos"), any("vos_tc"), range("temp", -273.0, 1000.0), range("tnom", -273.0, 1000.0), gt0("rout"), ge0("iq"), any("ib")],
+        "opamp" => vec![gt0("gain"), gt0("gbw"), gt0("slew"), any("vos"), ge0("rail"), ge0("iq"), gt0("rout"), any("vos_tc"), range("temp", -273.0, 1000.0), range("tnom", -273.0, 1000.0), any("ib"), any("ios"), any("cmrr_db"), any("psrr_db"), any("vs_nom"), gt0("isc"), ge0("rail_hi"), ge0("rail_lo"), any("icmr_hi"), any("icmr_lo"), ge0("en"), ge0("en_fc"), ge0("inoise"), ge0("cin"), range("pm", 1.0, 90.0), gt0("fp2"), any("fz2")],
+        "comparator" => vec![ge0("hyst"), ge0("tpd"), gt0("tpd_f"), any("vos"), any("vos_tc"), range("temp", -273.0, 1000.0), range("tnom", -273.0, 1000.0), gt0("rout"), ge0("iq"), any("ib"), ge0("voh_drop"), any("vol")],
         "vref" => vec![any("v"), gt0("rout"), any("tc"), any("tc2"), range("temp", -273.0, 1000.0), range("tnom", -273.0, 1000.0), gt0("ilim"), ge0("en"), ge0("en_fc"), gt0("fu"), gt0("fp2"), gt0("rol"), gt0("zka"), any("iref"), any("vkmin"), gt0("ikmin"), gt0("fgm")],
         "reg" => vec![
             any("vset"),

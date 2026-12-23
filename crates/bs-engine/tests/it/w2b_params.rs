@@ -983,3 +983,68 @@ fn solar_cell_temperature_shifts_isc_voc_and_pmax() {
     let tc = (pmax(hot) / pmax("") - 1.0) / 40.0;
     assert!(tc < -0.002 && tc > -0.005, "tc_pmax {tc}");
 }
+
+/// `fp2` and `fz2`: the open loop is a0 (1 + s/wz) / ((1 + s/wp1)(1 + s/wp2)), a negative `fz2` in the right half plane.
+/// The gain-10 stage of the same part is checked against the written-out transfer.
+#[test]
+fn opamp_second_pole_and_its_zero_shape_the_loop() {
+    let (a0, gbw) = (1e5f64, 1e6f64);
+    let want = |f: f64, fp2: f64, fz2: Option<f64>, beta: f64| {
+        let s = num(0.0, 2.0 * PI * f);
+        let lin = |f0: f64| add(num(1.0, 0.0), sc(s, 1.0 / (2.0 * PI * f0)));
+        let mut a = div(div(num(a0, 0.0), lin(gbw / a0)), lin(fp2));
+        if let Some(z) = fz2 {
+            a = mul(a, lin(z));
+        }
+        let t = div(a, add(num(1.0, 0.0), sc(a, beta)));
+        20.0 * (t.0 * t.0 + t.1 * t.1).sqrt().log10()
+    };
+    for (fp2, fz2) in [(5e5, None), (1.5e6, Some(-1.8e6)), (4e5, Some(2.5e6))] {
+        for (r1, beta) in [(1e12, 1.0), (1e3, 0.1)] {
+            let z = fz2.map(|z: f64| format!(r#","fz2":{z}"#)).unwrap_or_default();
+            let p = format!(r#"{{"gain":1e5,"gbw":1e6,"slew":1e8,"rout":0.001,"fp2":{fp2}{z}}}"#);
+            let (pr1, prf) = (format!(r#"{{"r":{r1}}}"#), format!(r#"{{"r":{}}}"#, if beta < 1.0 { 9e3 } else { 1.0 }));
+            let c = net_var(
+                &[
+                    ("U1", "opamp", &["ip", "in", "out", "vcc", "vee"], &p),
+                    ("V1", "vsin", &["ip", "0"], r#"{"amp":0,"freq":1000}"#),
+                    ("V3", "vdc", &["vcc", "0"], r#"{"v":5}"#),
+                    ("V4", "vdc", &["vee", "0"], r#"{"v":-5}"#),
+                    ("R1", "res", &["in", "0"], &pr1),
+                    ("RF", "res", &["out", "in"], &prf),
+                ],
+                &[("U1", "5pin")],
+            );
+            for f in [1e4, 1e5, 4e5, 1e6, 3e6] {
+                let (got, w) = (ac_of(&c, "V1", "V(out)", f), want(f, fp2, fz2, beta));
+                assert!((got - w).abs() < 0.02, "fp2 {fp2} fz2 {fz2:?} beta {beta} f {f}: {got} dB, {w} dB written out");
+            }
+        }
+    }
+}
+
+/// `voh_drop` and `vol`: the push-pull output swings between v- + vol and v+ - voh_drop, and stays at v- unpowered.
+#[test]
+fn comparator_output_levels() {
+    let go = |p: &str, vin: f64, vcc: f64| {
+        let (pv, ps) = (format!(r#"{{"v":{vin}}}"#), format!(r#"{{"v":{vcc}}}"#));
+        v(
+            &op_of(&[
+                ("U1", "comparator", &["ip", "in", "out", "vcc", "0"], p),
+                ("V1", "vdc", &["ip", "0"], &pv),
+                ("V2", "vdc", &["in", "0"], r#"{"v":1}"#),
+                ("V3", "vdc", &["vcc", "0"], &ps),
+                ("RL", "res", &["out", "0"], r#"{"r":1e6}"#),
+            ]),
+            "out",
+        )
+    };
+    let k = 1e6 / (1e6 + 10.0);
+    let p = r#"{"voh_drop":1.6,"vol":0.35}"#;
+    // smax(5 - 1.6 - 0.35, 0, 0.05) adds 0.05^2 / (4 x 3.05) = 0.2 mV
+    assert!((go(p, 2.0, 5.0) - 3.4 * k).abs() < 5e-4, "{}", go(p, 2.0, 5.0));
+    assert!((go(p, 0.0, 5.0) - 0.35 * k).abs() < 1e-6);
+    assert!(go(p, 0.0, 0.0).abs() < 1e-6, "no supply, no level: {}", go(p, 0.0, 0.0));
+    // the keys at their defaults: the same bits as no keys
+    assert_eq!(go(r#"{"voh_drop":0,"vol":0}"#, 2.0, 5.0).to_bits(), go("{}", 2.0, 5.0).to_bits());
+}

@@ -121,6 +121,40 @@
   "analyses": [{"type": "op"}, {"type": "ac", "source": "V1", "fstart": 1000, "fstop": 100000000, "ppd": 20}]
  },
  {
+  "id": "gen_opamp_ac_zero", "group": "opamp", "priority": "P0",
+  "covers": [{"type": "opamp", "variant": ["5pin"], "keys": ["gbw", "fp2", "fz2"]}],
+  "note": "Follower with a second pole and a right-half-plane zero, gain-10 stage with a second pole and a left-half-plane zero, AC 1 kHz to 100 MHz",
+  "parts": [
+   {"id": "VP", "type": "vdc", "nets": ["VP", "0"], "p": {"v": 5}},
+   {"id": "VN", "type": "vdc", "nets": ["VN", "0"], "p": {"v": -5}},
+   {"id": "V1", "type": "vsin", "nets": ["IN", "0"], "p": {"amp": 0.1, "freq": 1000}},
+   {"id": "U1", "type": "opamp", "variant": "5pin", "nets": ["IN", "OUT1", "OUT1", "VP", "VN"], "p": {"gbw": 1e6, "fp2": 1.5e6, "fz2": -1.8e6}},
+   {"id": "U2", "type": "opamp", "variant": "5pin", "nets": ["IN", "N2", "OUT2", "VP", "VN"], "p": {"gbw": 1e6, "fp2": 1e5, "fz2": 5e5}},
+   {"id": "R1", "type": "res", "nets": ["N2", "0"], "p": {"r": 1000}},
+   {"id": "R2", "type": "res", "nets": ["N2", "OUT2"], "p": {"r": 9000}},
+   {"id": "RL1", "type": "res", "nets": ["OUT1", "0"], "p": {"r": 10000}},
+   {"id": "RL2", "type": "res", "nets": ["OUT2", "0"], "p": {"r": 10000}}
+  ],
+  "analyses": [{"type": "op"}, {"type": "ac", "source": "V1", "fstart": 1000, "fstop": 100000000, "ppd": 20}]
+ },
+ {
+  "id": "gen_comparator_levels", "group": "comparator", "priority": "P0",
+  "covers": [{"type": "comparator", "keys": ["voh_drop", "vol", "tpd"]}],
+  "note": "TTL-level push-pull output: high 1.6 V below the supply, low 0.35 V, 100 ns edges",
+  "parts": [
+   {"id": "VP", "type": "vdc", "nets": ["VP", "0"], "p": {"v": 5}},
+   {"id": "V1", "type": "vpulse", "nets": ["IN", "0"], "p": {"v1": 2, "v2": 3, "delay": 1e-6, "rise": 1e-8, "fall": 1e-8, "width": 4e-6, "period": 1e-5}},
+   {"id": "V2", "type": "vdc", "nets": ["REF", "0"], "p": {"v": 2.5}},
+   {"id": "U1", "type": "comparator", "nets": ["IN", "REF", "OUT", "VP", "0"], "p": {"tpd": 1e-7, "voh_drop": 1.6, "vol": 0.35}},
+   {"id": "RL", "type": "res", "nets": ["OUT", "0"], "p": {"r": 10000}}
+  ],
+  "analyses": [{"type": "op"}, {"type": "tran", "stop": 1e-5, "maxStep": 5e-9}],
+  "expect": [
+   {"analysis": "tran", "signal": "V(OUT)", "measure": "max", "value": "3.4/(1+10/10000)", "tol": "0.1%", "formula": "V+ - voh_drop behind 10 ohm"},
+   {"analysis": "tran", "signal": "V(OUT)", "measure": "min", "value": "0.35/(1+10/10000)", "tol": "0.1%"}
+  ]
+ },
+ {
   "id": "gen_opamp_slew", "group": "opamp", "priority": "P0",
   "covers": [{"type": "opamp", "variant": ["5pin"], "keys": ["slew"]}],
   "note": "Follower on +-12 V, slew 1 V/us, gbw 10 MHz, 0 to 10 V step at 10 us: the output ramps at the slew rate, so it crosses 2 V near 12 us and 8 V near 18 us",

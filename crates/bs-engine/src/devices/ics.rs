@@ -52,6 +52,8 @@ pub struct OpampDk {
     pub ilim: f64,
     /// the second pole (Hz), when the part has a phase margin
     pub fp2: Option<f64>,
+    /// second pole over its zero (`fz2`): the share of the first pole node that passes the second pole unfiltered
+    pub z2: f64,
     pub cin: f64,
     /// a 3-pin part, with rails at +-15 V
     pub rails_internal: bool,
@@ -68,6 +70,8 @@ pub struct Opamp {
     ni2: usize,
     two: bool,
     fp2: f64,
+    /// fp2 / fz2, the zero beside the second pole: (1 + s/z) / (1 + s/p) = p/z + (1 - p/z) / (1 + s/p). 0: no zero
+    z2: f64,
     cin: f64,
     gain: f64,
     vos: f64,
@@ -85,6 +89,21 @@ pub struct Opamp {
     cap2: Cap2,
     cin_p: Cap2,
     cin_n: Cap2,
+}
+
+/// The op-amp's second pole and its zero: (present, pole in Hz, pole / zero). The pole is `fp2`, else the one the phase
+/// margin `pm` asks for: gbw / tan(90 - pm), so that the loop of a follower has PM degrees where a single pole crosses
+/// unity. `fz2` puts a zero beside it (negative: in the right half plane, which takes phase without taking gain), so an
+/// amplifier's gain-bandwidth, crossing and phase margin can all three be met. A zero without a second pole is not used.
+pub fn opamp_pole2(p: &Part, gbw: f64) -> (bool, f64, f64) {
+    let pm = p.num("pm", 90.0);
+    let fp2 = match p.num("fp2", 0.0) {
+        f if f > 0.0 => f,
+        _ if p.has("pm") && pm > 0.0 && pm < 89.9 => gbw / (90.0 - pm).to_radians().cr_tan(),
+        _ => return (false, 0.0, 0.0),
+    };
+    let fz2 = p.num("fz2", 0.0);
+    (true, fp2, if fz2 != 0.0 { fp2 / fz2 } else { 0.0 })
 }
 
 impl Opamp {
@@ -120,15 +139,14 @@ impl Opamp {
         };
         // second pole from the phase margin: a unity-gain buffer pole at gbw / tan(90 - PM), so the loop of a follower
         // has PM degrees at the unity-gain crossing (a single pole is 90)
-        let pm = p.num("pm", 90.0);
-        let two = p.has("pm") && pm > 0.0 && pm < 89.9;
-        let fp2 = if two { gbw / (90.0 - pm).to_radians().cr_tan() } else { 0.0 };
+        let (two, fp2, z2) = opamp_pole2(p, gbw);
         Opamp {
             pins: p.nets.clone(),
             ni: 0,
             ni2: 0,
             two,
             fp2,
+            z2,
             cin: if p.has("cin") { p.num("cin", 0.0).max(0.0) } else { 0.0 },
             gain,
             vos,
@@ -159,6 +177,7 @@ impl Opamp {
             cpole: self.cpole,
             ilim: self.ilim,
             fp2: self.two.then_some(self.fp2),
+            z2: self.z2,
             cin: self.cin,
             rails_internal: self.rails_internal,
             extras: self.x.is_some(),
@@ -211,7 +230,11 @@ impl Opamp {
         // the output rounds into its swing limit over half the rail headroom (1 mV for a rail-to-rail part, at most
         // 2 % of the supply span): a fixed 2 % (100 mV on 5 V) kept a TLV906x buffer of 8 mV at 26 mV
         let w = (0.5 * 0.5 * (self.rail_hi + self.rail_lo)).clampf(1e-3, 0.02 * (hi - lo).abs().max(0.1));
-        let vout_stage = if self.two { v[k + 1] } else { vni };
+        let vout_stage = match (self.two, self.z2) {
+            (false, _) => vni,
+            (true, z) if z == 0.0 => v[k + 1],
+            (true, z) => z * vni + (1.0 - z) * v[k + 1],
+        };
         let vt = sclamp(vout_stage, lo, hi, w);
         let mut g = 1.0 / self.rout;
         if self.sd {
@@ -383,6 +406,9 @@ pub struct Comparator {
     rout: f64,
     iq: f64,
     ib: f64,
+    /// push-pull output levels: how far the high level stays below V+ and the low level above V- (`voh_drop`, `vol`)
+    voh_drop: f64,
+    vol: f64,
     od: bool,
     high: bool,
     edge: Edge,
@@ -406,6 +432,8 @@ impl Comparator {
             rout: p.num("rout", 10.0).max(1e-3),
             iq: p.num("iq", 1e-4),
             ib: p.num("ib", 0.0),
+            voh_drop: p.num("voh_drop", 0.0),
+            vol: p.num("vol", 0.0),
             od: p.num("opendrain", 0.0) != 0.0,
             high: false,
             edge: Edge::new(0.0, tpd),
@@ -443,6 +471,12 @@ impl Comparator {
         let rout = self.rout;
         let iout = if self.od {
             od_sink(vo, vpos, vneg, s, rout)
+        } else if self.voh_drop != 0.0 || self.vol != 0.0 {
+            // levels off the rails (a TTL-level output): the high level never falls below the low one, and the low level
+            // is there only while the part is powered (as its supply current)
+            let vol = self.vol * powered(vpos - vneg, 1.5, 1.0);
+            let swing = smax(vpos - vneg - self.voh_drop - vol, 0.0, 0.05);
+            (vo - (vneg + vol + swing * s)) / rout
         } else {
             let vt = vneg + (vpos - vneg) * s;
             (vo - vt) / rout

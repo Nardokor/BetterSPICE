@@ -997,9 +997,7 @@ fn export_opamp(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String) {
     let db = |k: &str| if p.has(k) { 10f64.cr_powf(-p.num(k, 0.0) / 20.0) } else { 0.0 };
     let (cm, ps, vs_nom) = (db("cmrr_db"), db("psrr_db"), p.num("vs_nom", 5.0));
     let isc = if p.has("isc") { Some(p.num("isc", f64::INFINITY).max(1e-9)) } else { None };
-    let pm = p.num("pm", 90.0);
-    let two = p.has("pm") && pm > 0.0 && pm < 89.9;
-    let fp2 = if two { gbw / (90.0 - pm).to_radians().cr_tan() } else { 0.0 };
+    let (two, fp2, z2) = crate::devices::ics::opamp_pole2(p, gbw);
     let rout = p.num("rout", 50.0).max(1e-3);
     let rails_internal = p.nets.len() < 5;
     let sd = p.variant.as_deref() == Some("sd") && p.nets.len() >= 6;
@@ -1069,6 +1067,14 @@ fn export_opamp(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String) {
     }
     // sclamp(pole, lo, hi, w): smooth max with lo, smooth min with hi, corner width w limited to a quarter of the span
     let ww = format!("min(V({w}), 0.25*(V({hi}) - V({lo})))");
+    // a zero beside the second pole: p/z of the first pole node and the rest of the second drive the output stage
+    let pole_o = if two && z2 != 0.0 {
+        let mix = node("pole2z");
+        out.push_str(&format!("{} {mix} 0 V = {}*V({pole}) + {}*V({pole_o})\n", elem(&format!("{id}_z2"), 'B'), num(z2), num(1.0 - z2)));
+        mix
+    } else {
+        pole_o
+    };
     let smax = format!("0.5*(V({pole_o}) + V({lo}) + sqrt((V({pole_o}) - V({lo}))*(V({pole_o}) - V({lo})) + {ww}*{ww}))");
     let smin = format!("0.5*(({smax}) + V({hi}) - sqrt((({smax}) - V({hi}))*(({smax}) - V({hi})) + {ww}*{ww}))");
     out.push_str(&format!("{} {vt} 0 V = (V({hi}) - V({lo})) > 0 ? ({smin}) : 0.5*(V({lo}) + V({hi}))\n", elem(&format!("{id}_vt"), 'B')));

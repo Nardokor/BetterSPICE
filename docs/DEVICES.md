@@ -310,10 +310,13 @@ so ngspice's `.noise` finds it; a 1/f corner (`en_fc`) is not exported.
 | `icmr_hi`, `icmr_lo` | V | rail to rail | input common-mode range | the gain collapses smoothly (50 mV) past V+ − icmr_hi and V− + icmr_lo |
 | `cin` | F | 0 | input capacitance | from each input to the negative rail |
 | `pm` | ° | one pole | phase margin | a second pole at gbw / tan(90° − pm) |
+| `fp2` | Hz | from `pm` | second pole | replaces the pole of `pm` |
+| `fz2` | Hz | none | zero beside the second pole | (1 + s/fz2) / (1 + s/fp2) in the loop. Negative: a right-half-plane zero, which takes phase without taking gain. Lets gain-bandwidth, crossing and phase margin all match a vendor model |
 | `en`, `en_fc`, `inoise` | nV/√Hz, Hz, pA/√Hz | 0 | voltage noise, its corner, current noise | input-referred sources in the Noise analysis |
 
 **Comparator (`comparator`)**: `vos` (V, 0) and `vos_tc` / `temp` / `tnom` (input offset and its drift), `ib` (A, 0: bias current at
 each input), `tpd_f` (s, = `tpd`: the falling output takes this long, the rising one `tpd`), `rout` (Ω, 10) and `iq` (A, 1e-4).
+`voh_drop` and `vol` (V, 0) put the push-pull output's high level that far below v+ and its low level that far above v− (a TTL-level output); an open drain does not use them.
 `tpd_od` (points of [overdrive V, delay s], log axes, none): the output starts to move that long after the input crosses,
 read at the largest overdrive the input has reached since the crossing (an input that goes back before the delay has run
 cancels it; V4: it was read at the step that located the crossing, a few mV of a 100 mV step, so the delay depended on where

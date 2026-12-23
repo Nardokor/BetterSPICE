@@ -2592,7 +2592,7 @@ class OpAmp extends Dev {
     // the second pole (pm) and the input capacitance. The noise is not in this engine.
     vos_tc: { def: 0 }, temp: { def: 25 }, tnom: { def: 25 }, ib: { def: 0 }, ios: { def: 0 }, cmrr_db: { def: undefined }, psrr_db: { def: undefined }, vs_nom: { def: 5 },
     rail_hi: { def: undefined, min: 0 }, rail_lo: { def: undefined, min: 0 }, isc: { def: undefined, gt: 0 }, icmr_hi: { def: undefined }, icmr_lo: { def: undefined },
-    pm: { def: undefined }, cin: { def: undefined, min: 0 },
+    pm: { def: undefined }, fp2: { def: undefined, gt: 0 }, fz2: { def: undefined }, cin: { def: undefined, min: 0 },
   };
   // ics.rs Opamp: a slew-limited transconductance ilim tanh(gain vd / ilim) into a dominant-pole node (1 ohm, gain / (2 pi gbw)
   // farad), an anti-windup soft clamp 0.2 V beyond the output range, a second pole node when pm is set, and the output
@@ -2600,7 +2600,7 @@ class OpAmp extends Dev {
   // One Newton stamp of the whole block by forward differences (FdBlock). (Before: a single-pole model whose slew and rail
   // limits switched the stamp to a fixed target, so the loop's slewing and saturation recovery were not the Rust engine's.)
   nl = true; iter = true;
-  internalRails = true; sd = false; two = false; fp2 = 0; cpole = 1; ilim = 1; x = false;
+  internalRails = true; sd = false; two = false; fp2 = 0; z2 = 0; cpole = 1; ilim = 1; x = false;
   cap = new JCapState(); cap2 = new JCapState(); cinP = new JCapState(); cinN = new JCapState();
   lv: number[] = [];
   setup() {
@@ -2611,8 +2611,11 @@ class OpAmp extends Dev {
     this.cpole = p.gain / (2 * Math.PI * p.gbw);
     this.ilim = p.slew * this.cpole;
     const pm = has('pm') ? Number(p.pm) : 90;
-    this.two = has('pm') && pm > 0 && pm < 89.9;
-    this.fp2 = this.two ? p.gbw / Math.tan((90 - pm) * Math.PI / 180) : 0;
+    // ics.rs opamp_pole2: the second pole is fp2, else the one pm asks for; fz2 is the zero beside it
+    const f2 = has('fp2') ? Number(p.fp2) : 0, fz = has('fz2') ? Number(p.fz2) : 0;
+    this.two = f2 > 0 || (has('pm') && pm > 0 && pm < 89.9);
+    this.fp2 = !this.two ? 0 : f2 > 0 ? f2 : p.gbw / Math.tan((90 - pm) * Math.PI / 180);
+    this.z2 = this.two && fz !== 0 ? this.fp2 / fz : 0;
     this.x = ['ib', 'ios', 'cmrr_db', 'psrr_db', 'isc', 'icmr_hi', 'icmr_lo', 'en', 'inoise'].some(has);
     this.nInternal = this.two ? 2 : 1;
   }
@@ -2658,7 +2661,7 @@ class OpAmp extends Dev {
     const over = s * softplus((vni - (hi + 0.2)) / s) - s * softplus(((lo - 0.2) - vni) / s);
     i[k] = vni - drive + gcl * over;
     const w = Math.min(Math.max(0.5 * 0.5 * (rh + rl), 1e-3), 0.02 * Math.max(Math.abs(hi - lo), 0.1));
-    const vt = sclamp(this.two ? v[k + 1] : vni, lo, hi, w);
+    const vt = sclamp(!this.two ? vni : this.z2 === 0 ? v[k + 1] : this.z2 * vni + (1 - this.z2) * v[k + 1], lo, hi, w);
     let g = 1 / p.rout;
     if (this.sd) { g = g * sigmoid((v[5] - (vneg + 0.8)) / 0.05) + 1e-9; i[5] = 0; }
     let iout = g * (vo - vt);
@@ -2746,6 +2749,7 @@ class Comparator extends Dev {
     hyst: { def: 0, min: 0 }, tpd: { def: 1e-7, min: 0 }, tpd_f: { def: undefined, min: 0 }, opendrain: { def: 0 },
     // datasheet extras (ics.rs Comparator), the delay curve against overdrive (tpd_od, points of [V, s], log axes) read by tpdOd
     vos: { def: 0 }, vos_tc: { def: 0 }, temp: { def: 25 }, tnom: { def: 25 }, rout: { def: undefined, gt: 0 }, iq: { def: 1e-4, min: 0 }, ib: { def: 0 },
+    voh_drop: { def: 0, min: 0 }, vol: { def: 0 },
   };
   high = false;
   // ics.rs Comparator: the output is rout to v- + (v+ - v-) s, s the output edge (0 low, 1 high, a smoothstep over tpd, the
@@ -2773,9 +2777,12 @@ class Comparator extends Dev {
   /** ics.rs Comparator::currents: into [in+, in-, out, v+, v-] at v with edge value s */
   currents(s: number, v: number[], i: FdOut) {
     const [, , vo, vpos, vneg] = v, rout = this.rout;
-    const iout = this.p.opendrain ? odSink(vo, vpos, vneg, s, rout) : (vo - (vneg + (vpos - vneg) * s)) / rout;
+    const u = Math.max(0, Math.min(1, vpos - vneg - 0.5)), on = u * u * (3 - 2 * u), dh = this.p.voh_drop, vol = this.p.vol * on;
+    // levels off the rails (voh_drop, vol): the high level never falls below the low one, the low level needs a supply
+    const vt = dh || this.p.vol ? vneg + vol + smax2(vpos - vneg - dh - vol, 0, 0.05) * s : vneg + (vpos - vneg) * s;
+    const iout = this.p.opendrain ? odSink(vo, vpos, vneg, s, rout) : (vo - vt) / rout;
     i[0] = 0; i[1] = 0; i[2] = iout;
-    const isrc = -iout, u = Math.max(0, Math.min(1, vpos - vneg - 0.5)), iq = this.p.iq * u * u * (3 - 2 * u), up = posW(isrc, 1e-6);
+    const isrc = -iout, iq = this.p.iq * on, up = posW(isrc, 1e-6);
     i[3] = iq + up; i[4] = -(iq + up - isrc);
     if (this.p.ib) { i[0] = this.p.ib; i[1] = this.p.ib; i[4] -= 2 * this.p.ib; }
   }

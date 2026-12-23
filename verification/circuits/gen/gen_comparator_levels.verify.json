@@ -1,0 +1,43 @@
+{
+ "note": "TTL-level push-pull output: high 1.6 V below the supply, low 0.35 V, 100 ns edges",
+ "priority": "P0",
+ "group": "comparator",
+ "covers": [
+  {
+   "type": "comparator",
+   "keys": [
+    "voh_drop",
+    "vol",
+    "tpd"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "op"
+  },
+  {
+   "type": "tran",
+   "stop": 1e-05,
+   "maxStep": 5e-09
+  }
+ ],
+ "expect": [
+  {
+   "analysis": "tran",
+   "signal": "V(OUT)",
+   "measure": "max",
+   "value": 3.396603396603397,
+   "formula": "V+ - voh_drop behind 10 ohm",
+   "rel": 0.001
+  },
+  {
+   "analysis": "tran",
+   "signal": "V(OUT)",
+   "measure": "min",
+   "value": 0.3496503496503497,
+   "rel": 0.001,
+   "formula": "0.35/(1+10/10000)"
+  }
+ ]
+}

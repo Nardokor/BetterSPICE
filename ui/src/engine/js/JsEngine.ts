@@ -900,7 +900,7 @@ export class JsEngine implements LiveEngine {
     // loss_model picks the model of a MOSFET, IGBT or diode (devices/mod.rs needs_rebuild)
     if (key === 'loss_model') return this.edit(this.doc).find(x => x.severity === 'error') ?? null;
     // an op-amp's second pole (pm) or input capacitors (cin) add nodes: rebuild (ics.rs Opamp::update refuses them in place)
-    if (part.type === 'opamp' && (key === 'pm' || key === 'cin')) return this.edit(this.doc).find(x => x.severity === 'error') ?? null;
+    if (part.type === 'opamp' && (key === 'pm' || key === 'fp2' || key === 'fz2' || key === 'cin')) return this.edit(this.doc).find(x => x.severity === 'error') ?? null;
     if (!d) return null;
     if ((key === 'freq' || key === 'period') && typeof value === 'number') (d as unknown as { retune?: (k: string, v: number, t: number) => void }).retune?.(key, value, this.t);
     d.part = newPart;

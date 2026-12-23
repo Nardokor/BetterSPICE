@@ -1,0 +1,30 @@
+{
+ "note": "Follower with a second pole and a right-half-plane zero, gain-10 stage with a second pole and a left-half-plane zero, AC 1 kHz to 100 MHz",
+ "priority": "P0",
+ "group": "opamp",
+ "covers": [
+  {
+   "type": "opamp",
+   "variant": [
+    "5pin"
+   ],
+   "keys": [
+    "gbw",
+    "fp2",
+    "fz2"
+   ]
+  }
+ ],
+ "analyses": [
+  {
+   "type": "op"
+  },
+  {
+   "type": "ac",
+   "source": "V1",
+   "fstart": 1000,
+   "fstop": 100000000,
+   "ppd": 20
+  }
+ ]
+}
