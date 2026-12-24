@@ -210,9 +210,9 @@ async function main() {
     let touched = false;
     for (const [i, r] of Object.entries(j.models ?? {})) {
       at.set(i, f);
-      // an older record of this tool goes; any other record (a network of the vendor model) stays: the part has no fit in the way of it
+      // an older record of this tool goes; a network of the vendor model that was there before stays, it follows every pin
       if (r.needs && !want.has(i)) { delete j.models[i]; gone++; touched = true; }
-      else if (want.has(i)) { if (r.needs || r.equiv?.type === 'nport') { j.models[i] = want.get(i); put++; touched = true; } else { r.needs = want.get(i).needs; kept++; touched = true; } }
+      else if (want.has(i)) { if (r.needs || !isNetwork(r)) { j.models[i] = want.get(i); put++; touched = true; } else { r.needs = want.get(i).needs; want.set(i, r); kept++; touched = true; } }
     }
     const kind = f.replace(/(-\d+)?\.json$/, '');
     if (!/-([2-9]|\d\d+)\.json$/.test(f)) for (const [i, r] of want) if (!at.has(i) && ents.get(i).kind === kind && !fs.readdirSync(dir).some(g => g !== f && g.replace(/(-\d+)?\.json$/, '') === kind && json(path.join(dir, g)).models?.[i])) { j.models[i] = r; at.set(i, f); put++; touched = true; }
