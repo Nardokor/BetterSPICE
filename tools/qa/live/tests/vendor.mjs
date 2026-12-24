@@ -113,7 +113,7 @@ function simulateSetup() {
 function bspice(S, args, timeoutS) {
   const dir = path.join(TMP, 'vs1'); fs.mkdirSync(dir, { recursive: true });
   const r = spawnSync(S.bin, args, { cwd: dir, encoding: 'utf8', timeout: timeoutS * 1000, maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, BSPICE_PORT: '1', BSPICE_MODELS: S.models } });
+    env: { BSPICE_PSPICE: 'off', ...process.env, BSPICE_PORT: '1', BSPICE_MODELS: S.models } });
   const text = `${r.stdout ?? ''}\n${r.stderr ?? ''}`;
   if (r.error) throw new Error(`bspice ${args[0]}: ${r.error.message}`);
   if (/was not found/.test(text)) { const e = new Error(`the vendor model file is not on this PC: ${text.match(/"message":"([^"]{0,200})/)?.[1] ?? ''}`); e.missing = true; throw e; }

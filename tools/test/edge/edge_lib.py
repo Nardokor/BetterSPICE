@@ -31,6 +31,7 @@ B = find_bspice()
 ENV = dict(os.environ)
 ENV['BSPICE_PORT'] = '1'      # headless: never touch an open window
 ENV['BSPICE_HEADLESS'] = '1'
+ENV.setdefault('BSPICE_PSPICE', 'off')  # PSpice is never started, unless BSPICE_PSPICE names it
 ENV.pop('BSPICE_AGENT_TOKEN', None)
 _ng = os.path.join(REPO, 'vendor', 'ngspice', 'bin', 'ngspice.dll')
 if os.path.exists(_ng) and 'BSPICE_NGSPICE' not in ENV:

@@ -43,6 +43,7 @@ SIMNAME = {"bs": "BetterSPICE", "ng": "ngspice", "lt": "LTspice", "bn": "BetterS
 
 def env():
     e = dict(os.environ)
+    e.setdefault("BSPICE_PSPICE", "off")  # PSpice is never started, unless BSPICE_PSPICE names it
     e["BSPICE_PORT"] = "1"
     e["BSPICE_AGENT_TOKEN"] = str(WORK.parent / "tmp" / "agent-token")
     e["BSPICE_NGSPICE"] = str(NGDLL)

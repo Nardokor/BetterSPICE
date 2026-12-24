@@ -39,6 +39,9 @@ REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 STEPS = ["restore", "index", "audit", "reshard", "validate", "rekind", "check", "global-deps", "replace", "bake", "coverage", "retire"]
 
 
+os.environ.setdefault("BSPICE_PSPICE", "off")  # PSpice is never started, unless BSPICE_PSPICE names it
+
+
 def run(cmd, ok=(0,), **kw):
     print("\n$ " + " ".join(cmd), flush=True)
     t0 = time.time()

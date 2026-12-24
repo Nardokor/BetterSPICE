@@ -20,6 +20,7 @@ EXP = DIR / "expected.json"
 REL, ABS = 1e-6, 1e-9          # op: node voltages
 TREL = 1e-4                    # tran: relative to the signal's own span
 ENV = dict(os.environ, BSPICE_PORT="1")
+ENV.setdefault("BSPICE_PSPICE", "off")  # PSpice is never started, unless BSPICE_PSPICE names it
 
 
 def bspice():

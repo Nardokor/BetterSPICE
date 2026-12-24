@@ -29,6 +29,7 @@ OUT = os.environ.get('BS_TEST_RUN_DIR') or '.'
 TMP = os.environ.get('TMP') or os.path.join(OUT, 'perf-tmp')
 os.makedirs(TMP, exist_ok=True)
 ENV = dict(os.environ, BSPICE_PORT='1', PYTHONIOENCODING='utf-8')
+ENV.setdefault('BSPICE_PSPICE', 'off')  # PSpice is never started, unless BSPICE_PSPICE names it
 RESULTS = {}
 
 
