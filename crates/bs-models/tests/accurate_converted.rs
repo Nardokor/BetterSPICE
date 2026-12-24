@@ -112,3 +112,31 @@ fn a_model_named_like_a_number_runs_converted() {
     assert!((ic / ib / 100.0 - 1.0).abs() < 1e-3 && (0.6..0.75).contains(&vb), "vc {vc} vb {vb} ic/ib {}", ic / ib);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// ngspice's line with a shunt conductance (TXL) passes nothing on in AC: the result says it is not reliable. A line without one is an LTRA
+/// line: its AC result is right and carries no such warning, and neither does a transient run.
+#[test]
+fn an_ac_run_of_a_line_with_a_shunt_conductance_says_it_is_not_reliable() {
+    bs_ngspice::require_ngspice!();
+    let dir = std::env::temp_dir().join(format!("bs-acc-line-g-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let run = |g: &str, analysis: &str, params: serde_json::Value| {
+        std::fs::write(dir.join("t.lib"), format!("* cable\n.subckt CAB A1 A2 B1 B2 params: len=1\n.model LL TRN (r=0.6 l=113.1n g={g} c=13p)\nT1 A1 A2 B1 B2 LL len={{len}}\n.ends\n")).unwrap();
+        let json = r#"{"bsc":1,"name":"line","parts":[
+          {"id":"V1","type":"vdc","pins":[[0,0],[0,4]],"p":{"v":1}},
+          {"id":"R1","type":"res","pins":[[0,0],[4,0]],"p":{"r":93}},
+          {"id":"U1","type":"subckt","pins":[[4,0],[0,4],[8,0],[0,4]],"p":{"model":"CAB","lib":"t.lib","pinout":"A1:l A2:l B1:r B2:r"}},
+          {"id":"R2","type":"res","pins":[[8,0],[0,4]],"p":{"r":93}},
+          {"id":"G","type":"gnd","pins":[[0,4]]}],"wires":[],"labels":[{"name":"B","at":[8,0]}]}"#;
+        bs_models::accurate::simulate_accurate(json, analysis, &params, &dir).unwrap_or_else(|e| panic!("{e:?}"))["diags"].to_string()
+    };
+    let ac = || serde_json::json!({"source": "V1", "fStart": 1e6, "fStop": 1e8});
+    let text = "AC result of this line is not reliable: its model has a shunt conductance.";
+    let d = run("1p", "ac", ac());
+    assert!(d.contains(text), "{d}");
+    let d = run("0", "ac", ac());
+    assert!(!d.contains(text), "{d}");
+    let d = run("1p", "op", serde_json::json!({}));
+    assert!(!d.contains(text), "{d}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

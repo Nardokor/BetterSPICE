@@ -1427,6 +1427,11 @@ fn simulate_accurate_run(json: &str, analysis: &str, params: &serde_json::Value,
 /// `bs_cols::Scope` (NgWaves::into_value), so a run of gigabytes is not held twice.
 fn ng_result(analysis: &str, netlist: impl serde::Serialize, w: bs_ngspice::NgWaves, diags: impl serde::Serialize) -> serde_json::Value {
     let mut v = serde_json::json!({ "engine": "ngspice", "analysis": analysis, "netlist": netlist, "diags": diags });
+    // ngspice's TXL line is for transients only: its AC analysis passes nothing on (-233 dB behind one foot of cable)
+    let txl = analysis == "ac" && v["netlist"].as_str().is_some_and(|t| t.to_ascii_lowercase().lines().any(|l| l.starts_with(".model") && l.contains(" txl(")));
+    if let (true, Some(d)) = (txl, v["diags"].as_array_mut()) {
+        d.push(serde_json::json!(Diag::warning(bs_engine::codes::E_MODEL, "AC result of this line is not reliable: its model has a shunt conductance.", "Use a transient run.")));
+    }
     v["waves"] = w.into_value();
     v
 }
