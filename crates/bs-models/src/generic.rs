@@ -432,8 +432,7 @@ impl GenericWorker {
     /// restarted (ngspice died or hung) or the raw text killed ngspice.
     pub fn run(&mut self, job: &GenericJob) -> GenericOut {
         let t0 = Instant::now();
-        // the first attempt that went on for good was ngspice's adaptive source stepping: a retry has a fixed number of steps
-        crate::equiv_multi::fixed_steps(job.attempt > 0);
+        crate::equiv_multi::fixed_steps(fixes_steps(job));
         crate::ng::job_starts(Duration::from_secs(job.limit));
         let mut o = GenericOut::base(job);
         // the record keeps the catalog's kind
@@ -1580,6 +1579,15 @@ fn stopped(why: &str) -> bool {
     why.contains("no-run: timeout") || why.contains(" died in ") || why.starts_with("crash:") || why.starts_with("hang:")
 }
 
+/// The repair of an amplifier's last reading: the raw text with ngspice's own source steps, as in the first attempt.
+const OWN_STEPS: &str = "own-steps";
+
+/// The first attempt that went on for good was ngspice's adaptive source stepping: a retry has a fixed number of steps. The LT1993 has no
+/// solution with those, and lost its place when a busy PC ended its first attempt: its last reading is one with [`OWN_STEPS`].
+fn fixes_steps(job: &GenericJob) -> bool {
+    job.attempt > 0 && job.repair != OWN_STEPS
+}
+
 /// The attempt after the network's own and before the N-port: when a bench stopped ngspice (or the worker died without a word), the families after it
 /// never had their turn, so every family but the network runs once more on gentler benches (`PinRig::gentle`), on the raw
 /// text and then on the converted text.
@@ -1716,17 +1724,17 @@ fn run_model(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], proc: 
     let (o, tried) = run_ladder(job, cfg, exe, args, proc, say, None, &mut cpu);
     let mut o = o;
     // the last readings: the network of a part with supply pins on its supplies when the pair sweep with them open did not pass, and of an
-    // amplifier the coarse options, then the gentle benches when a bench had stopped ngspice
+    // amplifier the coarse options, then the gentle benches and ngspice's own steps when a bench had stopped ngspice
     let multi = !job.ty.starts_with("model:") && !job.encrypted && (3..=64).contains(&job.pins.len());
     let supplied = if amplifier(job) || (multi && crate::equiv_multi::network::has_supplies(&job.id, &job.mpn, &job.pins)) { on_supplies(&o) } else { None };
-    for last in supplied.into_iter().chain(["hung", "relax", "blocks"]) {
+    for last in supplied.into_iter().chain(["hung", "relax", "blocks", OWN_STEPS]) {
         // the look at the vendor model with its supplies open never finished either: its supplies alone
         let last = if last == "hung" { crate::equiv_multi::network::HUNG_MODE } else { last };
         let hung = last == crate::equiv_multi::network::HUNG_MODE && Some(last) != supplied;
         let left = match last {
             _ if hung => supplied.is_some() && on_supplies(&o) == Some(last),
             "relax" => relax_left(job, &tried),
-            "blocks" => amplifier(job) && o.attempts.iter().any(|a| stopped(&a.why)),
+            "blocks" | OWN_STEPS => amplifier(job) && o.attempts.iter().any(|a| stopped(&a.why)),
             _ => true,
         };
         if o.no_verdict || (o.retries == 0 && Some(last) != supplied && !hung) || (live_class(&o.class) && !o.over_limit) || !left {
@@ -2510,6 +2518,18 @@ mod tests {
         for used in ["pins", "converted", "nport", "network"] {
             assert!(!circuit_first(&job(2, used)), "{used}");
         }
+    }
+
+    #[test]
+    fn the_last_reading_of_an_amplifier_has_ngspices_own_steps() {
+        let job = |attempt: u32, repair: &str| GenericJob { attempt, repair: repair.into(), kind: "opamp".into(), ..Default::default() };
+        // the first attempt and the last reading alone
+        assert!(!fixes_steps(&job(0, "")) && !fixes_steps(&job(2, OWN_STEPS)));
+        for repair in ["", "converted", "relax", "blocks", "network-supplied"] {
+            assert!(fixes_steps(&job(1, repair)), "{repair}");
+        }
+        // it is a reading of everything on the raw text
+        assert!(!alone(OWN_STEPS) && !converted_text(&job(2, OWN_STEPS)));
     }
 
     #[test]
