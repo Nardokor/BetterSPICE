@@ -219,6 +219,31 @@ impl CpuLimit {
         }
         Some(Duration::from_secs_f64((self.limit - used).clamp(0.25, 5.0)))
     }
+
+    /// Whether a run with the limit `t` fits in what is left after `wall` seconds on the clock and with the processor time `cpu`.
+    fn room(&self, t: f64, wall: f64, cpu: Option<f64>) -> bool {
+        let limit = 0.9 * self.limit;
+        match (self.start, cpu) {
+            (Some(start), Some(now)) => now - start + t <= limit && wall + Self::WALL * t <= Self::WALL * limit,
+            _ => wall + t <= limit,
+        }
+    }
+}
+
+std::thread_local! {
+    /// The time limit of the job this worker runs, as the driver counts it, and the clock at the start of the job.
+    static JOB: std::cell::RefCell<Option<(CpuLimit, std::time::Instant)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A job starts, with `limit` for all of it (zero: none). The driver kills the worker at that limit.
+pub(crate) fn job_starts(limit: Duration) {
+    let new = (!limit.is_zero()).then(|| (CpuLimit::new(limit, own_cpu()), std::time::Instant::now()));
+    JOB.with(|j| *j.borrow_mut() = new);
+}
+
+/// Whether a run of `t` at the most ends before the driver kills the job. A tenth of the limit is kept for the work between the runs.
+pub(crate) fn job_has_room(t: Duration) -> bool {
+    JOB.with(|j| j.borrow().as_ref().is_none_or(|(l, t0)| l.room(t.as_secs_f64(), t0.elapsed().as_secs_f64(), own_cpu())))
 }
 
 /// Load `lines` (title first; `.end` appended when missing) in `mode` and run its analysis.
@@ -363,6 +388,18 @@ mod tests {
         let (wall, used) = (w.at.elapsed(), w.elapsed());
         assert!(used >= Duration::from_millis(99) && used <= wall, "{used:?} of {wall:?}");
         assert!(Worked { cpu: None, ..w }.elapsed() >= Duration::from_millis(600));
+    }
+
+    #[test]
+    fn a_run_starts_only_when_it_ends_before_the_job() {
+        // 150 s for the job, 135 s of them for runs of 20 s at the most
+        let job = CpuLimit::new(Duration::from_secs(150), Some(10.0));
+        assert!(job.room(20.0, 115.0, Some(125.0)));
+        assert!(!job.room(20.0, 116.0, Some(126.0)));
+        // a busy PC: the clock may run six times as long
+        assert!(job.room(20.0, 600.0, Some(60.0)));
+        assert!(!job.room(20.0, 700.0, Some(60.0)));
+        assert!(!CpuLimit::new(Duration::from_secs(150), None).room(20.0, 116.0, None));
     }
 
     #[test]

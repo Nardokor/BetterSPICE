@@ -79,6 +79,9 @@ pub struct GenericJob {
     /// Per-bench ngspice timeout for this attempt (seconds).
     #[serde(default = "default_timeout")]
     pub timeout: u64,
+    /// Seconds this attempt has in all before the driver kills the worker, 0 when nothing does.
+    #[serde(default)]
+    pub limit: u64,
     /// Families left out of the multi-pin stage on a retry: a family whose own bench left ngspice dead is skipped
     /// so the families after it (the vendor's own network) can fit on a healthy engine. `clamp` is the clamp bench of the
     /// two-terminal stage.
@@ -431,6 +434,7 @@ impl GenericWorker {
         let t0 = Instant::now();
         // the first attempt that went on for good was ngspice's adaptive source stepping: a retry has a fixed number of steps
         crate::equiv_multi::fixed_steps(job.attempt > 0);
+        crate::ng::job_starts(Duration::from_secs(job.limit));
         let mut o = GenericOut::base(job);
         // the record keeps the catalog's kind
         let kind = measured_kind(job);
@@ -1784,7 +1788,7 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
             return o;
         }
         let timeout = cfg.timeout.max(1).saturating_mul(1u64 << attempt.min(2)).min(900);
-        let j = GenericJob { attempt, repair: repair.clone(), timeout, skip_families: skip_families.clone(), figures: figures.clone(), ..job.clone() };
+        let mut j = GenericJob { attempt, repair: repair.clone(), timeout, skip_families: skip_families.clone(), figures: figures.clone(), ..job.clone() };
         // a switching regulator runs in a converter as well, which takes minutes in ngspice
         let converter = converter_runs(&repair, attempt) && !alone(&repair) && crate::equiv_multi::switcher::plan_of(&job.kind, &job.pins).is_some();
         let circuit = repair != "pins"
@@ -1792,6 +1796,7 @@ fn run_attempts(job: &GenericJob, cfg: &RunCfg, exe: &Path, args: &[String], pro
             && (crate::equiv_multi::driver::nets_of(&job.pins).is_some() || !crate::equiv_multi::linear::plans_of(&job.kind, &job.mpn, &job.pins).is_empty());
         let share = if converter { crate::equiv_multi::switcher::WALLS.iter().sum::<u32>() as u64 } else { 0 } + if circuit { 14 } else { 0 };
         let watchdog = if cfg.job_timeout > 0 { cfg.job_timeout } else { watchdog_secs(timeout, measured_kind(job)).saturating_add(timeout.saturating_mul(share)) };
+        j.limit = watchdog;
         let res = dispatch(proc, exe, args, &j, Duration::from_secs(watchdog), cpu);
         match res {
             AttemptRes::Out(mut o) => {
@@ -2216,7 +2221,7 @@ pub fn run(cfg: &mut RunCfg, force: bool) -> i32 {
             direct.push(GenericOut { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), ty: e.ty.clone(), pins: e.pins.clone(), class: "non-part".into(), family: "non-part".into(), reason: reason.clone(), hash: hash.clone(), version: GENERIC_VERSION, ..Default::default() });
             continue;
         }
-        jobs.push_back(GenericJob { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), ty: e.ty.clone(), path, line: e.line, pins: e.pins.clone(), hash, encrypted: e.encrypted, attempt: 0, repair: String::new(), timeout: cfg.timeout, skip_families: vec![], figures: None });
+        jobs.push_back(GenericJob { id: e.id.clone(), mpn: e.mpn.clone(), kind: e.kind.clone(), ty: e.ty.clone(), path, line: e.line, pins: e.pins.clone(), hash, encrypted: e.encrypted, attempt: 0, repair: String::new(), timeout: cfg.timeout, skip_families: vec![], figures: None, limit: 0 });
     }
     let total = jobs.len() + direct.len();
     let t0 = Instant::now();
@@ -2639,6 +2644,7 @@ mod tests {
             attempt: 0,
             repair: String::new(),
             timeout: 5,
+            limit: 0,
             skip_families: vec![],
             figures: None,
         };

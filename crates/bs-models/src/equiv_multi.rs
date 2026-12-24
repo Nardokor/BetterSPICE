@@ -134,6 +134,19 @@ pub(crate) fn fixed_steps(on: bool) {
     FIXED_STEPS.with(|f| f.set(on));
 }
 
+thread_local! {
+    static IN_JOB: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` with benches that end before the job does: one that could still run when the driver kills the worker is not started.
+/// For a comparison after the part has its record, which would be lost with the worker.
+fn inside_the_job<T>(f: impl FnOnce() -> T) -> T {
+    let before = IN_JOB.with(|c| c.replace(true));
+    let r = f();
+    IN_JOB.with(|c| c.set(before));
+    r
+}
+
 /// The option lines a bench runs with, the second after the first did not converge. ngspice's own source stepping adapts its step
 /// and goes on for good at a point where the vendor model jumps (LMT70 at 0 V: 30 s and no end, 0.5 s with ten fixed steps), and
 /// each of its tries is given up after `itl` iterations only. `fixed` takes ten steps and ngspice's own iteration limits, so a hard
@@ -166,6 +179,9 @@ impl PinRig<'_> {
                 if let Some(d) = std::env::var_os("BSPICE_RIG_DUMP") {
                     let f = format!("{}-{}-{:?}.cir", self.model.replace(|c: char| !c.is_ascii_alphanumeric(), "_"), title.replace(' ', "_"), self.mode);
                     let _ = std::fs::write(std::path::Path::new(&d).join(f), a.lines.join("\n"));
+                }
+                if IN_JOB.with(|c| c.get()) && !ng::job_has_room(self.timeout) {
+                    return Err(nofail(&format!("{title}: no time left in this job")));
                 }
                 match ng::run(&a.lines, self.mode, self.timeout) {
                     Ok(p) => return Ok(p),
@@ -2616,7 +2632,8 @@ fn only_at_rest(o: &EquivOut) -> bool {
 /// A fit over its limit is kept in `over` and the next family is tried. `Err` is an ngspice failure that ends the part.
 /// A block fit of a family that yields to the exact network ([`Family::yields_to_network`]) is replaced by the vendor's
 /// own network when that fits too, unless the block was proven on clocks and the network only at rest ([`only_at_rest`]).
-/// The network comes second, so a bench of it that stops ngspice costs nothing.
+/// The network comes second, so a bench of it that stops ngspice costs nothing, and it ends inside the time of the job
+/// ([`inside_the_job`]): TLC555X, its timer fit within 0.03 %, was lost to 28 slow pin pairs of its network.
 /// A family that asks for the converted text ([`Family::retries_converted`]) does not end this reading: the families
 /// after it are tried on this text first, and its error is returned only when none of them fits.
 pub fn try_families(job: &EquivJob, rig: &mut PinRig, names: &[String], skip: &[String]) -> Result<FamilyTrial, NgFail> {
@@ -2683,7 +2700,7 @@ fn try_families_but(skip: &[String], job: &EquivJob, rig: &mut PinRig, names: &[
             // runs as the block over its limit instead of falling to the N-port placeholder.
             Some(o) if within(&o) || f.keeps_over_limit() => {
                 // the exact network already is this fit when the fitting family is the network itself: no second bench
-                let exact = if f.yields_to_network() && f.name() != "network" && !skipped("network") { builtin::NetworkFamily.fit(job, rig, names, &mut None).ok().flatten().filter(|n| within(n) && !only_at_rest(n)) } else { None };
+                let exact = if f.yields_to_network() && f.name() != "network" && !skipped("network") { inside_the_job(|| builtin::NetworkFamily.fit(job, rig, names, &mut None)).ok().flatten().filter(|n| within(n) && !only_at_rest(n)) } else { None };
                 return Ok(FamilyTrial { chosen: Some(exact.unwrap_or(o)), over, why });
             }
             Some(o) => over.push(o),

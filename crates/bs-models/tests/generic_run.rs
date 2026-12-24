@@ -1107,6 +1107,7 @@ fn a_forced_relaxed_start_gives_the_same_verdict_as_a_plain_start() {
         attempt: if repair.is_empty() { 0 } else { 1 },
         repair: repair.into(),
         timeout: 20,
+        limit: 0,
         skip_families: vec![],
         figures: None,
     };
@@ -1133,6 +1134,45 @@ fn a_forced_relaxed_start_gives_the_same_verdict_as_a_plain_start() {
         assert!(params.first().is_some_and(|a| a.over_limit), "{mpn}: the relaxed try is not in attempts: {:?}", forced.attempts.iter().map(|a| (&a.stage, a.over_limit, &a.why)).collect::<Vec<_>>());
         assert!(params.last().is_some_and(|a| !a.over_limit), "{mpn}: the clean level-0 verdict is not last: {:?}", forced.attempts.iter().map(|a| (&a.stage, a.over_limit, &a.why)).collect::<Vec<_>>());
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A part whose own family fitted keeps that record when the comparison of its network would outlast the job. TLC555X, a timer
+/// within 0.03 %, ended as "the worker did not answer": 28 pin pairs of its network took longer than the driver waits.
+#[test]
+fn a_fitted_part_is_not_lost_to_a_slow_network() {
+    bs_ngspice::require_ngspice!();
+    let dir = fresh_dir("slow-network");
+    let f = dir.join("m.lib");
+    std::fs::write(
+        &f,
+        "* m
+.SUBCKT 74HC04Q A Y VCC GND
+MP1 n1 A VCC VCC PX W=40u L=1u
+MN1 n1 A GND GND NX W=20u L=1u
+MP2 n2 n1 VCC VCC PX W=120u L=1u
+MN2 n2 n1 GND GND NX W=60u L=1u
+MP3 Y n2 VCC VCC PX W=800u L=1u
+MN3 Y n2 GND GND NX W=400u L=1u
+C1 n1 GND 0.5p
+C2 n2 GND 1p
+.MODEL NX NMOS(LEVEL=1 VTO=0.8 KP=60u LAMBDA=0.02)
+.MODEL PX PMOS(LEVEL=1 VTO=-0.8 KP=30u LAMBDA=0.02)
+.ENDS
+",
+    )
+    .unwrap();
+    let run = |limit: u64| {
+        let pins = ["A", "Y", "VCC", "GND"].map(String::from).to_vec();
+        let job = GenericJob { id: "inv".into(), mpn: "74HC04Q".into(), kind: "logic".into(), ty: "subckt".into(), path: f.clone(), line: 2, pins, timeout: 20, limit, ..Default::default() };
+        GenericWorker::new(vec![]).run(&job)
+    };
+    let free = run(0);
+    assert_eq!((free.class.as_str(), free.family.as_str()), ("equivalent", "network"), "{} {:?}", free.reason, free.attempts);
+    // 21 s for the job and 20 s for a bench: the network could still run when the driver kills the worker
+    let short = run(21);
+    assert_eq!((short.class.as_str(), short.family.as_str(), short.over_limit), ("functional", "gate", false), "{} {:?}", short.reason, short.attempts);
+    assert!(short.equiv.is_some());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -1211,6 +1251,7 @@ fn live_diodes_and_transistors_get_the_same_verdict_from_a_forced_relaxed_start(
                 attempt: if repair.is_empty() { 0 } else { 1 },
                 repair: repair.into(),
                 timeout: 60,
+                limit: 0,
                 skip_families: vec![],
                 figures: None,
             };
