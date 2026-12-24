@@ -1,7 +1,7 @@
 {
  "version": 1,
  "about": "Datasheet key figures for encrypted catalog models. Numbers only; each value names its document, its page and its line (1-based, like an editor line number: of the md text, or of the page text for a PDF). A flag stored as 0 because the md gives no such row or statement cites the first line of the md electrical-characteristics section, the table searched for it. Built by tools/model-index/encrypted_facts.py from the read-only datasheet text, and by encrypted_figures.py for a .pdf document.",
- "count": 696,
+ "count": 697,
  "parts": {
   "3fc170fa1c3c50d9": {
    "mpn": "2N7002_0",
@@ -921,117 +921,332 @@
   },
   "04d9a0f18d8cf70f": {
    "mpn": "LM5105",
-   "family": "gatedrv",
-   "template": "gatedrv",
-   "doc": "ti/LM5105.md",
+   "family": "driver",
+   "template": "driver",
+   "doc": "ti/LM5105.pdf",
    "pages": [
-    1,
-    2,
-    3,
-    4,
     5,
-    6,
-    7
+    6
    ],
    "values": {
-    "tpd": {
-     "v": 26.0,
-     "unit": "ns",
-     "doc": "ti/LM5105.md",
-     "page": 1,
-     "line": 34
-    },
-    "vdd_uvlo": {
-     "v": 6.9,
+    "vdd_test": {
+     "v": 12.0,
      "unit": "V",
-     "doc": "ti/LM5105.md",
+     "doc": "ti/LM5105.pdf",
      "page": 5,
-     "line": 276
-    },
-    "vdd_hys": {
-     "v": 0.5,
-     "unit": "V",
-     "doc": "ti/LM5105.md",
-     "page": 5,
-     "line": 277
+     "line": 29
     },
     "vb_uvlo": {
      "v": 6.6,
      "unit": "V",
-     "doc": "ti/LM5105.md",
+     "doc": "ti/LM5105.pdf",
      "page": 5,
-     "line": 278
+     "line": 68
+    },
+    "vb_hys": {
+     "v": 0.4,
+     "unit": "V",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 70
+    },
+    "vdd_uvlo": {
+     "v": 6.9,
+     "unit": "V",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 64
+    },
+    "vdd_hys": {
+     "v": 0.5,
+     "unit": "V",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 66
+    },
+    "vth": {
+     "v": 1.8,
+     "unit": "V",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 50
+    },
+    "v_rdt": {
+     "v": 3.0,
+     "unit": "V",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 38
+    },
+    "r_hi": {
+     "v": 3.5,
+     "unit": "Ohm",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 84
+    },
+    "r_lo": {
+     "v": 2.5,
+     "unit": "Ohm",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 82
+    },
+    "pk_hi": {
+     "v": 1.8,
+     "unit": "A",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 50
+    },
+    "pk_lo": {
+     "v": 1.6,
+     "unit": "A",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 88
+    },
+    "td_off": {
+     "v": 2.6e-08,
+     "unit": "s",
+     "doc": "ti/LM5105.pdf",
+     "page": 6,
+     "line": 29
+    },
+    "rdt1": {
+     "v": 100000.0,
+     "unit": "Ohm",
+     "doc": "ti/LM5105.pdf",
+     "page": 6,
+     "line": 7
+    },
+    "td_r1": {
+     "v": 5.95e-07,
+     "unit": "s",
+     "doc": "ti/LM5105.pdf",
+     "page": 6,
+     "line": 33
+    },
+    "dt_r1": {
+     "v": 5.7e-07,
+     "unit": "s",
+     "doc": "ti/LM5105.pdf",
+     "page": 6,
+     "line": 43
+    },
+    "rdt2": {
+     "v": 10000.0,
+     "unit": "Ohm",
+     "doc": "ti/LM5105.pdf",
+     "page": 6,
+     "line": 35
+    },
+    "td_r2": {
+     "v": 1.05e-07,
+     "unit": "s",
+     "doc": "ti/LM5105.pdf",
+     "page": 6,
+     "line": 37
+    },
+    "dt_r2": {
+     "v": 8e-08,
+     "unit": "s",
+     "doc": "ti/LM5105.pdf",
+     "page": 6,
+     "line": 45
+    },
+    "iq": {
+     "v": 0.00034,
+     "unit": "A",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 36
+    },
+    "boot_i": {
+     "v": 0.0001,
+     "unit": "A",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 29
+    },
+    "boot_v": {
+     "v": 0.6,
+     "unit": "V",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 36
+    },
+    "boot_i2": {
+     "v": 0.1,
+     "unit": "A",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 75
+    },
+    "boot_v2": {
+     "v": 0.85,
+     "unit": "V",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 76
+    },
+    "boot_r": {
+     "v": 0.8,
+     "unit": "Ohm",
+     "doc": "ti/LM5105.pdf",
+     "page": 5,
+     "line": 50
     }
    },
    "missing": [
-    "src_a",
-    "snk_a",
-    "deadtime",
-    "vth",
     "vhys"
    ]
   },
   "9b98ee57fa15bbd0": {
    "mpn": "LM5106_TRANS",
-   "family": "gatedrv",
-   "template": "gatedrv",
-   "doc": "ti/LM5106.md",
+   "family": "driver",
+   "template": "driver",
+   "doc": "ti/LM5106.pdf",
    "pages": [
-    1,
-    2,
-    3,
-    4,
     5,
-    6,
-    7
+    6
    ],
    "values": {
-    "snk_a": {
-     "v": 1.8,
-     "unit": "A",
-     "doc": "ti/LM5106.md",
-     "page": 5,
-     "line": 304
-    },
-    "tpd": {
-     "v": 32.0,
-     "unit": "ns",
-     "doc": "ti/LM5106.md",
-     "page": 1,
-     "line": 34
-    },
-    "vdd_uvlo": {
-     "v": 6.9,
+    "vdd_test": {
+     "v": 12.0,
      "unit": "V",
-     "doc": "ti/LM5106.md",
+     "doc": "ti/LM5106.pdf",
      "page": 5,
-     "line": 296
-    },
-    "vdd_hys": {
-     "v": 0.5,
-     "unit": "V",
-     "doc": "ti/LM5106.md",
-     "page": 5,
-     "line": 297
+     "line": 31
     },
     "vb_uvlo": {
      "v": 6.6,
      "unit": "V",
-     "doc": "ti/LM5106.md",
+     "doc": "ti/LM5106.pdf",
      "page": 5,
-     "line": 298
+     "line": 69
+    },
+    "vb_hys": {
+     "v": 0.4,
+     "unit": "V",
+     "doc": "ti/LM5106.pdf",
+     "page": 5,
+     "line": 18
+    },
+    "vdd_uvlo": {
+     "v": 6.9,
+     "unit": "V",
+     "doc": "ti/LM5106.pdf",
+     "page": 5,
+     "line": 65
+    },
+    "vdd_hys": {
+     "v": 0.5,
+     "unit": "V",
+     "doc": "ti/LM5106.pdf",
+     "page": 5,
+     "line": 47
     },
     "vth": {
      "v": 1.8,
      "unit": "V",
-     "doc": "ti/LM5106.md",
+     "doc": "ti/LM5106.pdf",
      "page": 5,
-     "line": 290
+     "line": 51
+    },
+    "v_rdt": {
+     "v": 3.0,
+     "unit": "V",
+     "doc": "ti/LM5106.pdf",
+     "page": 5,
+     "line": 43
+    },
+    "r_hi": {
+     "v": 5.0,
+     "unit": "Ohm",
+     "doc": "ti/LM5106.pdf",
+     "page": 5,
+     "line": 47
+    },
+    "r_lo": {
+     "v": 2.1,
+     "unit": "Ohm",
+     "doc": "ti/LM5106.pdf",
+     "page": 5,
+     "line": 75
+    },
+    "pk_hi": {
+     "v": 1.2,
+     "unit": "A",
+     "doc": "ti/LM5106.pdf",
+     "page": 5,
+     "line": 79
+    },
+    "pk_lo": {
+     "v": 1.8,
+     "unit": "A",
+     "doc": "ti/LM5106.pdf",
+     "page": 5,
+     "line": 51
+    },
+    "td_off": {
+     "v": 3.2e-08,
+     "unit": "s",
+     "doc": "ti/LM5106.pdf",
+     "page": 6,
+     "line": 32
+    },
+    "rdt1": {
+     "v": 100000.0,
+     "unit": "Ohm",
+     "doc": "ti/LM5106.pdf",
+     "page": 6,
+     "line": 8
+    },
+    "td_r1": {
+     "v": 5.45e-07,
+     "unit": "s",
+     "doc": "ti/LM5106.pdf",
+     "page": 6,
+     "line": 36
+    },
+    "dt_r1": {
+     "v": 5.1e-07,
+     "unit": "s",
+     "doc": "ti/LM5106.pdf",
+     "page": 6,
+     "line": 46
+    },
+    "rdt2": {
+     "v": 10000.0,
+     "unit": "Ohm",
+     "doc": "ti/LM5106.pdf",
+     "page": 6,
+     "line": 38
+    },
+    "td_r2": {
+     "v": 1.15e-07,
+     "unit": "s",
+     "doc": "ti/LM5106.pdf",
+     "page": 6,
+     "line": 40
+    },
+    "dt_r2": {
+     "v": 8.6e-08,
+     "unit": "s",
+     "doc": "ti/LM5106.pdf",
+     "page": 6,
+     "line": 48
+    },
+    "iq": {
+     "v": 0.00034,
+     "unit": "A",
+     "doc": "ti/LM5106.pdf",
+     "page": 5,
+     "line": 37
     }
    },
    "missing": [
-    "src_a",
-    "deadtime",
     "vhys"
    ]
   },
@@ -1114,179 +1329,361 @@
   },
   "75128b3d2c44cad9": {
    "mpn": "LM5110_1M",
-   "family": "gatedrv",
-   "template": "gatedrv",
-   "doc": "ti/LM51101M.md",
+   "family": "driver",
+   "template": "driver",
+   "doc": "ti/LM5110.pdf",
    "pages": [
-    2,
-    3,
-    5,
-    6
+    5
    ],
    "values": {
-    "src_a": {
-     "v": 3.0,
-     "unit": "A",
-     "doc": "ti/LM51101M.md",
-     "page": 5,
-     "line": 148
-    },
-    "snk_a": {
-     "v": 5.0,
-     "unit": "A",
-     "doc": "ti/LM51101M.md",
-     "page": 5,
-     "line": 149
-    },
-    "tpd": {
-     "v": 25.0,
-     "unit": "ns",
-     "doc": "ti/LM51101M.md",
-     "page": 5,
-     "line": 164
-    },
-    "vdd_uvlo": {
-     "v": 2.9,
+    "vdd_test": {
+     "v": 12.0,
      "unit": "V",
-     "doc": "ti/LM51101M.md",
+     "doc": "ti/LM5110.pdf",
      "page": 5,
-     "line": 126
+     "line": 7
     },
-    "vdd_hys": {
-     "v": 0.23,
+    "lvl_hi": {
+     "v": 2.2,
      "unit": "V",
-     "doc": "ti/LM51101M.md",
+     "doc": "ti/LM5110.pdf",
      "page": 5,
-     "line": 127
+     "line": 29
+    },
+    "lvl_lo": {
+     "v": 0.8,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 30
     },
     "vhys": {
      "v": 0.4,
      "unit": "V",
-     "doc": "ti/LM51101M.md",
+     "doc": "ti/LM5110.pdf",
      "page": 5,
-     "line": 135
+     "line": 30
+    },
+    "pk_hi": {
+     "v": 3.0,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 22
+    },
+    "pk_lo": {
+     "v": 5.0,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 60
+    },
+    "td_on": {
+     "v": 2.5e-08,
+     "unit": "s",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "td_off": {
+     "v": 2.5e-08,
+     "unit": "s",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "vdd_uvlo": {
+     "v": 2.9,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 14
+    },
+    "vdd_hys": {
+     "v": 0.23,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 16
+    },
+    "iq": {
+     "v": 0.001,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 19
+    },
+    "iq_sd": {
+     "v": 1.8e-05,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "en_hi": {
+     "v": 1.5,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 48
+    },
+    "en_hys": {
+     "v": 0.165,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 50
     }
    },
    "missing": [
-    "vth"
+    "r_hi"
    ]
   },
   "1890853e9fa4f5a4": {
    "mpn": "LM5110_2M",
-   "family": "gatedrv",
-   "template": "gatedrv",
-   "doc": "ti/LM51102M.md",
+   "family": "driver",
+   "template": "driver",
+   "doc": "ti/LM5110.pdf",
    "pages": [
-    2,
     3,
-    5,
-    6
+    5
    ],
    "values": {
-    "src_a": {
-     "v": 3.0,
-     "unit": "A",
-     "doc": "ti/LM51102M.md",
-     "page": 5,
-     "line": 148
-    },
-    "snk_a": {
-     "v": 5.0,
-     "unit": "A",
-     "doc": "ti/LM51102M.md",
-     "page": 5,
-     "line": 149
-    },
-    "tpd": {
-     "v": 25.0,
-     "unit": "ns",
-     "doc": "ti/LM51102M.md",
-     "page": 5,
-     "line": 164
-    },
-    "vdd_uvlo": {
-     "v": 2.9,
+    "vdd_test": {
+     "v": 12.0,
      "unit": "V",
-     "doc": "ti/LM51102M.md",
+     "doc": "ti/LM5110.pdf",
      "page": 5,
-     "line": 126
+     "line": 7
     },
-    "vdd_hys": {
-     "v": 0.23,
+    "lvl_hi": {
+     "v": 2.2,
      "unit": "V",
-     "doc": "ti/LM51102M.md",
+     "doc": "ti/LM5110.pdf",
      "page": 5,
-     "line": 127
+     "line": 29
+    },
+    "lvl_lo": {
+     "v": 0.8,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 30
     },
     "vhys": {
      "v": 0.4,
      "unit": "V",
-     "doc": "ti/LM51102M.md",
+     "doc": "ti/LM5110.pdf",
      "page": 5,
-     "line": 135
+     "line": 30
+    },
+    "pk_hi": {
+     "v": 3.0,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 22
+    },
+    "pk_lo": {
+     "v": 5.0,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 60
+    },
+    "td_on": {
+     "v": 2.5e-08,
+     "unit": "s",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "td_off": {
+     "v": 2.5e-08,
+     "unit": "s",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "vdd_uvlo": {
+     "v": 2.9,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 14
+    },
+    "vdd_hys": {
+     "v": 0.23,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 16
+    },
+    "iq": {
+     "v": 0.001,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 19
+    },
+    "iq_sd": {
+     "v": 1.8e-05,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "en_hi": {
+     "v": 1.5,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 48
+    },
+    "en_hys": {
+     "v": 0.165,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 50
+    },
+    "inv_a": {
+     "v": 1.0,
+     "unit": "flag",
+     "doc": "ti/LM5110.pdf",
+     "page": 3,
+     "line": 11
+    },
+    "inv_b": {
+     "v": 1.0,
+     "unit": "flag",
+     "doc": "ti/LM5110.pdf",
+     "page": 3,
+     "line": 11
     }
    },
    "missing": [
-    "vth"
+    "r_hi"
    ]
   },
   "db79b20ddaa4956a": {
    "mpn": "LM5110_3M",
-   "family": "gatedrv",
-   "template": "gatedrv",
-   "doc": "ti/LM51103M.md",
+   "family": "driver",
+   "template": "driver",
+   "doc": "ti/LM5110.pdf",
    "pages": [
-    2,
     3,
-    5,
-    6
+    5
    ],
    "values": {
-    "src_a": {
-     "v": 3.0,
-     "unit": "A",
-     "doc": "ti/LM51103M.md",
-     "page": 5,
-     "line": 148
-    },
-    "snk_a": {
-     "v": 5.0,
-     "unit": "A",
-     "doc": "ti/LM51103M.md",
-     "page": 5,
-     "line": 149
-    },
-    "tpd": {
-     "v": 25.0,
-     "unit": "ns",
-     "doc": "ti/LM51103M.md",
-     "page": 5,
-     "line": 164
-    },
-    "vdd_uvlo": {
-     "v": 2.9,
+    "vdd_test": {
+     "v": 12.0,
      "unit": "V",
-     "doc": "ti/LM51103M.md",
+     "doc": "ti/LM5110.pdf",
      "page": 5,
-     "line": 126
+     "line": 7
     },
-    "vdd_hys": {
-     "v": 0.23,
+    "lvl_hi": {
+     "v": 2.2,
      "unit": "V",
-     "doc": "ti/LM51103M.md",
+     "doc": "ti/LM5110.pdf",
      "page": 5,
-     "line": 127
+     "line": 29
+    },
+    "lvl_lo": {
+     "v": 0.8,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 30
     },
     "vhys": {
      "v": 0.4,
      "unit": "V",
-     "doc": "ti/LM51103M.md",
+     "doc": "ti/LM5110.pdf",
      "page": 5,
-     "line": 135
+     "line": 30
+    },
+    "pk_hi": {
+     "v": 3.0,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 22
+    },
+    "pk_lo": {
+     "v": 5.0,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 60
+    },
+    "td_on": {
+     "v": 2.5e-08,
+     "unit": "s",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "td_off": {
+     "v": 2.5e-08,
+     "unit": "s",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "vdd_uvlo": {
+     "v": 2.9,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 14
+    },
+    "vdd_hys": {
+     "v": 0.23,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 16
+    },
+    "iq": {
+     "v": 0.001,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 19
+    },
+    "iq_sd": {
+     "v": 1.8e-05,
+     "unit": "A",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "en_hi": {
+     "v": 1.5,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 48
+    },
+    "en_hys": {
+     "v": 0.165,
+     "unit": "V",
+     "doc": "ti/LM5110.pdf",
+     "page": 5,
+     "line": 50
+    },
+    "inv_a": {
+     "v": 1.0,
+     "unit": "flag",
+     "doc": "ti/LM5110.pdf",
+     "page": 3,
+     "line": 11
     }
    },
    "missing": [
-    "vth"
+    "r_hi"
    ]
   },
   "40a2db3b1d595557": {
@@ -1371,50 +1768,107 @@
   },
   "d2fd1724e6c09fb0": {
    "mpn": "LM5114B",
-   "family": "gatedrv",
-   "template": "gatedrv",
-   "doc": "ti/LM5114B.md",
+   "family": "driver",
+   "template": "driver",
+   "doc": "ti/LM5114.pdf",
    "pages": [
-    4,
     5,
-    6,
-    7
+    6
    ],
    "values": {
-    "src_a": {
+    "vdd_test": {
+     "v": 10.0,
+     "unit": "V",
+     "doc": "ti/LM5114.pdf",
+     "page": 5,
+     "line": 31
+    },
+    "lvl_hi": {
+     "v": 2.4,
+     "unit": "V",
+     "doc": "ti/LM5114.pdf",
+     "page": 5,
+     "line": 86
+    },
+    "lvl_lo": {
+     "v": 0.8,
+     "unit": "V",
+     "doc": "ti/LM5114.pdf",
+     "page": 5,
+     "line": 91
+    },
+    "vhys": {
+     "v": 0.68,
+     "unit": "V",
+     "doc": "ti/LM5114.pdf",
+     "page": 6,
+     "line": 15
+    },
+    "r_hi": {
+     "v": 2.0,
+     "unit": "Ohm",
+     "doc": "ti/LM5114.pdf",
+     "page": 5,
+     "line": 61
+    },
+    "r_lo": {
+     "v": 0.23,
+     "unit": "Ohm",
+     "doc": "ti/LM5114.pdf",
+     "page": 5,
+     "line": 31
+    },
+    "pk_hi": {
      "v": 1.3,
      "unit": "A",
-     "doc": "ti/LM5114B.md",
+     "doc": "ti/LM5114.pdf",
      "page": 5,
-     "line": 118
+     "line": 80
     },
-    "snk_a": {
+    "pk_lo": {
      "v": 7.6,
      "unit": "A",
-     "doc": "ti/LM5114B.md",
+     "doc": "ti/LM5114.pdf",
      "page": 5,
-     "line": 106
+     "line": 57
     },
-    "tpd": {
-     "v": 12.0,
-     "unit": "ns",
-     "doc": "ti/LM5114B.md",
+    "td_on": {
+     "v": 1.2e-08,
+     "unit": "s",
+     "doc": "ti/LM5114.pdf",
      "page": 6,
-     "line": 176
+     "line": 8
+    },
+    "td_off": {
+     "v": 1.2e-08,
+     "unit": "s",
+     "doc": "ti/LM5114.pdf",
+     "page": 6,
+     "line": 8
     },
     "vdd_uvlo": {
      "v": 3.6,
      "unit": "V",
-     "doc": "ti/LM5114B.md",
+     "doc": "ti/LM5114.pdf",
      "page": 5,
-     "line": 88
+     "line": 16
+    },
+    "vdd_hys": {
+     "v": 0.4,
+     "unit": "V",
+     "doc": "ti/LM5114.pdf",
+     "page": 5,
+     "line": 21
+    },
+    "iq": {
+     "v": 0.00095,
+     "unit": "A",
+     "doc": "ti/LM5114.pdf",
+     "page": 5,
+     "line": 23
     }
    },
-   "missing": [
-    "vdd_hys",
-    "vth",
-    "vhys"
-   ]
+   "missing": []
   },
   "91853ce4cbf7ced5": {
    "mpn": "LM5134A_TRANS",
@@ -4445,43 +4899,141 @@
   },
   "ec6a1e235647d932": {
    "mpn": "TPS51601A_TRANS",
-   "family": "gatedrv",
-   "template": "gatedrv",
-   "doc": "ti/TPS51601A.md",
+   "family": "driver",
+   "template": "driver",
+   "doc": "ti/TPS51601A.pdf",
    "pages": [
-    1,
-    2,
-    3,
-    4,
-    5
+    4
    ],
    "values": {
-    "tpd": {
-     "v": 40.0,
-     "unit": "ns",
-     "doc": "ti/TPS51601A.md",
+    "vdd_test": {
+     "v": 5.0,
+     "unit": "V",
+     "doc": "ti/TPS51601A.pdf",
      "page": 4,
-     "line": 211
+     "line": 7
+    },
+    "lvl_hi": {
+     "v": 4.0,
+     "unit": "V",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 25
+    },
+    "lvl_lo": {
+     "v": 0.7,
+     "unit": "V",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 27
+    },
+    "open_lo": {
+     "v": 1.5,
+     "unit": "V",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 33
+    },
+    "open_hi": {
+     "v": 2.5,
+     "unit": "V",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 33
+    },
+    "r_hi": {
+     "v": 1.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 43
+    },
+    "r_lo": {
+     "v": 0.5,
+     "unit": "Ohm",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 46
+    },
+    "r_hi_l": {
+     "v": 0.8,
+     "unit": "Ohm",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 48
+    },
+    "r_lo_l": {
+     "v": 0.4,
+     "unit": "Ohm",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 51
+    },
+    "td_off": {
+     "v": 2.5e-08,
+     "unit": "s",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 69
+    },
+    "td_off_l": {
+     "v": 2.5e-08,
+     "unit": "s",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 69
+    },
+    "dt_h": {
+     "v": 2e-08,
+     "unit": "s",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 31
+    },
+    "dt_l": {
+     "v": 2e-08,
+     "unit": "s",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 31
     },
     "vdd_uvlo": {
      "v": 3.7,
      "unit": "V",
-     "doc": "ti/TPS51601A.md",
+     "doc": "ti/TPS51601A.pdf",
      "page": 4,
-     "line": 181
+     "line": 19
     },
     "vdd_hys": {
      "v": 0.2,
      "unit": "V",
-     "doc": "ti/TPS51601A.md",
+     "doc": "ti/TPS51601A.pdf",
      "page": 4,
-     "line": 183
+     "line": 23
+    },
+    "iq": {
+     "v": 0.0005,
+     "unit": "A",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 15
+    },
+    "boot_i": {
+     "v": 0.01,
+     "unit": "A",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 89
+    },
+    "boot_v": {
+     "v": 0.1,
+     "unit": "V",
+     "doc": "ti/TPS51601A.pdf",
+     "page": 4,
+     "line": 59
     }
    },
    "missing": [
-    "src_a",
-    "snk_a",
-    "vth",
     "vhys"
    ]
   },
@@ -6671,64 +7223,170 @@
   },
   "56a4b1f06b68f870": {
    "mpn": "lm5104",
-   "family": "gatedrv",
-   "template": "gatedrv",
-   "doc": "ti/lm5104.md",
+   "family": "driver",
+   "template": "driver",
+   "doc": "ti/LM5104.pdf",
    "pages": [
-    1,
-    2,
-    3,
-    4,
     5,
     6
    ],
    "values": {
-    "snk_a": {
-     "v": 1.8,
-     "unit": "A",
-     "doc": "ti/lm5104.md",
-     "page": 5,
-     "line": 292
-    },
-    "tpd": {
-     "v": 25.0,
-     "unit": "ns",
-     "doc": "ti/lm5104.md",
-     "page": 1,
-     "line": 28
-    },
-    "vdd_uvlo": {
-     "v": 6.9,
+    "vdd_test": {
+     "v": 12.0,
      "unit": "V",
-     "doc": "ti/lm5104.md",
+     "doc": "ti/LM5104.pdf",
      "page": 5,
-     "line": 280
-    },
-    "vdd_hys": {
-     "v": 0.5,
-     "unit": "V",
-     "doc": "ti/lm5104.md",
-     "page": 5,
-     "line": 281
+     "line": 9
     },
     "vb_uvlo": {
      "v": 6.6,
      "unit": "V",
-     "doc": "ti/lm5104.md",
+     "doc": "ti/LM5104.pdf",
      "page": 5,
-     "line": 282
+     "line": 49
+    },
+    "vb_hys": {
+     "v": 0.4,
+     "unit": "V",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 15
+    },
+    "vdd_uvlo": {
+     "v": 6.9,
+     "unit": "V",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 45
+    },
+    "vdd_hys": {
+     "v": 0.5,
+     "unit": "V",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 47
     },
     "vth": {
      "v": 1.8,
      "unit": "V",
-     "doc": "ti/lm5104.md",
+     "doc": "ti/LM5104.pdf",
      "page": 5,
-     "line": 272
+     "line": 27
+    },
+    "v_rdt": {
+     "v": 3.0,
+     "unit": "V",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 17
+    },
+    "r_hi": {
+     "v": 3.5,
+     "unit": "Ohm",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 65
+    },
+    "r_lo": {
+     "v": 2.5,
+     "unit": "Ohm",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 63
+    },
+    "pk_hi": {
+     "v": 1.6,
+     "unit": "A",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 67
+    },
+    "pk_lo": {
+     "v": 1.8,
+     "unit": "A",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 27
+    },
+    "td_off": {
+     "v": 2.5e-08,
+     "unit": "s",
+     "doc": "ti/LM5104.pdf",
+     "page": 6,
+     "line": 7
+    },
+    "rdt1": {
+     "v": 100000.0,
+     "unit": "Ohm",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 9
+    },
+    "dt_r1": {
+     "v": 2e-07,
+     "unit": "s",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 31
+    },
+    "rdt2": {
+     "v": 10000.0,
+     "unit": "Ohm",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 39
+    },
+    "dt_r2": {
+     "v": 9e-08,
+     "unit": "s",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 39
+    },
+    "iq": {
+     "v": 0.0004,
+     "unit": "A",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 15
+    },
+    "boot_i": {
+     "v": 0.0001,
+     "unit": "A",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 9
+    },
+    "boot_v": {
+     "v": 0.6,
+     "unit": "V",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 15
+    },
+    "boot_i2": {
+     "v": 0.1,
+     "unit": "A",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 56
+    },
+    "boot_v2": {
+     "v": 0.85,
+     "unit": "V",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 57
+    },
+    "boot_r": {
+     "v": 0.8,
+     "unit": "Ohm",
+     "doc": "ti/LM5104.pdf",
+     "page": 5,
+     "line": 27
     }
    },
    "missing": [
-    "src_a",
-    "deadtime",
     "vhys"
    ]
   },
@@ -75454,6 +76112,97 @@
     }
    },
    "missing": []
+  },
+  "a73401ff2dd535cf": {
+   "mpn": "UCCX7324",
+   "family": "driver",
+   "template": "driver",
+   "doc": "ti/UCC27324.pdf",
+   "pages": [
+    6
+   ],
+   "values": {
+    "vdd_test": {
+     "v": 14.0,
+     "unit": "V",
+     "doc": "ti/UCC27324.pdf",
+     "page": 6,
+     "line": 20
+    },
+    "vth": {
+     "v": 2.2,
+     "unit": "V",
+     "doc": "ti/UCC27324.pdf",
+     "page": 6,
+     "line": 12
+    },
+    "vhys": {
+     "v": 1.0,
+     "unit": "V",
+     "doc": "ti/UCC27324.pdf",
+     "page": 6,
+     "line": 14
+    },
+    "r_hi": {
+     "v": 0.6,
+     "unit": "Ohm",
+     "doc": "ti/UCC27324.pdf",
+     "page": 6,
+     "line": 22
+    },
+    "r_lo": {
+     "v": 0.4,
+     "unit": "Ohm",
+     "doc": "ti/UCC27324.pdf",
+     "page": 6,
+     "line": 24
+    },
+    "pk_hi": {
+     "v": 4.0,
+     "unit": "A",
+     "doc": "ti/UCC27324.pdf",
+     "page": 6,
+     "line": 20
+    },
+    "pk_lo": {
+     "v": 4.0,
+     "unit": "A",
+     "doc": "ti/UCC27324.pdf",
+     "page": 6,
+     "line": 20
+    },
+    "td_on": {
+     "v": 2.5e-08,
+     "unit": "s",
+     "doc": "ti/UCC27324.pdf",
+     "page": 6,
+     "line": 65
+    },
+    "td_off": {
+     "v": 3.5e-08,
+     "unit": "s",
+     "doc": "ti/UCC27324.pdf",
+     "page": 6,
+     "line": 67
+    },
+    "iq": {
+     "v": 2e-06,
+     "unit": "A",
+     "doc": "ti/UCC27324.pdf",
+     "page": 6,
+     "line": 21
+    },
+    "iq_ch": {
+     "v": 0.0003,
+     "unit": "A",
+     "doc": "ti/UCC27324.pdf",
+     "page": 6,
+     "line": 28
+    }
+   },
+   "missing": [
+    "vdd_uvlo"
+   ]
   },
   "038e1eca0a0bb7c4": {
    "mpn": "TPS92691-Q1_TRANS",

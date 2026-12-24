@@ -38,6 +38,7 @@ mod bench;
 mod controller;
 mod converter;
 mod detector;
+mod driver;
 mod efuse;
 mod ldo;
 mod lowside;
@@ -1782,6 +1783,7 @@ impl DatasheetFamily for EncryptedFamily {
                 "buck" | "buck_module" | "boost" => fit_converter(job, pins, f),
                 "controller" => controller::fit_controller(job, pins, f),
                 "terminator" => terminator::fit_terminator(job, pins, f),
+                "driver" => driver::fit_driver(job, pins, f),
                 "lowside" => lowside::fit_lowside(job, pins, f),
                 "detector" => detector::fit_detector(job, pins, f),
                 _ => None,

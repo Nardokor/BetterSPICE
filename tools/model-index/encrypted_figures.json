@@ -217,6 +217,13 @@
   "ti/TPS51100.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51100.pdf", "sha256": "e73346bf2acf0acdd51c4efac43556b570e134a846512092a23b83e115beb756"},
   "ti/TPS40041.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps40041.pdf", "sha256": "a8871336e54fe070ac0deb626d66c23e9f8b9a220ca6aab07b209bd3286e6224"},
   "onsemi/NCV47722.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47722-d.pdf", "sha256": "0b0af7ee8b423436196e5a007e5e6f4bd05ad1b48710a9f898d0839a9c76b4c6"},
+  "ti/LM5105.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lm5105.pdf", "sha256": "b0342a7c85bfeefbd5dad879a08a615df771dba76e342aae184598d902c4b3c4"},
+  "ti/LM5104.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lm5104.pdf", "sha256": "f4ee5041adff8cf259592a2cac380c3043ad3047461db7c1d20f19a2ca29eb15"},
+  "ti/LM5106.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lm5106.pdf", "sha256": "1e623b370d6f5134b6a8f8752f2441b3b04c4cbb2090a45353324e666faed152"},
+  "ti/LM5110.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lm5110.pdf", "sha256": "f2d830f044d8ab8677e50f28dd25032c0a9211d440ea4b7a37ee78ca4959456f"},
+  "ti/LM5114.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lm5114.pdf", "sha256": "56da09e8b71b74818fbef328abf48ca61c470aad201f2844f10706da36fc83ae"},
+  "ti/UCC27324.pdf": {"url": "https://www.ti.com/lit/ds/symlink/ucc27324.pdf", "sha256": "f6fb1e4eece9f128ff68e37c4bce02eead1b08891899d24ddbbe251cd520e05d"},
+  "ti/TPS51601A.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51601a.pdf", "sha256": "f70087458af32fb6170766d29546f8126013a8219d036bae1e919c03b0154d8f"},
   "ti/TPS92691-Q1.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92691-q1.pdf", "sha256": "2ed62483f45ac444542f9556afb228c4c18ff44bf13e9e78573d3fd0e299e6e2"},
   "ti/TPS922051.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps922051.pdf", "sha256": "f64a38aaa2f88aea02e53994695f708b0e3d1423bbf705f8f01d6864ecc09f26"},
   "ti/TPS923651.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps923651.pdf", "sha256": "ac6e6ec9c9010cd4df8673c1aba573c5e80bfdccd8ab886848009d66d1e77b99"},
@@ -5063,6 +5070,207 @@
    },
    "parts": {
     "790388ad245baae8": {"mpn": "NCV47722", "pins": "VIN DE EN GND VOUT CSO VOUTFB EF", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/LM5105.pdf",
+   "family": "driver",
+   "template": "driver",
+   "missing": {"vhys": "the datasheet gives no input hysteresis"},
+   "values": {
+    "vdd_test": [12.0, "V", 5, "HB = 12 V"],
+    "vb_uvlo": [6.6, "V", 5, "6.6"],
+    "vb_hys": [0.4, "V", 5, "0.4"],
+    "vdd_uvlo": [6.9, "V", 5, "6.9"],
+    "vdd_hys": [0.5, "V", 5, "0.5"],
+    "vth": [1.8, "V", 5, "1.8"],
+    "v_rdt": [3.0, "V", 5, "3"],
+    "r_hi": [3.5, "Ohm", 5, "0.35"],
+    "r_lo": [2.5, "Ohm", 5, "0.25"],
+    "pk_hi": [1.8, "A", 5, "1.8"],
+    "pk_lo": [1.6, "A", 5, "1.6"],
+    "td_off": [2.6e-08, "s", 6, "26"],
+    "rdt1": [100000.0, "Ohm", 6, "100 k"],
+    "td_r1": [5.95e-07, "s", 6, "595"],
+    "dt_r1": [5.7e-07, "s", 6, "570"],
+    "rdt2": [10000.0, "Ohm", 6, "10 k"],
+    "td_r2": [1.05e-07, "s", 6, "105"],
+    "dt_r2": [8e-08, "s", 6, "80"],
+    "iq": [0.00034, "A", 5, "0.34"],
+    "boot_i": [0.0001, "A", 5, "100"],
+    "boot_v": [0.6, "V", 5, "0.6"],
+    "boot_i2": [0.1, "A", 5, "100 mA"],
+    "boot_v2": [0.85, "V", 5, "0.85"],
+    "boot_r": [0.8, "Ohm", 5, "0.8"]
+   },
+   "parts": {
+    "04d9a0f18d8cf70f": {"mpn": "LM5105", "pins": "VDD HB HO HS RDT EN IN VSS LO", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/LM5104.pdf",
+   "family": "driver",
+   "template": "driver",
+   "missing": {"vhys": "the datasheet gives no input hysteresis"},
+   "values": {
+    "vdd_test": [12.0, "V", 5, "12 V"],
+    "vb_uvlo": [6.6, "V", 5, "6.6"],
+    "vb_hys": [0.4, "V", 5, "0.4"],
+    "vdd_uvlo": [6.9, "V", 5, "6.9"],
+    "vdd_hys": [0.5, "V", 5, "0.5"],
+    "vth": [1.8, "V", 5, "1.8"],
+    "v_rdt": [3.0, "V", 5, "3"],
+    "r_hi": [3.5, "Ohm", 5, "0.35"],
+    "r_lo": [2.5, "Ohm", 5, "0.25"],
+    "pk_hi": [1.6, "A", 5, "1.6"],
+    "pk_lo": [1.8, "A", 5, "1.8"],
+    "td_off": [2.5e-08, "s", 6, "25"],
+    "rdt1": [100000.0, "Ohm", 5, "100 k"],
+    "dt_r1": [2e-07, "s", 5, "200"],
+    "rdt2": [10000.0, "Ohm", 5, "10 k"],
+    "dt_r2": [9e-08, "s", 5, "90"],
+    "iq": [0.0004, "A", 5, "0.4"],
+    "boot_i": [0.0001, "A", 5, "100"],
+    "boot_v": [0.6, "V", 5, "0.6"],
+    "boot_i2": [0.1, "A", 5, "100 mA"],
+    "boot_v2": [0.85, "V", 5, "0.85"],
+    "boot_r": [0.8, "Ohm", 5, "0.8"]
+   },
+   "parts": {
+    "56a4b1f06b68f870": {"mpn": "lm5104", "pins": "vdd hb ho hs in rt vss lo", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/LM5106.pdf",
+   "family": "driver",
+   "template": "driver",
+   "missing": {"vhys": "the datasheet gives no input hysteresis"},
+   "note": "turn-on delay at 100 kohm between 520 ns of the lower and 570 ns of the upper output",
+   "values": {
+    "vdd_test": [12.0, "V", 5, "HB = 12 V"],
+    "vb_uvlo": [6.6, "V", 5, "6.6"],
+    "vb_hys": [0.4, "V", 5, "0.4"],
+    "vdd_uvlo": [6.9, "V", 5, "6.9"],
+    "vdd_hys": [0.5, "V", 5, "0.5"],
+    "vth": [1.8, "V", 5, "1.8"],
+    "v_rdt": [3.0, "V", 5, "3"],
+    "r_hi": [5.0, "Ohm", 5, "0.5"],
+    "r_lo": [2.1, "Ohm", 5, "0.21"],
+    "pk_hi": [1.2, "A", 5, "1.2"],
+    "pk_lo": [1.8, "A", 5, "1.8"],
+    "td_off": [3.2e-08, "s", 6, "32"],
+    "rdt1": [100000.0, "Ohm", 6, "100k"],
+    "td_r1": [5.45e-07, "s", 6, "520"],
+    "dt_r1": [5.1e-07, "s", 6, "510"],
+    "rdt2": [10000.0, "Ohm", 6, "10k"],
+    "td_r2": [1.15e-07, "s", 6, "115"],
+    "dt_r2": [8.6e-08, "s", 6, "86"],
+    "iq": [0.00034, "A", 5, "0.34"]
+   },
+   "parts": {
+    "9b98ee57fa15bbd0": {"mpn": "LM5106_TRANS", "pins": "VDD HB HO HS RDT EN IN VSS LO", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/LM5110.pdf",
+   "family": "driver",
+   "template": "driver",
+   "missing": {"r_hi": "the datasheet gives the resistance of one of two parallel output stages"},
+   "values": {
+    "vdd_test": [12.0, "V", 5, "VCC = 12V"],
+    "lvl_hi": [2.2, "V", 5, "2.2"],
+    "lvl_lo": [0.8, "V", 5, "0.8"],
+    "vhys": [0.4, "V", 5, "400"],
+    "pk_hi": [3.0, "A", 5, "3"],
+    "pk_lo": [5.0, "A", 5, "5"],
+    "td_on": [2.5e-08, "s", 5, "25"],
+    "td_off": [2.5e-08, "s", 5, "25"],
+    "vdd_uvlo": [2.9, "V", 5, "2.9"],
+    "vdd_hys": [0.23, "V", 5, "230"],
+    "iq": [0.001, "A", 5, "1"],
+    "iq_sd": [1.8e-05, "A", 5, "18"],
+    "en_hi": [1.5, "V", 5, "1.5"],
+    "en_hys": [0.165, "V", 5, "165"]
+   },
+   "parts": {
+    "75128b3d2c44cad9": {"mpn": "LM5110_1M", "pins": "IN_A IN_B nSHDN IN_REF VCC OUT_A OUT_B VEE", "values": {}},
+    "1890853e9fa4f5a4": {"mpn": "LM5110_2M", "pins": "IN_A IN_B nSHDN IN_REF VCC OUT_A OUT_B VEE", "values": {"inv_a": [1.0, "flag", 3, "Inverting"], "inv_b": [1.0, "flag", 3, "Inverting"]}},
+    "db79b20ddaa4956a": {"mpn": "LM5110_3M", "pins": "IN_A IN_B nSHDN IN_REF VCC OUT_A OUT_B VEE", "values": {"inv_a": [1.0, "flag", 3, "Inverting"]}}
+   }
+  },
+  {
+   "doc": "ti/LM5114.pdf",
+   "family": "driver",
+   "template": "driver",
+   "note": "resistances of the SOT-23 part",
+   "values": {
+    "vdd_test": [10.0, "V", 5, "VDD = 10 V"],
+    "lvl_hi": [2.4, "V", 5, "2.4"],
+    "lvl_lo": [0.8, "V", 5, "0.8"],
+    "vhys": [0.68, "V", 6, "0.68"],
+    "r_hi": [2.0, "Ohm", 5, "2.00"],
+    "r_lo": [0.23, "Ohm", 5, "0.23"],
+    "pk_hi": [1.3, "A", 5, "1.3"],
+    "pk_lo": [7.6, "A", 5, "7.6"],
+    "td_on": [1.2e-08, "s", 6, "12"],
+    "td_off": [1.2e-08, "s", 6, "12"],
+    "vdd_uvlo": [3.6, "V", 5, "3.6"],
+    "vdd_hys": [0.4, "V", 5, "0.4"],
+    "iq": [0.00095, "A", 5, "0.95"]
+   },
+   "parts": {
+    "d2fd1724e6c09fb0": {"mpn": "LM5114B", "pins": "IN INB VDD P_OUT N_OUT VSS", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/UCC27324.pdf",
+   "family": "driver",
+   "template": "driver",
+   "missing": {"vdd_uvlo": "the part has no lockout"},
+   "values": {
+    "vdd_test": [14.0, "V", 6, "VDD = 14 V"],
+    "vth": [2.2, "V", 6, "2.2"],
+    "vhys": [1.0, "V", 6, "1.2"],
+    "r_hi": [0.6, "Ohm", 6, "0.6"],
+    "r_lo": [0.4, "Ohm", 6, "0.4"],
+    "pk_hi": [4.0, "A", 6, "4"],
+    "pk_lo": [4.0, "A", 6, "4"],
+    "td_on": [2.5e-08, "s", 6, "25"],
+    "td_off": [3.5e-08, "s", 6, "35"],
+    "iq": [2e-06, "A", 6, "2"],
+    "iq_ch": [0.0003, "A", 6, "300"]
+   },
+   "parts": {
+    "a73401ff2dd535cf": {"mpn": "UCCX7324", "pins": "VINA GND VINB VOUTB VDD VOUTA", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS51601A.pdf",
+   "family": "driver",
+   "template": "driver",
+   "missing": {"vhys": "the datasheet gives no input hysteresis"},
+   "values": {
+    "vdd_test": [5.0, "V", 4, "VVDD = 5.0 V"],
+    "lvl_hi": [4.0, "V", 4, "4.0"],
+    "lvl_lo": [0.7, "V", 4, "0.7"],
+    "open_lo": [1.5, "V", 4, "1.5"],
+    "open_hi": [2.5, "V", 4, "2.5"],
+    "r_hi": [1.0, "Ohm", 4, "1.0"],
+    "r_lo": [0.5, "Ohm", 4, "0.5"],
+    "r_hi_l": [0.8, "Ohm", 4, "0.8"],
+    "r_lo_l": [0.4, "Ohm", 4, "0.4"],
+    "td_off": [2.5e-08, "s", 4, "25"],
+    "td_off_l": [2.5e-08, "s", 4, "25"],
+    "dt_h": [2e-08, "s", 4, "20"],
+    "dt_l": [2e-08, "s", 4, "20"],
+    "vdd_uvlo": [3.7, "V", 4, "3.7"],
+    "vdd_hys": [0.2, "V", 4, "0.2"],
+    "iq": [0.0005, "A", 4, "500"],
+    "boot_i": [0.01, "A", 4, "10 mA"],
+    "boot_v": [0.1, "V", 4, "10"]
+   },
+   "parts": {
+    "ec6a1e235647d932": {"mpn": "TPS51601A_TRANS", "pins": "BST SKIP_N PWM GND DRVL VDD SW DRVH PwrPAD", "values": {}}
    }
   },
   {

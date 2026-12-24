@@ -11,6 +11,7 @@ Support for `../encrypted.rs`: vendor models that are encrypted get a live part 
 | `controller.rs` | Step-down controllers with the MOSFETs outside. |
 | `converter.rs` | Step-down, step-up and module converters with the switch inside. |
 | `detector.rs` | Voltage detectors with a sense pin and a delay capacitor pin. |
+| `driver.rs` | Gate drivers with two inputs, a split output, a dead-time resistor or a three-level input. |
 | `efuse.rs` | eFuses with several supply pins. |
 | `ldo.rs` | Linear regulators. |
 | `lowside.rs` | Current-mode controllers with one low-side gate output. |
