@@ -6,7 +6,7 @@ Every figure in the root `README.md` that a release changes, and the command tha
 
 ## Counted in the repository
 
-One command stores the first seven rows in `facts.json` and prints them: `python -u tools/release/version_sweep.py --facts-update --to <version>`
+One command stores the figures of the first table in `facts.json` and prints them: `python -u tools/release/version_sweep.py --facts-update --to <version>`
 
 | Figure | Where in README.md | Name in the output | Repository now |
 |---|---|---|---|
@@ -14,14 +14,14 @@ One command stores the first seven rows in `facts.json` and prints them: `python
 | Models with a datasheet record, and the percent of all | "A model against its datasheet" | `datasheet_records` | 21,538, 13.4 % |
 | Pass every figure, pass with some not checkable, flagged | the same line | `datasheet_pass`, `datasheet_partial`, `datasheet_flagged` | 5,976, 15,205, 357 |
 | Unverified | the same line | `unverified` | 139,246 |
-| Corrected from datasheet | the same line | `corrected` | 988. README.md says 1,420: find out which one is right |
 | Examples | examples badge, table under the first picture, heading of the examples section, result table rows Examples and Live view | `examples` | 1,007 |
 
 | Figure | Where in README.md | Command | Repository now |
 |---|---|---|---|
+| Corrected from datasheet: the models that carry this tag in the app | "A model against its datasheet" | `python -I -c "import json,glob;print(sum(m.get('source')=='rawfix' and m['file'].startswith(('audit/','dsfix/')) for f in glob.glob('ui/public/catalog/models-*.json') for m in json.load(open(f,encoding='utf-8'))))"`. Not `corrected` in `facts.json`, which leaves out the files of the model audit | 1,420 |
 | Example categories | examples section | `python -I -c "import json;print(len({e['category'] for e in json.load(open('examples/index.json',encoding='utf-8'))}))"` | 40 |
 | Regulators on real vendor chips | examples section | `python -I -c "import json;print(sum(e['category']=='Vendor-chip regulators' for e in json.load(open('examples/index.json',encoding='utf-8'))))"` | 8 |
-| Part types of the Part Wizard, and their fields | table under the first picture, Part Wizard section | `python -I -c "import json;d=json.load(open('parts/templates/index.json',encoding='utf-8'));print(len(d),sum(t['fields'] for t in d))"` | 133 and 1,310. README.md says 132 |
+| Part types of the Part Wizard, and their fields | table under the first picture, Part Wizard section | `python -I -c "import json;d=json.load(open('parts/templates/index.json',encoding='utf-8'));print(len(d),sum(t['fields'] for t in d))"` | 133 and 1,310 |
 | Models that run live | version paragraph, What's new entry | `bspice models live-cover`, after the last model run | not run |
 | Files of the model library | "The Full package carries the library itself" | `find <library folder of the release> -type f \| wc -l` | not run |
 | Op-amps under Show all | caption of the Show all picture | read it in the picture after `node tools/manual/capture.mjs --only=library-showall` | not taken again |
