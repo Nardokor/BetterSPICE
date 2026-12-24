@@ -141,3 +141,27 @@ test('keep as reference: runs of equal length that start and end together but st
   assert.deepEqual(Array.from(R.refTraces(ref, run)[0].values), [0, 2, 3, 4]);
 });
 
+const { messageAndFix } = await import('../src/panels/analysis/engineError.ts');
+const { readPack, compile, lookup } = await import('../src/i18n/translate.ts');
+
+// The engine throws "message fix" as one text and the packs hold the two apart: joined, the refusal stayed English in every language.
+test('a refusal of the engine is two texts, and both are in every language pack', async () => {
+  const fs = await import('node:fs');
+  const fix = 'Assign a model that runs live, or take the part out.';
+  for (const message of ['Tolerance cannot run X1 (MY): no live model.', 'The failure estimate cannot run X1 (MY): no live model.']) {
+    const diags = [{ severity: 'error', code: 'E_MODEL', message, fix }], joined = `${message} ${fix}`;
+    assert.deepEqual(messageAndFix(joined, diags), [message, fix]);
+    // net names are put into words before the text is shown
+    const show = s => s.replace('X1', 'the box');
+    assert.deepEqual(messageAndFix(show(joined), diags, show), [show(message), fix]);
+    // no Diag says where they part: the text stays whole
+    assert.deepEqual(messageAndFix(joined, []), [joined, '']);
+    assert.deepEqual(messageAndFix(message, diags), [message, '']);
+    for (const id of ['de', 'ja', 'pl', 'tr', 'zh-CN']) {
+      const c = compile(readPack(id, fs.readFileSync(new URL(`../public/lang/${id}.json`, import.meta.url), 'utf8')).texts);
+      const [a, b] = [lookup(c, message), lookup(c, fix)];
+      assert.ok(a && a !== message && a.includes('X1 (MY)'), `${id}: ${a}`);
+      assert.ok(b && b !== fix, `${id}: ${b}`);
+    }
+  }
+});

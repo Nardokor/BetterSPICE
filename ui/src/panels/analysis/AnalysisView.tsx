@@ -82,7 +82,7 @@ function missingText(label: string): string {
 import { shownName, probeOfTrace, customName, probeByName, wordName } from '@/engine/probeName';
 import { setSignalAlias } from '@/panels/measure/measure';
 import { renameProbe } from '@/state/probeNames';
-import { summarizeEngineError } from './engineError';
+import { messageAndFix, summarizeEngineError } from './engineError';
 import { modelDiags } from '@/state/modelDiags';
 import { NotesChip, noteLines } from './NotesChip';
 import { predictorNote, predictorDetail } from '@/state/predictor';
@@ -115,9 +115,10 @@ function EngineErrorBox({ message }: { message: string }) {
       </div>
     );
   }
+  const [said, fix] = messageAndFix(message, analysisErrorDiags.value, x => prettyNetText(x, rt));
   if (!s) return (
     <div class="an-error" role="alert">
-      <b>Simulation failed:</b> <span>{message}</span>
+      <b>Simulation failed:</b> {fix ? <span><span>{said}</span> <span>{fix}</span></span> : <span>{said}</span>}
       <button class="btn2 sm" onClick={dismiss}>Dismiss</button>
     </div>
   );

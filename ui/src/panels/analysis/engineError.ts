@@ -10,6 +10,13 @@ export function leadDiag<T extends { severity?: string }>(ds: T[]): T | undefine
 
 export interface ErrorDiag { code?: string; message: string; fix?: string; parts?: string[]; time?: number | null; severity?: string }
 
+/** The engine throws "message fix" as one text. The language packs hold the two apart, so a page shows them apart: the message and the fix
+ *  when one of the run's Diags says where they part (`show`: the wording the text already went through), else the text and ''. */
+export function messageAndFix(said: string, diags: ErrorDiag[], show: (s: string) => string = s => s): [message: string, fix: string] {
+  const d = diags.find(d => d.fix && said === show(`${d.message} ${d.fix}`));
+  return d ? [show(d.message), show(d.fix!)] : [said, ''];
+}
+
 export interface EngineErrorSummary {
   /** "ngspice stopped at 2.158 ms: timestep too small near Q1" */
   summary: string;

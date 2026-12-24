@@ -1,7 +1,7 @@
 // Tolerance analysis run: the circuit's toleranced parts, the plan of runs from the engine, the runs in the worker pool
 // (never more than MAX_JOBS at once, each result reduced to its measurements and a curve on a shared grid as soon as it
 // arrives), then the statistics. The sweeps (AC, DC, operating point) are injected by the adapter that owns them.
-import type { BscDoc, BscProbe } from '@/engine/types';
+import type { BscDoc, BscProbe, Diag } from '@/engine/types';
 import { needWasm, toDiags } from '@/engine/wasm';
 import { evalAll, type MData, type MeasureDef, type MeasureResult } from '@/panels/measure/measure';
 import type { AnalysisResult } from './types';
@@ -12,7 +12,11 @@ import {
   type TolBase, type TolCurve, type TolMode, type TolPart, type TolResult, type TolRun,
 } from './tolerance';
 
-export class TolError extends Error {}
+export class TolError extends Error {
+  /** the engine's Diags behind the message, so the panel shows message and fix as two texts */
+  readonly diags: Diag[];
+  constructor(message: string, diags: Diag[] = []) { super(message); this.diags = diags; }
+}
 
 export interface TolSetup {
   base: TolBase; mode: TolMode;
@@ -62,7 +66,7 @@ export async function runTolerance(ctx: TolCtx): Promise<TolResult> {
   try { m = await needWasm('The tolerance analysis'); } catch (e) { throw new TolError((e as Error).message); }
   if (typeof m.tolParts !== 'function' || typeof m.tolPlan !== 'function') throw new TolError('The engine package is older than this app. Rebuild it with scripts/build-wasm.ps1.');
   // a part with no live model would be left out of every run
-  try { m.tolCheck?.(JSON.stringify(doc)); } catch (e) { const d = toDiags(e)[0]; throw new TolError(d ? `${d.message} ${d.fix ?? ''}`.trim() : (e as Error).message); }
+  try { m.tolCheck?.(JSON.stringify(doc)); } catch (e) { const ds = toDiags(e), d = ds[0]; throw new TolError(d ? `${d.message} ${d.fix ?? ''}`.trim() : (e as Error).message, ds); }
   let parts: TolPart[];
   try { parts = m.tolParts(JSON.stringify(doc)); } catch (e) { throw new TolError(toDiags(e)[0]?.message ?? 'The engine could not read the circuit.'); }
   if (!parts.length) throw new TolError('No part has a tolerance. Select a part and set Tolerance in the Inspector.');

@@ -22,7 +22,7 @@ import { referenceOf, addReference, MAX_REFS, type Reference } from './reference
 import { LONG_RUN_S, estimateRun, projectRest, fasterOffer, fmtDuration, type Offer, type Projection, type ProgressSample } from './estimate';
 import { usPerStep } from '@/shell/adapters';
 import { analysisProgress } from './engineRun';
-import { summarizeEngineError, type ErrorDiag } from './engineError';
+import { messageAndFix, summarizeEngineError, type ErrorDiag } from './engineError';
 import type { AnalysisKind, AnalysisResult, Params } from './types';
 import { isAutoText, type AutoStep } from './autoStep';
 import { autoStepOf, resolveTran } from './autoStepDoc';
@@ -554,7 +554,12 @@ export async function runCurrentAnalysis() {
       const sum = summarizeEngineError(said, root.peek().parts.map(p => p.id), ds);
       // a run stopped at its memory limit: short, the box under it has the numbers and the buttons
       if (ds.some(d => d.code === 'E_MEMORY')) showToast(`${KIND_LABEL[kind]} stopped at the memory limit. The Analysis view has the ways out.`, 5000);
-      else showToast(`${KIND_LABEL[kind]} failed: ${sum ? prettyNetText(sum.summary, root.peek()) : said}`, 8000);
+      else {
+        const what = sum ? prettyNetText(sum.summary, root.peek()) : messageAndFix(said, ds, x => prettyNetText(x, root.peek()))[0];
+        // a sentence that names the analysis itself ("Tolerance cannot run X1") stands alone, as the language packs hold it
+        const label = KIND_LABEL[kind].toLowerCase(), names = what.replace(/^The /, '').toLowerCase().startsWith(label) && /^\S.* cannot run /.test(what);
+        showToast(names ? what : `${KIND_LABEL[kind]} failed: ${what}`, 8000);
+      }
     }
   } finally {
     clearInterval(timer);

@@ -474,7 +474,7 @@ async function engineTolerance(d: Doc, p: Params, tran: Params, extra: BscProbe[
     runThreads = Math.min(poolThreads(), 6);
     return { kind: 'tol', waves: { t: new Float64Array(0), series: [] }, tol, elapsedMs: performance.now() - t0 };
   } catch (e) {
-    throw e instanceof TolError ? new Error(e.message) : e;
+    throw e instanceof TolError ? Object.assign(new Error(e.message), { diags: e.diags }) : e;
   } finally { analysisProgress.value = null; analysisCount.value = null; }
 }
 
