@@ -40,7 +40,7 @@ import { eventToHotkey, findCommand, runCommand, allCommands } from '../shell/co
 import { isRated, figures, overOf } from './rating';
 import { Minimap } from './minimap';
 import { SchematicGL } from './gl';
-import { blitPlacement } from './blit';
+import { blitPlacement, canvas2dWhileMoving } from './blit';
 import { DotLayer, fillDyn, type DotSegs } from './dotsgl';
 import { FrameDamage } from './damage';
 import { PinCards, PIN_CARD_STYLE, drawCardsCanvas, togglePins } from './pinCards';
@@ -257,6 +257,8 @@ export class Editor {
   shown = { ox: NaN, oy: NaN, viewOx: NaN, viewOy: NaN, scale: NaN };
   /** time of the last pan / zoom input (idle detection for the crisp re-render) */
   lastPan = 0;
+  /** the view is moving (pan, zoom): everything is drawn on the Canvas2D layer until it rests (blit.ts canvas2dWhileMoving) */
+  moving = false;
   minimap: Minimap | null = null;
   /** New look: the voltage colour legend in the canvas corner (editor/legend.ts) */
   legend: VoltLegend | null = null;
@@ -273,7 +275,7 @@ export class Editor {
   glNets: { wires: unknown; nop: unknown; a: Int32Array; b: Int32Array } = { wires: null, nop: null, a: new Int32Array(0), b: new Int32Array(0) };
   glJ: { key: unknown; nop: unknown; nets: Int32Array } = { key: null, nop: null, nets: new Int32Array(0) };
   /** True when the GPU layer draws background, grid, wires and junctions (not for exports). */
-  get glOn() { return !!this.gl && !this.gl.lost && !this.exportOpts; }
+  get glOn() { return !!this.gl && !this.gl.lost && !this.exportOpts && !this.moving; }
   /* ---- draw only what changed (u1-live-draw) ----
    * Running, the window used to redraw everything on every animation frame (120 times a second) to move the current dots.
    * Now: the dots tick at DOT_TICK_MS (60 Hz; the display rate when a dot is so fast that 60 Hz would hold it back at the
@@ -594,6 +596,9 @@ export class Editor {
     } else this.aiPos = null;
     // a pan / zoom just paused: one more frame re-renders the cached layer crisp at the final view
     if (this.lastPan && now - this.lastPan > 160 && (this.baseView.scale !== this.scale || this.baseView.ox !== this.ox || this.baseView.oy !== this.oy)) { this.lastPan = 0; this.needDraw = true; this.baseDirty = true; }
+    // moving or resting again: the frame switches between one Canvas2D layer and the GPU layers, so the cached layer is re-rendered
+    const moving = canvas2dWhileMoving(!!this.gl, this.lastPan, now);
+    if (moving !== this.moving) { this.moving = moving; this.baseDirty = true; this.needDraw = true; }
     if (C.highlights.peek()) this.needDraw = true; // pulsing (the base layer redraws while a highlight exists)
     if (this.pendingPreview) {
       const pp = this.pendingPreview;
@@ -739,7 +744,9 @@ export class Editor {
     const doc = pv ? pv.doc : main;
     const geo = pv ? pv.geo : mainGeo;
     const f = S.frame.peek();
-    if (glOn) this.drawGL(doc, pv ? pv.topo : C.topology.peek(), f);
+    // while the view moves the Canvas2D layer is opaque and draws the wires itself; the GPU layer under it keeps drawing
+    // them anyway, so it is current (not the view before the pan) when the view rests and it shows again
+    if (glOn || (this.moving && this.gl && !this.gl.lost && !this.exportOpts)) this.drawGL(doc, pv ? pv.topo : C.topology.peek(), f);
     const [gx0, gy0] = this.toWorld(0, 0), [gx1, gy1] = this.toWorld(this.w, this.h);
     const vx0 = gx0 - 40, vy0 = gy0 - 40, vx1 = gx1 + 40, vy1 = gy1 + 40;
     const visible = (r: Rect) => r[2] >= vx0 && r[0] <= vx1 && r[3] >= vy0 && r[1] <= vy1;

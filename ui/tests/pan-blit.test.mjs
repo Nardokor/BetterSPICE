@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 register('./ts-hooks.mjs', import.meta.url);
-const { blitPlacement } = await import('../src/editor/blit.ts');
+const { blitPlacement, canvas2dWhileMoving, VIEW_REST_MS } = await import('../src/editor/blit.ts');
 
 const M = 256;
 // device px of world point x on the blitted layer: the layer was rendered with origin (layer.ox + M) css px, the
@@ -52,4 +52,13 @@ test('a zoom gesture (layer drawn scaled) keeps the exact view', () => {
   assert.equal(at.scaled, true);
   assert.equal(at.ox, 3.3);
   assert.equal(at.oy, 4.4);
+});
+
+test('while the view moves, the wires are drawn with the symbols on one Canvas2D layer, and on the GPU again once it rests', () => {
+  const t0 = 10_000;
+  assert.equal(canvas2dWhileMoving(true, t0, t0 + 16), true, 'panning: one layer');
+  assert.equal(canvas2dWhileMoving(true, t0, t0 + VIEW_REST_MS - 1), true, 'just stopped: still one layer');
+  assert.equal(canvas2dWhileMoving(true, t0, t0 + VIEW_REST_MS + 1), false, 'resting: GPU layers again');
+  assert.equal(canvas2dWhileMoving(true, 0, t0), false, 'never panned');
+  assert.equal(canvas2dWhileMoving(false, t0, t0 + 16), false, 'no GPU: always Canvas2D anyway');
 });

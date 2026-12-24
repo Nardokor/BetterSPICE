@@ -23,3 +23,15 @@ export function blitPlacement(ox: number, oy: number, scale: number, layer: Laye
   const sx = Math.round((margin - (ox - layer.ox)) * dpr), sy = Math.round((margin - (oy - layer.oy)) * dpr);
   return { scaled: false, sx, sy, ox: layer.ox + margin - sx / dpr, oy: layer.oy + margin - sy / dpr };
 }
+
+/** How long after the last pan / zoom step the view counts as resting (ms): the cached layer is re-rendered crisp then. */
+export const VIEW_REST_MS = 160;
+
+/**
+ * Whether the frame draws the wires, junctions and current dots on the Canvas2D layer with the symbols instead of the
+ * GPU layers: while the view moves and until it rests. WebKitGTK shows a WebGL canvas and a 2D canvas a compositor
+ * frame apart, so during a pan the GPU wires ran tens of pixels away from the pins; on one canvas they move together.
+ */
+export function canvas2dWhileMoving(hasGl: boolean, lastPan: number, now: number): boolean {
+  return hasGl && lastPan > 0 && now - lastPan < VIEW_REST_MS;
+}

@@ -11,7 +11,7 @@ The schematic canvas and everything that edits a circuit document. `EditorCanvas
 | `bspart.ts` | Turns a `.bspart` (see [BSPART.md](../../../docs/BSPART.md)) into a placeable part with its symbol and pin mapping. Failures throw with the exact reason. |
 | `bypass.ts` | Bypassed parts: kept in the drawing, left out of the simulation as open or shorted. |
 | `bypassCmd.ts` | The bypass command for a selection (Inspector toggle, menu, palette, hotkey) as one undo step. |
-| `blit.ts` | Where the cached symbol layer lands in a frame: the whole-pixel copy offset and the view origin the wires and overlays are drawn at. |
+| `blit.ts` | Where the cached symbol layer lands in a frame (the whole-pixel copy offset and the view origin the wires and overlays are drawn at), and when a moving view draws everything on the Canvas2D layer. |
 | `centring.ts` | Centres pasted groups, duplicates and parts being placed under the mouse pointer. |
 | `cmc.ts` | Reads pasted text or CSV into the datasheet curve tables of a common-mode choke. |
 | `damage.ts` | Decides whether a live frame changed anything the schematic can show, to skip redraws. |
