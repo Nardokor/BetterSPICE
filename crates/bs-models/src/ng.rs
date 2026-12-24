@@ -385,7 +385,9 @@ mod tests {
     fn a_search_counts_its_work_and_not_the_clock() {
         let w = Worked::start();
         std::thread::sleep(Duration::from_millis(600));
-        let (wall, used) = (w.at.elapsed(), w.elapsed());
+        // the work first: without a gap it can equal the clock, so a clock read before it could be the smaller one
+        let used = w.elapsed();
+        let wall = w.at.elapsed();
         assert!(used >= Duration::from_millis(99) && used <= wall, "{used:?} of {wall:?}");
         assert!(Worked { cpu: None, ..w }.elapsed() >= Duration::from_millis(600));
     }
