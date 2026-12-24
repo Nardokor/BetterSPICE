@@ -44,6 +44,8 @@ def pack_check(pack_text, en_text):
         open(e, 'w', encoding='utf-8').write(en_text)
         r = subprocess.run([NODE, os.path.join(ROOT, 'tools', 'text', 'pack-check.mjs'), p, '--en', e, '--app', '--json'],
                            capture_output=True, text=True, encoding='utf-8', timeout=120)
+        if not r.stdout.strip():
+            sys.exit(f'lang gate: tools/text/pack-check.mjs gave no answer (exit {r.returncode}): {r.stderr.strip()[-600:]}')
         return json.loads(r.stdout)
 
 

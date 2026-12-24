@@ -38,6 +38,16 @@ class LangGate(unittest.TestCase):
         p = pack(File='Plik', Open='Otwórz', **{'Missing parameter {x}.': 'Brak parametru.'})
         self.assertTrue(any('wrong {x} fills' in x for x in run(p)))
 
+    def test_a_pack_check_without_an_answer_says_why(self):
+        node, g.NODE = g.NODE, sys.executable  # Python cannot read the .mjs file: no output, and the reason on stderr
+        try:
+            with self.assertRaises(SystemExit) as e:
+                run(pack(File='Plik'))
+        finally:
+            g.NODE = node
+        self.assertIn('gave no answer (exit 1): ', str(e.exception))
+        self.assertIn('SyntaxError', str(e.exception))
+
     def test_a_pack_of_an_older_version_fails(self):
         p = pack(File='Plik', Open='Otwórz', **{'Missing parameter {x}.': 'Brak {x}.'})
         p['_version'] = '1.2.0'
