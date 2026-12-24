@@ -566,17 +566,20 @@ def m01():
     res = json.load(open(out, encoding='utf-8'))['results']
     crash = [x for x in res if x.get('verdict') == 'crash']
     tmo = [x for x in res if x.get('verdict') == 'timeout']
-    errs = [x for x in res if x.get('verdict') == 'run error' and x.get('status') in ('works', 'converted') and 'was not found' not in x.get('error', '')]
+    # an encrypted model says that PSpice was not found: it is not run here
+    errs = [x for x in res if x.get('verdict') in ('run', 'error') and x.get('status') in ('works', 'converted') and 'was not found' not in x.get('error', '')]
+    off = [x for x in res if x.get('verdict') == 'check']
     bad = []
     if crash:
         bad.append(f'{len(crash)} crashed ({crash[0]["mpn"]})')
     if tmo:
         bad.append(f'{len(tmo)} timed out ({tmo[0]["mpn"]})')
     if errs:
-        bad.append(f'{len(errs)} validated models failed to run ({errs[0]["mpn"]}: {errs[0].get("error", "")[:80]})')
+        bad.append(f'{len(errs)} validated models failed to run ({", ".join(x["mpn"] for x in errs[:12])})')
     # switching regulators' transient models placed as an unpowered IC box are a named skip of the bench (smoke.rs skip_reason, F2)
     skips = [x for x in res if x.get('verdict') == 'skip']
     sk = f'; {len(skips)} skipped ({skips[0]["mpn"]}: switching regulator transient model, no DC operating point unpowered)' if skips else ''
+    sk += f'; {len(off)} run but miss their expected level ({", ".join(x["mpn"] for x in off[:12])})' if off else ''
     check('M01-sampled-vendor-sweep', not bad, f'{len(res)} models, week {y}{w:02d}: ' + ('; '.join(bad) or 'none crashed or timed out, every validated model ran') + sk)
 
 
