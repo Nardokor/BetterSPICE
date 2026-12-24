@@ -69,7 +69,7 @@ fn names_on_this_pc_are_read_as_before() {
     }
     // the file of that name in the folder is still taken
     assert_eq!(f.read(r"\\no-such-pc\share\my.lib").as_deref(), Some(&b"below"[..]));
-    for name in ["NUL", "sub/con.lib", "missing.lib", ""] {
+    for name in ["NUL", "sub/con.lib", "CON", "sub/CON", "missing.lib", ""] {
         assert_eq!(f.read(name), None, "{name}");
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -133,12 +133,29 @@ impl Rng {
 }
 
 /// Random library texts, pin maps and library names through both importers: no panic, and nothing outside the folder is read by the KiCad
-/// pin map. `BS_RANDOM_RUNS` (default 1,500) and `BS_RANDOM_SEED` for a longer run.
+/// pin map. An import that stands still for a minute fails the test and is named. `BS_RANDOM_RUNS` (default 1,500) and `BS_RANDOM_SEED` for a
+/// longer run.
 #[test]
 fn random_libraries_and_names_never_panic_or_leave_the_folder() {
+    let (now, at) = std::sync::mpsc::channel();
+    let work = std::thread::spawn(move || random_imports(&now));
+    let mut last = String::from("the first");
+    loop {
+        match at.recv_timeout(Duration::from_secs(60)) {
+            Ok(case) => last = case,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => panic!("no end after 60 s: {last}"),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    if let Err(e) = work.join() {
+        std::panic::resume_unwind(e);
+    }
+}
+
+fn random_imports(now: &std::sync::mpsc::Sender<String>) {
     const T: &[&str] = &[".subckt ", ".SUBCKT", "MYPART", " 1 2 3", " d g s", "\n", "\n+ ", "\r\n", ".ends", "* ", "; ", "$", "PARAMS:", "{", "}", "=", "\"", ".include my.lib\n", " ", "\t", "\u{0}", "\u{feff}", "Ω", "99999999999999999999", "R1 1 0 1k\n", "X1 1 2 3 MYPART\n"];
     const P: &[&str] = &["1", "2", "3", "4", "0", "-1", "99999999999999999999", "=", " ", "d", "1=1", "2=2", "1=~", "~", ",", "\t", "Ω"];
-    const N: &[&str] = &["my.lib", "sub", "secret.lib", "out", "in", "..", "...", ".. ", ".", "/", "\\", "//", "C:", ":", "::$DATA", "~", "${KIPRJMOD}/", "${X}", "NUL", "\\\\?\\", "\\\\.\\", " ", "\u{0}", "Ω", "*", "MY.LIB"];
+    const N: &[&str] = &["my.lib", "sub", "secret.lib", "out", "in", "..", "...", ".. ", ".", "/", "\\", "//", "C:", ":", "::$DATA", "~", "${KIPRJMOD}/", "${X}", "NUL", "CON", "\\\\?\\", "\\\\.\\", " ", "\u{0}", "Ω", "*", "MY.LIB"];
     let env = |k: &str, d: u64| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
     let (runs, seed) = (env("BS_RANDOM_RUNS", 1500), env("BS_RANDOM_SEED", 1));
     let base = folder("random");
@@ -161,10 +178,12 @@ fn random_libraries_and_names_never_panic_or_leave_the_folder() {
         let (l, m) = (r.text(&good, T), r.text("1=1 2=2 3=3", P));
         let pick = r.n(6);
         let n = names.get(pick).map(|s| r.text(s, N)).unwrap_or("my.lib".into());
+        let _ = now.send(format!("seed {seed}, run {run}: name {n:?}"));
         if let Some(b) = disk.read_inside(&n) {
             read += 1;
             assert_ne!(b, b"SECRET", "{n:?} was read outside the folder (seed {seed}, run {run})");
         }
+        let _ = now.send(format!("seed {seed}, run {run}: library {l:?}, pins {m:?}, name {n:?}"));
         let q = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let sch = kicad(SWITCH, &q(&n), &q(&m));
