@@ -332,8 +332,9 @@ Components are grouped by reference across all placed units (and sheets). Rules 
      (symbol pin = model pin).
    - `SUBCKT` / `SPICE` parts become `subckt` with `p.model`, `p.lib` and `p.pinmap` (entry k is the
      subcircuit node of our pin k). KiCad `Sim.Pins` names the model pin by its name on the `.subckt` line, else by its
-     position, so the library is read, only from the project folder. LTspice gives the position (`SpiceOrder`). A map that
-     cannot be resolved connects no pin and gives `W_IMPORT_PIN`. A library model on a primitive (for example a diode) is kept in `p.model` / `p.lib`.
+     position, so the library is read, only from the project folder. LTspice gives the position (`SpiceOrder`). When
+     the library cannot be read, a map of numbers alone is taken by position. A map that cannot be resolved connects no
+     pin. Both give `W_IMPORT_PIN`. A library model on a primitive (for example a diode) is kept in `p.model` / `p.lib`.
 2. **Package tables** from `ui/public/catalog/pinouts.json` (AG7; docs/PINOUTS.md).
    - Rows match by symbol, value / MPN / LCSC name, footprint and unit count, and give pin number to our pin.
    - Per-unit roles (`A:out`) are supported for dual and quad parts. `$k` takes the k-th letter of the symbol

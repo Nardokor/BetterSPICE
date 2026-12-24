@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{json, Map, Value};
 
+use crate::diag::{codes, Diag};
 use crate::ir::{clean_name, Ir, Sym};
 use crate::netlist::Netlist;
 use crate::values::{self, Kind};
@@ -52,6 +53,8 @@ pub struct Dev {
     pub rule: String,
     /// Import warnings about this part (W_IMPORT_VALUE ...), one sentence each.
     pub warnings: Vec<String>,
+    /// Import warnings about this part that bring their own code and fix.
+    pub diags: Vec<Diag>,
 }
 
 #[derive(Clone, Debug)]
@@ -251,7 +254,7 @@ const IN_N: &[&str] = &["-", "IN-", "-IN", "INN", "IN_N", "INV", "I", "VIN-", "-
 const OUTS: &[&str] = &["OUT", "~", "VOUT", "O", "OUTPUT", "VO", "Q"];
 
 fn dev(id: &str, ty: &str, variant: Option<&str>, names: &[&str], map: Vec<Vec<usize>>, anchor: usize, conf: f32, rule: String) -> Dev {
-    Dev { id: id.to_string(), ty: ty.to_string(), variant: variant.map(|s| s.to_string()), p: Map::new(), map, names: names.iter().map(|s| s.to_string()).collect(), anchor, confidence: conf, rule, warnings: vec![] }
+    Dev { id: id.to_string(), ty: ty.to_string(), variant: variant.map(|s| s.to_string()), p: Map::new(), map, names: names.iter().map(|s| s.to_string()).collect(), anchor, confidence: conf, rule, warnings: vec![], diags: vec![] }
 }
 
 fn roles_dev(c: &Comp, idx: &[usize], roles: &[Role], ty: &str, variant: Option<&str>, rule: &str) -> Option<Dev> {
@@ -805,7 +808,7 @@ fn gates(f: &Feat, c: &Comp) -> Option<Vec<Dev>> {
         map.push(vcc.clone());
         map.push(gnd.clone());
         let id = if n_groups > 1 && !tag.is_empty() { format!("{}{}", c.reference, tag) } else { c.reference.clone() };
-        let mut d = Dev { id, ty: "gate".into(), variant: Some(variant.clone()), p: Map::new(), map, names, anchor: si, confidence: 0.85, rule: format!("logic {fam} gate (part number), pins by name"), warnings: vec![] };
+        let mut d = Dev { id, ty: "gate".into(), variant: Some(variant.clone()), p: Map::new(), map, names, anchor: si, confidence: 0.85, rule: format!("logic {fam} gate (part number), pins by name"), warnings: vec![], diags: vec![] };
         if let Some(fm) = logic_family(f) {
             d.p.insert("family".into(), json!(fm));
         }
@@ -975,7 +978,7 @@ pub fn box_dev(ir: &Ir, c: &Comp, ty: &str, title: &str, per_unit: Option<usize>
         names.push(nm);
         map.push(vec![i]);
     }
-    let mut d = Dev { id: c.reference.clone(), ty: ty.to_string(), variant: None, p: Map::new(), map, names, anchor, confidence: 0.0, rule: "generic box".into(), warnings: vec![] };
+    let mut d = Dev { id: c.reference.clone(), ty: ty.to_string(), variant: None, p: Map::new(), map, names, anchor, confidence: 0.0, rule: "generic box".into(), warnings: vec![], diags: vec![] };
     if ty == "chip" {
         d.variant = Some("generic".into());
     }
@@ -1157,10 +1160,11 @@ fn vendor_subckt(ir: &Ir, c: &Comp, f: &Feat, model: &Option<(String, Option<Str
         None => d.confidence = 0.6,
         Some(m) => {
             d.confidence = 0.9;
-            let nodes = subckt_node_of_pins(ir, c, s, mname, &d.map, m).unwrap_or_else(|why| {
-                d.warnings.push(format!("{}: the pins of {} are not connected, because {why}", c.reference, if mname.is_empty() { "its model" } else { mname }));
-                vec![]
-            });
+            let (nodes, note) = match subckt_node_of_pins(ir, c, s, mname, &d.map, m) {
+                Ok(x) => x,
+                Err(why) => (vec![], Some(why)),
+            };
+            d.diags.extend(note.map(|n| n.part(&c.reference)));
             d.p.insert("pinmap".into(), json!(pinmap_of(&nodes)));
         }
     }
@@ -1182,23 +1186,30 @@ pub(crate) fn subckt_nodes(text: &str) -> std::collections::HashMap<String, Vec<
     out
 }
 
-/// The node (0-based, in the order of the `.subckt` line) each of our pins connects to. An error is why the map cannot be trusted: then
-/// no pin is connected, never one by a guess.
+/// The node (0-based, in the order of the `.subckt` line) each of our pins connects to, with a warning about it. An error is why the map
+/// cannot be trusted: then no pin is connected, never one by a guess.
 ///
 /// KiCad: `Sim.Pins` is "symbol pin=model pin", the model pin by its name on the `.subckt` line, else by its position from 1.
+/// When its library cannot be read (KiCad's own ones lie outside the project), a map of numbers alone is taken by position.
 /// LTspice: `PINATTR SpiceOrder n` is the n-th node of the `X` line, and a number no pin has stays an open node (`MP_01` in its netlist).
 ///
 /// Altium: the position in the netlist template, which altium.rs writes as the model pin.
-fn subckt_node_of_pins(ir: &Ir, c: &Comp, s: &Sym, model: &str, map: &[Vec<usize>], pairs: &[(String, String)]) -> Result<Vec<Option<usize>>, String> {
+fn subckt_node_of_pins(ir: &Ir, c: &Comp, s: &Sym, model: &str, map: &[Vec<usize>], pairs: &[(String, String)]) -> Result<(Vec<Option<usize>>, Option<Diag>), Diag> {
+    let r = &c.reference;
     let kicad = ir.format == "kicad";
-    let names: Option<Vec<String>> = if kicad {
-        match (s.fields.get("BS.NodeNames"), s.fields.get("BS.NodeNamesWhy")) {
-            (Some(n), _) => Some(n.split_whitespace().map(|x| x.to_string()).collect()),
-            (None, Some(why)) => return Err(why.clone()),
-            (None, None) => return Err("the project names no library for it".into()),
-        }
-    } else {
+    let lib = field(s, &["Sim.Library"]).unwrap_or("Sim.Library");
+    let mut note = None;
+    let names: Option<Vec<String>> = if !kicad {
         s.fields.get("Sim.ModelText").and_then(|t| subckt_nodes(t).remove(&model.to_ascii_uppercase()))
+    } else if let Some(n) = s.fields.get("BS.NodeNames") {
+        Some(n.split_whitespace().map(|x| x.to_string()).collect())
+    } else if s.fields.contains_key("BS.NoSubckt") {
+        return Err(Diag::warning(codes::W_PIN, format!("{r}: the library '{lib}' has no .subckt {model}. Its pins are not connected."), "Correct the library or the model name and import again."));
+    } else if pairs.iter().all(|(_, mp)| mp.parse::<usize>().is_ok()) {
+        note = Some(Diag::warning(codes::W_PIN, format!("{r}: cannot read the library '{lib}'. The pins of {model} are taken by position."), "Check the pins of the part."));
+        None
+    } else {
+        return Err(Diag::warning(codes::W_PIN, format!("{r}: cannot read the library '{lib}'. The pins of {model} are not connected."), "Put the library in the project folder and import again."));
     };
     let mut out: Vec<Option<usize>> = vec![None; map.len()];
     let mut seen: Vec<&(String, String)> = Vec::new();
@@ -1212,24 +1223,24 @@ fn subckt_node_of_pins(ir: &Ir, c: &Comp, s: &Sym, model: &str, map: &[Vec<usize
         let by_name = names.as_ref().filter(|_| kicad).and_then(|n| n.iter().position(|x| x.eq_ignore_ascii_case(mp)));
         let node = by_name.or_else(|| mp.parse::<usize>().ok().and_then(|k| k.checked_sub(1)));
         let Some(node) = node.filter(|&k| names.as_ref().is_none_or(|n| k < n.len())) else {
-            return Err(format!("it has no pin '{mp}'"));
+            return Err(Diag::warning(codes::W_PIN, format!("{r}: {model} has no pin '{mp}'. Its pins are not connected."), "Correct the pin assignment and import again."));
         };
         if out.contains(&Some(node)) {
-            return Err(format!("its pin '{mp}' is assigned twice"));
+            return Err(Diag::warning(codes::W_PIN, format!("{r}: pin '{mp}' of {model} is assigned twice. Its pins are not connected."), "Correct the pin assignment and import again."));
         }
         let Some(our) = map.iter().position(|v| v.iter().any(|&i| &c.pins[i].number == sp)) else {
             // a pin of a unit that is not placed is open. Any other number is a mistake in the source
             if s.lib_pins.iter().any(|p| &p.number == sp) {
                 continue;
             }
-            return Err(format!("the symbol has no pin '{sp}'"));
+            return Err(Diag::warning(codes::W_PIN, format!("{r}: the symbol has no pin '{sp}'. The pins of {model} are not connected."), "Correct the pin assignment and import again."));
         };
         if out[our].is_some() {
-            return Err(format!("the symbol pin '{sp}' is assigned twice"));
+            return Err(Diag::warning(codes::W_PIN, format!("{r}: symbol pin '{sp}' is assigned twice. The pins of {model} are not connected."), "Correct the pin assignment and import again."));
         }
         out[our] = Some(node);
     }
-    Ok(out)
+    Ok((out, note))
 }
 
 /// `p.pinmap` as Simulate reads it: entry k is the node of our pin k, a later pin wins a node, and pins past the end are open. So an open
@@ -2444,7 +2455,7 @@ fn apply_row(f: &Feat, c: &Comp, hit: &crate::pinouts::Hit, ty_hint: Option<&str
         }
         let first = map.iter().flatten().next().copied()?;
         let id = if tag.is_empty() { c.reference.clone() } else { format!("{}{}", c.reference, tag) };
-        let mut d = Dev { id, ty: ty.clone(), variant: variant.clone(), p: p.clone(), map, names: layout.names.clone(), anchor: c.pins[first].sym, confidence: conf, rule: rule.clone(), warnings: vec![] };
+        let mut d = Dev { id, ty: ty.clone(), variant: variant.clone(), p: p.clone(), map, names: layout.names.clone(), anchor: c.pins[first].sym, confidence: conf, rule: rule.clone(), warnings: vec![], diags: vec![] };
         if ty == "res" {
             let v = checked_value(f, Kind::Res, &mut d);
             if v.is_none() && is_zero_ohm(&f.value) {

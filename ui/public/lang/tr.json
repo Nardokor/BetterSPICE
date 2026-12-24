@@ -14230,5 +14230,16 @@
  "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "{x} sembolünde {x} için pin yok. Tüm pinleri çizilen model: {x}",
  "{x} runs live with its own pins. Place it with all its pins.": "{x} canlı görünümde kendi pinleriyle çalışır. Tüm pinleriyle yerleştirin.",
  "{x}{x} assigned to {x}{x}": "{x}{x} şu bileşene atandı: {x}{x}",
- "The pins of {x} do not match {x}. Place it with all its pins.": "{x} pinleri {x} ile eşleşmiyor. Tüm pinleriyle yerleştirin."
+ "The pins of {x} do not match {x}. Place it with all its pins.": "{x} pinleri {x} ile eşleşmiyor. Tüm pinleriyle yerleştirin.",
+ "{x}: {x} has no pin '{x}'. Its pins are not connected.": "{x}: {x} modelinde '{x}' pini yok. Pinleri bağlı değil.",
+ "{x}: pin '{x}' of {x} is assigned twice. Its pins are not connected.": "{1}: {3} modelinin '{2}' pini iki kez atanmış. Pinleri bağlı değil.",
+ "{x}: symbol pin '{x}' is assigned twice. The pins of {x} are not connected.": "{x}: sembolün '{x}' pini iki kez atanmış. {x} pinleri bağlı değil.",
+ "{x}: the library '{x}' has no .subckt {x}. Its pins are not connected.": "{x}: '{x}' kütüphanesinde .subckt {x} yok. Pinleri bağlı değil.",
+ "{x}: cannot read the library '{x}'. The pins of {x} are not connected.": "{x}: '{x}' kütüphanesi okunamadı. {x} pinleri bağlı değil.",
+ "{x}: cannot read the library '{x}'. The pins of {x} are taken by position.": "{x}: '{x}' kütüphanesi okunamadı. {x} pinleri konuma göre atandı.",
+ "{x}: the symbol has no pin '{x}'. The pins of {x} are not connected.": "{x}: sembolde '{x}' pini yok. {x} pinleri bağlı değil.",
+ "Check the pins of the part.": "Parçanın pinlerini kontrol edin.",
+ "Correct the library or the model name and import again.": "Kütüphaneyi veya model adını düzeltip yeniden içe aktarın.",
+ "Correct the pin assignment and import again.": "Pin atamasını düzeltip yeniden içe aktarın.",
+ "Put the library in the project folder and import again.": "Kütüphaneyi proje klasörüne koyup yeniden içe aktarın."
 }

@@ -164,16 +164,17 @@ struct Reader<'a> {
     root_uuid: String,
     v6_instances: HashMap<String, (String, i32, Option<String>, Option<String>)>,
     depth_guard: usize,
-    /// Model libraries read for their node names: file as the symbol names it -> `.subckt` name -> nodes, or why not.
-    libs: HashMap<String, Result<HashMap<String, Vec<String>>, String>>,
+    /// Model libraries read for their node names: file as the symbol names it -> `.subckt` name -> nodes. None: not read.
+    libs: HashMap<String, Option<HashMap<String, Vec<String>>>>,
 }
 
 impl Reader<'_> {
-    /// The node names of the subcircuit a symbol uses, as `BS.NodeNames` (or why they are unknown, `BS.NodeNamesWhy`): KiCad's
+    /// The node names of the subcircuit a symbol uses, as `BS.NodeNames`, or `BS.NoSubckt` when its library has no such
+    /// subcircuit, or neither when the library could not be read: KiCad's
     /// `Sim.Pins` names the pins of the `.subckt` line. The library is read only from the project's folder, its `.include`s are not.
     fn node_names(&mut self, fields: &mut std::collections::BTreeMap<String, String>) {
         fields.remove("BS.NodeNames");
-        fields.remove("BS.NodeNamesWhy");
+        fields.remove("BS.NoSubckt");
         let get = |k: &str| fields.get(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
         let (Some(_), Some(lib), Some(name)) = (get("Sim.Pins"), get("Sim.Library"), get("Sim.Name")) else { return };
         if get("Sim.Device").is_some_and(|d| d.eq_ignore_ascii_case("IBIS")) {
@@ -185,16 +186,15 @@ impl Reader<'_> {
         let defs = self.libs.entry(lib.clone()).or_insert_with(|| {
             let rel = lib.strip_prefix("${KIPRJMOD}").map(|r| r.trim_start_matches(['/', '\\'])).unwrap_or(&lib);
             // any other ${VARIABLE} is a place outside the project
-            let text = Some(rel).filter(|r| !r.contains("${")).and_then(|r| files.read_inside(r)).map(|b| crate::ltspice::decode(&b)).ok_or_else(|| format!("the library '{lib}' was not found in the project folder"))?;
-            Ok(crate::matcher::subckt_nodes(&text))
+            let text = Some(rel).filter(|r| !r.contains("${")).and_then(|r| files.read_inside(r)).map(|b| crate::ltspice::decode(&b));
+            text.map(|t| crate::matcher::subckt_nodes(&t))
         });
-        match defs {
-            Ok(d) => match d.get(&name.to_ascii_uppercase()) {
+        if let Some(d) = defs {
+            match d.get(&name.to_ascii_uppercase()) {
                 Some(n) => fields.insert("BS.NodeNames".into(), n.join(" ")),
-                None => fields.insert("BS.NodeNamesWhy".into(), format!("the library '{lib}' has no .subckt {name}")),
-            },
-            Err(why) => fields.insert("BS.NodeNamesWhy".into(), why.clone()),
-        };
+                None => fields.insert("BS.NoSubckt".into(), name),
+            };
+        }
     }
 }
 

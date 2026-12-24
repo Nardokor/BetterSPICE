@@ -633,11 +633,8 @@ pub fn import_ir(ir: &ir::Ir, opts: &Options) -> ImportResult {
                 } else if d.confidence < 0.75 {
                     diags.push(Diag::warning(diag::codes::W_APPROX, format!("{} ({}): matched as {} with low confidence ({:.0} %): {}.", d.id, ir.syms[d.anchor].lib_id, d.ty, d.confidence * 100.0, d.rule), "Check its pins against the datasheet.").part(&d.id));
                 }
+                diags.extend(d.diags.iter().cloned());
                 for w in &d.warnings {
-                    if d.ty == "subckt" {
-                        diags.push(Diag::warning(diag::codes::W_PIN, format!("{w}."), "Correct the pin assignment or the library in the source project and import again.").part(&d.id));
-                        continue;
-                    }
                     diags.push(Diag::warning(diag::codes::W_VALUE, format!("{w}."), "Type the value into the part, or keep the default if the MPN is what you meant.").part(&d.id));
                 }
             }

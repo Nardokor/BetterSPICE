@@ -14124,5 +14124,16 @@
  "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "{1}の記号には{2}のピンがありません。すべてのピンを表示：{3}",
  "{x} runs live with its own pins. Place it with all its pins.": "{1}は固有のピンでライブ動作します。すべてのピン付きで配置してください。",
  "{x}{x} assigned to {x}{x}": "{1}{2}を{3}{4}に割り当てました",
- "The pins of {x} do not match {x}. Place it with all its pins.": "{1}のピンは{2}と一致しません。すべてのピン付きで配置してください。"
+ "The pins of {x} do not match {x}. Place it with all its pins.": "{1}のピンは{2}と一致しません。すべてのピン付きで配置してください。",
+ "{x}: {x} has no pin '{x}'. Its pins are not connected.": "{1}：{2}にピン'{3}'がありません。ピンは接続されていません。",
+ "{x}: pin '{x}' of {x} is assigned twice. Its pins are not connected.": "{1}：{3}のピン'{2}'が2回割り当てられています。ピンは接続されていません。",
+ "{x}: symbol pin '{x}' is assigned twice. The pins of {x} are not connected.": "{1}：記号のピン'{2}'が2回割り当てられています。{3}のピンは接続されていません。",
+ "{x}: the library '{x}' has no .subckt {x}. Its pins are not connected.": "{1}：ライブラリ'{2}'に.subckt {3}がありません。ピンは接続されていません。",
+ "{x}: cannot read the library '{x}'. The pins of {x} are not connected.": "{1}：ライブラリ'{2}'を読み込めませんでした。{3}のピンは接続されていません。",
+ "{x}: cannot read the library '{x}'. The pins of {x} are taken by position.": "{1}：ライブラリ'{2}'を読み込めませんでした。{3}のピンは位置順に割り当てました。",
+ "{x}: the symbol has no pin '{x}'. The pins of {x} are not connected.": "{1}：記号にピン'{2}'がありません。{3}のピンは接続されていません。",
+ "Check the pins of the part.": "部品のピンを確認してください。",
+ "Correct the library or the model name and import again.": "ライブラリまたはモデル名を修正して、もう一度インポートしてください。",
+ "Correct the pin assignment and import again.": "ピンの割り当てを修正して、もう一度インポートしてください。",
+ "Put the library in the project folder and import again.": "ライブラリをプロジェクトフォルダーに置いて、もう一度インポートしてください。"
 }

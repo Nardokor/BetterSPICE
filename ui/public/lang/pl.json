@@ -13318,5 +13318,16 @@
  "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "Symbol {x} nie ma pinu dla {x}. Wszystkie piny są narysowane na {x}",
  "{x} runs live with its own pins. Place it with all its pins.": "{x} działa na żywo z własnymi pinami. Umieść z wszystkimi pinami.",
  "{x}{x} assigned to {x}{x}": "{x}{x} przypisano do {x}{x}",
- "The pins of {x} do not match {x}. Place it with all its pins.": "Piny {x} nie pasują do {x}. Umieść z wszystkimi pinami."
+ "The pins of {x} do not match {x}. Place it with all its pins.": "Piny {x} nie pasują do {x}. Umieść z wszystkimi pinami.",
+ "{x}: {x} has no pin '{x}'. Its pins are not connected.": "{x}: {x} nie ma pinu '{x}'. Jego piny nie są połączone.",
+ "{x}: pin '{x}' of {x} is assigned twice. Its pins are not connected.": "{x}: pin '{x}' modelu {x} jest przypisany dwa razy. Piny nie są połączone.",
+ "{x}: symbol pin '{x}' is assigned twice. The pins of {x} are not connected.": "{x}: pin symbolu '{x}' jest przypisany dwa razy. Piny {x} nie są połączone.",
+ "{x}: the library '{x}' has no .subckt {x}. Its pins are not connected.": "{x}: biblioteka '{x}' nie ma .subckt {x}. Piny nie są połączone.",
+ "{x}: cannot read the library '{x}'. The pins of {x} are not connected.": "{x}: biblioteka '{x}' nie została odczytana. Piny {x} nie są połączone.",
+ "{x}: cannot read the library '{x}'. The pins of {x} are taken by position.": "{x}: biblioteka '{x}' nie została odczytana. Piny {x} przypisano według pozycji.",
+ "{x}: the symbol has no pin '{x}'. The pins of {x} are not connected.": "{x}: symbol nie ma pinu '{x}'. Piny {x} nie są połączone.",
+ "Check the pins of the part.": "Sprawdź piny części.",
+ "Correct the library or the model name and import again.": "Popraw bibliotekę lub nazwę modelu i zaimportuj ponownie.",
+ "Correct the pin assignment and import again.": "Popraw przypisanie pinów i zaimportuj ponownie.",
+ "Put the library in the project folder and import again.": "Umieść bibliotekę w folderze projektu i zaimportuj ponownie."
 }

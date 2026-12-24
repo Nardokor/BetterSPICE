@@ -14401,5 +14401,16 @@
  "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "Das Symbol {x} hat keinen Pin für {x}. Alle Pins gezeichnet an {x}",
  "{x} runs live with its own pins. Place it with all its pins.": "{x} läuft live mit eigenen Pins. Mit allen Pins platzieren.",
  "{x}{x} assigned to {x}{x}": "{x}{x} {x}{x} zugewiesen",
- "The pins of {x} do not match {x}. Place it with all its pins.": "Die Pins von {x} passen nicht zu {x}. Mit allen Pins platzieren."
+ "The pins of {x} do not match {x}. Place it with all its pins.": "Die Pins von {x} passen nicht zu {x}. Mit allen Pins platzieren.",
+ "{x}: {x} has no pin '{x}'. Its pins are not connected.": "{x}: {x} hat keinen Pin '{x}'. Seine Pins sind nicht verbunden.",
+ "{x}: pin '{x}' of {x} is assigned twice. Its pins are not connected.": "{x}: Pin '{x}' von {x} ist doppelt zugeordnet. Die Pins sind nicht verbunden.",
+ "{x}: symbol pin '{x}' is assigned twice. The pins of {x} are not connected.": "{x}: Symbol-Pin '{x}' ist doppelt zugeordnet. Die Pins von {x} sind nicht verbunden.",
+ "{x}: the library '{x}' has no .subckt {x}. Its pins are not connected.": "{x}: die Bibliothek '{x}' hat kein .subckt {x}. Die Pins sind nicht verbunden.",
+ "{x}: cannot read the library '{x}'. The pins of {x} are not connected.": "{x}: die Bibliothek '{x}' wurde nicht gelesen. Die Pins von {x} sind nicht verbunden.",
+ "{x}: cannot read the library '{x}'. The pins of {x} are taken by position.": "{x}: die Bibliothek '{x}' wurde nicht gelesen. Die Pins von {x} sind nach Position zugeordnet.",
+ "{x}: the symbol has no pin '{x}'. The pins of {x} are not connected.": "{x}: das Symbol hat keinen Pin '{x}'. Die Pins von {x} sind nicht verbunden.",
+ "Check the pins of the part.": "Die Pins des Bauteils prüfen.",
+ "Correct the library or the model name and import again.": "Die Bibliothek oder den Modellnamen korrigieren und erneut importieren.",
+ "Correct the pin assignment and import again.": "Die Pin-Zuordnung korrigieren und erneut importieren.",
+ "Put the library in the project folder and import again.": "Die Bibliothek in den Projektordner legen und erneut importieren."
 }
