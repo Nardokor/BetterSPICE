@@ -54,7 +54,7 @@ pnjs(vt, vc, vo, vn) = select2(vn >= 0.0, 0.0 - pnf(vt, vc, 0.0 - vo, 0.0 - vn),
 
 // one sample: states x, port voltages w (less their operating point) and inputs u in;
 // the next states, port voltages and the outputs out
-dk(x0, w0, u0) = xn0, wn0, y0
+dkstep(x0, w0, u0) = xn0, wn0, y0
 with {
     p0 = 0.0 - 4.8492743733725463e-1*x0 - 1.5869213277529129e1*u0;
     nwt(v0, _q0) = pnjs(2.5864917007157463e-2, 7.302894635903548e-1, v0, v0 - d0), f0 - j0_0*d0
@@ -75,4 +75,4 @@ with {
     y0 = 5.077190268921056e-1*x0 + 1.6615066301573e1*u0 + 7.459743352495761e4*q0;
 };
 
-process = dk ~ si.bus(2) : si.block(2), si.bus(1);
+process = dkstep ~ si.bus(2) : si.block(2), si.bus(1);

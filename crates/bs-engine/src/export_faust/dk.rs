@@ -2531,7 +2531,9 @@ impl DkModel {
         outs.extend((0..ny).map(|i| format!("y{i}")));
         wln!(t, "// one sample: states x, port voltages w (less their operating point) and inputs u in;");
         wln!(t, "// the next states, port voltages and the outputs out");
-        wln!(t, "dk({}) = {}", args.join(", "), outs.join(", "));
+        // dkstep, not dk: stdfaust.lib names dkmodels.lib `dk`, and a program that imports it
+        // cannot define dk again
+        wln!(t, "dkstep({}) = {}", args.join(", "), outs.join(", "));
         wln!(t, "with {{");
         if nv > 0 {
             for i in 0..nv {
@@ -2679,7 +2681,7 @@ impl DkModel {
             self.write_os(&mut t, nfb, nu, ny);
             "dkos"
         } else {
-            "dk"
+            "dkstep"
         };
         if nfb == 0 {
             wln!(t, "process = {top};");
@@ -2714,7 +2716,7 @@ impl DkModel {
             outs.push(format!("(o{} : si.bus({nfb}), si.block({ny}))", k - 1));
         }
         outs.extend((0..ny).map(|o| format!("yd{o}")));
-        wln!(t, "// {k} sub-steps of dk per sample: inputs interpolated, outputs filtered and decimated");
+        wln!(t, "// {k} sub-steps of dkstep per sample: inputs interpolated, outputs filtered and decimated");
         wln!(t, "dkos({}) = {}", args.join(", "), outs.join(", "));
         wln!(t, "with {{");
         for s in 0..k {
@@ -2724,7 +2726,7 @@ impl DkModel {
             let state = if s == 0 { (0..nfb).map(|i| format!("s{i}")).collect::<Vec<_>>().join(", ") } else if nfb > 0 { format!("(o{} : si.bus({nfb}), si.block({ny}))", s - 1) } else { String::new() };
             let mut ins: Vec<String> = if state.is_empty() { Vec::new() } else { vec![state] };
             ins.extend((0..nu).map(|j| format!("ui{s}_{j}")));
-            wln!(t, "    o{s} = {} : dk;", ins.join(", "));
+            wln!(t, "    o{s} = {} : dkstep;", ins.join(", "));
             for o in 0..ny {
                 wln!(t, "    y{s}_{o} = o{s} : ba.selector({}, {});", nfb + o, nfb + ny);
             }

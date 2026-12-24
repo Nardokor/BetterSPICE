@@ -259,6 +259,8 @@ x' = A x + B u + C q~     y = G x + H u + K q~
   init (`sri`, `rate(…)`). At another rate the nearest set runs, and every frequency of the circuit scales with the
   rate. Each rate must be from 1 kHz to 768 kHz: a rate outside that range is refused before any matrix is built.
 - **Precision**: compile with `faust -double`.
+- **Names**: the sample function is `dkstep`. It is not named `dk`, the prefix `stdfaust.lib` gives `dkmodels.lib`,
+  a library of the same method: a program that imports `stdfaust.lib` cannot define `dk` again.
 
 ### Port solvers
 
@@ -327,7 +329,7 @@ The header declares `name`, `bspice_version`, `bspice_method "dk"`, `bspice_sour
 ### Oversampling
 
 A clipper makes harmonics above Nyquist, and at the program's rate they fold back as inharmonic aliases.
-`--oversample K` computes the matrices at K times each rate and runs K sub-steps of the sample function `dk` per
+`--oversample K` computes the matrices at K times each rate and runs K sub-steps of the sample function `dkstep` per
 sample (`dkos` in the program). The inputs reach the sub-steps through a polyphase interpolator and the outputs leave
 through the matching decimator. Both are one low-pass filter (`dk::os_filter`), a Kaiser-windowed sinc of
 24 K + 1 taps at the high rate:

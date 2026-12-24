@@ -248,7 +248,7 @@ fn an_rc_low_pass_in_dk_form_is_its_bilinear_transform() {
     }
     let amp = 2.0 / (n / 2) as f64 * (a * a + b * b).sqrt();
     assert!((amp - gain).abs() < 1e-9, "amplitude {amp}, bilinear gain {gain}");
-    assert!(m.faust("").contains("process = dk ~ si.bus(1)"));
+    assert!(m.faust("").contains("process = dkstep ~ si.bus(1)"));
 }
 
 /// A WAV file of 32-bit float samples, one channel per input.
