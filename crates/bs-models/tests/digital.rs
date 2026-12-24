@@ -415,3 +415,46 @@ U1 pulldn(1) DPWR DGND
     let p = run(LIB, "PD100", "pspice", &["VS s 0 5", "RS s a 400", "X1 a PD100", ".op"]).0;
     assert!((p.get("v(a)").unwrap()[0] - 1.0).abs() < 0.01, "{:?}", p.get("v(a)"));
 }
+
+/// 74HC378: the gate that feeds the flip-flop writes its output `IN`, beside a tri-state buffer on the same node. The gate's output kept
+/// its capitals, so the node had two halves and the flip-flop read only the buffer: Q never went high.
+#[test]
+fn an_and_or_gate_and_a_tristate_buffer_share_one_node() {
+    bs_ngspice::require_ngspice!();
+    let lib = "* 74HC378 cell
+.subckt REG GB CLK D Q
++ optional: DPWR=$G_DPWR DGND=$G_DGND
++ params: MNTYMXDLY=0 IO_LEVEL=0
+USET inva(2) DPWR DGND
++ GB D   G2 DBAR
++ D_1 IO_HC MNTYMXDLY={MNTYMXDLY} IO_LEVEL={IO_LEVEL}
+UNXOR nxor DPWR DGND
++ GB G2   EN
++ D0_GATE IO_HC
+UIN buf3 DPWR DGND
++ $D_X   EN   IN
++ D0_TGATE IO_HC
+UINV inva(2) DPWR DGND
++ GB DBAR   G DD
++ D0_GATE IO_HC
+UAO ao(2,2) DPWR DGND
++ G DD GB QBUF   IN
++ D0_GATE IO_HC IO_LEVEL={IO_LEVEL}
+UDFF dff(1) DPWR DGND
++ $D_HI $D_HI CLK   IN   QBUF $D_NC
++ D_2 IO_HC MNTYMXDLY={MNTYMXDLY}
+UQOUT buf DPWR DGND
++ QBUF   Q
++ D_3 IO_HC MNTYMXDLY={MNTYMXDLY} IO_LEVEL={IO_LEVEL}
+.ends
+.model D_1 ugate (tplhmn=5ns tphlmn=5ns)
+.model D_2 ueff (twclklmn=25ns twclkhmn=25ns tsudclkmn=20ns thdclkmn=5ns)
+.model D_3 ugate (tplhty=15ns tplhmx=40ns tphlty=15ns tphlmx=40ns)
+";
+    // enabled: D is taken at the edges at 1 us (1) and 3 us (0); not enabled from 4.2 us: D high at the edge at 5 us changes nothing
+    let bench = ["VG gb 0 PWL(0 0 4.2u 0 4.201u 5)", "VD d 0 PWL(0 5 2u 5 2.001u 0 4.2u 0 4.201u 5)", "VK clk 0 PULSE(0 5 1u 1n 1n 1u 2u)", "X1 gb clk d q REG", "RL q 0 100k", ".tran 1n 6u"];
+    let (p, text) = run(lib, "REG", "pspice", &bench);
+    let q = |t: f64| at(&p, "v(q)", t);
+    assert!(q(1.5e-6) > 4.0 && q(2.9e-6) > 4.0, "{} {}\n{text}", q(1.5e-6), q(2.9e-6));
+    assert!(q(3.5e-6) < 0.5 && q(5.5e-6) < 0.5, "{} {}", q(3.5e-6), q(5.5e-6));
+}

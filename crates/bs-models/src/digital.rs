@@ -694,7 +694,7 @@ fn lower_one_x(line: &str, k: usize, models: &HashMap<String, (String, HashMap<S
             }
             let data = sc.net(&nodes[ni * m]);
             sc.cells.push((k, Cell { name: format!("{name}_o"), ports: vec![Port::Vec(mids), Port::Out(data.clone())], model: format!("{name}_m2"), mtype: second, params: vec![("rise_delay".into(), delay(rd)), ("fall_delay".into(), delay(fd))] }));
-            sc.drivers.push(Driver { target: nodes[ni * m].clone(), data, enable: None, io, k });
+            sc.drivers.push(Driver { target: nodes[ni * m].to_ascii_lowercase(), data, enable: None, io, k });
             Ok(format!("U {}->d_and/d_or", prim.to_ascii_uppercase()))
         }
         "dff" | "jkff" | "srff" | "dltch" => {
@@ -781,7 +781,7 @@ fn lower_one_x(line: &str, k: usize, models: &HashMap<String, (String, HashMap<S
             for (i, nd) in nodes.iter().enumerate() {
                 let data = sc.net(nd);
                 sc.cells.push((k, Cell { name: format!("{name}_{i}"), ports: vec![Port::Out(data.clone())], model: format!("{name}_m"), mtype: if prim == "pullup" { "d_pullup" } else { "d_pulldown" }, params: vec![] }));
-                sc.drivers.push(Driver { target: nd.clone(), data, enable: None, io: io.clone(), k });
+                sc.drivers.push(Driver { target: nd.to_ascii_lowercase(), data, enable: None, io: io.clone(), k });
             }
             Ok(format!("U {}->d_{}", prim.to_ascii_uppercase(), if prim == "pullup" { "pullup" } else { "pulldown" }))
         }
@@ -1390,7 +1390,7 @@ fn lower_pindly(name: &str, args: &[usize], tail: &str, k: usize, models: &HashM
             sc.cells.push((k, Cell { name: format!("{name}_e{i}"), ports: vec![r, Port::Out(e.clone())], model: format!("{name}_me{i}"), mtype: if hi { "d_buffer" } else { "d_inverter" }, params: vec![("rise_delay".into(), delay(ze)), ("fall_delay".into(), delay(ez))] }));
             e
         });
-        sc.drivers.push(Driver { target: o.clone(), data, enable, io: io.clone(), k });
+        sc.drivers.push(Driver { target: o.to_ascii_lowercase(), data, enable, io: io.clone(), k });
     }
     Ok("U PINDLY->d_buffer (delays)".into())
 }
