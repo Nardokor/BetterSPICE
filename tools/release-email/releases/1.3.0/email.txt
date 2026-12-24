@@ -84,7 +84,7 @@ FIXES
 - Batteries, battery protectors, chargers and SCRs start from rest when a run starts from initial conditions.
 - An eFuse ramps its output linearly and stays on with a light load.
 - A triac fires only in the quadrants it lists.
-- The live view starts while the supply pins of an op-amp are still open.
+- More circuits start live, also with the supply pins of an op-amp still open.
 - Long coupled cables give the right AC, noise and transient result.
 - A damaged EasyEDA, Altium or Multisim file no longer stops the import.
 

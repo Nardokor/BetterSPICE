@@ -14114,5 +14114,5 @@
  "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "暗号化されたレギュレーター、コンバーター、eFuseが、データシートの値でライブ表示で動作します。",
  "Vendor models in Simulate": "シミュレートでのベンダーモデル",
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "倍率付きのモデルカード、LTspiceの理想ダイオード、BSIM3 MOSFETが、ベンダーの記述どおりに動作します。",
- "The live view starts while the supply pins of an op-amp are still open.": "オペアンプの電源ピンが未接続でも、ライブ表示が始まります。"
+ "More circuits start live, also with the supply pins of an op-amp still open.": "オペアンプの電源ピンが未接続の場合も含め、より多くの回路がライブ表示で動き始めます。"
 }

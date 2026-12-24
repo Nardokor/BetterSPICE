@@ -14220,5 +14220,5 @@
  "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "Şifreli regülatörler, dönüştürücüler ve eFuse'lar datasheet değerleriyle canlı çalışır.",
  "Vendor models in Simulate": "Simüle Et'te üretici modelleri",
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "Çarpanlı model kartları, LTspice ideal diyotları ve BSIM3 MOSFET'ler üreticinin yazdığı gibi çalışır.",
- "The live view starts while the supply pins of an op-amp are still open.": "Bir op-ampın besleme pinleri henüz boştayken canlı görünüm başlar."
+ "More circuits start live, also with the supply pins of an op-amp still open.": "Bir op-ampın besleme pinleri henüz boştayken bile daha fazla devre canlı başlar."
 }

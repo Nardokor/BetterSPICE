@@ -13308,5 +13308,5 @@
  "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "Zaszyfrowane stabilizatory, przetwornice i układy eFuse działają na żywo według danych z karty katalogowej.",
  "Vendor models in Simulate": "Modele producentów w symulacji",
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "Karty modeli z mnożnikiem, diody idealne LTspice i tranzystory MOSFET BSIM3 działają tak, jak zapisał je producent.",
- "The live view starts while the supply pins of an op-amp are still open.": "Widok na żywo startuje, gdy piny zasilania wzmacniacza operacyjnego są jeszcze niepodłączone."
+ "More circuits start live, also with the supply pins of an op-amp still open.": "Więcej obwodów startuje na żywo, także z niepodłączonymi jeszcze pinami zasilania wzmacniacza operacyjnego."
 }

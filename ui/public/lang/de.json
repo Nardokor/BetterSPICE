@@ -14391,5 +14391,5 @@
  "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "Verschlüsselte Regler, Wandler und eFuses laufen live mit den Werten aus ihrem Datenblatt.",
  "Vendor models in Simulate": "Herstellermodelle in Simulieren",
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "Modellkarten mit Multiplikator, ideale LTspice-Dioden und BSIM3-MOSFETs laufen so, wie der Hersteller sie geschrieben hat.",
- "The live view starts while the supply pins of an op-amp are still open.": "Die Live-Ansicht startet, auch wenn die Versorgungspins eines Operationsverstärkers noch offen sind."
+ "More circuits start live, also with the supply pins of an op-amp still open.": "Mehr Schaltungen starten live, auch wenn die Versorgungspins eines Operationsverstärkers noch offen sind."
 }

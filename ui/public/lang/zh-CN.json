@@ -16470,5 +16470,5 @@
  "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "加密的稳压器、转换器和 eFuse 按数据手册的参数实时运行。",
  "Vendor models in Simulate": "仿真中的厂商模型",
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "带倍数的模型卡、LTspice 理想二极管和 BSIM3 MOSFET 按厂商编写的方式运行。",
- "The live view starts while the supply pins of an op-amp are still open.": "运放的电源引脚尚未连接时，实时视图也能启动。"
+ "More circuits start live, also with the supply pins of an op-amp still open.": "更多电路可以实时启动，包括运放电源引脚尚未连接的电路。"
 }
