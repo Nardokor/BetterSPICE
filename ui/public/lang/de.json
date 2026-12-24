@@ -14391,5 +14391,7 @@
  "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "Verschlüsselte Regler, Wandler und eFuses laufen live mit den Werten aus ihrem Datenblatt.",
  "Vendor models in Simulate": "Herstellermodelle in Simulieren",
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "Modellkarten mit Multiplikator, ideale LTspice-Dioden und BSIM3-MOSFETs laufen so, wie der Hersteller sie geschrieben hat.",
- "More circuits start live, also with the supply pins of an op-amp still open.": "Mehr Schaltungen starten live, auch wenn die Versorgungspins eines Operationsverstärkers noch offen sind."
+ "More circuits start live, also with the supply pins of an op-amp still open.": "Mehr Schaltungen starten live, auch wenn die Versorgungspins eines Operationsverstärkers noch offen sind.",
+ "AC result of this line is not reliable: its model has a shunt conductance.": "Das AC-Ergebnis dieser Leitung ist nicht verlässlich: Ihr Modell hat einen Querleitwert.",
+ "Use a transient run.": "Eine Transientenanalyse verwenden."
 }
