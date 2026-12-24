@@ -115,6 +115,7 @@ fn the_export_help_names_the_hierarchical_option() {
 }
 
 /// `(example, baseline SHA-256, baseline bytes)` for the 21 `examples/**/*.bsc` with `"sheets"` (W36 baseline).
+/// The four data converters with comparators carry the supply current of fc1ae9c33: 29 lines, one per comparator.
 const FLAT_BASELINE: [(&str, &str, usize); 21] = [
     ("examples/combinational-logic/adder-subtractor-4bit.bsc", "1486aab5488fe1f7509a2d2265826b3a34ecba29650ea9ad7ff0cdf0e230f640", 4363),
     ("examples/combinational-logic/alu-slice-1bit.bsc", "a5c8e134031407b4fb5433778494cc35e4c896e7601244be2266c7abb43e9297", 1790),
@@ -122,12 +123,12 @@ const FLAT_BASELINE: [(&str, &str, usize); 21] = [
     ("examples/combinational-logic/ripple-carry-adder-4bit.bsc", "4ec38bde247a41bafa69d38b3dba8967d14101c2fc2581653b779b4945b5a801", 3976),
     ("examples/counters-and-registers/digital-stopwatch-seconds.bsc", "8599ccdc11ac606ef99a7c6e6abd00f13dfc26001137e3fba9faf6eda6a365a7", 1468),
     ("examples/counters-and-registers/johnson-counter-decoded.bsc", "2bbe4ec52d606fc0ca1e4e708c6f971c6c54f9ea68abcb4d263a88672cc7f27d", 6430),
-    ("examples/data-converters/flash-adc-3bit.bsc", "ac39c9fb078c9028a02ac688c015dbd87eabb2b32c5b3e3320153a2feee96a87", 13624),
-    ("examples/discrete-data-converters/flash-adc-4bit-15-comparators-gate-encoder.bsc", "0c4d69cb420b9577943ed6e9e9245de7565fa9f9df09305078707ecdbd9ff44c", 29392),
-    ("examples/discrete-data-converters/pipeline-adc-three-1p5bit-stages.bsc", "aa1e4188f795aeee5ce10cf492728fdf87bd81b2ad2ab03176a4e159ac525595", 20354),
+    ("examples/data-converters/flash-adc-3bit.bsc", "b36e2f57c3637bc51082b19e4493c2ddfaafc78d7a12bbf78298ec3ab1383ca5", 13827),
+    ("examples/discrete-data-converters/flash-adc-4bit-15-comparators-gate-encoder.bsc", "8bc73e279e7756917c94ef9cd5d0459f0b9f618e40104d83f27f461f9c6630d1", 29839),
+    ("examples/discrete-data-converters/pipeline-adc-three-1p5bit-stages.bsc", "9114c292b9f34d2169945bbb3f9492f8da44941b5c60841883ced8b266045a77", 20540),
     ("examples/discrete-data-converters/r2r-current-mode-dac-4bit-opamp.bsc", "6c87508d8cd53910ea6c03b911d8e66616190bcefeef94d171b9efc44b74f20a", 5718),
     ("examples/discrete-data-converters/resistor-string-dac-3bit-decoder.bsc", "a1ea8faedf4472e0ce2bb880b211ec2711a828d493e38bede48ace217b95afcd", 5503),
-    ("examples/discrete-data-converters/sar-adc-4bit-flip-flops-and-gates.bsc", "0c32b6ef22f90b82f716ac1343cc7f1e2cfae3dbcfea118773a77fcd8098742b", 13358),
+    ("examples/discrete-data-converters/sar-adc-4bit-flip-flops-and-gates.bsc", "4a04eedec0d5de9ddfa32f07bb812bb3fd65c216f01f2706778b38227ec24f41", 13388),
     ("examples/discrete-data-converters/thermometer-coded-dac-3bit-unary-current-cells.bsc", "3de16f71713524480326face1e6c49bb87621e9d113ddfcb59aa0f73baeeeba0", 6656),
     ("examples/gate-level-logic/alu-4bit-gates-and-multiplexers.bsc", "53778d51e04f7b0a89bb195beb74a196d26e68d5efdda27d28598a585c3ed7e4", 4474),
     ("examples/gate-level-logic/bcd-adder-one-digit.bsc", "e146f061adf448245edfddb6a0cc36a41ecdcac44251bbe0ac825d2bf83ba40b", 4437),
