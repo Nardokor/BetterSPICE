@@ -56,6 +56,13 @@ fn model_type(lines: &[String], name: &str) -> Option<String> {
     })
 }
 
+/// Is pin `k` of a subcircuit the case of a thermal model (volts = degC)? Left open by the symbol, it is held at 25 degC. A junction pin `Tj` is
+/// an output and stays open, but a bare transistor (`d g s Tj`) has no case of its own: its junction is held.
+pub(crate) fn held_at_25(pins: &[String], k: usize) -> bool {
+    let case = |p: &String| matches!(p.to_ascii_lowercase().as_str(), "tcase" | "tc" | "t_case" | "tamb" | "ta" | "ttop" | "tbottom" | "tsolder_joint" | "tpad");
+    pins.get(k).is_some_and(|p| case(p) || (p.eq_ignore_ascii_case("tj") && pins.len() == 4 && !pins.iter().any(case)))
+}
+
 /// Does this part run its vendor model? A part with its loss model on is an ideal switch, whatever model it carries.
 pub fn has_vendor_model(p: &bs_engine::Part) -> bool {
     carries_vendor_model(p) && !bs_engine::devices::loss::wants(p)
@@ -874,7 +881,7 @@ fn prepare_tapped_inner(c: &Circuit, base_dir: &Path, ac_source: Option<&str>, c
                             // power-MOSFET thermal node (Infineon `drain gate source Tj Tcase`: volts = °C): the case
                             // held at 25 °C like the validation benches; on 1 GΩ it floated and the models diverged
                             // (V(D) = 4.8e10 V, "out of range for ^")
-                            if pin_names.get(k).map(|p| matches!(p.to_ascii_lowercase().as_str(), "tcase" | "tc" | "t_case" | "tamb" | "ta")).unwrap_or(false) {
+                            if held_at_25(&pin_names, k) {
                                 case_pins.push(pin_names[k].clone());
                                 inst.push_str(&format!("V{id_clean}_TC{k} {nn} 0 25\n"));
                             } else {
@@ -2589,6 +2596,27 @@ mod tests {
         let r = super::simulate_accurate(json, "op", &serde_json::json!({}), std::path::Path::new(".")).unwrap();
         // the drain stands 80 mV under the 5 V supply, behind 1 Ohm
         assert!(r["node_v"].as_array().unwrap().iter().filter_map(|v| v.as_f64()).any(|v| (v - 4.92).abs() < 1e-4), "{}", r["node_v"]);
+    }
+
+    /// Which pins of a thermal model are held at 25 degC when the symbol leaves them out.
+    #[test]
+    fn the_case_of_a_thermal_model_is_held() {
+        let held = |pins: &str| {
+            let p: Vec<String> = pins.split(' ').map(|s| s.to_string()).collect();
+            (0..p.len()).filter(|&k| super::held_at_25(&p, k)).map(|k| p[k].clone()).collect::<Vec<_>>().join(" ")
+        };
+        assert_eq!(held("drain gate source Tj Tcase"), "Tcase");
+        assert_eq!(held("drain gate source Tj Ttop Tbottom"), "Ttop Tbottom");
+        assert_eq!(held("drain gate source Tj Tsolder_joint"), "Tsolder_joint");
+        assert_eq!(held("drain gate source Tj Tpad"), "Tpad");
+        assert_eq!(held("d g s Tj"), "Tj");
+        // an IC computes its own junction temperature, and a GaN transistor its own rise
+        assert_eq!(held("CL DIAG_EN GND IN OUT VS TH TJ"), "");
+        assert_eq!(held("gatein drainin sourcein T1"), "");
+        let json = r#"{"bsc":1,"name":"t","sim":{},"parts":[{"id":"G","type":"gnd","pins":[[0,8]]},{"id":"M1","type":"nmos","pins":[[0,0],[0,4],[0,8]],"p":{"model":"TX","pinmap":[0,1,2],
+          "modelText":".subckt TX drain gate source Tj Ttop Tbottom\nR1 drain source 1k\nR2 gate source 1k\nR3 Tj Ttop 1\nR4 Tj Tbottom 1\n.ends"}}],"wires":[],"labels":[],"probes":[]}"#;
+        let deck = super::export_deck_json(json, std::path::Path::new(".")).unwrap().unwrap();
+        assert!(deck.contains("VM1_TC4 M1_nc4 0 25") && deck.contains("VM1_TC5 M1_nc5 0 25") && deck.contains("RM1_NC3 M1_nc3 0 1e9"), "{deck}");
     }
 
     /// The written netlist is the deck Simulate runs: a `.control` block in a part's own model text (inside its

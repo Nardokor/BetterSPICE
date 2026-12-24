@@ -1247,7 +1247,7 @@ fn pspice_netlist_resolved(c: &Circuit, base_dir: &Path, ac_source: Option<&str>
                     .map(|(k, n)| {
                         n.unwrap_or_else(|| {
                             let nn = format!("{id}_NC{k}");
-                            if pin_names.get(k).map(|q| matches!(q.to_ascii_lowercase().as_str(), "tcase" | "tc" | "t_case" | "tamb" | "ta")).unwrap_or(false) {
+                            if crate::accurate::held_at_25(&pin_names, k) {
                                 inst.push_str(&format!("V{id}_TC{k} {nn} 0 25\n"));
                             } else {
                                 ties.push(format!("R{id}_NC{k} {nn} 0 1e9\n"));
