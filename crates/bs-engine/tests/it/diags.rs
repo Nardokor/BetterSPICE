@@ -88,6 +88,21 @@ fn isrc_open() {
     assert!(!d.iter().any(|y| y.code == codes::E_FLOATING_NET), "{d:#?}");
 }
 
+/// A package with a current source at an open output pin: its own resistor there is the path, without it the pin is open.
+#[test]
+fn isrc_open_in_a_package() {
+    let of = |resistor: &str| {
+        let equiv = format!(
+            r#"{{"type":"multi","nodes":0,"p":{{}},"units":[{{"type":"bsrc","p":{{"out":"i","expr":"0.001"}},"pins":[1,0]}},{{"type":"res","p":{{"r":1000}},"pins":[2,1]}}{resistor}]}}"#
+        );
+        let p = format!(r#"{{"model":"X","modelId":"x","pinout":"OUT:l GND:l IN:l","equiv":{equiv}}}"#);
+        err(net_unchecked(&[("U1", "subckt", &["o", "0", "a"], &p), ("V1", "vdc", &["a", "0"], r#"{"v":5}"#)]))
+    };
+    let with = of(r#",{"type":"res","p":{"r":1000},"pins":[0,1]}"#);
+    assert!(!with.iter().any(|d| d.is_error()), "{with:#?}");
+    assert!(find(&of(""), codes::E_ISRC_OPEN).message.contains("U1"));
+}
+
 #[test]
 fn param_out_of_range() {
     let d = err(net_unchecked(&[("V1", "vdc", &["a", "0"], "{}"), ("R1", "res", &["a", "0"], r#"{"r":-5}"#)]));

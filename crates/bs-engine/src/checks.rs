@@ -902,8 +902,10 @@ fn check_floating(c: &Circuit, infos: &[DcInfo], out: &mut Vec<Diag>) {
         let net_of = |k: usize| if k == GND { 0 } else { p.nets[k] };
         let (na, nb) = (net_of(a), net_of(b));
         let (ra, rb) = (find(&mut parent, na), find(&mut parent, nb));
-        let open_a = net_pin_count(c, na) <= 1 && na != 0;
-        let open_b = net_pin_count(c, nb) <= 1 && nb != 0;
+        // a package can hold the path itself: a source at an output beside a resistor to its ground pin
+        let inside = |k: usize| p.kind == "subckt" && infos[pi].groups.iter().any(|g| g.len() > 1 && g.contains(&k));
+        let open_a = net_pin_count(c, na) <= 1 && na != 0 && !inside(a);
+        let open_b = net_pin_count(c, nb) <= 1 && nb != 0 && !inside(b);
         if ra != rb || open_a || open_b {
             let r0 = find(&mut parent, 0);
             let which = if open_a {
