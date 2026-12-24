@@ -599,8 +599,9 @@ pub fn convert(lib: &Library, src: &Deck, dialect: &str) -> Converted {
             // LTspice `K7 L1 L3 L2 L4 0.9999`: one coefficient for any number of inductors (Würth transformers);
             // ngspice couples two: every pair gets its own K ("unknown parameter (0.9999)")
             // PSpice / Micro-Cap lossy line `T A1 A2 B1 B2 RG6/U len=1` on a `.model RG6/U TRN(R= L= G= C=)` (OrCAD
-            // tline.lib: RG58/U ... coax cables, ~60 entries): ngspice's T is lossless (Z0, TD) and its lossy line
-            // (TXL, the Y device) is single-ended: both ports go through VCVS / CCCS pairs
+            // tline.lib: RG58/U ... coax cables, ~60 entries): ngspice's T is lossless (Z0, TD). Without a shunt conductance it is
+            // the LTRA line (O), with one TXL (the Y device), which is for transients only: its AC analysis passes nothing on. Both
+            // want grounded references (an LTRA line with floating ones has 5 MV on them at DC): the ports go through VCVS / CCCS pairs
             't' if {
                 let t = split_tokens(&line);
                 t.len() >= 6 && !line.to_ascii_lowercase().contains("z0=") && !line.to_ascii_lowercase().contains("td=") && cx.models.get(&t[5].to_ascii_lowercase()).map(|m| m.0 == "TRN").unwrap_or(false)
@@ -620,9 +621,15 @@ pub fn convert(lib: &Library, src: &Deck, dialect: &str) -> Converted {
                 cx.emit(k, format!("E{n}_b {n}_xb 0 {b1} {b2} 1"));
                 cx.emit(k, format!("V{n}_sb {n}_xb {n}_xbi 0"));
                 cx.emit(k, format!("F{n}_b {b1} {b2} V{n}_sb 1"));
-                cx.emit(k, format!("Y{n} {n}_xai 0 {n}_xbi 0 {m}"));
-                cx.emit(k, format!(".model {m} txl(R={} L={} G={} C={} length={})", wrap(pv("r")), wrap(pv("l")), wrap(pv("g")), wrap(pv("c")), wrap(len)));
-                cx.rule("T + TRN model->TXL line");
+                if matches!(spice_num(&pv("g")), Some(g) if g == 0.0) && spice_num(&pv("l")) != Some(0.0) {
+                    cx.emit(k, format!("O{n} {n}_xai 0 {n}_xbi 0 {m}"));
+                    cx.emit(k, format!(".model {m} ltra(R={} L={} C={} len={})", wrap(pv("r")), wrap(pv("l")), wrap(pv("c")), wrap(len)));
+                    cx.rule("T + TRN model->LTRA line");
+                } else {
+                    cx.emit(k, format!("Y{n} {n}_xai 0 {n}_xbi 0 {m}"));
+                    cx.emit(k, format!(".model {m} txl(R={} L={} G={} C={} length={})", wrap(pv("r")), wrap(pv("l")), wrap(pv("g")), wrap(pv("c")), wrap(len)));
+                    cx.rule("T + TRN model->TXL line");
+                }
             }
             'k' if split_tokens(&line).len() >= 5 && !line.contains('=') => {
                 let t = split_tokens(&line);

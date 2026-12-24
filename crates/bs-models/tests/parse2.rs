@@ -216,6 +216,26 @@ fn d_dt_models_get_output_limits() {
     ngrun(&c, &["X1 a b DD", "V1 a 0 1", ".tran 1u 10u"]);
 }
 
+/// A cable without a shunt conductance (Micro-Cap's RG62U) becomes an LTRA line. As a TXL line its AC analysis passed nothing on:
+/// -233 dB at the far end of one foot of coax between 93 Ohm and 93 Ohm.
+#[test]
+fn a_cable_without_leakage_carries_ac() {
+    let c = conv(".subckt RG AP AN BP BN params: length=1\nT1 AP AN BP BN RG62\n.model RG62 TRN (len={length} r=0.6 c=13.0p l=113.1n)\n.ends\n", "RG");
+    assert!(c.deck.text().contains("ltra(R=0.6 L=113.1n C=13.0p len="), "{}", c.deck.text());
+    bs_ngspice::require_ngspice!();
+    // both shields float: nothing but the 1 GOhm there may set them
+    let float = ngrun(&c, &["V1 a 0 5", "X1 a s 0 t RG", "Rs s 0 1e9", "Rt t 0 1e9", ".op"]);
+    assert!(v(&float, "v(s)").abs() < 5.1 && v(&float, "v(t)").abs() < 5.1 && v(&float, "i(v1)").abs() < 1e-8, "{}", v(&float, "v(s)"));
+    let bench = |ana: &'static str| ["V1 s 0 DC 1 AC 1", "Rs s a 93", "X1 a 0 b 0 RG", "Rl b 0 93", ana];
+    let p = ngrun(&c, &bench(".op"));
+    assert!((v(&p, "v(b)") - 93.0 / 186.6).abs() < 1e-4, "{}", v(&p, "v(b)"));
+    let p = ngrun(&c, &bench(".ac lin 1 100meg 100meg"));
+    let b = p.cget("v(b)").unwrap()[0];
+    let (mag, deg) = (b.0.hypot(b.1), b.1.atan2(b.0).to_degrees());
+    // half the source less the loss, and 1.2126 ns at 100 MHz
+    assert!((mag - 0.4984).abs() < 5e-4 && (deg + 43.65).abs() < 0.1, "{mag} {deg}");
+}
+
 /// OrCAD tline.lib: `T A1 A2 B1 B2 RG6/U len=1` on a `TRN(R L G C)` model (coax cables, ~60 entries): becomes a TXL line
 /// with both ports lifted off ground, so the DC resistance of the line shows in the divider.
 #[test]

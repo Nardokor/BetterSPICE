@@ -1655,6 +1655,37 @@ impl Flat<'_> {
                     }
                     self.els.push(El::Unit { ty: "tline", variant: None, p: Map::from_iter([("z0".to_string(), json!(z0)), ("td".to_string(), json!(td)), ("rref".to_string(), json!(0.0))]), nodes: n? });
                 }
+                'o' => {
+                    // O a+ a- b+ b- model: a line with series resistance (LTRA) as lossless lines with the resistance between them. The
+                    // sections are short against the loss: 2 % of it each, where the lumps and the line agree within 1e-4
+                    need(6)?;
+                    let n: Result<Vec<String>, String> = toks[1..5].iter().map(|t| self.node(t, map, prefix)).collect();
+                    let n = n?;
+                    let (ty, params) = self.model_params(&toks[5].to_ascii_lowercase(), &scope, 0)?;
+                    let p = crate::map::numeric(&params, &env).map_err(|k| format!("line model {}: {k} is not a constant", toks[5]))?;
+                    let f = |k: &str| p.get(k).copied().unwrap_or(0.0);
+                    let (r, l0, g, c, len) = (f("r"), f("l"), f("g"), f("c"), p.get("len").copied().unwrap_or(1.0));
+                    if ty != "LTRA" || g != 0.0 || !(l0 > 0.0 && c > 0.0 && len > 0.0 && r >= 0.0) {
+                        return Err(format!("the line `{}` (R {r}, L {l0}, G {g}, C {c})", shorten(l)));
+                    }
+                    let (z0, td, r) = ((l0 / c).sqrt(), len * (l0 * c).sqrt(), r * len);
+                    let k = (r / (2.0 * z0) / 0.02).ceil().clamp(1.0, 64.0) as usize;
+                    let at = |i: usize, side: &str| format!("{prefix}{}#{side}{i}", toks[0].to_ascii_lowercase());
+                    for i in 0..k {
+                        let near = if r == 0.0 { n[0].clone() } else { at(i, "a") };
+                        let far = if r == 0.0 { n[2].clone() } else { at(i, "b") };
+                        if r > 0.0 {
+                            let from = if i == 0 { n[0].clone() } else { at(i - 1, "b") };
+                            self.els.push(El::R { a: from, b: near.clone(), r: if i == 0 { r / (2 * k) as f64 } else { r / k as f64 } });
+                        }
+                        let back = if i + 1 == k { n[3].clone() } else { n[1].clone() };
+                        let line = [("z0", z0), ("td", td / k as f64), ("rref", 0.0)].map(|(a, b)| (a.to_string(), json!(b)));
+                        self.els.push(El::Unit { ty: "tline", variant: None, p: Map::from_iter(line), nodes: vec![near, n[1].clone(), far.clone(), back] });
+                        if r > 0.0 && i + 1 == k {
+                            self.els.push(El::R { a: far, b: n[2].clone(), r: r / (2 * k) as f64 });
+                        }
+                    }
+                }
                 'x' => {
                     // X name nodes... subname [params: k=v ...]
                     let mut args: Vec<String> = vec![];
@@ -4829,6 +4860,22 @@ pub(super) mod tests {
     }
 
     const MODEL: &str = ".model DS D(IS=2.5n N=1.06 RS=1.6 BV=30 IBV=10u CJO=10p M=0.33 TT=5n)";
+
+    /// RG-62: short, 0.3 % loss, one section. A line with 40 % loss gets twenty and still agrees within the limits.
+    #[test]
+    fn a_line_with_loss_becomes_lossless_lines_and_resistors() {
+        bs_ngspice::require_ngspice!();
+        for (r, units, right) in [("0.6", 3, true), ("75", 43, true), ("75", 43, false)] {
+            // the references on ground, as the converter writes it
+            let text = |r: &str| format!(".subckt RG A B\nO1 A 0 B 0 ml\n.model ml ltra(r={r} l=113.1n c=13p len=1)\n.ends\n");
+            let d = deck(&text(r));
+            let n = translate(&deck(&text(if right { r } else { "150" })), "RG", "other").unwrap();
+            assert!(!right || n.units.len() == units, "{}", n.units.len());
+            let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Native, model: "RG".into(), nodes: vec!["0".into(); 2], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![], gentle: false };
+            let c = check(&mut rig, &n, 1e9, false, 30.0, None).unwrap_or_else(|e| panic!("{}", e.message));
+            assert_eq!(c.dc <= MAX_DC_ERR && c.ac <= MAX_AC_ERR, right, "{r}: {c:?}");
+        }
+    }
 
     /// A pin behind the current sense of a controlled source and a voltage source to ground: grounding it shorts the source.
     #[test]
