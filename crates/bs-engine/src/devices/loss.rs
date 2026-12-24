@@ -317,13 +317,15 @@ impl Model {
         (i, g)
     }
     /// The channel's share in an operating point: ln(m) moves along a smoothstep between the two thresholds, so the
-    /// Newton iteration has a slope to follow. (m, dm/dvgs)
+    /// Newton iteration has a slope to follow. It runs from 0 to 1 exactly: the leak of the open switch is `drain`'s own, and a
+    /// share that ended at GOFF ron added the same nanosiemens again (96 nA instead of 48 nA at 48 V). (m, dm/dvgs)
     fn share(&self, vgs: f64) -> (f64, f64) {
         let Some((von, voff)) = self.gate else { return (0.0, 0.0) };
         let u = ((vgs - voff) / (von - voff)).clamp(0.0, 1.0);
         let ln_off = (GOFF * self.fig.ron.max(1e-6)).cr_ln();
-        let m = ((1.0 - u * u * (3.0 - 2.0 * u)) * ln_off).cr_exp();
-        (m, -m * ln_off * 6.0 * u * (1.0 - u) / (von - voff))
+        let e = ((1.0 - u * u * (3.0 - 2.0 * u)) * ln_off).cr_exp();
+        let off = ln_off.cr_exp();
+        ((e - off) / (1.0 - off), -e / (1.0 - off) * ln_off * 6.0 * u * (1.0 - u) / (von - voff))
     }
 }
 

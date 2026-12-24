@@ -116,6 +116,29 @@ fn leg(kind: &str, extra: &str, io: f64, l: f64) -> String {
 }
 const LEG: &str = r#""loss_model":1,"lm_ron":0.06,"lm_vce":1.5,"lm_eon":3e-4,"lm_eoff":4e-4,"lm_vf":1.6,"lm_err":1e-4,"lm_itest":20,"lm_vtest":400,"fwd":1,"vto":3,"vth":5"#;
 
+/// An open switch leaks 1 nS at the operating point too, as in the transient and the SPICE export: 48 nA at 48 V. The smooth
+/// share of the channel ended at 1 nS beside the leak, so the operating point had 96 nA (ngspice 48 nA). On, it is the channel
+/// and the leak.
+#[test]
+fn an_open_switch_leaks_once_at_the_operating_point() {
+    for (kind, pol) in [("nmos", 1.0), ("pmos", -1.0), ("igbt", 1.0)] {
+        let i = |vg: f64| {
+            let c = load(&format!(
+                r#"{{"bsc":1,"parts":[{{"id":"V1","type":"vdc","pins":[[0,0],[0,9]],"p":{{"v":{}}}}},{{"id":"VG","type":"vdc","pins":[[2,0],[0,9]],"p":{{"v":{}}}}},
+                {{"id":"M1","type":"{kind}","pins":[[0,0],[2,0],[0,9]],"p":{{{MOS},"vto":{},"vth":3,"lm_vce":1.5}}}},{{"id":"G","type":"gnd","pins":[[0,9]]}}],"wires":[],"labels":[]}}"#,
+                48.0 * pol,
+                vg * pol,
+                3.0 * pol
+            ))
+            .unwrap();
+            let r = bs_engine::analysis::op(&c).unwrap();
+            r.pin_i[2][0] * pol
+        };
+        close(kind, i(0.0), 48e-9, 1e-9);
+        assert!(i(10.0) > 1.0, "{kind} on: {}", i(10.0));
+    }
+}
+
 /// Hard switching happens in the switch that takes the current from the other's diode, whichever way it flows: with the
 /// current out of the leg the upper one pays Eon and Eoff and the lower one's diode Err, with it reversed the other way
 /// round. The synchronous switch turns on and off at (almost) no voltage and pays nothing.

@@ -123,3 +123,14 @@ test('the figures of a class are the shared vectors', () => {
     for (const [k, want] of Object.entries(figures)) assert.ok(Math.abs(f[k] - want) <= 1e-12 + 1e-9 * Math.abs(want), `${type} ${variant} ${k}: ${f[k]} against ${want}`);
   }
 });
+
+test('an open switch leaks 1 nS once at the operating point, as in loss.rs', () => {
+  const at = vg => {
+    const e = start({ bsc: 1, name: 'leak', sim: { dt: 1e-7 }, wires: [], labels: [], probes: [], parts: [
+      { id: 'V1', type: 'vdc', pins: [[0, 0], [0, 9]], p: { v: 48 } }, { id: 'VG', type: 'vdc', pins: [[2, 0], [0, 9]], p: { v: vg } },
+      { id: 'M1', type: 'nmos', pins: [[0, 0], [2, 0], [0, 9]], p: { ...MOS } }, { id: 'G', type: 'gnd', pins: [[0, 9]] }] });
+    return e.frame().pinI[2][0];
+  };
+  close('off', at(0), 48e-9, 1e-6);
+  assert.ok(at(10) > 1);
+});

@@ -87,8 +87,9 @@ export class LossSwitch extends Dev {
   private share(vgs: number): [number, number] {
     if (!this.gate) return [0, 0];
     const [von, voff] = this.gate, u = Math.min(Math.max((vgs - voff) / (von - voff), 0), 1), lnOff = Math.log(GOFF * Math.max(this.fig.ron, 1e-6));
-    const m = Math.exp((1 - u * u * (3 - 2 * u)) * lnOff);
-    return [m, (-m * lnOff * 6 * u * (1 - u)) / (von - voff)];
+    // from 0 to 1 exactly: the open switch's leak is drain's own (loss.rs)
+    const e = Math.exp((1 - u * u * (3 - 2 * u)) * lnOff), off = Math.exp(lnOff);
+    return [(e - off) / (1 - off), ((-e / (1 - off)) * lnOff * 6 * u * (1 - u)) / (von - voff)];
   }
   private flips(vgs: number): boolean { return !!this.gate && (this.run.on ? vgs < this.gate[1] : vgs > this.gate[0]); }
 
