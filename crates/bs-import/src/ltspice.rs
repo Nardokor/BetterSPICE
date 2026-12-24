@@ -865,6 +865,20 @@ fn read_sheet(ir: &mut Ir, cx: &mut Ctx, sheet: usize, name: &str, text: &str, p
             if prefix == 'Q' {
                 ps.entry("is".to_string()).or_insert(1e-16);
             }
+            // the size on the transistor itself: Value2 `l=2u w=200u`, a SPICE line, or after the model name
+            if prefix == 'M' {
+                let text = [value.as_str(), &value2, &get("SpiceLine"), &get("SpiceLine2")].join(" ").replace(" =", "=").replace("= ", "=");
+                for (k, v) in text.split_whitespace().filter_map(|t| t.split_once('=')) {
+                    let k = match k.to_ascii_lowercase().as_str() {
+                        "m" => "mult".to_string(),
+                        k @ ("l" | "w" | "ad" | "as" | "pd" | "ps" | "nrd" | "nrs") => k.to_string(),
+                        _ => continue,
+                    };
+                    if let Some(x) = crate::spice::num(v) {
+                        ps.insert(k, x);
+                    }
+                }
+            }
             if !ps.is_empty() {
                 fields.insert("Sim.CardParams".into(), serde_json::to_string(&ps).unwrap_or_default());
             }

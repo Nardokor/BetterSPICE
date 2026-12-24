@@ -24,6 +24,38 @@ use std::path::{Path, PathBuf};
 /// Code of the note an ngspice run gives once when it holds loss-model parts.
 pub const W_LOSS_IDEAL: &str = "W_LOSS_IDEAL";
 
+/// The size a part sets on the instance line of its `.model` card: W, L and the junction geometry of a MOSFET, AREA of a diode, bipolar or
+/// JFET, and M (parts in parallel). Only what the part itself holds, in SI units. It wins over the same value in the card, as in SPICE.
+/// A VDMOS knows no W and L. Its `m`, like a diode's, is the grading coefficient of the junction and never the multiplier.
+pub(crate) fn instance_size(p: &bs_engine::Part, prefix: char, vdmos: bool) -> Vec<(&'static str, f64)> {
+    let vdmos = vdmos || bs_engine::devices::semi::is_vdmos(p);
+    let get = |k: &str| Some(p.num(k, f64::NAN)).filter(|v| v.is_finite());
+    let mut out = Vec::new();
+    let mut put = |name, v: Option<f64>, zero_ok: bool| out.extend(v.filter(|v| *v > 0.0 || (zero_ok && *v == 0.0)).map(|v| (name, v)));
+    if prefix == 'M' && !vdmos {
+        put("L", get("l"), false);
+        put("W", get("w"), false);
+        for (name, k) in [("AD", "ad"), ("AS", "as"), ("PD", "pd"), ("PS", "ps"), ("NRD", "nrd"), ("NRS", "nrs")] {
+            put(name, get(k), true);
+        }
+        put("M", get("mult").or_else(|| get("m")), false);
+    } else {
+        if prefix != 'M' {
+            put("AREA", get("area"), false);
+        }
+        put("M", get("mult"), false);
+    }
+    out
+}
+
+/// The type of `.model name` in a deck, upper case.
+fn model_type(lines: &[String], name: &str) -> Option<String> {
+    lines.iter().find_map(|l| {
+        let mut w = l.split(|c: char| c.is_whitespace() || c == '(').filter(|x| !x.is_empty());
+        (w.next()?.eq_ignore_ascii_case(".model") && w.next()?.eq_ignore_ascii_case(name)).then(|| w.next().map(str::to_ascii_uppercase))?
+    })
+}
+
 /// Does this part run its vendor model? A part with its loss model on is an ideal switch, whatever model it carries.
 pub fn has_vendor_model(p: &bs_engine::Part) -> bool {
     carries_vendor_model(p) && !bs_engine::devices::loss::wants(p)
@@ -810,7 +842,10 @@ fn prepare_tapped_inner(c: &Circuit, base_dir: &Path, ac_source: Option<&str>, c
                 let id_clean = free_name(&mut taken, prefix, &id_clean);
                 // the element a vendor `.model` part gets in the deck (`DD1`), so its current is saved as before
                 deck_ids.push(format!("{prefix}{id_clean}"));
-                inst.push_str(&format!("{prefix}{id_clean} {} {root_name}\n", nodes.join(" ")));
+                // the card that runs can be another type than the vendor's text (the converter)
+                let vdmos = mt == "VDMOS" || model_type(&deck.lines, &inst_model).is_some_and(|t| t == "VDMOS");
+                let size: String = instance_size(p, prefix, vdmos).iter().map(|(k, v)| format!(" {k}={v:e}")).collect();
+                inst.push_str(&format!("{prefix}{id_clean} {} {root_name}{size}\n", nodes.join(" ")));
             }
             DefRef::Subckt(si) => {
                 let id_clean = free_name(&mut taken, 'X', &id_clean);
@@ -2514,6 +2549,46 @@ mod tests {
         let nognd = r#"{"bsc":1,"name":"x","sim":{},"parts":[{"id":"R1","type":"res","pins":[[0,0],[8,0]],"p":{"r":1000}}],"wires":[],"labels":[],"probes":[]}"#;
         assert!(super::export_deck_json(nognd, &dir).unwrap().is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The size a part sets goes on the instance line of its `.model` card (it was left out: W=200u L=2u ran as 100u / 100u). A diode's and a
+    /// VDMOS's `m` is the grading coefficient and stays off the line, and a VDMOS gets no W and L.
+    #[test]
+    fn the_size_of_a_part_goes_on_the_instance_line() {
+        let line = |ty: &str, card: &str, p: &str| {
+            let json = format!(r#"{{"bsc":1,"name":"t","sim":{{}},"parts":[{{"id":"G","type":"gnd","pins":[[0,8]]}},{{"id":"A1","type":"{ty}","pins":[[0,0],[0,4],[0,8]],"p":{{"model":"CX","modelText":"{card}"{p}}}}}],"wires":[],"labels":[],"probes":[]}}"#);
+            let json = if ty == "diode" { json.replace("[0,0],[0,4],[0,8]", "[0,0],[0,8]") } else { json };
+            let deck = super::export_deck_json(&json, std::path::Path::new(".")).unwrap().expect("a card of its own needs the deck");
+            let l = deck.lines().find(|l| l.split_whitespace().any(|w| w == "CX") && !l.starts_with(['.', '*'])).unwrap_or_else(|| panic!("{deck}"));
+            l.split_once(" CX").unwrap().1.trim().to_string()
+        };
+        let mos = ".model CX NMOS(LEVEL=1 VTO=1 KP=100u)";
+        assert_eq!(line("nmos", mos, r#","w":2e-4,"l":2e-6"#), "L=2e-6 W=2e-4");
+        // typed with a unit
+        let typed = line("nmos", mos, r#","w":"200u","l":"2u""#);
+        let got: Vec<f64> = typed.split(' ').map(|t| t.split_once('=').unwrap().1.parse().unwrap()).collect();
+        assert!(got.len() == 2 && (got[0] / 2e-6 - 1.0).abs() < 1e-9 && (got[1] / 2e-4 - 1.0).abs() < 1e-9, "{typed}");
+        assert_eq!(line("nmos", mos, r#","w":1e-5,"ad":1e-10,"as":0,"pd":2e-5,"ps":3e-5,"nrd":0.5,"nrs":0,"m":4"#), "W=1e-5 AD=1e-10 AS=0e0 PD=2e-5 PS=3e-5 NRD=5e-1 NRS=0e0 M=4e0");
+        // the instance wins over the card, as in SPICE
+        assert_eq!(line("pmos", ".model CX PMOS(LEVEL=1 VTO=-1 W=5u L=1u)", r#","w":7e-6"#), "W=7e-6");
+        // nothing set, nothing written
+        assert_eq!(line("nmos", mos, r#","vto":1,"kp":1e-4"#), "");
+        assert_eq!(line("nmos", ".model CX VDMOS(VTO=2 KP=10 M=0.5)", r#","w":2e-4,"l":2e-6,"m":0.5"#), "");
+        assert_eq!(line("nmos", mos, r#","vdmos":1,"w":2e-4,"l":2e-6,"m":0.5"#), "");
+        assert_eq!(line("diode", ".model CX D(IS=1e-14 M=0.4)", r#","m":0.4,"area":7"#), "AREA=7e0");
+        assert_eq!(line("npn", ".model CX NPN(BF=100)", r#","area":10,"mult":2"#), "AREA=1e1 M=2e0");
+        assert_eq!(line("njf", ".model CX NJF(VTO=-2)", r#","area":5"#), "AREA=5e0");
+    }
+
+    /// Level 1 by hand: Id = KP / 2 * W / L * (Vgs - VTO)^2 = 80 mA at 5 V.
+    #[test]
+    fn a_transistor_with_a_card_runs_with_its_width_and_length() {
+        bs_ngspice::require_ngspice!();
+        let json = r#"{"bsc":1,"name":"t","sim":{},"parts":[{"id":"V1","type":"vdc","pins":[[0,0],[0,8]],"p":{"v":5}},{"id":"G","type":"gnd","pins":[[0,8]]},{"id":"R1","type":"res","pins":[[0,0],[8,0]],"p":{"r":1}},
+          {"id":"M1","type":"nmos","pins":[[8,0],[0,0],[0,8]],"p":{"model":"CMN","w":2e-4,"l":2e-6,"modelText":".model CMN NMOS(LEVEL=1 VTO=1 KP=100u)"}}],"wires":[],"labels":[{"name":"D","at":[8,0]}],"probes":[]}"#;
+        let r = super::simulate_accurate(json, "op", &serde_json::json!({}), std::path::Path::new(".")).unwrap();
+        // the drain stands 80 mV under the 5 V supply, behind 1 Ohm
+        assert!(r["node_v"].as_array().unwrap().iter().filter_map(|v| v.as_f64()).any(|v| (v - 4.92).abs() < 1e-4), "{}", r["node_v"]);
     }
 
     /// The written netlist is the deck Simulate runs: a `.control` block in a part's own model text (inside its

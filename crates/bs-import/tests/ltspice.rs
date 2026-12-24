@@ -553,3 +553,22 @@ fn ltspice_block_cycle_through_another_sheet_is_a_box() {
     assert!(ir.notes.iter().any(|d| d.message.contains("X9") && d.message.contains("uses its own sheet")), "{:?}", ir.notes);
     assert!(ir.syms.iter().any(|s| s.reference == "X9_X1_X5"), "the sheet that would repeat is a box");
 }
+
+/// The size on an LTspice transistor (`l=2u w=200u` in Value2, a SPICE line, or after the model name) goes on with the part.
+#[test]
+fn ltspice_transistor_size_is_kept() {
+    let mos = |attrs: &str| {
+        let asc = format!("Version 4\nSHEET 1 880 680\nFLAG 656 304 d\nFLAG 608 384 g\nFLAG 656 400 0\nSYMBOL nmos 608 304 R0\nSYMATTR InstName M1\n{attrs}TEXT 0 500 Left 2 !.model CMN NMOS(LEVEL=1 VTO=1 KP=100u)\n");
+        let r = import("t.asc", asc.as_bytes(), &bs_import::MemFiles::default(), &Options::default()).unwrap();
+        r.doc["parts"].as_array().unwrap().iter().find(|p| p["id"] == "M1").unwrap()["p"].clone()
+    };
+    let near = |v: &serde_json::Value, x: f64| v.as_f64().is_some_and(|v| (v / x - 1.0).abs() < 1e-9);
+    for a in ["SYMATTR Value CMN\nSYMATTR Value2 l=2u w=200u\n", "SYMATTR Value CMN\nSYMATTR SpiceLine L=2u W = 200u\n", "SYMATTR Value CMN l=2u w=200u\n"] {
+        let p = mos(a);
+        assert!(p["model"] == "CMN" && near(&p["w"], 200e-6) && near(&p["l"], 2e-6), "{a}: {p}");
+    }
+    let p = mos("SYMATTR Value CMN\nSYMATTR Value2 l=2u w=20u m=4 ad=10p\n");
+    assert!(near(&p["mult"], 4.0) && near(&p["ad"], 10e-12) && p.get("m").is_none(), "{p}");
+    let p = mos("SYMATTR Value CMN\n");
+    assert!(p.get("w").is_none() && p.get("l").is_none(), "{p}");
+}

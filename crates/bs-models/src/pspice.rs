@@ -1215,7 +1215,16 @@ fn pspice_netlist_resolved(c: &Circuit, base_dir: &Path, ac_source: Option<&str>
                     nodes.push(nodes[2].clone());
                 }
                 let id = crate::accurate::free_name(&mut taken, prefix, &id);
-                inst.push_str(&format!("{prefix}{id} {} {call}\n", nodes.join(" ")));
+                let size = crate::accurate::instance_size(p, prefix, false);
+                let size: String = if prefix == 'M' {
+                    size.iter().map(|(k, v)| format!(" {k}={v:e}")).collect()
+                } else if size.is_empty() {
+                    String::new()
+                } else {
+                    // PSpice takes the area as a bare number, and no M
+                    format!(" {:e}", size.iter().map(|(_, v)| v).product::<f64>())
+                };
+                inst.push_str(&format!("{prefix}{id} {} {call}{size}\n", nodes.join(" ")));
             }
             DefRef::Subckt(si) => {
                 let id = crate::accurate::free_name(&mut taken, 'X', &id);

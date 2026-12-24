@@ -578,7 +578,7 @@ and `model-equiv`, not that store, so a run makes nothing live until its records
 
 - the definition: `p.modelLine` (the catalog line, set when placing from the library) picks it in files that define the name more than once (2,873 catalog entries), else the first definition of `p.model`;
 - **subcircuit:** `X<id>` on the part's nets in subcircuit pin order (`p.pinmap`, as in model-params; default identity; unmapped subckt pins get 1 GΩ to ground plus a warning);
-- **`.model` card:** the part's own element (`D`, `Q`, `M`, `J`) on the vendor card.
+- **`.model` card:** the part's own element (`D`, `Q`, `M`, `J`) on the vendor card, with the size the part sets: `l`, `w`, `ad`, `as`, `pd`, `ps`, `nrd`, `nrs` and `mult` (or `m`) of a MOSFET, `area` and `mult` of a diode, BJT or JFET. The part's value wins over the card's. A VDMOS card gets only `mult`.
 
 The vendor definitions are inlined as extracted closures rather than `.include`d whole files, so a broken neighbour cannot break the run. Missing, encrypted or unresolvable models are E_MODEL errors naming the part, model and file. `simulate_accurate(json, analysis, params, base_dir)` adds the analysis card and runs ngspice (`ngbehavior=ltpsa`).
 

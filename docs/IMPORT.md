@@ -224,6 +224,7 @@ in the files (see the agent report for the table); two of them are in `tests/fix
   - Value-only defaults (`D`, `NPN`) run on the device defaults.
   - For D, Q, M, J, S and Z parts the Value is a model name, never a number: `6.3V` is the model of a diode when the
     schematic defines it. `N  10` is the model `N` with area 10; the area goes on as `p.area`.
+    The size of a MOSFET (`l=2u w=200u` in Value2 or a SPICE line) goes on as `p.l`, `p.w` and so on, `m` as `p.mult`.
   - A transistor takes LTspice's saturation current 1e-16 A when its card does not set `IS` (the live engine's own
     default is 1e-14 A).
   - A value of three digits on R, C or L is the number it says (`200` is 200, not the EIA code 20).
