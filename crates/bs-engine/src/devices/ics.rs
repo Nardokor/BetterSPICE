@@ -7,7 +7,7 @@ use crate::circuit::Part;
 use crate::device::{Cap2, Device, DigitalValue, Edge, FdBlock, G2};
 use crate::diag::Diag;
 use crate::engine::{AcceptCtx, LoadCtx, Setup, States};
-use crate::num::{pos, powered, sclamp, sigmoid, smax, smin, softplus};
+use crate::num::{pos, sourced, powered, sclamp, sigmoid, smax, smin, softplus};
 use crate::devices::curve::Curve;
 
 // ---------------------------------------------------------------- opamp
@@ -286,7 +286,7 @@ impl Opamp {
             let wq = 1e-6;
             // quiescent current only while the rails are up (none from a dead supply)
             let iq = self.iq * powered(vpos - vneg, 1.5, 1.0);
-            let up = pos(isrc, wq);
+            let up = sourced(isrc, wq);
             i[3] = iq + up;
             i[4] = -(iq + up - isrc);
             if ibsum != 0.0 {
@@ -515,7 +515,7 @@ impl Comparator {
         i[2] = iout;
         let isrc = -iout;
         let iq = self.iq * powered(vpos - vneg, 1.5, 1.0);
-        let up = pos(isrc, 1e-6);
+        let up = sourced(isrc, 1e-6);
         i[3] = iq + up;
         i[4] = -(iq + up - isrc);
         if self.ib != 0.0 {
@@ -1147,13 +1147,13 @@ impl Reg {
         let r = x / ilim;
         let xs = x / (1.0 + r * r * r * r).sqrt().sqrt();
         // an unpowered block cannot sink: the output goes high impedance
-        let src = pos(xs, 1e-6);
+        let src = sourced(xs, 1e-6);
         let xs = src + (xs - src) * on + 1e-9 * (tgt - vout);
         let iin = match self.kind {
-            RegKind::Ldo | RegKind::Ref => pos(xs, 1e-6) + self.iq * on,
+            RegKind::Ldo | RegKind::Ref => sourced(xs, 1e-6) + self.iq * on,
             _ => {
                 let pout = vout * xs;
-                pos(pout, 1e-6) / (self.eff * smax(vin.abs(), 0.5, 0.05)) * on + self.iq * on
+                sourced(pout, 1e-6) / (self.eff * smax(vin.abs(), 0.5, 0.05)) * on + self.iq * on
             }
         };
         i[0] = iin;
@@ -1434,7 +1434,7 @@ impl Timer555 {
         let isrc = -iout;
         i[1] = iout;
         i[2] = idis;
-        i[3] = iq + pos(isrc, 1e-6);
+        i[3] = iq + sourced(isrc, 1e-6);
         i[0] = -(i[1] + i[2] + i[3]);
     }
     fn fd_nodes(&self) -> [usize; 4] {

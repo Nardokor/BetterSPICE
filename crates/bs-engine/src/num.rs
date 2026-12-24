@@ -309,8 +309,7 @@ pub fn powered(v: f64, von: f64, span: f64) -> f64 {
 }
 
 /// Smooth positive part: exactly 0 for x <= 0, x^2/(2w) up to w, then
-/// x - w/2 (C1). Used to split a current between supply pins without the
-/// w/2 offset `smax` has at zero.
+/// x - w/2 (C1). It keeps the slope of a conductor beyond a knee; for a current itself see [`sourced`].
 #[inline]
 pub fn pos(x: f64, w: f64) -> f64 {
     if x <= 0.0 {
@@ -319,6 +318,21 @@ pub fn pos(x: f64, w: f64) -> f64 {
         x * x / (2.0 * w)
     } else {
         x - 0.5 * w
+    }
+}
+
+/// The part of a current that flows out: 0 for x <= 0 and exactly x from w on, a cubic between them (C1). What an output sources
+/// comes out of the supply pin, all of it: with [`pos`] every regulator and amplifier drew w/2 too little, half of the supply
+/// current of a 1 uA part.
+#[inline]
+pub fn sourced(x: f64, w: f64) -> f64 {
+    if x <= 0.0 {
+        0.0
+    } else if x < w {
+        let u = x / w;
+        x * u * (2.0 - u)
+    } else {
+        x
     }
 }
 
@@ -341,5 +355,27 @@ impl ClampF for f64 {
                 x
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sourced_joins_with_value_and_slope() {
+        let w = 1e-6;
+        // the slope from both sides of a point, and both agree with the cubic: (4 u - 3 u^2) at u = x / w
+        let slope = |x: f64, h: f64| (sourced(x + h, w) - sourced(x, w)) / h;
+        let h = 1e-6 * w;
+        for (x, value, want) in [(0.0, 0.0, 0.0), (w, w, 1.0)] {
+            assert!((sourced(x, w) - value).abs() < 1e-18, "{x}");
+            assert!((slope(x, h) - want).abs() < 1e-5 && (slope(x, -h) - want).abs() < 1e-5, "{x}: {} {}", slope(x, h), slope(x, -h));
+        }
+        assert_eq!((sourced(-w, w), sourced(3.0 * w, w), sourced(1.0, w)), (0.0, 3.0 * w, 1.0));
+        // rising all the way, never above x + 0.15 w
+        let v: Vec<f64> = (0..=1000).map(|k| sourced(k as f64 * 1e-3 * w, w)).collect();
+        assert!(v.windows(2).all(|p| p[1] > p[0]));
+        assert!((0..=1000).all(|k| (v[k] - k as f64 * 1e-3 * w).abs() < 0.15 * w));
     }
 }

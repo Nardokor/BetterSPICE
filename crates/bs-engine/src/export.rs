@@ -908,6 +908,11 @@ fn sp_pos(x: &str, w: f64) -> String {
     format!("(({x}) > 0 ? (({x}) < {w} ? ({x})*({x})/(2*{w}) : ({x}) - 0.5*{w}) : 0)", w = num(w))
 }
 
+/// num.rs `sourced(x, w)`: 0 for x <= 0, x u (2 - u) with u = x / w up to w, then x.
+fn sp_sourced(x: &str, w: f64) -> String {
+    format!("(({x}) > 0 ? (({x}) < {w} ? ({x})*(({x})/{w})*(2 - ({x})/{w}) : ({x})) : 0)", w = num(w))
+}
+
 /// A loss-model part (devices/loss.rs) as ngspice's voltage-controlled switch with hysteresis for the channel and one B
 /// source for the knees: the same equations, without the bookkeeping of the losses.
 fn export_loss(p: &Part, id: &str, n: &dyn Fn(usize) -> String, out: &mut String, models: &mut String) {
@@ -1128,7 +1133,7 @@ fn export_opamp(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String) {
         // quiescent current while the rails are up, plus the load current from the rail that sources it
         let sp = format!("max(min({} - {} - 0.5, 1), 0)", sp_v(&n(3)), sp_v(&n(4)));
         let pw = format!("(({sp})*({sp})*(3 - 2*({sp})))");
-        let up = sp_pos(&format!("-V({io})"), 1e-6);
+        let up = sp_sourced(&format!("-V({io})"), 1e-6);
         // a rail that is the ground net needs no source: its current goes to ground anyway
         if n(3) != "0" {
             out.push_str(&format!("{} {} 0 I = {}*{pw} + {up}\n", elem(&format!("{id}_vp"), 'B'), n(3), num(iq)));

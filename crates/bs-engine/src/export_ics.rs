@@ -14,7 +14,7 @@
 //! the comparator (the engine looks the delay up at the overdrive of the accepted step, which ngspice has no equivalent
 //! of: the export uses no delay).
 
-use super::{comment_text, elem, num, sp_pos, sp_v};
+use super::{comment_text, elem, num, sp_sourced, sp_v};
 use crate::circuit::Part;
 use crate::math::CrMath as _;
 
@@ -152,7 +152,7 @@ pub(crate) fn export_comparator(p: &Part, n: &dyn Fn(usize) -> String, out: &mut
         isrc = format!("((V({oi}) - {})/{})", sp_v(&o), num(rout));
     }
     let pw = ss(&format!("({vpn} - 0.5)/1"));
-    out.push_str(&format!("{} {vp} {vn} I = {}*{pw} + {}\n", bx("q"), num(iq), sp_pos(&isrc, 1e-6)));
+    out.push_str(&format!("{} {vp} {vn} I = {}*{pw} + {}\n", bx("q"), num(iq), sp_sourced(&isrc, 1e-6)));
     if ib != 0.0 {
         out.push_str(&format!("{} {inp} {vn} I = {}\n", bx("ibp"), num(ib)));
         out.push_str(&format!("{} {inn} {vn} I = {}\n", bx("ibn"), num(ib)));
@@ -243,7 +243,7 @@ fn export_555(p: &Part, idp: &str, pins: [String; 8], out: &mut String, models: 
     out.push_str(&format!("{} {dis} {g} I = ((1-{s})/{} + 1e-9)*({} - {vg})\n", bx("d"), num(rdis), sp_v(&dis)));
     let isrc = format!("((V({oi}) - {})/{})", sp_v(&o), num(rout));
     let pw = ss(&format!("({vc} - {vg} - 1.2)/1"));
-    out.push_str(&format!("{} {vcc} {g} I = {}*{pw} + {}\n", bx("q"), num(iq), sp_pos(&isrc, 1e-6)));
+    out.push_str(&format!("{} {vcc} {g} I = {}*{pw} + {}\n", bx("q"), num(iq), sp_sourced(&isrc, 1e-6)));
 }
 
 pub(crate) fn export_timer555(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String, models: &mut String) {
@@ -419,12 +419,12 @@ pub(crate) fn export_reg(p: &Part, n: &dyn Fn(usize) -> String, out: &mut String
     out.push_str(&format!("{} {x0} 0 V = {x}\n", bx("x0")));
     let r = format!("(V({x0})/{il})");
     let xl = format!("V({x0})/sqrt(sqrt(1 + {r}*{r}*{r}*{r}))");
-    let src = sp_pos(&xl, 1e-6);
+    let src = sp_sourced(&xl, 1e-6);
     out.push_str(&format!("{} {xs} 0 V = {src} + (({xl}) - {src})*{onv} + 1e-9*(V({tgt}) - V({vo}))\n", bx("xs")));
     let iinx = if matches!(kind, "ldo" | "ref") {
-        format!("{} + {}*{onv}", sp_pos(&format!("V({xs})"), 1e-6), num(iq))
+        format!("{} + {}*{onv}", sp_sourced(&format!("V({xs})"), 1e-6), num(iq))
     } else {
-        format!("{}/({}*{})*{onv} + {}*{onv}", sp_pos(&format!("V({vo})*V({xs})"), 1e-6), num(eff), smax(&format!("abs(V({vi}))"), "0.5", 0.05), num(iq))
+        format!("{}/({}*{})*{onv} + {}*{onv}", sp_sourced(&format!("V({vo})*V({xs})"), 1e-6), num(eff), smax(&format!("abs(V({vi}))"), "0.5", 0.05), num(iq))
     };
     out.push_str(&format!("{} {iin} 0 V = {iinx}\n", bx("iin")));
     out.push_str(&format!("{} {pin} {pg} I = V({iin})\n", bx("in")));

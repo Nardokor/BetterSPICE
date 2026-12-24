@@ -298,3 +298,20 @@ fn ctrl_endless_loop_is_e_script() {
     let x = d.iter().find(|x| x.code == codes::E_SCRIPT).unwrap_or_else(|| panic!("{d:#?}"));
     assert!(x.message.contains("exceeded 100 000 operations"), "{}", x.message);
 }
+
+/// The supply current of a regulator, an op-amp, a comparator and a 555 is `iq` plus what the output sources. Every one of them drew
+/// 0.5 uA too little, so an LDO of 0.4 uA gave current back to its supply.
+#[test]
+fn a_supply_current_is_iq_and_the_whole_output_current() {
+    let supply = |u: (&str, &str, &[&str], &str)| {
+        let c = net(&[("VIN", "vdc", &["in", "0"], r#"{"v":5}"#), ("VP", "vdc", &["p", "0"], r#"{"v":2}"#), u, ("RL", "res", &["out", "0"], r#"{"r":500}"#)]);
+        let op = analysis::op(&c).unwrap();
+        -op.pin_i[op.part_ids.iter().position(|p| p == "VIN").unwrap()][0] - v(&op, "out") / 500.0
+    };
+    for iq in [4e-7, 3e-6] {
+        let got = supply(("U1", "reg", &["in", "out", "0"], &format!(r#"{{"kind":"ldo","vset":3,"iq":{iq:e}}}"#)));
+        assert!((got / iq - 1.0).abs() < 0.02, "ldo {iq:e}: {got:e}");
+    }
+    let got = supply(("U1", "opamp", &["p", "out", "out", "in", "0"], r#"{"iq":1e-6}"#));
+    assert!((got / 1e-6 - 1.0).abs() < 0.02, "op-amp {got:e}");
+}

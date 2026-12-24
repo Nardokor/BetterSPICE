@@ -2694,7 +2694,7 @@ class OpAmp extends Dev {
     let ibsum = 0;
     if (this.x) { const ibp = p.ib + 0.5 * p.ios, ibn = p.ib - 0.5 * p.ios; i[0] = ibp; i[1] = ibn; ibsum = ibp + ibn; }
     if (!this.internalRails) {
-      const isrc = -iout, u = Math.max(0, Math.min(1, vpos - vneg - 0.5)), iq = p.iq * u * u * (3 - 2 * u), up = posW(isrc, 1e-6);
+      const isrc = -iout, u = Math.max(0, Math.min(1, vpos - vneg - 0.5)), iq = p.iq * u * u * (3 - 2 * u), up = sourced(isrc, 1e-6);
       i[3] = iq + up; i[4] = -(iq + up - isrc);
       if (ibsum !== 0) i[4] -= ibsum;
     }
@@ -2805,7 +2805,7 @@ class Comparator extends Dev {
     const vt = dh || this.p.vol ? vneg + vol + smax2(vpos - vneg - dh - vol, 0, 0.05) * s : vneg + (vpos - vneg) * s;
     const iout = this.p.opendrain ? odSink(vo, vpos, vneg, s, rout) : (vo - vt) / rout;
     i[0] = 0; i[1] = 0; i[2] = iout;
-    const isrc = -iout, iq = this.p.iq * on, up = posW(isrc, 1e-6);
+    const isrc = -iout, iq = this.p.iq * on, up = sourced(isrc, 1e-6);
     i[3] = iq + up; i[4] = -(iq + up - isrc);
     if (this.p.ib) { i[0] = this.p.ib; i[1] = this.p.ib; i[4] -= 2 * this.p.ib; }
   }
@@ -2906,7 +2906,7 @@ class Timer555 extends Dev {
     const hi = vg + smax2(vcc - vg - p.voh_drop, 0, 0.05), lo = vg + p.vol, vt = lo + (hi - lo) * s;
     const iout = (vo - vt) / p.rout, gdis = (1 - s) / p.rdis + 1e-9, idis = gdis * (vd - vg);
     const u = Math.max(0, Math.min(1, vcc - vg - 1.2)), iq = p.iq * u * u * (3 - 2 * u), isrc = -iout;
-    i[1] = iout; i[2] = idis; i[3] = iq + posW(isrc, 1e-6); i[0] = -(i[1] + i[2] + i[3]);
+    i[1] = iout; i[2] = idis; i[3] = iq + sourced(isrc, 1e-6); i[0] = -(i[1] + i[2] + i[3]);
   }
   // pins: gnd, trig, out, reset, ctrl, thr, dis, vcc; the divider vcc - ctrl rdiv, ctrl - gnd 2 rdiv (ctrl - mid - gnd)
   stampA(c: Ctx) {
@@ -2965,6 +2965,8 @@ class Timer555 extends Dev {
 export const smin2 = (a: number, b: number, w: number) => 0.5 * (a + b - Math.sqrt((a - b) * (a - b) + w * w));
 export const smax2 = (a: number, b: number, w: number) => 0.5 * (a + b + Math.sqrt((a - b) * (a - b) + w * w));
 export const posW = (x: number, w: number) => (x <= 0 ? 0 : x < w ? x * x / (2 * w) : x - 0.5 * w);
+/** num.rs sourced: 0 for x <= 0 and exactly x from w on. The current an output sources comes out of the supply pin, all of it. */
+export const sourced = (x: number, w: number) => (x <= 0 ? 0 : x < w ? x * (x / w) * (2 - x / w) : x);
 class Reg extends Dev {
   spec: ParamSpec = {
     kind: { def: 'ldo', str: true }, vset: { def: 5 }, vdo: { def: 0.3, min: 0 }, rout: { def: 0.05, gt: 0 }, iq: { def: 1e-3, min: 0 },
@@ -3045,11 +3047,11 @@ class Reg extends Dev {
     const r = x / ilim;
     let xs = x / Math.sqrt(Math.sqrt(1 + r * r * r * r));
     // an unpowered block cannot sink: the output goes high impedance
-    const src = posW(xs, 1e-6);
+    const src = sourced(xs, 1e-6);
     xs = src + (xs - src) * on + 1e-9 * (tgt - vout);
     const iin = this.kind === 'ldo' || this.kind === 'ref' || !(this.switcher() || this.kind === 'chargepump' || this.kind === 'inverter' || this.kind === 'doubler')
-      ? posW(xs, 1e-6) + p.iq * on
-      : posW(vout * xs, 1e-6) / (p.eff * smax2(Math.abs(vin), 0.5, 0.05)) * on + p.iq * on;
+      ? sourced(xs, 1e-6) + p.iq * on
+      : sourced(vout * xs, 1e-6) / (p.eff * smax2(Math.abs(vin), 0.5, 0.05)) * on + p.iq * on;
     out[0] = iin; out[1] = -xs;
     if (!iso) out[2] = -iin + xs - out[3];
     else { out[2] = -iin; out[og] = xs - out[3]; }

@@ -154,6 +154,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `js-freq-phase.test.mjs` | The JS fallback keeps a source's phase when its frequency or period is edited while running. |
 | `js-bsim3.test.mjs` | The BSIM3 MOSFET of the JS fallback engine against ngspice: currents, capacitances and the gate current on a ramp. |
 | `js-mos-depletion.test.mjs` | A MOSFET with a negative threshold is on at 0 V gate and off below it in the JS engine, n and p channel. |
+| `js-supply-current.test.mjs` | An LDO in the JS engine draws its `iq` and the whole output current from the supply. |
 | `js-mos1-gate-curve.test.mjs` | The JS level 1 MOSFET charges its gate along the VDMOS gate-drain curve, n and p channel, with `rg` in series. |
 | `js-mos-derivs.test.mjs` | The JS MOSFET levels 1 to 3 use the conductances of the Rust engine, which are the derivatives of the drain current. |
 | `js-op-bldc-hall.test.mjs` | The bldc Hall sensors and their supply load the DC point in the JS engine, against the root of the supply equation. |
