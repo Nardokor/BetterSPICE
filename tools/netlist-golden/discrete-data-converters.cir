@@ -32,7 +32,7 @@ BU2_SC xu2_sc 0 V = tanh((V(au2_vd))/1e-3)
 CU2_SC xu2_sc 0 1e-12
 BU2_O au2_oi 0 V = (V(VCC) - 0)*(min(max(V(au2_u),0),1)*min(max(V(au2_u),0),1)*(3-2*min(max(V(au2_u),0),1)))
 RU2_O au2_oi TRIG 1e1
-BU2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au2_oi) - V(TRIG))/1e1)) > 0 ? ((((V(au2_oi) - V(TRIG))/1e1)) < 1e-6 ? (((V(au2_oi) - V(TRIG))/1e1))*(((V(au2_oi) - V(TRIG))/1e1))/(2*1e-6) : (((V(au2_oi) - V(TRIG))/1e1)) - 0.5*1e-6) : 0)
+BU2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au2_oi) - V(TRIG))/1e1)) > 0 ? ((((V(au2_oi) - V(TRIG))/1e1)) < 1e-6 ? (((V(au2_oi) - V(TRIG))/1e1))*((((V(au2_oi) - V(TRIG))/1e1))/1e-6)*(2 - (((V(au2_oi) - V(TRIG))/1e1))/1e-6) : (((V(au2_oi) - V(TRIG))/1e1))) : 0)
 * U3 (logic) on 0 TRIG VCC NQM N_45_23 N_35_15 N_37_15 0 VCC 0 0 N_45_25 QM N_39_7 N_41_13 VCC: approximate-class model, not exported
 RT VCC N_41_13 4.4e3
 CT N_41_13 N_39_7 1e-8
@@ -174,7 +174,7 @@ BC3_SC xc3_sc 0 V = tanh((V(ac3_vd))/1e-3)
 C3_SC xc3_sc 0 1e-12
 BC3_O ac3_oi 0 V = (V(VCC) - 0)*(min(max(V(ac3_u),0),1)*min(max(V(ac3_u),0),1)*(3-2*min(max(V(ac3_u),0),1)))
 RC3_O ac3_oi T3 1e1
-BC3_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac3_oi) - V(T3))/1e1)) > 0 ? ((((V(ac3_oi) - V(T3))/1e1)) < 1e-6 ? (((V(ac3_oi) - V(T3))/1e1))*(((V(ac3_oi) - V(T3))/1e1))/(2*1e-6) : (((V(ac3_oi) - V(T3))/1e1)) - 0.5*1e-6) : 0)
+BC3_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac3_oi) - V(T3))/1e1)) > 0 ? ((((V(ac3_oi) - V(T3))/1e1)) < 1e-6 ? (((V(ac3_oi) - V(T3))/1e1))*((((V(ac3_oi) - V(T3))/1e1))/1e-6)*(2 - (((V(ac3_oi) - V(T3))/1e1))/1e-6) : (((V(ac3_oi) - V(T3))/1e1))) : 0)
 * C2 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BC2_VD ac2_vd 0 V = V(VIN) - V(N_12_25) + 0
 BC2_SET ac2_set 0 V = V(ac2_vd) - 0
@@ -190,7 +190,7 @@ BC2_SC xc2_sc 0 V = tanh((V(ac2_vd))/1e-3)
 C2_SC xc2_sc 0 1e-12
 BC2_O ac2_oi 0 V = (V(VCC) - 0)*(min(max(V(ac2_u),0),1)*min(max(V(ac2_u),0),1)*(3-2*min(max(V(ac2_u),0),1)))
 RC2_O ac2_oi T2 1e1
-BC2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac2_oi) - V(T2))/1e1)) > 0 ? ((((V(ac2_oi) - V(T2))/1e1)) < 1e-6 ? (((V(ac2_oi) - V(T2))/1e1))*(((V(ac2_oi) - V(T2))/1e1))/(2*1e-6) : (((V(ac2_oi) - V(T2))/1e1)) - 0.5*1e-6) : 0)
+BC2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac2_oi) - V(T2))/1e1)) > 0 ? ((((V(ac2_oi) - V(T2))/1e1)) < 1e-6 ? (((V(ac2_oi) - V(T2))/1e1))*((((V(ac2_oi) - V(T2))/1e1))/1e-6)*(2 - (((V(ac2_oi) - V(T2))/1e1))/1e-6) : (((V(ac2_oi) - V(T2))/1e1))) : 0)
 * C1 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BC1_VD ac1_vd 0 V = V(VIN) - V(N_12_34) + 0
 BC1_SET ac1_set 0 V = V(ac1_vd) - 0
@@ -206,7 +206,7 @@ BC1_SC xc1_sc 0 V = tanh((V(ac1_vd))/1e-3)
 C1_SC xc1_sc 0 1e-12
 BC1_O ac1_oi 0 V = (V(VCC) - 0)*(min(max(V(ac1_u),0),1)*min(max(V(ac1_u),0),1)*(3-2*min(max(V(ac1_u),0),1)))
 RC1_O ac1_oi T1 1e1
-BC1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac1_oi) - V(T1))/1e1)) > 0 ? ((((V(ac1_oi) - V(T1))/1e1)) < 1e-6 ? (((V(ac1_oi) - V(T1))/1e1))*(((V(ac1_oi) - V(T1))/1e1))/(2*1e-6) : (((V(ac1_oi) - V(T1))/1e1)) - 0.5*1e-6) : 0)
+BC1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac1_oi) - V(T1))/1e1)) > 0 ? ((((V(ac1_oi) - V(T1))/1e1)) < 1e-6 ? (((V(ac1_oi) - V(T1))/1e1))*((((V(ac1_oi) - V(T1))/1e1))/1e-6)*(2 - (((V(ac1_oi) - V(T1))/1e1))/1e-6) : (((V(ac1_oi) - V(T1))/1e1))) : 0)
 * N2 (gate) on T2 N_32_23: approximate-class model, not exported
 * A1 (gate) on T1 N_32_23 N_42_23: approximate-class model, not exported
 * O0 (gate) on N_42_23 T3 B0: approximate-class model, not exported
@@ -257,7 +257,7 @@ BS1_C1_SC xs1_c1_sc 0 V = tanh((V(as1_c1_vd))/1e-3)
 CS1_C1_SC xs1_c1_sc 0 1e-12
 BS1_C1_O as1_c1_oi 0 V = (V(VCC) - 0)*(min(max(V(as1_c1_u),0),1)*min(max(V(as1_c1_u),0),1)*(3-2*min(max(V(as1_c1_u),0),1)))
 RS1_C1_O as1_c1_oi T1 1e1
-BS1_C1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as1_c1_oi) - V(T1))/1e1)) > 0 ? ((((V(as1_c1_oi) - V(T1))/1e1)) < 1e-6 ? (((V(as1_c1_oi) - V(T1))/1e1))*(((V(as1_c1_oi) - V(T1))/1e1))/(2*1e-6) : (((V(as1_c1_oi) - V(T1))/1e1)) - 0.5*1e-6) : 0)
+BS1_C1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as1_c1_oi) - V(T1))/1e1)) > 0 ? ((((V(as1_c1_oi) - V(T1))/1e1)) < 1e-6 ? (((V(as1_c1_oi) - V(T1))/1e1))*((((V(as1_c1_oi) - V(T1))/1e1))/1e-6)*(2 - (((V(as1_c1_oi) - V(T1))/1e1))/1e-6) : (((V(as1_c1_oi) - V(T1))/1e1))) : 0)
 * S1/C2 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS1_C2_VD as1_c2_vd 0 V = V(VIN) - V(S1_N_6_30) + 0
 BS1_C2_SET as1_c2_set 0 V = V(as1_c2_vd) - 0
@@ -273,7 +273,7 @@ BS1_C2_SC xs1_c2_sc 0 V = tanh((V(as1_c2_vd))/1e-3)
 CS1_C2_SC xs1_c2_sc 0 1e-12
 BS1_C2_O as1_c2_oi 0 V = (V(VCC) - 0)*(min(max(V(as1_c2_u),0),1)*min(max(V(as1_c2_u),0),1)*(3-2*min(max(V(as1_c2_u),0),1)))
 RS1_C2_O as1_c2_oi T2 1e1
-BS1_C2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as1_c2_oi) - V(T2))/1e1)) > 0 ? ((((V(as1_c2_oi) - V(T2))/1e1)) < 1e-6 ? (((V(as1_c2_oi) - V(T2))/1e1))*(((V(as1_c2_oi) - V(T2))/1e1))/(2*1e-6) : (((V(as1_c2_oi) - V(T2))/1e1)) - 0.5*1e-6) : 0)
+BS1_C2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as1_c2_oi) - V(T2))/1e1)) > 0 ? ((((V(as1_c2_oi) - V(T2))/1e1)) < 1e-6 ? (((V(as1_c2_oi) - V(T2))/1e1))*((((V(as1_c2_oi) - V(T2))/1e1))/1e-6)*(2 - (((V(as1_c2_oi) - V(T2))/1e1))/1e-6) : (((V(as1_c2_oi) - V(T2))/1e1))) : 0)
 * S1/C3 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS1_C3_VD as1_c3_vd 0 V = V(VIN) - V(S1_N_5_22) + 0
 BS1_C3_SET as1_c3_set 0 V = V(as1_c3_vd) - 0
@@ -289,7 +289,7 @@ BS1_C3_SC xs1_c3_sc 0 V = tanh((V(as1_c3_vd))/1e-3)
 CS1_C3_SC xs1_c3_sc 0 1e-12
 BS1_C3_O as1_c3_oi 0 V = (V(VCC) - 0)*(min(max(V(as1_c3_u),0),1)*min(max(V(as1_c3_u),0),1)*(3-2*min(max(V(as1_c3_u),0),1)))
 RS1_C3_O as1_c3_oi T3 1e1
-BS1_C3_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as1_c3_oi) - V(T3))/1e1)) > 0 ? ((((V(as1_c3_oi) - V(T3))/1e1)) < 1e-6 ? (((V(as1_c3_oi) - V(T3))/1e1))*(((V(as1_c3_oi) - V(T3))/1e1))/(2*1e-6) : (((V(as1_c3_oi) - V(T3))/1e1)) - 0.5*1e-6) : 0)
+BS1_C3_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as1_c3_oi) - V(T3))/1e1)) > 0 ? ((((V(as1_c3_oi) - V(T3))/1e1)) < 1e-6 ? (((V(as1_c3_oi) - V(T3))/1e1))*((((V(as1_c3_oi) - V(T3))/1e1))/1e-6)*(2 - (((V(as1_c3_oi) - V(T3))/1e1))/1e-6) : (((V(as1_c3_oi) - V(T3))/1e1))) : 0)
 * S1/C4 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS1_C4_VD as1_c4_vd 0 V = V(VIN) - V(V4) + 0
 BS1_C4_SET as1_c4_set 0 V = V(as1_c4_vd) - 0
@@ -305,7 +305,7 @@ BS1_C4_SC xs1_c4_sc 0 V = tanh((V(as1_c4_vd))/1e-3)
 CS1_C4_SC xs1_c4_sc 0 1e-12
 BS1_C4_O as1_c4_oi 0 V = (V(VCC) - 0)*(min(max(V(as1_c4_u),0),1)*min(max(V(as1_c4_u),0),1)*(3-2*min(max(V(as1_c4_u),0),1)))
 RS1_C4_O as1_c4_oi T4 1e1
-BS1_C4_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as1_c4_oi) - V(T4))/1e1)) > 0 ? ((((V(as1_c4_oi) - V(T4))/1e1)) < 1e-6 ? (((V(as1_c4_oi) - V(T4))/1e1))*(((V(as1_c4_oi) - V(T4))/1e1))/(2*1e-6) : (((V(as1_c4_oi) - V(T4))/1e1)) - 0.5*1e-6) : 0)
+BS1_C4_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as1_c4_oi) - V(T4))/1e1)) > 0 ? ((((V(as1_c4_oi) - V(T4))/1e1)) < 1e-6 ? (((V(as1_c4_oi) - V(T4))/1e1))*((((V(as1_c4_oi) - V(T4))/1e1))/1e-6)*(2 - (((V(as1_c4_oi) - V(T4))/1e1))/1e-6) : (((V(as1_c4_oi) - V(T4))/1e1))) : 0)
 RS2_RL4 S2_N_6_43 V4 1e3
 RS2_RL5 S2_N_8_34 S2_N_6_43 1e3
 RS2_RL6 S2_V7 S2_N_8_34 1e3
@@ -325,7 +325,7 @@ BS2_C5_SC xs2_c5_sc 0 V = tanh((V(as2_c5_vd))/1e-3)
 CS2_C5_SC xs2_c5_sc 0 1e-12
 BS2_C5_O as2_c5_oi 0 V = (V(VCC) - 0)*(min(max(V(as2_c5_u),0),1)*min(max(V(as2_c5_u),0),1)*(3-2*min(max(V(as2_c5_u),0),1)))
 RS2_C5_O as2_c5_oi T5 1e1
-BS2_C5_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as2_c5_oi) - V(T5))/1e1)) > 0 ? ((((V(as2_c5_oi) - V(T5))/1e1)) < 1e-6 ? (((V(as2_c5_oi) - V(T5))/1e1))*(((V(as2_c5_oi) - V(T5))/1e1))/(2*1e-6) : (((V(as2_c5_oi) - V(T5))/1e1)) - 0.5*1e-6) : 0)
+BS2_C5_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as2_c5_oi) - V(T5))/1e1)) > 0 ? ((((V(as2_c5_oi) - V(T5))/1e1)) < 1e-6 ? (((V(as2_c5_oi) - V(T5))/1e1))*((((V(as2_c5_oi) - V(T5))/1e1))/1e-6)*(2 - (((V(as2_c5_oi) - V(T5))/1e1))/1e-6) : (((V(as2_c5_oi) - V(T5))/1e1))) : 0)
 * S2/C6 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS2_C6_VD as2_c6_vd 0 V = V(VIN) - V(S2_N_8_34) + 0
 BS2_C6_SET as2_c6_set 0 V = V(as2_c6_vd) - 0
@@ -341,7 +341,7 @@ BS2_C6_SC xs2_c6_sc 0 V = tanh((V(as2_c6_vd))/1e-3)
 CS2_C6_SC xs2_c6_sc 0 1e-12
 BS2_C6_O as2_c6_oi 0 V = (V(VCC) - 0)*(min(max(V(as2_c6_u),0),1)*min(max(V(as2_c6_u),0),1)*(3-2*min(max(V(as2_c6_u),0),1)))
 RS2_C6_O as2_c6_oi T6 1e1
-BS2_C6_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as2_c6_oi) - V(T6))/1e1)) > 0 ? ((((V(as2_c6_oi) - V(T6))/1e1)) < 1e-6 ? (((V(as2_c6_oi) - V(T6))/1e1))*(((V(as2_c6_oi) - V(T6))/1e1))/(2*1e-6) : (((V(as2_c6_oi) - V(T6))/1e1)) - 0.5*1e-6) : 0)
+BS2_C6_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as2_c6_oi) - V(T6))/1e1)) > 0 ? ((((V(as2_c6_oi) - V(T6))/1e1)) < 1e-6 ? (((V(as2_c6_oi) - V(T6))/1e1))*((((V(as2_c6_oi) - V(T6))/1e1))/1e-6)*(2 - (((V(as2_c6_oi) - V(T6))/1e1))/1e-6) : (((V(as2_c6_oi) - V(T6))/1e1))) : 0)
 * S2/C7 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS2_C7_VD as2_c7_vd 0 V = V(VIN) - V(S2_V7) + 0
 BS2_C7_SET as2_c7_set 0 V = V(as2_c7_vd) - 0
@@ -357,7 +357,7 @@ BS2_C7_SC xs2_c7_sc 0 V = tanh((V(as2_c7_vd))/1e-3)
 CS2_C7_SC xs2_c7_sc 0 1e-12
 BS2_C7_O as2_c7_oi 0 V = (V(VCC) - 0)*(min(max(V(as2_c7_u),0),1)*min(max(V(as2_c7_u),0),1)*(3-2*min(max(V(as2_c7_u),0),1)))
 RS2_C7_O as2_c7_oi T7 1e1
-BS2_C7_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as2_c7_oi) - V(T7))/1e1)) > 0 ? ((((V(as2_c7_oi) - V(T7))/1e1)) < 1e-6 ? (((V(as2_c7_oi) - V(T7))/1e1))*(((V(as2_c7_oi) - V(T7))/1e1))/(2*1e-6) : (((V(as2_c7_oi) - V(T7))/1e1)) - 0.5*1e-6) : 0)
+BS2_C7_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as2_c7_oi) - V(T7))/1e1)) > 0 ? ((((V(as2_c7_oi) - V(T7))/1e1)) < 1e-6 ? (((V(as2_c7_oi) - V(T7))/1e1))*((((V(as2_c7_oi) - V(T7))/1e1))/1e-6)*(2 - (((V(as2_c7_oi) - V(T7))/1e1))/1e-6) : (((V(as2_c7_oi) - V(T7))/1e1))) : 0)
 * S2/C8 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS2_C8_VD as2_c8_vd 0 V = V(VIN) - V(V8) + 0
 BS2_C8_SET as2_c8_set 0 V = V(as2_c8_vd) - 0
@@ -373,7 +373,7 @@ BS2_C8_SC xs2_c8_sc 0 V = tanh((V(as2_c8_vd))/1e-3)
 CS2_C8_SC xs2_c8_sc 0 1e-12
 BS2_C8_O as2_c8_oi 0 V = (V(VCC) - 0)*(min(max(V(as2_c8_u),0),1)*min(max(V(as2_c8_u),0),1)*(3-2*min(max(V(as2_c8_u),0),1)))
 RS2_C8_O as2_c8_oi T8 1e1
-BS2_C8_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as2_c8_oi) - V(T8))/1e1)) > 0 ? ((((V(as2_c8_oi) - V(T8))/1e1)) < 1e-6 ? (((V(as2_c8_oi) - V(T8))/1e1))*(((V(as2_c8_oi) - V(T8))/1e1))/(2*1e-6) : (((V(as2_c8_oi) - V(T8))/1e1)) - 0.5*1e-6) : 0)
+BS2_C8_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as2_c8_oi) - V(T8))/1e1)) > 0 ? ((((V(as2_c8_oi) - V(T8))/1e1)) < 1e-6 ? (((V(as2_c8_oi) - V(T8))/1e1))*((((V(as2_c8_oi) - V(T8))/1e1))/1e-6)*(2 - (((V(as2_c8_oi) - V(T8))/1e1))/1e-6) : (((V(as2_c8_oi) - V(T8))/1e1))) : 0)
 RS3_RL8 S3_N_8_36 V8 1e3
 RS3_RL9 S3_N_8_25 S3_N_8_36 1e3
 RS3_RL10 S3_N_8_14 S3_N_8_25 1e3
@@ -393,7 +393,7 @@ BS3_C9_SC xs3_c9_sc 0 V = tanh((V(as3_c9_vd))/1e-3)
 CS3_C9_SC xs3_c9_sc 0 1e-12
 BS3_C9_O as3_c9_oi 0 V = (V(VCC) - 0)*(min(max(V(as3_c9_u),0),1)*min(max(V(as3_c9_u),0),1)*(3-2*min(max(V(as3_c9_u),0),1)))
 RS3_C9_O as3_c9_oi T9 1e1
-BS3_C9_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as3_c9_oi) - V(T9))/1e1)) > 0 ? ((((V(as3_c9_oi) - V(T9))/1e1)) < 1e-6 ? (((V(as3_c9_oi) - V(T9))/1e1))*(((V(as3_c9_oi) - V(T9))/1e1))/(2*1e-6) : (((V(as3_c9_oi) - V(T9))/1e1)) - 0.5*1e-6) : 0)
+BS3_C9_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as3_c9_oi) - V(T9))/1e1)) > 0 ? ((((V(as3_c9_oi) - V(T9))/1e1)) < 1e-6 ? (((V(as3_c9_oi) - V(T9))/1e1))*((((V(as3_c9_oi) - V(T9))/1e1))/1e-6)*(2 - (((V(as3_c9_oi) - V(T9))/1e1))/1e-6) : (((V(as3_c9_oi) - V(T9))/1e1))) : 0)
 * S3/C10 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS3_C10_VD as3_c10_vd 0 V = V(VIN) - V(S3_N_8_25) + 0
 BS3_C10_SET as3_c10_set 0 V = V(as3_c10_vd) - 0
@@ -409,7 +409,7 @@ BS3_C10_SC xs3_c10_sc 0 V = tanh((V(as3_c10_vd))/1e-3)
 CS3_C10_SC xs3_c10_sc 0 1e-12
 BS3_C10_O as3_c10_oi 0 V = (V(VCC) - 0)*(min(max(V(as3_c10_u),0),1)*min(max(V(as3_c10_u),0),1)*(3-2*min(max(V(as3_c10_u),0),1)))
 RS3_C10_O as3_c10_oi T10 1e1
-BS3_C10_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as3_c10_oi) - V(T10))/1e1)) > 0 ? ((((V(as3_c10_oi) - V(T10))/1e1)) < 1e-6 ? (((V(as3_c10_oi) - V(T10))/1e1))*(((V(as3_c10_oi) - V(T10))/1e1))/(2*1e-6) : (((V(as3_c10_oi) - V(T10))/1e1)) - 0.5*1e-6) : 0)
+BS3_C10_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as3_c10_oi) - V(T10))/1e1)) > 0 ? ((((V(as3_c10_oi) - V(T10))/1e1)) < 1e-6 ? (((V(as3_c10_oi) - V(T10))/1e1))*((((V(as3_c10_oi) - V(T10))/1e1))/1e-6)*(2 - (((V(as3_c10_oi) - V(T10))/1e1))/1e-6) : (((V(as3_c10_oi) - V(T10))/1e1))) : 0)
 * S3/C11 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS3_C11_VD as3_c11_vd 0 V = V(VIN) - V(S3_N_8_14) + 0
 BS3_C11_SET as3_c11_set 0 V = V(as3_c11_vd) - 0
@@ -425,7 +425,7 @@ BS3_C11_SC xs3_c11_sc 0 V = tanh((V(as3_c11_vd))/1e-3)
 CS3_C11_SC xs3_c11_sc 0 1e-12
 BS3_C11_O as3_c11_oi 0 V = (V(VCC) - 0)*(min(max(V(as3_c11_u),0),1)*min(max(V(as3_c11_u),0),1)*(3-2*min(max(V(as3_c11_u),0),1)))
 RS3_C11_O as3_c11_oi T11 1e1
-BS3_C11_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as3_c11_oi) - V(T11))/1e1)) > 0 ? ((((V(as3_c11_oi) - V(T11))/1e1)) < 1e-6 ? (((V(as3_c11_oi) - V(T11))/1e1))*(((V(as3_c11_oi) - V(T11))/1e1))/(2*1e-6) : (((V(as3_c11_oi) - V(T11))/1e1)) - 0.5*1e-6) : 0)
+BS3_C11_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as3_c11_oi) - V(T11))/1e1)) > 0 ? ((((V(as3_c11_oi) - V(T11))/1e1)) < 1e-6 ? (((V(as3_c11_oi) - V(T11))/1e1))*((((V(as3_c11_oi) - V(T11))/1e1))/1e-6)*(2 - (((V(as3_c11_oi) - V(T11))/1e1))/1e-6) : (((V(as3_c11_oi) - V(T11))/1e1))) : 0)
 * S3/C12 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS3_C12_VD as3_c12_vd 0 V = V(VIN) - V(V12) + 0
 BS3_C12_SET as3_c12_set 0 V = V(as3_c12_vd) - 0
@@ -441,7 +441,7 @@ BS3_C12_SC xs3_c12_sc 0 V = tanh((V(as3_c12_vd))/1e-3)
 CS3_C12_SC xs3_c12_sc 0 1e-12
 BS3_C12_O as3_c12_oi 0 V = (V(VCC) - 0)*(min(max(V(as3_c12_u),0),1)*min(max(V(as3_c12_u),0),1)*(3-2*min(max(V(as3_c12_u),0),1)))
 RS3_C12_O as3_c12_oi T12 1e1
-BS3_C12_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as3_c12_oi) - V(T12))/1e1)) > 0 ? ((((V(as3_c12_oi) - V(T12))/1e1)) < 1e-6 ? (((V(as3_c12_oi) - V(T12))/1e1))*(((V(as3_c12_oi) - V(T12))/1e1))/(2*1e-6) : (((V(as3_c12_oi) - V(T12))/1e1)) - 0.5*1e-6) : 0)
+BS3_C12_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as3_c12_oi) - V(T12))/1e1)) > 0 ? ((((V(as3_c12_oi) - V(T12))/1e1)) < 1e-6 ? (((V(as3_c12_oi) - V(T12))/1e1))*((((V(as3_c12_oi) - V(T12))/1e1))/1e-6)*(2 - (((V(as3_c12_oi) - V(T12))/1e1))/1e-6) : (((V(as3_c12_oi) - V(T12))/1e1))) : 0)
 RS4_RL12 S4_N_6_32 V12 1e3
 RS4_RL13 S4_N_8_23 S4_N_6_32 1e3
 RS4_RL14 S4_V15 S4_N_8_23 1e3
@@ -461,7 +461,7 @@ BS4_C13_SC xs4_c13_sc 0 V = tanh((V(as4_c13_vd))/1e-3)
 CS4_C13_SC xs4_c13_sc 0 1e-12
 BS4_C13_O as4_c13_oi 0 V = (V(VCC) - 0)*(min(max(V(as4_c13_u),0),1)*min(max(V(as4_c13_u),0),1)*(3-2*min(max(V(as4_c13_u),0),1)))
 RS4_C13_O as4_c13_oi T13 1e1
-BS4_C13_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as4_c13_oi) - V(T13))/1e1)) > 0 ? ((((V(as4_c13_oi) - V(T13))/1e1)) < 1e-6 ? (((V(as4_c13_oi) - V(T13))/1e1))*(((V(as4_c13_oi) - V(T13))/1e1))/(2*1e-6) : (((V(as4_c13_oi) - V(T13))/1e1)) - 0.5*1e-6) : 0)
+BS4_C13_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as4_c13_oi) - V(T13))/1e1)) > 0 ? ((((V(as4_c13_oi) - V(T13))/1e1)) < 1e-6 ? (((V(as4_c13_oi) - V(T13))/1e1))*((((V(as4_c13_oi) - V(T13))/1e1))/1e-6)*(2 - (((V(as4_c13_oi) - V(T13))/1e1))/1e-6) : (((V(as4_c13_oi) - V(T13))/1e1))) : 0)
 * S4/C14 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS4_C14_VD as4_c14_vd 0 V = V(VIN) - V(S4_N_8_23) + 0
 BS4_C14_SET as4_c14_set 0 V = V(as4_c14_vd) - 0
@@ -477,7 +477,7 @@ BS4_C14_SC xs4_c14_sc 0 V = tanh((V(as4_c14_vd))/1e-3)
 CS4_C14_SC xs4_c14_sc 0 1e-12
 BS4_C14_O as4_c14_oi 0 V = (V(VCC) - 0)*(min(max(V(as4_c14_u),0),1)*min(max(V(as4_c14_u),0),1)*(3-2*min(max(V(as4_c14_u),0),1)))
 RS4_C14_O as4_c14_oi T14 1e1
-BS4_C14_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as4_c14_oi) - V(T14))/1e1)) > 0 ? ((((V(as4_c14_oi) - V(T14))/1e1)) < 1e-6 ? (((V(as4_c14_oi) - V(T14))/1e1))*(((V(as4_c14_oi) - V(T14))/1e1))/(2*1e-6) : (((V(as4_c14_oi) - V(T14))/1e1)) - 0.5*1e-6) : 0)
+BS4_C14_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as4_c14_oi) - V(T14))/1e1)) > 0 ? ((((V(as4_c14_oi) - V(T14))/1e1)) < 1e-6 ? (((V(as4_c14_oi) - V(T14))/1e1))*((((V(as4_c14_oi) - V(T14))/1e1))/1e-6)*(2 - (((V(as4_c14_oi) - V(T14))/1e1))/1e-6) : (((V(as4_c14_oi) - V(T14))/1e1))) : 0)
 * S4/C15 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS4_C15_VD as4_c15_vd 0 V = V(VIN) - V(S4_V15) + 0
 BS4_C15_SET as4_c15_set 0 V = V(as4_c15_vd) - 0
@@ -493,7 +493,7 @@ BS4_C15_SC xs4_c15_sc 0 V = tanh((V(as4_c15_vd))/1e-3)
 CS4_C15_SC xs4_c15_sc 0 1e-12
 BS4_C15_O as4_c15_oi 0 V = (V(VCC) - 0)*(min(max(V(as4_c15_u),0),1)*min(max(V(as4_c15_u),0),1)*(3-2*min(max(V(as4_c15_u),0),1)))
 RS4_C15_O as4_c15_oi T15 1e1
-BS4_C15_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as4_c15_oi) - V(T15))/1e1)) > 0 ? ((((V(as4_c15_oi) - V(T15))/1e1)) < 1e-6 ? (((V(as4_c15_oi) - V(T15))/1e1))*(((V(as4_c15_oi) - V(T15))/1e1))/(2*1e-6) : (((V(as4_c15_oi) - V(T15))/1e1)) - 0.5*1e-6) : 0)
+BS4_C15_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as4_c15_oi) - V(T15))/1e1)) > 0 ? ((((V(as4_c15_oi) - V(T15))/1e1)) < 1e-6 ? (((V(as4_c15_oi) - V(T15))/1e1))*((((V(as4_c15_oi) - V(T15))/1e1))/1e-6)*(2 - (((V(as4_c15_oi) - V(T15))/1e1))/1e-6) : (((V(as4_c15_oi) - V(T15))/1e1))) : 0)
 * S5/N2 (gate) on T2 NT2: approximate-class model, not exported
 * S5/N4 (gate) on T4 NT4: approximate-class model, not exported
 * S5/N6 (gate) on T6 NT6: approximate-class model, not exported
@@ -646,7 +646,7 @@ BS1_CP1_SC xs1_cp1_sc 0 V = tanh((V(as1_cp1_vd))/1e-3)
 CS1_CP1_SC xs1_cp1_sc 0 1e-12
 BS1_CP1_O as1_cp1_oi VEE V = (V(VCC) - V(VEE))*(min(max(V(as1_cp1_u),0),1)*min(max(V(as1_cp1_u),0),1)*(3-2*min(max(V(as1_cp1_u),0),1)))
 RS1_CP1_O as1_cp1_oi DP1 1e1
-BS1_CP1_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as1_cp1_oi) - V(DP1))/1e1)) > 0 ? ((((V(as1_cp1_oi) - V(DP1))/1e1)) < 1e-6 ? (((V(as1_cp1_oi) - V(DP1))/1e1))*(((V(as1_cp1_oi) - V(DP1))/1e1))/(2*1e-6) : (((V(as1_cp1_oi) - V(DP1))/1e1)) - 0.5*1e-6) : 0)
+BS1_CP1_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as1_cp1_oi) - V(DP1))/1e1)) > 0 ? ((((V(as1_cp1_oi) - V(DP1))/1e1)) < 1e-6 ? (((V(as1_cp1_oi) - V(DP1))/1e1))*((((V(as1_cp1_oi) - V(DP1))/1e1))/1e-6)*(2 - (((V(as1_cp1_oi) - V(DP1))/1e1))/1e-6) : (((V(as1_cp1_oi) - V(DP1))/1e1))) : 0)
 * S1/CN1 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS1_CN1_VD as1_cn1_vd 0 V = V(THN) - V(VIN) + 0
 BS1_CN1_SET as1_cn1_set 0 V = V(as1_cn1_vd) - 0
@@ -662,7 +662,7 @@ BS1_CN1_SC xs1_cn1_sc 0 V = tanh((V(as1_cn1_vd))/1e-3)
 CS1_CN1_SC xs1_cn1_sc 0 1e-12
 BS1_CN1_O as1_cn1_oi VEE V = (V(VCC) - V(VEE))*(min(max(V(as1_cn1_u),0),1)*min(max(V(as1_cn1_u),0),1)*(3-2*min(max(V(as1_cn1_u),0),1)))
 RS1_CN1_O as1_cn1_oi DN1 1e1
-BS1_CN1_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as1_cn1_oi) - V(DN1))/1e1)) > 0 ? ((((V(as1_cn1_oi) - V(DN1))/1e1)) < 1e-6 ? (((V(as1_cn1_oi) - V(DN1))/1e1))*(((V(as1_cn1_oi) - V(DN1))/1e1))/(2*1e-6) : (((V(as1_cn1_oi) - V(DN1))/1e1)) - 0.5*1e-6) : 0)
+BS1_CN1_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as1_cn1_oi) - V(DN1))/1e1)) > 0 ? ((((V(as1_cn1_oi) - V(DN1))/1e1)) < 1e-6 ? (((V(as1_cn1_oi) - V(DN1))/1e1))*((((V(as1_cn1_oi) - V(DN1))/1e1))/1e-6)*(2 - (((V(as1_cn1_oi) - V(DN1))/1e1))/1e-6) : (((V(as1_cn1_oi) - V(DN1))/1e1))) : 0)
 BS1_SP1 VRP S1_N_26_12 I=V(VRP,S1_N_26_12)*9.999999999999998e-2*exp((-2.53284360229345e1)+(2.53284360229345e1)*min(max((V(DP1,VEE)-(2e0))/(5e-1),0),1)*min(max((V(DP1,VEE)-(2e0))/(5e-1),0),1)*(3-2*min(max((V(DP1,VEE)-(2e0))/(5e-1),0),1)))
 BS1_SN1 VRN S1_N_26_12 I=V(VRN,S1_N_26_12)*9.999999999999998e-2*exp((-2.53284360229345e1)+(2.53284360229345e1)*min(max((V(DN1,VEE)-(2e0))/(5e-1),0),1)*min(max((V(DN1,VEE)-(2e0))/(5e-1),0),1)*(3-2*min(max((V(DN1,VEE)-(2e0))/(5e-1),0),1)))
 BS1_ZA1 S1_N_26_12 S1_N_32_10 I=V(S1_N_26_12,S1_N_32_10)*9.999999999999998e-2*exp((-2.53284360229345e1)+(2.53284360229345e1)*min(max((V(VCC,DP1)-(2e0))/(5e-1),0),1)*min(max((V(VCC,DP1)-(2e0))/(5e-1),0),1)*(3-2*min(max((V(VCC,DP1)-(2e0))/(5e-1),0),1)))
@@ -695,7 +695,7 @@ BS2_CP2_SC xs2_cp2_sc 0 V = tanh((V(as2_cp2_vd))/1e-3)
 CS2_CP2_SC xs2_cp2_sc 0 1e-12
 BS2_CP2_O as2_cp2_oi VEE V = (V(VCC) - V(VEE))*(min(max(V(as2_cp2_u),0),1)*min(max(V(as2_cp2_u),0),1)*(3-2*min(max(V(as2_cp2_u),0),1)))
 RS2_CP2_O as2_cp2_oi DP2 1e1
-BS2_CP2_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as2_cp2_oi) - V(DP2))/1e1)) > 0 ? ((((V(as2_cp2_oi) - V(DP2))/1e1)) < 1e-6 ? (((V(as2_cp2_oi) - V(DP2))/1e1))*(((V(as2_cp2_oi) - V(DP2))/1e1))/(2*1e-6) : (((V(as2_cp2_oi) - V(DP2))/1e1)) - 0.5*1e-6) : 0)
+BS2_CP2_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as2_cp2_oi) - V(DP2))/1e1)) > 0 ? ((((V(as2_cp2_oi) - V(DP2))/1e1)) < 1e-6 ? (((V(as2_cp2_oi) - V(DP2))/1e1))*((((V(as2_cp2_oi) - V(DP2))/1e1))/1e-6)*(2 - (((V(as2_cp2_oi) - V(DP2))/1e1))/1e-6) : (((V(as2_cp2_oi) - V(DP2))/1e1))) : 0)
 * S2/CN2 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS2_CN2_VD as2_cn2_vd 0 V = V(THN) - V(RES1) + 0
 BS2_CN2_SET as2_cn2_set 0 V = V(as2_cn2_vd) - 0
@@ -711,7 +711,7 @@ BS2_CN2_SC xs2_cn2_sc 0 V = tanh((V(as2_cn2_vd))/1e-3)
 CS2_CN2_SC xs2_cn2_sc 0 1e-12
 BS2_CN2_O as2_cn2_oi VEE V = (V(VCC) - V(VEE))*(min(max(V(as2_cn2_u),0),1)*min(max(V(as2_cn2_u),0),1)*(3-2*min(max(V(as2_cn2_u),0),1)))
 RS2_CN2_O as2_cn2_oi DN2 1e1
-BS2_CN2_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as2_cn2_oi) - V(DN2))/1e1)) > 0 ? ((((V(as2_cn2_oi) - V(DN2))/1e1)) < 1e-6 ? (((V(as2_cn2_oi) - V(DN2))/1e1))*(((V(as2_cn2_oi) - V(DN2))/1e1))/(2*1e-6) : (((V(as2_cn2_oi) - V(DN2))/1e1)) - 0.5*1e-6) : 0)
+BS2_CN2_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as2_cn2_oi) - V(DN2))/1e1)) > 0 ? ((((V(as2_cn2_oi) - V(DN2))/1e1)) < 1e-6 ? (((V(as2_cn2_oi) - V(DN2))/1e1))*((((V(as2_cn2_oi) - V(DN2))/1e1))/1e-6)*(2 - (((V(as2_cn2_oi) - V(DN2))/1e1))/1e-6) : (((V(as2_cn2_oi) - V(DN2))/1e1))) : 0)
 BS2_SP2 VRP S2_N_26_12 I=V(VRP,S2_N_26_12)*9.999999999999998e-2*exp((-2.53284360229345e1)+(2.53284360229345e1)*min(max((V(DP2,VEE)-(2e0))/(5e-1),0),1)*min(max((V(DP2,VEE)-(2e0))/(5e-1),0),1)*(3-2*min(max((V(DP2,VEE)-(2e0))/(5e-1),0),1)))
 BS2_SN2 VRN S2_N_26_12 I=V(VRN,S2_N_26_12)*9.999999999999998e-2*exp((-2.53284360229345e1)+(2.53284360229345e1)*min(max((V(DN2,VEE)-(2e0))/(5e-1),0),1)*min(max((V(DN2,VEE)-(2e0))/(5e-1),0),1)*(3-2*min(max((V(DN2,VEE)-(2e0))/(5e-1),0),1)))
 BS2_ZA2 S2_N_26_12 S2_N_32_10 I=V(S2_N_26_12,S2_N_32_10)*9.999999999999998e-2*exp((-2.53284360229345e1)+(2.53284360229345e1)*min(max((V(VCC,DP2)-(2e0))/(5e-1),0),1)*min(max((V(VCC,DP2)-(2e0))/(5e-1),0),1)*(3-2*min(max((V(VCC,DP2)-(2e0))/(5e-1),0),1)))
@@ -744,7 +744,7 @@ BS3_CP3_SC xs3_cp3_sc 0 V = tanh((V(as3_cp3_vd))/1e-3)
 CS3_CP3_SC xs3_cp3_sc 0 1e-12
 BS3_CP3_O as3_cp3_oi VEE V = (V(VCC) - V(VEE))*(min(max(V(as3_cp3_u),0),1)*min(max(V(as3_cp3_u),0),1)*(3-2*min(max(V(as3_cp3_u),0),1)))
 RS3_CP3_O as3_cp3_oi DP3 1e1
-BS3_CP3_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as3_cp3_oi) - V(DP3))/1e1)) > 0 ? ((((V(as3_cp3_oi) - V(DP3))/1e1)) < 1e-6 ? (((V(as3_cp3_oi) - V(DP3))/1e1))*(((V(as3_cp3_oi) - V(DP3))/1e1))/(2*1e-6) : (((V(as3_cp3_oi) - V(DP3))/1e1)) - 0.5*1e-6) : 0)
+BS3_CP3_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as3_cp3_oi) - V(DP3))/1e1)) > 0 ? ((((V(as3_cp3_oi) - V(DP3))/1e1)) < 1e-6 ? (((V(as3_cp3_oi) - V(DP3))/1e1))*((((V(as3_cp3_oi) - V(DP3))/1e1))/1e-6)*(2 - (((V(as3_cp3_oi) - V(DP3))/1e1))/1e-6) : (((V(as3_cp3_oi) - V(DP3))/1e1))) : 0)
 * S3/CN3 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BS3_CN3_VD as3_cn3_vd 0 V = V(THN) - V(RES2) + 0
 BS3_CN3_SET as3_cn3_set 0 V = V(as3_cn3_vd) - 0
@@ -760,7 +760,7 @@ BS3_CN3_SC xs3_cn3_sc 0 V = tanh((V(as3_cn3_vd))/1e-3)
 CS3_CN3_SC xs3_cn3_sc 0 1e-12
 BS3_CN3_O as3_cn3_oi VEE V = (V(VCC) - V(VEE))*(min(max(V(as3_cn3_u),0),1)*min(max(V(as3_cn3_u),0),1)*(3-2*min(max(V(as3_cn3_u),0),1)))
 RS3_CN3_O as3_cn3_oi DN3 1e1
-BS3_CN3_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as3_cn3_oi) - V(DN3))/1e1)) > 0 ? ((((V(as3_cn3_oi) - V(DN3))/1e1)) < 1e-6 ? (((V(as3_cn3_oi) - V(DN3))/1e1))*(((V(as3_cn3_oi) - V(DN3))/1e1))/(2*1e-6) : (((V(as3_cn3_oi) - V(DN3))/1e1)) - 0.5*1e-6) : 0)
+BS3_CN3_Q VCC VEE I = 1e-4*(min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - V(VEE)) - 0.5)/1,0),1))) + ((((V(as3_cn3_oi) - V(DN3))/1e1)) > 0 ? ((((V(as3_cn3_oi) - V(DN3))/1e1)) < 1e-6 ? (((V(as3_cn3_oi) - V(DN3))/1e1))*((((V(as3_cn3_oi) - V(DN3))/1e1))/1e-6)*(2 - (((V(as3_cn3_oi) - V(DN3))/1e1))/1e-6) : (((V(as3_cn3_oi) - V(DN3))/1e1))) : 0)
 BS3_SP3 VRP S3_N_26_12 I=V(VRP,S3_N_26_12)*9.999999999999998e-2*exp((-2.53284360229345e1)+(2.53284360229345e1)*min(max((V(DP3,VEE)-(2e0))/(5e-1),0),1)*min(max((V(DP3,VEE)-(2e0))/(5e-1),0),1)*(3-2*min(max((V(DP3,VEE)-(2e0))/(5e-1),0),1)))
 BS3_SN3 VRN S3_N_26_12 I=V(VRN,S3_N_26_12)*9.999999999999998e-2*exp((-2.53284360229345e1)+(2.53284360229345e1)*min(max((V(DN3,VEE)-(2e0))/(5e-1),0),1)*min(max((V(DN3,VEE)-(2e0))/(5e-1),0),1)*(3-2*min(max((V(DN3,VEE)-(2e0))/(5e-1),0),1)))
 BS3_ZA3 S3_N_26_12 S3_N_32_10 I=V(S3_N_26_12,S3_N_32_10)*9.999999999999998e-2*exp((-2.53284360229345e1)+(2.53284360229345e1)*min(max((V(VCC,DP3)-(2e0))/(5e-1),0),1)*min(max((V(VCC,DP3)-(2e0))/(5e-1),0),1)*(3-2*min(max((V(VCC,DP3)-(2e0))/(5e-1),0),1)))
@@ -1199,7 +1199,7 @@ BS3_U1_SC xs3_u1_sc 0 V = tanh((V(as3_u1_vd))/1e-3)
 CS3_U1_SC xs3_u1_sc 0 1e-12
 BS3_U1_O as3_u1_oi 0 V = (V(VCC) - 0)*(min(max(V(as3_u1_u),0),1)*min(max(V(as3_u1_u),0),1)*(3-2*min(max(V(as3_u1_u),0),1)))
 RS3_U1_O as3_u1_oi CMP 1e1
-BS3_U1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as3_u1_oi) - V(CMP))/1e1)) > 0 ? ((((V(as3_u1_oi) - V(CMP))/1e1)) < 1e-6 ? (((V(as3_u1_oi) - V(CMP))/1e1))*(((V(as3_u1_oi) - V(CMP))/1e1))/(2*1e-6) : (((V(as3_u1_oi) - V(CMP))/1e1)) - 0.5*1e-6) : 0)
+BS3_U1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(as3_u1_oi) - V(CMP))/1e1)) > 0 ? ((((V(as3_u1_oi) - V(CMP))/1e1)) < 1e-6 ? (((V(as3_u1_oi) - V(CMP))/1e1))*((((V(as3_u1_oi) - V(CMP))/1e1))/1e-6)*(2 - (((V(as3_u1_oi) - V(CMP))/1e1))/1e-6) : (((V(as3_u1_oi) - V(CMP))/1e1))) : 0)
 .model AS1_SQ0_adc adc_bridge(in_low=2.5e0 in_high=2.5000000000025e0 rise_delay=1e-12 fall_delay=1e-12)
 .model AS1_SQ0_lo d_pulldown
 .model AS1_SQ0_ff d_dff(clk_delay=4.998e-9 set_delay=4.998e-9 reset_delay=4.998e-9 ic=0 rise_delay=1e-12 fall_delay=1e-12)
@@ -1276,7 +1276,7 @@ BU1_SC xu1_sc 0 V = tanh((V(au1_vd))/1e-3)
 CU1_SC xu1_sc 0 1e-12
 BU1_O au1_oi 0 V = (V(VCC) - 0)*(min(max(V(au1_u),0),1)*min(max(V(au1_u),0),1)*(3-2*min(max(V(au1_u),0),1)))
 RU1_O au1_oi CMP 1e1
-BU1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au1_oi) - V(CMP))/1e1)) > 0 ? ((((V(au1_oi) - V(CMP))/1e1)) < 1e-6 ? (((V(au1_oi) - V(CMP))/1e1))*(((V(au1_oi) - V(CMP))/1e1))/(2*1e-6) : (((V(au1_oi) - V(CMP))/1e1)) - 0.5*1e-6) : 0)
+BU1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au1_oi) - V(CMP))/1e1)) > 0 ? ((((V(au1_oi) - V(CMP))/1e1)) < 1e-6 ? (((V(au1_oi) - V(CMP))/1e1))*((((V(au1_oi) - V(CMP))/1e1))/1e-6)*(2 - (((V(au1_oi) - V(CMP))/1e1))/1e-6) : (((V(au1_oi) - V(CMP))/1e1))) : 0)
 .model AU1_ads adc_bridge(in_low=0 in_high=1e-15 rise_delay=1e-12 fall_delay=1e-12)
 .model AU1_adr adc_bridge(in_low=0 in_high=0 rise_delay=1e-12 fall_delay=1e-12)
 .model AU1_or d_or(rise_delay=1e-12 fall_delay=1e-12)
@@ -1321,7 +1321,7 @@ BU2_SC xu2_sc 0 V = tanh((V(au2_vd))/1e-3)
 CU2_SC xu2_sc 0 1e-12
 BU2_O au2_oi 0 V = (V(VCC) - 0)*(min(max(V(au2_u),0),1)*min(max(V(au2_u),0),1)*(3-2*min(max(V(au2_u),0),1)))
 RU2_O au2_oi N_37_34 1e1
-BU2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au2_oi) - V(N_37_34))/1e1)) > 0 ? ((((V(au2_oi) - V(N_37_34))/1e1)) < 1e-6 ? (((V(au2_oi) - V(N_37_34))/1e1))*(((V(au2_oi) - V(N_37_34))/1e1))/(2*1e-6) : (((V(au2_oi) - V(N_37_34))/1e1)) - 0.5*1e-6) : 0)
+BU2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au2_oi) - V(N_37_34))/1e1)) > 0 ? ((((V(au2_oi) - V(N_37_34))/1e1)) < 1e-6 ? (((V(au2_oi) - V(N_37_34))/1e1))*((((V(au2_oi) - V(N_37_34))/1e1))/1e-6)*(2 - (((V(au2_oi) - V(N_37_34))/1e1))/1e-6) : (((V(au2_oi) - V(N_37_34))/1e1))) : 0)
 * FF (dff): XSPICE digital, threshold 2.5e0 V, outputs 0 / 5e0 V behind 5e1 ohm, edges 1.5e-8 s after the input over 3e-8 s
 AFF_ADC [N_37_34 CLK] [aff_i0 aff_i1] AFF_adc
 BFF_S0 aff_s0 0 V = tanh((V(N_37_34) - 2.5e0)/5e-2)
@@ -1386,7 +1386,7 @@ BU2_SC xu2_sc 0 V = tanh((V(au2_vd))/1e-3)
 CU2_SC xu2_sc 0 1e-12
 BU2_O au2_oi 0 V = (V(VCC) - 0)*(min(max(V(au2_u),0),1)*min(max(V(au2_u),0),1)*(3-2*min(max(V(au2_u),0),1)))
 RU2_O au2_oi CMP 1e1
-BU2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au2_oi) - V(CMP))/1e1)) > 0 ? ((((V(au2_oi) - V(CMP))/1e1)) < 1e-6 ? (((V(au2_oi) - V(CMP))/1e1))*(((V(au2_oi) - V(CMP))/1e1))/(2*1e-6) : (((V(au2_oi) - V(CMP))/1e1)) - 0.5*1e-6) : 0)
+BU2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au2_oi) - V(CMP))/1e1)) > 0 ? ((((V(au2_oi) - V(CMP))/1e1)) < 1e-6 ? (((V(au2_oi) - V(CMP))/1e1))*((((V(au2_oi) - V(CMP))/1e1))/1e-6)*(2 - (((V(au2_oi) - V(CMP))/1e1))/1e-6) : (((V(au2_oi) - V(CMP))/1e1))) : 0)
 * NC (gate) on CMP N_47_26: approximate-class model, not exported
 * AG (gate) on CLK N_47_26 N_57_26: approximate-class model, not exported
 * U3 (logic) on N_67_15 B5 B4 B6 B3 B2 B1 0 B0 N_57_26 CLR N_67_31 B7 N_67_35 N_67_37 VCC: approximate-class model, not exported
@@ -1505,7 +1505,7 @@ BU1_SC xu1_sc 0 V = tanh((V(au1_vd))/1e-3)
 CU1_SC xu1_sc 0 1e-12
 BU1_O au1_oi 0 V = (V(VCC) - 0)*(min(max(V(au1_u),0),1)*min(max(V(au1_u),0),1)*(3-2*min(max(V(au1_u),0),1)))
 RU1_O au1_oi CMP 1e1
-BU1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au1_oi) - V(CMP))/1e1)) > 0 ? ((((V(au1_oi) - V(CMP))/1e1)) < 1e-6 ? (((V(au1_oi) - V(CMP))/1e1))*(((V(au1_oi) - V(CMP))/1e1))/(2*1e-6) : (((V(au1_oi) - V(CMP))/1e1)) - 0.5*1e-6) : 0)
+BU1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au1_oi) - V(CMP))/1e1)) > 0 ? ((((V(au1_oi) - V(CMP))/1e1)) < 1e-6 ? (((V(au1_oi) - V(CMP))/1e1))*((((V(au1_oi) - V(CMP))/1e1))/1e-6)*(2 - (((V(au1_oi) - V(CMP))/1e1))/1e-6) : (((V(au1_oi) - V(CMP))/1e1))) : 0)
 .model AU1_ads adc_bridge(in_low=0 in_high=1e-15 rise_delay=1e-12 fall_delay=1e-12)
 .model AU1_adr adc_bridge(in_low=0 in_high=0 rise_delay=1e-12 fall_delay=1e-12)
 .model AU1_or d_or(rise_delay=1e-12 fall_delay=1e-12)

@@ -95,7 +95,7 @@ BU2_W xu2_w 0 V = min(max(0.5*0, 1e-3), 0.02*max(abs(V(xu2_hi) - V(xu2_lo)), 0.1
 BU2_VT xu2_vt 0 V = (V(xu2_hi) - V(xu2_lo)) > 0 ? (0.5*((0.5*(V(xu2_pole) + V(xu2_lo) + sqrt((V(xu2_pole) - V(xu2_lo))*(V(xu2_pole) - V(xu2_lo)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) + V(xu2_hi) - sqrt(((0.5*(V(xu2_pole) + V(xu2_lo) + sqrt((V(xu2_pole) - V(xu2_lo))*(V(xu2_pole) - V(xu2_lo)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) - V(xu2_hi))*((0.5*(V(xu2_pole) + V(xu2_lo) + sqrt((V(xu2_pole) - V(xu2_lo))*(V(xu2_pole) - V(xu2_lo)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) - V(xu2_hi)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) : 0.5*(V(xu2_lo) + V(xu2_hi))
 BU2_IO xu2_io 0 V = 2e-2*(V(CTRL) - V(xu2_vt))
 BU2_OUT CTRL 0 I = V(xu2_io)
-BU2_VP V5 0 I = 1e-3*((max(min(V(V5) - 0 - 0.5, 1), 0))*(max(min(V(V5) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V5) - 0 - 0.5, 1), 0)))) + ((-V(xu2_io)) > 0 ? ((-V(xu2_io)) < 1e-6 ? (-V(xu2_io))*(-V(xu2_io))/(2*1e-6) : (-V(xu2_io)) - 0.5*1e-6) : 0)
+BU2_VP V5 0 I = 1e-3*((max(min(V(V5) - 0 - 0.5, 1), 0))*(max(min(V(V5) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V5) - 0 - 0.5, 1), 0)))) + ((-V(xu2_io)) > 0 ? ((-V(xu2_io)) < 1e-6 ? (-V(xu2_io))*((-V(xu2_io))/1e-6)*(2 - (-V(xu2_io))/1e-6) : (-V(xu2_io))) : 0)
 R2B N_26_11 N_32_6 4.7e3
 CB N_32_6 CTRL 2e-7
 R2A N_26_13 N_33_19 4.7e3

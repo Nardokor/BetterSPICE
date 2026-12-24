@@ -44,22 +44,22 @@ D21 N_70_24 L1 DM_D21
 * exported by bs-engine for ngspice
 VS VCC 0 DC 5e0
 * U1 (ctrl) on N_16_11 RW1 RW2 N_16_33 CL0 CL1 CL2 CL3 Q0 Q1 Q2 Q3 0: approximate-class model, not exported
-* K00 (sw) on CL0 N_16_11: approximate-class model, not exported
-* K01 (sw) on CL1 N_16_11: approximate-class model, not exported
-* K02 (sw) on CL2 N_16_11: approximate-class model, not exported
-* K03 (sw) on CL3 N_16_11: approximate-class model, not exported
-* K10 (sw) on CL0 RW1: approximate-class model, not exported
-* K11 (sw) on CL1 RW1: approximate-class model, not exported
-* K12 (sw) on CL2 RW1: approximate-class model, not exported
-* K13 (sw) on CL3 RW1: approximate-class model, not exported
-* K20 (sw) on CL0 RW2: approximate-class model, not exported
-* K21 (sw) on CL1 RW2: approximate-class model, not exported
-* K22 (sw) on CL2 RW2: approximate-class model, not exported
-* K23 (sw) on CL3 RW2: approximate-class model, not exported
-* K30 (sw) on CL0 N_16_33: approximate-class model, not exported
-* K31 (sw) on CL1 N_16_33: approximate-class model, not exported
-* K32 (sw) on CL2 N_16_33: approximate-class model, not exported
-* K33 (sw) on CL3 N_16_33: approximate-class model, not exported
+RK00_1 CL0 N_16_11 1e9
+RK01_1 CL1 N_16_11 1e9
+RK02_1 CL2 N_16_11 1e9
+RK03_1 CL3 N_16_11 1e9
+RK10_1 CL0 RW1 1e9
+RK11_1 CL1 RW1 1e9
+RK12_1 CL2 RW1 2e-2
+RK13_1 CL3 RW1 1e9
+RK20_1 CL0 RW2 1e9
+RK21_1 CL1 RW2 1e9
+RK22_1 CL2 RW2 1e9
+RK23_1 CL3 RW2 1e9
+RK30_1 CL0 N_16_33 1e9
+RK31_1 CL1 N_16_33 1e9
+RK32_1 CL2 N_16_33 1e9
+RK33_1 CL3 N_16_33 1e9
 RP0 N_16_11 0 1e4
 RP1 RW1 0 1e4
 RP2 RW2 0 1e4
@@ -105,7 +105,7 @@ BC1_SC xc1_sc 0 V = tanh((V(ac1_vd))/1e-3)
 C1_SC xc1_sc 0 1e-12
 BC1_O ac1_oi 0 V = (V(VCC) - 0)*(min(max(V(ac1_u),0),1)*min(max(V(ac1_u),0),1)*(3-2*min(max(V(ac1_u),0),1)))
 RC1_O ac1_oi O1 1e1
-BC1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac1_oi) - V(O1))/1e1)) > 0 ? ((((V(ac1_oi) - V(O1))/1e1)) < 1e-6 ? (((V(ac1_oi) - V(O1))/1e1))*(((V(ac1_oi) - V(O1))/1e1))/(2*1e-6) : (((V(ac1_oi) - V(O1))/1e1)) - 0.5*1e-6) : 0)
+BC1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac1_oi) - V(O1))/1e1)) > 0 ? ((((V(ac1_oi) - V(O1))/1e1)) < 1e-6 ? (((V(ac1_oi) - V(O1))/1e1))*((((V(ac1_oi) - V(O1))/1e1))/1e-6)*(2 - (((V(ac1_oi) - V(O1))/1e1))/1e-6) : (((V(ac1_oi) - V(O1))/1e1))) : 0)
 RD1 O1 N_35_59 3.3e2
 * C2 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BC2_VD ac2_vd 0 V = V(VIN) - V(N_12_52) + 0
@@ -122,7 +122,7 @@ BC2_SC xc2_sc 0 V = tanh((V(ac2_vd))/1e-3)
 C2_SC xc2_sc 0 1e-12
 BC2_O ac2_oi 0 V = (V(VCC) - 0)*(min(max(V(ac2_u),0),1)*min(max(V(ac2_u),0),1)*(3-2*min(max(V(ac2_u),0),1)))
 RC2_O ac2_oi O2 1e1
-BC2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac2_oi) - V(O2))/1e1)) > 0 ? ((((V(ac2_oi) - V(O2))/1e1)) < 1e-6 ? (((V(ac2_oi) - V(O2))/1e1))*(((V(ac2_oi) - V(O2))/1e1))/(2*1e-6) : (((V(ac2_oi) - V(O2))/1e1)) - 0.5*1e-6) : 0)
+BC2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac2_oi) - V(O2))/1e1)) > 0 ? ((((V(ac2_oi) - V(O2))/1e1)) < 1e-6 ? (((V(ac2_oi) - V(O2))/1e1))*((((V(ac2_oi) - V(O2))/1e1))/1e-6)*(2 - (((V(ac2_oi) - V(O2))/1e1))/1e-6) : (((V(ac2_oi) - V(O2))/1e1))) : 0)
 RD2 O2 N_35_53 3.3e2
 * C3 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BC3_VD ac3_vd 0 V = V(VIN) - V(N_12_46) + 0
@@ -139,7 +139,7 @@ BC3_SC xc3_sc 0 V = tanh((V(ac3_vd))/1e-3)
 C3_SC xc3_sc 0 1e-12
 BC3_O ac3_oi 0 V = (V(VCC) - 0)*(min(max(V(ac3_u),0),1)*min(max(V(ac3_u),0),1)*(3-2*min(max(V(ac3_u),0),1)))
 RC3_O ac3_oi O3 1e1
-BC3_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac3_oi) - V(O3))/1e1)) > 0 ? ((((V(ac3_oi) - V(O3))/1e1)) < 1e-6 ? (((V(ac3_oi) - V(O3))/1e1))*(((V(ac3_oi) - V(O3))/1e1))/(2*1e-6) : (((V(ac3_oi) - V(O3))/1e1)) - 0.5*1e-6) : 0)
+BC3_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac3_oi) - V(O3))/1e1)) > 0 ? ((((V(ac3_oi) - V(O3))/1e1)) < 1e-6 ? (((V(ac3_oi) - V(O3))/1e1))*((((V(ac3_oi) - V(O3))/1e1))/1e-6)*(2 - (((V(ac3_oi) - V(O3))/1e1))/1e-6) : (((V(ac3_oi) - V(O3))/1e1))) : 0)
 RD3 O3 N_35_47 3.3e2
 * C4 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BC4_VD ac4_vd 0 V = V(VIN) - V(N_12_40) + 0
@@ -156,7 +156,7 @@ BC4_SC xc4_sc 0 V = tanh((V(ac4_vd))/1e-3)
 C4_SC xc4_sc 0 1e-12
 BC4_O ac4_oi 0 V = (V(VCC) - 0)*(min(max(V(ac4_u),0),1)*min(max(V(ac4_u),0),1)*(3-2*min(max(V(ac4_u),0),1)))
 RC4_O ac4_oi O4 1e1
-BC4_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac4_oi) - V(O4))/1e1)) > 0 ? ((((V(ac4_oi) - V(O4))/1e1)) < 1e-6 ? (((V(ac4_oi) - V(O4))/1e1))*(((V(ac4_oi) - V(O4))/1e1))/(2*1e-6) : (((V(ac4_oi) - V(O4))/1e1)) - 0.5*1e-6) : 0)
+BC4_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac4_oi) - V(O4))/1e1)) > 0 ? ((((V(ac4_oi) - V(O4))/1e1)) < 1e-6 ? (((V(ac4_oi) - V(O4))/1e1))*((((V(ac4_oi) - V(O4))/1e1))/1e-6)*(2 - (((V(ac4_oi) - V(O4))/1e1))/1e-6) : (((V(ac4_oi) - V(O4))/1e1))) : 0)
 RD4 O4 A4 3.3e2
 * C5 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BC5_VD ac5_vd 0 V = V(VIN) - V(REF5) + 0
@@ -173,7 +173,7 @@ BC5_SC xc5_sc 0 V = tanh((V(ac5_vd))/1e-3)
 C5_SC xc5_sc 0 1e-12
 BC5_O ac5_oi 0 V = (V(VCC) - 0)*(min(max(V(ac5_u),0),1)*min(max(V(ac5_u),0),1)*(3-2*min(max(V(ac5_u),0),1)))
 RC5_O ac5_oi O5 1e1
-BC5_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac5_oi) - V(O5))/1e1)) > 0 ? ((((V(ac5_oi) - V(O5))/1e1)) < 1e-6 ? (((V(ac5_oi) - V(O5))/1e1))*(((V(ac5_oi) - V(O5))/1e1))/(2*1e-6) : (((V(ac5_oi) - V(O5))/1e1)) - 0.5*1e-6) : 0)
+BC5_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac5_oi) - V(O5))/1e1)) > 0 ? ((((V(ac5_oi) - V(O5))/1e1)) < 1e-6 ? (((V(ac5_oi) - V(O5))/1e1))*((((V(ac5_oi) - V(O5))/1e1))/1e-6)*(2 - (((V(ac5_oi) - V(O5))/1e1))/1e-6) : (((V(ac5_oi) - V(O5))/1e1))) : 0)
 RD5 O5 N_35_35 3.3e2
 * C6 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BC6_VD ac6_vd 0 V = V(VIN) - V(REF6) + 0
@@ -190,7 +190,7 @@ BC6_SC xc6_sc 0 V = tanh((V(ac6_vd))/1e-3)
 C6_SC xc6_sc 0 1e-12
 BC6_O ac6_oi 0 V = (V(VCC) - 0)*(min(max(V(ac6_u),0),1)*min(max(V(ac6_u),0),1)*(3-2*min(max(V(ac6_u),0),1)))
 RC6_O ac6_oi O6 1e1
-BC6_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac6_oi) - V(O6))/1e1)) > 0 ? ((((V(ac6_oi) - V(O6))/1e1)) < 1e-6 ? (((V(ac6_oi) - V(O6))/1e1))*(((V(ac6_oi) - V(O6))/1e1))/(2*1e-6) : (((V(ac6_oi) - V(O6))/1e1)) - 0.5*1e-6) : 0)
+BC6_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac6_oi) - V(O6))/1e1)) > 0 ? ((((V(ac6_oi) - V(O6))/1e1)) < 1e-6 ? (((V(ac6_oi) - V(O6))/1e1))*((((V(ac6_oi) - V(O6))/1e1))/1e-6)*(2 - (((V(ac6_oi) - V(O6))/1e1))/1e-6) : (((V(ac6_oi) - V(O6))/1e1))) : 0)
 RD6 O6 N_35_29 3.3e2
 * C7 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BC7_VD ac7_vd 0 V = V(VIN) - V(N_12_22) + 0
@@ -207,7 +207,7 @@ BC7_SC xc7_sc 0 V = tanh((V(ac7_vd))/1e-3)
 C7_SC xc7_sc 0 1e-12
 BC7_O ac7_oi 0 V = (V(VCC) - 0)*(min(max(V(ac7_u),0),1)*min(max(V(ac7_u),0),1)*(3-2*min(max(V(ac7_u),0),1)))
 RC7_O ac7_oi O7 1e1
-BC7_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac7_oi) - V(O7))/1e1)) > 0 ? ((((V(ac7_oi) - V(O7))/1e1)) < 1e-6 ? (((V(ac7_oi) - V(O7))/1e1))*(((V(ac7_oi) - V(O7))/1e1))/(2*1e-6) : (((V(ac7_oi) - V(O7))/1e1)) - 0.5*1e-6) : 0)
+BC7_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac7_oi) - V(O7))/1e1)) > 0 ? ((((V(ac7_oi) - V(O7))/1e1)) < 1e-6 ? (((V(ac7_oi) - V(O7))/1e1))*((((V(ac7_oi) - V(O7))/1e1))/1e-6)*(2 - (((V(ac7_oi) - V(O7))/1e1))/1e-6) : (((V(ac7_oi) - V(O7))/1e1))) : 0)
 RD7 O7 N_35_23 3.3e2
 * C8 (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 1e-7 s (rising) and 1e-7 s (falling) behind 1e1 ohm
 BC8_VD ac8_vd 0 V = V(VIN) - V(REF8) + 0
@@ -224,7 +224,7 @@ BC8_SC xc8_sc 0 V = tanh((V(ac8_vd))/1e-3)
 C8_SC xc8_sc 0 1e-12
 BC8_O ac8_oi 0 V = (V(VCC) - 0)*(min(max(V(ac8_u),0),1)*min(max(V(ac8_u),0),1)*(3-2*min(max(V(ac8_u),0),1)))
 RC8_O ac8_oi O8 1e1
-BC8_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac8_oi) - V(O8))/1e1)) > 0 ? ((((V(ac8_oi) - V(O8))/1e1)) < 1e-6 ? (((V(ac8_oi) - V(O8))/1e1))*(((V(ac8_oi) - V(O8))/1e1))/(2*1e-6) : (((V(ac8_oi) - V(O8))/1e1)) - 0.5*1e-6) : 0)
+BC8_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(ac8_oi) - V(O8))/1e1)) > 0 ? ((((V(ac8_oi) - V(O8))/1e1)) < 1e-6 ? (((V(ac8_oi) - V(O8))/1e1))*((((V(ac8_oi) - V(O8))/1e1))/1e-6)*(2 - (((V(ac8_oi) - V(O8))/1e1))/1e-6) : (((V(ac8_oi) - V(O8))/1e1))) : 0)
 RD8 O8 N_35_17 3.3e2
 * B1 (led_bar) on N_35_59 0 N_35_53 0 N_35_47 0 A4 0 N_35_35 0 N_35_29 0 N_35_23 0 N_35_17 0: approximate-class model, not exported
 .model AC1_ads adc_bridge(in_low=0 in_high=1e-15 rise_delay=1e-12 fall_delay=1e-12)

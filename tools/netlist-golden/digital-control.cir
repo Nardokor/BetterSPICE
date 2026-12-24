@@ -45,7 +45,7 @@ BU1_W xu1_w 0 V = min(max(0.5*1e-1, 1e-3), 0.02*max(abs(V(xu1_hi) - V(xu1_lo)), 
 BU1_VT xu1_vt 0 V = (V(xu1_hi) - V(xu1_lo)) > 0 ? (0.5*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) + V(xu1_hi) - sqrt(((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi))*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) : 0.5*(V(xu1_lo) + V(xu1_hi))
 BU1_IO xu1_io 0 V = 2e-2*(V(VCTRL) - V(xu1_vt))
 BU1_OUT VCTRL 0 I = V(xu1_io)
-BU1_VP V5 0 I = 1e-3*((max(min(V(V5) - 0 - 0.5, 1), 0))*(max(min(V(V5) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V5) - 0 - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0)
+BU1_VP V5 0 I = 1e-3*((max(min(V(V5) - 0 - 0.5, 1), 0))*(max(min(V(V5) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V5) - 0 - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0)
 RI FB N_7_22 7.5e3
 CF N_7_22 VCTRL 1e-7
 VR_REF xvr_int 0 DC 1.25e0
@@ -125,7 +125,7 @@ D1 A 0 DM_D1
 * exported by bs-engine for ngspice
 V1 3V3 0 DC 3.3e0
 * U1 (mcu) on 3V3 0 BTN LED: approximate-class model, not exported
-* SW1 (sw) on BTN 0: approximate-class model, not exported
+RSW1_1 BTN 0 1e9
 R1 LED A 3.3e2
 D1 A 0 DM_D1
 .model DM_D1 D(IS=1e-18 N=1.9e0 RS=2e0 CJO=0 VJ=1e0 M=5e-1 FC=5e-1 TT=0)
@@ -147,7 +147,7 @@ D2 N_42_10 0 DM_D2
 * exported by bs-engine for ngspice
 V1 3V3 0 DC 3.3e0
 * U1 (mcu) on 3V3 0 TXA RXA BTN: approximate-class model, not exported
-* SW1 (sw) on BTN 0: approximate-class model, not exported
+RSW1_1 BTN 0 1e9
 * X1 (can) on TXA 0 3V3 RXA N_34_28 CANL CANH 0: approximate-class model, not exported
 * X2 (can) on TXB 0 3V3 RXB N_56_28 CANL CANH 0: approximate-class model, not exported
 RT1 CANH CANL 1.2e2

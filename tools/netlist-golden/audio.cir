@@ -62,6 +62,135 @@ BU1_VT xu1_vt 0 V = (V(xu1_hi) - V(xu1_lo)) > 0 ? (0.5*((0.5*(V(xu1_pole) + V(xu
 BU1_IO xu1_io 0 V = 2e-2*(V(OUT) - V(xu1_vt))
 BU1_OUT OUT 0 I = V(xu1_io)
 RF N_28_12 OUT 1e4
+*#### audio/bad-monkey-overdrive-jfet-gyrator-eq.bsc
+* Bad Monkey overdrive: JFET buffer, diode feedback clipper, HIGH and gyrator LOW controls
+* exported by bs-engine for ngspice
+V9 V9 0 DC 9e0
+VI IN 0 DC 0 SIN(0 1e-1 4.4e2 0 0 0)
+R2 IN N_18_14 1e3
+C2 N_18_14 N_24_14 4.7e-8
+C1 N_24_14 0 1.2e-10
+R1 N_24_14 VREF 1e6
+JQ1 V9 N_24_14 N_35_16 JM_JQ1
+R4 N_35_16 0 1e4
+C3 N_35_16 N_42_16 1e-6
+R3 N_42_16 VREF 1e6
+* U1 (opamp): behavioural op-amp, gain 1e5 gbw 1.5e7 slew 5e6 rail 9e-1
+BU1_DRV 0 xu1_pole I = ((max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))*tanh(1e5*(V(N_42_16) - V(N_45_4) + 0)/(max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))))
+RU1_POLE xu1_pole 0 1
+CU1_POLE xu1_pole 0 1.061032953945969e-3
+BU1_HI xu1_hi 0 V = V(V9) - 9e-1
+BU1_LO xu1_lo 0 V = 0 + 9e-1
+BU1_WND xu1_pole 0 I = (max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))/1e-2*(1e-2*(max((V(xu1_pole) - (V(xu1_hi) + 0.2))/1e-2, 0) + ln(1 + exp(-abs((V(xu1_pole) - (V(xu1_hi) + 0.2))/1e-2)))) - 1e-2*(max(((V(xu1_lo) - 0.2) - V(xu1_pole))/1e-2, 0) + ln(1 + exp(-abs(((V(xu1_lo) - 0.2) - V(xu1_pole))/1e-2)))))
+BU1_W xu1_w 0 V = min(max(0.5*9e-1, 1e-3), 0.02*max(abs(V(xu1_hi) - V(xu1_lo)), 0.1))
+BU1_VT xu1_vt 0 V = (V(xu1_hi) - V(xu1_lo)) > 0 ? (0.5*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) + V(xu1_hi) - sqrt(((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi))*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) : 0.5*(V(xu1_lo) + V(xu1_hi))
+BU1_IO xu1_io 0 V = 2e-2*(V(O1) - V(xu1_vt))
+BU1_OUT O1 0 I = V(xu1_io)
+BU1_VP V9 0 I = 1e-3*((max(min(V(V9) - 0 - 0.5, 1), 0))*(max(min(V(V9) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V9) - 0 - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0)
+R7 N_45_4 N_50_8 1e4
+RGAINA N_50_8 O1 5.01e4
+RGAINB O1 O1 5.01e4
+C4 N_45_4 O1 2.2e-10
+D1 N_45_4 O1 DM_D1
+D2 O1 N_45_4 DM_D2
+R6 N_45_4 N_47_26 1e3
+C5 N_47_26 VREF 2.2e-7
+R8 O1 N_64_16 5e3
+C6 N_64_16 0 4.7e-8
+R10 N_64_16 VREF 1e5
+RHIGHA N_64_16 N_74_2 5.01e4
+RHIGHB N_74_2 N_75_14 5.01e4
+C7 N_74_2 N_74__3 4.7e-8
+R11 N_74__3 VREF 1e3
+* U2 (opamp): behavioural op-amp, gain 1e5 gbw 1.5e7 slew 5e6 rail 9e-1
+BU2_DRV 0 xu2_pole I = ((max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))*tanh(1e5*(V(N_64_16) - V(N_75_14) + 0)/(max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))))
+RU2_POLE xu2_pole 0 1
+CU2_POLE xu2_pole 0 1.061032953945969e-3
+BU2_HI xu2_hi 0 V = V(V9) - 9e-1
+BU2_LO xu2_lo 0 V = 0 + 9e-1
+BU2_WND xu2_pole 0 I = (max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))/1e-2*(1e-2*(max((V(xu2_pole) - (V(xu2_hi) + 0.2))/1e-2, 0) + ln(1 + exp(-abs((V(xu2_pole) - (V(xu2_hi) + 0.2))/1e-2)))) - 1e-2*(max(((V(xu2_lo) - 0.2) - V(xu2_pole))/1e-2, 0) + ln(1 + exp(-abs(((V(xu2_lo) - 0.2) - V(xu2_pole))/1e-2)))))
+BU2_W xu2_w 0 V = min(max(0.5*9e-1, 1e-3), 0.02*max(abs(V(xu2_hi) - V(xu2_lo)), 0.1))
+BU2_VT xu2_vt 0 V = (V(xu2_hi) - V(xu2_lo)) > 0 ? (0.5*((0.5*(V(xu2_pole) + V(xu2_lo) + sqrt((V(xu2_pole) - V(xu2_lo))*(V(xu2_pole) - V(xu2_lo)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) + V(xu2_hi) - sqrt(((0.5*(V(xu2_pole) + V(xu2_lo) + sqrt((V(xu2_pole) - V(xu2_lo))*(V(xu2_pole) - V(xu2_lo)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) - V(xu2_hi))*((0.5*(V(xu2_pole) + V(xu2_lo) + sqrt((V(xu2_pole) - V(xu2_lo))*(V(xu2_pole) - V(xu2_lo)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) - V(xu2_hi)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) : 0.5*(V(xu2_lo) + V(xu2_hi))
+BU2_IO xu2_io 0 V = 2e-2*(V(N_83_15) - V(xu2_vt))
+BU2_OUT N_83_15 0 I = V(xu2_io)
+BU2_VP V9 0 I = 1e-3*((max(min(V(V9) - 0 - 0.5, 1), 0))*(max(min(V(V9) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V9) - 0 - 0.5, 1), 0)))) + ((-V(xu2_io)) > 0 ? ((-V(xu2_io)) < 1e-6 ? (-V(xu2_io))*((-V(xu2_io))/1e-6)*(2 - (-V(xu2_io))/1e-6) : (-V(xu2_io))) : 0)
+R9 N_75_14 N_83_15 5e3
+R12 N_83_15 N_92_16 2.2e4
+RLOWA N_92_16 N_100_4 5.01e4
+RLOWB N_100_4 N_102_8 5.01e4
+C9 N_100_4 N_100__2 4.7e-7
+C10 N_100__2 N_108__2 4.7e-8
+R16 N_108__2 VREF 1e5
+Q2 V9 N_108__2 N_112_4 QM_Q2
+R15 N_100__2 N_112_4 1e3
+R14 N_112_4 0 1e4
+* U3 (opamp): behavioural op-amp, gain 1e5 gbw 1.5e7 slew 5e6 rail 9e-1
+BU3_DRV 0 xu3_pole I = ((max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))*tanh(1e5*(V(N_92_16) - V(N_102_8) + 0)/(max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))))
+RU3_POLE xu3_pole 0 1
+CU3_POLE xu3_pole 0 1.061032953945969e-3
+BU3_HI xu3_hi 0 V = V(V9) - 9e-1
+BU3_LO xu3_lo 0 V = 0 + 9e-1
+BU3_WND xu3_pole 0 I = (max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))/1e-2*(1e-2*(max((V(xu3_pole) - (V(xu3_hi) + 0.2))/1e-2, 0) + ln(1 + exp(-abs((V(xu3_pole) - (V(xu3_hi) + 0.2))/1e-2)))) - 1e-2*(max(((V(xu3_lo) - 0.2) - V(xu3_pole))/1e-2, 0) + ln(1 + exp(-abs(((V(xu3_lo) - 0.2) - V(xu3_pole))/1e-2)))))
+BU3_W xu3_w 0 V = min(max(0.5*9e-1, 1e-3), 0.02*max(abs(V(xu3_hi) - V(xu3_lo)), 0.1))
+BU3_VT xu3_vt 0 V = (V(xu3_hi) - V(xu3_lo)) > 0 ? (0.5*((0.5*(V(xu3_pole) + V(xu3_lo) + sqrt((V(xu3_pole) - V(xu3_lo))*(V(xu3_pole) - V(xu3_lo)) + min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))*min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))))) + V(xu3_hi) - sqrt(((0.5*(V(xu3_pole) + V(xu3_lo) + sqrt((V(xu3_pole) - V(xu3_lo))*(V(xu3_pole) - V(xu3_lo)) + min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))*min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))))) - V(xu3_hi))*((0.5*(V(xu3_pole) + V(xu3_lo) + sqrt((V(xu3_pole) - V(xu3_lo))*(V(xu3_pole) - V(xu3_lo)) + min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))*min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))))) - V(xu3_hi)) + min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))*min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))))) : 0.5*(V(xu3_lo) + V(xu3_hi))
+BU3_IO xu3_io 0 V = 2e-2*(V(N_111_15) - V(xu3_vt))
+BU3_OUT N_111_15 0 I = V(xu3_io)
+BU3_VP V9 0 I = 1e-3*((max(min(V(V9) - 0 - 0.5, 1), 0))*(max(min(V(V9) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V9) - 0 - 0.5, 1), 0)))) + ((-V(xu3_io)) > 0 ? ((-V(xu3_io)) < 1e-6 ? (-V(xu3_io))*((-V(xu3_io))/1e-6)*(2 - (-V(xu3_io))/1e-6) : (-V(xu3_io))) : 0)
+R13 N_102_8 N_111_15 2.2e4
+C8 N_102_8 N_111_15 4.7e-11
+C11 N_111_15 N_118_15 1e-5
+RLEVELA 0 N_122_19 9.590909090909092e3
+RLEVELB N_122_19 N_118_15 9.140909090909091e4
+C12 N_122_19 N_129_19 1e-6
+R17 N_129_19 VREF 1e5
+Q3 V9 N_129_19 N_135_21 QM_Q3
+R18 N_135_21 0 1e4
+C13 N_135_21 N_142_22 1e-5
+R20 N_142_22 AMP 1e2
+RL1 AMP 0 1e6
+R72 N_135_21 N_142_32 1e4
+R73 N_142_32 N_148_32 1e4
+C43 N_148_32 0 2.2e-9
+C41 N_142_32 N_152_30 1.5e-8
+* U4 (opamp): behavioural op-amp, gain 1e5 gbw 1.5e7 slew 5e6 rail 9e-1
+BU4_DRV 0 xu4_pole I = ((max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))*tanh(1e5*(V(N_148_32) - V(N_152_30) + 0)/(max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))))
+RU4_POLE xu4_pole 0 1
+CU4_POLE xu4_pole 0 1.061032953945969e-3
+BU4_HI xu4_hi 0 V = V(V9) - 9e-1
+BU4_LO xu4_lo 0 V = 0 + 9e-1
+BU4_WND xu4_pole 0 I = (max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))/1e-2*(1e-2*(max((V(xu4_pole) - (V(xu4_hi) + 0.2))/1e-2, 0) + ln(1 + exp(-abs((V(xu4_pole) - (V(xu4_hi) + 0.2))/1e-2)))) - 1e-2*(max(((V(xu4_lo) - 0.2) - V(xu4_pole))/1e-2, 0) + ln(1 + exp(-abs(((V(xu4_lo) - 0.2) - V(xu4_pole))/1e-2)))))
+BU4_W xu4_w 0 V = min(max(0.5*9e-1, 1e-3), 0.02*max(abs(V(xu4_hi) - V(xu4_lo)), 0.1))
+BU4_VT xu4_vt 0 V = (V(xu4_hi) - V(xu4_lo)) > 0 ? (0.5*((0.5*(V(xu4_pole) + V(xu4_lo) + sqrt((V(xu4_pole) - V(xu4_lo))*(V(xu4_pole) - V(xu4_lo)) + min(V(xu4_w), 0.25*(V(xu4_hi) - V(xu4_lo)))*min(V(xu4_w), 0.25*(V(xu4_hi) - V(xu4_lo)))))) + V(xu4_hi) - sqrt(((0.5*(V(xu4_pole) + V(xu4_lo) + sqrt((V(xu4_pole) - V(xu4_lo))*(V(xu4_pole) - V(xu4_lo)) + min(V(xu4_w), 0.25*(V(xu4_hi) - V(xu4_lo)))*min(V(xu4_w), 0.25*(V(xu4_hi) - V(xu4_lo)))))) - V(xu4_hi))*((0.5*(V(xu4_pole) + V(xu4_lo) + sqrt((V(xu4_pole) - V(xu4_lo))*(V(xu4_pole) - V(xu4_lo)) + min(V(xu4_w), 0.25*(V(xu4_hi) - V(xu4_lo)))*min(V(xu4_w), 0.25*(V(xu4_hi) - V(xu4_lo)))))) - V(xu4_hi)) + min(V(xu4_w), 0.25*(V(xu4_hi) - V(xu4_lo)))*min(V(xu4_w), 0.25*(V(xu4_hi) - V(xu4_lo)))))) : 0.5*(V(xu4_lo) + V(xu4_hi))
+BU4_IO xu4_io 0 V = 2e-2*(V(N_152_30) - V(xu4_vt))
+BU4_OUT N_152_30 0 I = V(xu4_io)
+BU4_VP V9 0 I = 1e-3*((max(min(V(V9) - 0 - 0.5, 1), 0))*(max(min(V(V9) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V9) - 0 - 0.5, 1), 0)))) + ((-V(xu4_io)) > 0 ? ((-V(xu4_io)) < 1e-6 ? (-V(xu4_io))*((-V(xu4_io))/1e-6)*(2 - (-V(xu4_io))/1e-6) : (-V(xu4_io))) : 0)
+R74 N_152_30 N_166_33 3.32e3
+C36 N_166_33 0 1e-8
+R75 N_166_33 N_173_33 3.32e3
+C44 N_173_33 0 2.2e-9
+* U5 (opamp): behavioural op-amp, gain 1e5 gbw 1.5e7 slew 5e6 rail 9e-1
+BU5_DRV 0 xu5_pole I = ((max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))*tanh(1e5*(V(N_173_33) - V(N_176_30) + 0)/(max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))))
+RU5_POLE xu5_pole 0 1
+CU5_POLE xu5_pole 0 1.061032953945969e-3
+BU5_HI xu5_hi 0 V = V(V9) - 9e-1
+BU5_LO xu5_lo 0 V = 0 + 9e-1
+BU5_WND xu5_pole 0 I = (max(5.305164769729845e3, 1.05*max(abs(V(V9)), abs(0))))/1e-2*(1e-2*(max((V(xu5_pole) - (V(xu5_hi) + 0.2))/1e-2, 0) + ln(1 + exp(-abs((V(xu5_pole) - (V(xu5_hi) + 0.2))/1e-2)))) - 1e-2*(max(((V(xu5_lo) - 0.2) - V(xu5_pole))/1e-2, 0) + ln(1 + exp(-abs(((V(xu5_lo) - 0.2) - V(xu5_pole))/1e-2)))))
+BU5_W xu5_w 0 V = min(max(0.5*9e-1, 1e-3), 0.02*max(abs(V(xu5_hi) - V(xu5_lo)), 0.1))
+BU5_VT xu5_vt 0 V = (V(xu5_hi) - V(xu5_lo)) > 0 ? (0.5*((0.5*(V(xu5_pole) + V(xu5_lo) + sqrt((V(xu5_pole) - V(xu5_lo))*(V(xu5_pole) - V(xu5_lo)) + min(V(xu5_w), 0.25*(V(xu5_hi) - V(xu5_lo)))*min(V(xu5_w), 0.25*(V(xu5_hi) - V(xu5_lo)))))) + V(xu5_hi) - sqrt(((0.5*(V(xu5_pole) + V(xu5_lo) + sqrt((V(xu5_pole) - V(xu5_lo))*(V(xu5_pole) - V(xu5_lo)) + min(V(xu5_w), 0.25*(V(xu5_hi) - V(xu5_lo)))*min(V(xu5_w), 0.25*(V(xu5_hi) - V(xu5_lo)))))) - V(xu5_hi))*((0.5*(V(xu5_pole) + V(xu5_lo) + sqrt((V(xu5_pole) - V(xu5_lo))*(V(xu5_pole) - V(xu5_lo)) + min(V(xu5_w), 0.25*(V(xu5_hi) - V(xu5_lo)))*min(V(xu5_w), 0.25*(V(xu5_hi) - V(xu5_lo)))))) - V(xu5_hi)) + min(V(xu5_w), 0.25*(V(xu5_hi) - V(xu5_lo)))*min(V(xu5_w), 0.25*(V(xu5_hi) - V(xu5_lo)))))) : 0.5*(V(xu5_lo) + V(xu5_hi))
+BU5_IO xu5_io 0 V = 2e-2*(V(N_176_30) - V(xu5_vt))
+BU5_OUT N_176_30 0 I = V(xu5_io)
+BU5_VP V9 0 I = 1e-3*((max(min(V(V9) - 0 - 0.5, 1), 0))*(max(min(V(V9) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V9) - 0 - 0.5, 1), 0)))) + ((-V(xu5_io)) > 0 ? ((-V(xu5_io)) < 1e-6 ? (-V(xu5_io))*((-V(xu5_io))/1e-6)*(2 - (-V(xu5_io))/1e-6) : (-V(xu5_io))) : 0)
+C14 N_176_30 N_190_33 1e-5
+R21 N_190_33 MIXER 1e2
+RL2 MIXER 0 1e6
+R101 V9 VREF 2.7e4
+R102 VREF 0 2.7e4
+C101 VREF 0 1e-4
+.model JM_JQ1 NJF(VTO=-1.5e0 BETA=8.9e-4 LAMBDA=0 RD=0 RS=0 CGS=0 CGD=0 PB=1e0 IS=1e-14 N=1e0 FC=5e-1 B=1e0 TCV=0 BEX=0 EG=1.11e0)
+.model DM_D1 D(IS=2.52e-9 N=1.752e0 RS=0 CJO=0 VJ=1e0 M=5e-1 FC=5e-1 TT=0)
+.model DM_D2 D(IS=2.52e-9 N=1.752e0 RS=0 CJO=0 VJ=1e0 M=5e-1 FC=5e-1 TT=0)
+.model QM_Q2 NPN(IS=6.7e-15 BF=2e2 NF=1e0 BR=3e0 NR=1e0 ISE=0 NE=1.5e0 ISC=0 NC=2e0 RB=0 IRB=0 RE=0 RC=0 CJE=0 VJE=7.5e-1 MJE=3.3e-1 TF=0 XTF=0 ITF=0 PTF=0 CJC=0 VJC=7.5e-1 MJC=3.3e-1 XCJC=1e0 TR=0 CJS=0 VJS=7.5e-1 MJS=0 FC=5e-1 NS=1e0 VAF=7.4e1)
+.model QM_Q3 NPN(IS=6.7e-15 BF=2e2 NF=1e0 BR=3e0 NR=1e0 ISE=0 NE=1.5e0 ISC=0 NC=2e0 RB=0 IRB=0 RE=0 RC=0 CJE=0 VJE=7.5e-1 MJE=3.3e-1 TF=0 XTF=0 ITF=0 PTF=0 CJC=0 VJC=7.5e-1 MJC=3.3e-1 XCJC=1e0 TR=0 CJS=0 VJS=7.5e-1 MJS=0 FC=5e-1 NS=1e0 VAF=7.4e1)
 *#### audio/balanced-line-receiver-difference-amplifier-hum-rejection.bsc
 * Balanced line receiver: a difference amplifier that cancels the hum picked up by the cable
 * exported by bs-engine for ngspice
@@ -151,7 +280,7 @@ BU1_SC xu1_sc 0 V = tanh((V(au1_vd))/1e-3)
 CU1_SC xu1_sc 0 1e-12
 BU1_O au1_oi 0 V = (V(V12) - 0)*(min(max(V(au1_u),0),1)*min(max(V(au1_u),0),1)*(3-2*min(max(V(au1_u),0),1)))
 RU1_O au1_oi PWM 1e1
-BU1_Q V12 0 I = 1e-4*(min(max(((V(V12) - 0) - 0.5)/1,0),1)*min(max(((V(V12) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(V12) - 0) - 0.5)/1,0),1))) + ((((V(au1_oi) - V(PWM))/1e1)) > 0 ? ((((V(au1_oi) - V(PWM))/1e1)) < 1e-6 ? (((V(au1_oi) - V(PWM))/1e1))*(((V(au1_oi) - V(PWM))/1e1))/(2*1e-6) : (((V(au1_oi) - V(PWM))/1e1)) - 0.5*1e-6) : 0)
+BU1_Q V12 0 I = 1e-4*(min(max(((V(V12) - 0) - 0.5)/1,0),1)*min(max(((V(V12) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(V12) - 0) - 0.5)/1,0),1))) + ((((V(au1_oi) - V(PWM))/1e1)) > 0 ? ((((V(au1_oi) - V(PWM))/1e1)) < 1e-6 ? (((V(au1_oi) - V(PWM))/1e1))*((((V(au1_oi) - V(PWM))/1e1))/1e-6)*(2 - (((V(au1_oi) - V(PWM))/1e1))/1e-6) : (((V(au1_oi) - V(PWM))/1e1))) : 0)
 MP1 N_42_16 PWM V12 V12 MM_MP1 L=1e-4 W=1e-4
 DP1_BODY N_42_16 V12 DBODY_MP1
 MN1 N_42_16 PWM 0 0 MM_MN1 L=1e-4 W=1e-4
@@ -204,6 +333,35 @@ CT N_18_12 0 2.2e-8
 RVRA PU OUT 5.25e4
 RVRB OUT 0 4.525e5
 RIN OUT 0 1e6
+*#### audio/harmonic-percolator-germanium-silicon-fuzz.bsc
+* Harmonic Percolator: germanium PNP and silicon NPN stacked fuzz with an asymmetric clipper
+* exported by bs-engine for ngspice
+V9 V9 0 DC 9e0
+VI IN 0 DC 0 SIN(0 2e-1 4.4e2 0 0 0)
+RHARMA 0 N_17_16 3.143209757745838e4
+RHARMB N_17_16 IN 6.956790242254162e4
+C1 N_17_16 0 1e-10
+C2 N_17_16 N_24_17 4.7e-8
+Q1 C1N N_24_17 N_32_6 QM_Q1
+R1 N_24_17 C1N 2.2e5
+R2 C1N 0 2e4
+C5 C1N 0 1e-9
+C3 N_32_6 0 4.7e-5
+C4 C1N N_45_16 1e-6
+Q2 C2N N_45_16 N_32_6 QM_Q2
+R3 N_45_16 C2N 7.5e5
+R4 V9 C2N 9.1e4
+C6 C2N N_63_14 1e-7
+D3 0 N_63_14 DM_D3
+D2 N_63_14 N_69_20 DM_D2
+R5 N_69_20 0 4.7e3
+RBALANCEA 0 OUT 1.571604878872919e4
+RBALANCEB OUT N_63_14 3.478395121127081e4
+RL OUT 0 1e6
+.model QM_Q1 PNP(IS=2.4e-7 BF=3.5e1 NF=1e0 BR=2e0 NR=1e0 ISE=0 NE=1.5e0 ISC=0 NC=2e0 RB=0 IRB=0 RE=0 RC=0 CJE=0 VJE=7.5e-1 MJE=3.3e-1 TF=0 XTF=0 ITF=0 PTF=0 CJC=0 VJC=7.5e-1 MJC=3.3e-1 XCJC=1e0 TR=0 CJS=0 VJS=7.5e-1 MJS=0 FC=5e-1 NS=1e0)
+.model QM_Q2 NPN(IS=4.5e-15 BF=2e2 NF=1e0 BR=3e0 NR=1e0 ISE=0 NE=1.5e0 ISC=0 NC=2e0 RB=0 IRB=0 RE=0 RC=0 CJE=0 VJE=7.5e-1 MJE=3.3e-1 TF=0 XTF=0 ITF=0 PTF=0 CJC=0 VJC=7.5e-1 MJC=3.3e-1 XCJC=1e0 TR=0 CJS=0 VJS=7.5e-1 MJS=0 FC=5e-1 NS=1e0)
+.model DM_D3 D(IS=1.23e-6 N=1.5e0 RS=0 CJO=0 VJ=1e0 M=5e-1 FC=5e-1 TT=0)
+.model DM_D2 D(IS=1.23e-6 N=1.5e0 RS=0 CJO=0 VJ=1e0 M=5e-1 FC=5e-1 TT=0)
 *#### audio/headphone-amplifier-buffer.bsc
 * Headphone amplifier: op-amp buffer with an output resistor
 * exported by bs-engine for ngspice
@@ -392,6 +550,57 @@ VM MONO 0 DC 0 SIN(0 1e0 1e3 0 0 0)
 * P1 (pot_dual) on MONO 0 LEFT 0 MONO RIGHT: approximate-class model, not exported
 RL1 LEFT 0 1e4
 RL2 RIGHT 0 1e4
+*#### audio/rat-distortion-lm308-diode-clipper.bsc
+* RAT distortion: LM308 gain stage, shunt diode clipper, filter and JFET buffer
+* exported by bs-engine for ngspice
+V9 V9 0 DC 9e0
+VI IN 0 DC 0 SIN(0 1e-1 4.4e2 0 0 0)
+RPD IN 0 1e6
+C1 IN N_20_14 2.2e-8
+R2 N_20_14 N_26_14 1e3
+C2 N_26_14 0 1e-9
+R1 N_26_14 VB 1e6
+* U1 (opamp): behavioural op-amp, gain 3e5 gbw 1e6 slew 3e5 rail 1.5e0
+BU1_DRV 0 xu1_pole I = ((max(1.4323944878270582e4, 1.05*max(abs(V(V9)), abs(0))))*tanh(3e5*(V(N_26_14) - V(N_35_19) + 0)/(max(1.4323944878270582e4, 1.05*max(abs(V(V9)), abs(0))))))
+RU1_POLE xu1_pole 0 1
+CU1_POLE xu1_pole 0 4.7746482927568605e-2
+BU1_HI xu1_hi 0 V = V(V9) - 1.5e0
+BU1_LO xu1_lo 0 V = 0 + 1.5e0
+BU1_WND xu1_pole 0 I = (max(1.4323944878270582e4, 1.05*max(abs(V(V9)), abs(0))))/1e-2*(1e-2*(max((V(xu1_pole) - (V(xu1_hi) + 0.2))/1e-2, 0) + ln(1 + exp(-abs((V(xu1_pole) - (V(xu1_hi) + 0.2))/1e-2)))) - 1e-2*(max(((V(xu1_lo) - 0.2) - V(xu1_pole))/1e-2, 0) + ln(1 + exp(-abs(((V(xu1_lo) - 0.2) - V(xu1_pole))/1e-2)))))
+BU1_W xu1_w 0 V = min(max(0.5*1.5e0, 1e-3), 0.02*max(abs(V(xu1_hi) - V(xu1_lo)), 0.1))
+BU1_VT xu1_vt 0 V = (V(xu1_hi) - V(xu1_lo)) > 0 ? (0.5*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) + V(xu1_hi) - sqrt(((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi))*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) : 0.5*(V(xu1_lo) + V(xu1_hi))
+BU1_IO xu1_io 0 V = 2e-2*(V(OA) - V(xu1_vt))
+BU1_OUT OA 0 I = V(xu1_io)
+BU1_VP V9 0 I = 1e-3*((max(min(V(V9) - 0 - 0.5, 1), 0))*(max(min(V(V9) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V9) - 0 - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0)
+RDISTA N_35_19 OA 9.100909090909092e3
+RDISTB OA OA 9.091909090909091e4
+C4 N_35_19 OA 1e-10
+R3 N_35_19 N_35_24 4.7e1
+C5 N_35_24 0 2.2e-6
+R4 N_35_19 N_39_24 5.6e2
+C6 N_39_24 0 4.7e-6
+C7 OA N_54_13 4.7e-6
+R5 N_54_13 CLIP 1e3
+D1 CLIP 0 DM_D1
+D2 0 CLIP DM_D2
+R6 CLIP N_72_13 1.5e3
+RFILTERA N_72_13 N_76_10 9.100909090909092e3
+RFILTERB N_76_10 N_76_10 9.091909090909091e4
+C8 N_76_10 0 3.3e-9
+C9 N_76_10 N_88_13 2.2e-8
+R7 N_88_13 VB 1e6
+JQ1 V9 N_88_13 N_97_15 JM_JQ1
+R8 N_97_15 0 1e4
+C10 N_97_15 N_105_16 1e-6
+RVOLUMEA 0 OUT 9.590909090909092e3
+RVOLUMEB OUT N_105_16 9.140909090909091e4
+RL OUT 0 1e6
+RB1 V9 VB 1e5
+RB2 VB 0 1e5
+CB VB 0 4.7e-5
+.model DM_D1 D(IS=2.52e-9 N=1.752e0 RS=0 CJO=0 VJ=1e0 M=5e-1 FC=5e-1 TT=0)
+.model DM_D2 D(IS=2.52e-9 N=1.752e0 RS=0 CJO=0 VJ=1e0 M=5e-1 FC=5e-1 TT=0)
+.model JM_JQ1 NJF(VTO=-1.5e0 BETA=1.33e-3 LAMBDA=0 RD=0 RS=0 CGS=0 CGD=0 PB=1e0 IS=1e-14 N=1e0 FC=5e-1 B=1e0 TCV=0 BEX=0 EG=1.11e0)
 *#### audio/speaker-crossover-lc-2way.bsc
 * Two-way loudspeaker crossover (3 kHz, 12 dB/octave)
 * exported by bs-engine for ngspice

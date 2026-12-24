@@ -205,7 +205,7 @@ BU1_SC xu1_sc 0 V = tanh((V(au1_vd))/1e-3)
 CU1_SC xu1_sc 0 1e-12
 BU1_O au1_oi 0 V = (V(VCC) - 0)*(min(max(V(au1_u),0),1)*min(max(V(au1_u),0),1)*(3-2*min(max(V(au1_u),0),1)))
 RU1_O au1_oi PWM 1e1
-BU1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au1_oi) - V(PWM))/1e1)) > 0 ? ((((V(au1_oi) - V(PWM))/1e1)) < 1e-6 ? (((V(au1_oi) - V(PWM))/1e1))*(((V(au1_oi) - V(PWM))/1e1))/(2*1e-6) : (((V(au1_oi) - V(PWM))/1e1)) - 0.5*1e-6) : 0)
+BU1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au1_oi) - V(PWM))/1e1)) > 0 ? ((((V(au1_oi) - V(PWM))/1e1)) < 1e-6 ? (((V(au1_oi) - V(PWM))/1e1))*((((V(au1_oi) - V(PWM))/1e1))/1e-6)*(2 - (((V(au1_oi) - V(PWM))/1e1))/1e-6) : (((V(au1_oi) - V(PWM))/1e1))) : 0)
 MP SWITCH PWM VCC VCC MM_MP L=1e-4 W=1e-4
 DMP_BODY SWITCH VCC DBODY_MP
 CMP_GS PWM VCC 1.5e-9

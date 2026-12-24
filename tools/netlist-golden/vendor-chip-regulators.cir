@@ -70,9 +70,9 @@ EB5 6 7 VALUE={ IF ( L * F * (V(2)-V(3))/V(1) < 1 , L * F * (V(2)-V(3))/V(1) , 1
 VM1 8 4
 X9 4 7 40 1 XFMR PARAMS: RATIO=1
 .ends
-.SUBCKT TPS40210Avg VOUT FB GND IND VIN COMP PARAMS: L=10U NC=1 RB=0.058 F=611K EFF=.93 TS=75N
+.SUBCKT TPS40210Avg VOUT FB gnd_loc IND VIN COMP PARAMS: L=10U NC=1 RB=0.058 F=611K EFF=.93 TS=75N
 V1          8 0  5
-VS4         9 GND  700M
+VS4         9 gnd_loc  700M
 VS3         COMP 10  800M
 D1          7 VOUT  D_MBRS340T3
 D2          8 7  D_SSR8045
@@ -287,11 +287,11 @@ E 6 2 Value= { V(1,2) * V(4,5) }
 G 1 2 Value= { V(6,3) * V(4,5) * 1K }
 R2 6 3 1M
 .ends
-.SUBCKT TPS40195AVG FB COMP VIN VOUT GND
-X_U3         VBP FB COMP GND tps40190amp PARAMS:
-V_V3         VBP GND 5
+.SUBCKT TPS40195AVG FB COMP VIN VOUT gnd_loc
+X_U3         VBP FB COMP gnd_loc tps40190amp PARAMS:
+V_V3         VBP gnd_loc 5
 X_U4         COMP N50594 UTD_TPS40190AVG PARAMS: K=1 TD=1u
-X_U1         VIN GND VOUT N51506 GND PWM_TPS40190AVG
+X_U1         VIN gnd_loc VOUT N51506 gnd_loc PWM_TPS40190AVG
 V_V1         N50594 N51506 0.5
 .ends
 .end
@@ -518,12 +518,12 @@ VM cx c
 XC1 cx p mode vdcap
 Emode mode 0 Value = { IF ((2*{L}*{Fs}*I(VM)/(V(dc)*V(a,cx)+1u)) < 1, 1p , {4/((L)*(6.28*Fs)^2)}) }
 .ends
-.SUBCKT TPS54160_AVG COMP GND PH VIN VSENSE  PARAMS: L=27u FS=415k
-G_G1         GND COMP N14514060 VSENSE 97u
-V_V2         N14514060 GND 0.8
-R_R5         GND COMP  103e6 TC=0,0
-C_C2         GND COMP  5.71p  TC=0,0
-X_U2         VIN PH GND COMP DC DCMCCMSWITCH PARAMS:  L={L} FS={FS} RI=0.194 SE=1e5
+.SUBCKT TPS54160_AVG COMP gnd_loc PH VIN VSENSE  PARAMS: L=27u FS=415k
+G_G1         gnd_loc COMP N14514060 VSENSE 97u
+V_V2         N14514060 gnd_loc 0.8
+R_R5         gnd_loc COMP  103e6 TC=0,0
+C_C2         gnd_loc COMP  5.71p  TC=0,0
+X_U2         VIN PH gnd_loc COMP DC DCMCCMSWITCH PARAMS:  L={L} FS={FS} RI=0.194 SE=1e5
 .ends
 .end
 *#### vendor-chip-regulators/offline-flyback-uc3843-230vac-12v.bsc
@@ -963,30 +963,30 @@ CES_XFER_lx2 ES_XFER_lx2 0 {es_xfer_lxa2/es_xfer_lxw0}
 RES_XFER_lx2 ES_XFER_lx2 0 1e15
 BES_XFER 2 0 V=(es_xfer_lxb0-es_xfer_lxb2*es_xfer_lxa0)*V(ES_XFER_lx1)+(es_xfer_lxb1-es_xfer_lxb2*es_xfer_lxa1)*V(ES_XFER_lx2)+es_xfer_lxb2*(IN_OFFSET+GAIN*V(1))
 .ends
-.subckt LM5116_AVG VIN RT GND FB COMP SW params: l=15u fsw=166.21k vout=5
+.subckt LM5116_AVG VIN RT gnd_loc FB COMP SW params: l=15u fsw=166.21k vout=5
 Rdummy1 RT 0 1G
 Rdummy2 RT 0 1G
 ROUT VSW SW 0.012489066371323625
 D1 VSWX 6 MUR110
 .model MUR110 D(bv=133.3 cjo=45P ibv=2U is=13.5N m=.302 n=1.59 rs=25.7M tt=50.4N vj=.75)
 RIN VIN 6 0.09
-BE_BAVERAGE IL GND V={L} * {FSW} *(V(IP)**2-V(IV)**2)/2*(1/V(VSW)+1/V(VON))
+BE_BAVERAGE IL gnd_loc V={L} * {FSW} *(V(IP)**2-V(IV)**2)/2*(1/V(VSW)+1/V(VON))
 BE_BRAMP COMP VR V=0.41986791489361697 *V(D)+ 0.06400425531914894 *V(D)* (V(VIN) - {VOUT} )
-X2 FB REF COMP VSUPPLY GND OPAMPL_0
+X2 FB REF COMP VSUPPLY gnd_loc OPAMPL_0
 XAHS IL ILS S_XFER
-VREF REF GND DC=1.215
-BE_BPEAKX IPX GND V=(V(VR)/ 0.09 +V(VON)*V(D)/( {L} * {FSW} ))
-VLIM VSUPPLY GND DC=1.2
-BE_BVALLEY IV GND V=((V(IVX)>0) ? (V(IVX)) : (0))
-BE_BDUTY D GND V=((V(DX) < 0) ? (0) : (V(DX)))
-BE_BDUTYX DX GND V=((( {L} * {FSW} *(V(IP)-V(IV))/V(VON)) > 0.95) ? (0.95) : (( {L} * {FSW} *(V(IP)-V(IV))/V(VON))))
-BE_BPEAK IP GND V=((V(IPX) > 0) ? (V(IPX)) : (0))
-BE_BVALLEYX IVX GND V=(V(IP)-V(VSW)*(1-V(VSW)/V(VIN))/( {L} * {FSW} ))
-VGND GND GND1 DC=0
+VREF REF gnd_loc DC=1.215
+BE_BPEAKX IPX gnd_loc V=(V(VR)/ 0.09 +V(VON)*V(D)/( {L} * {FSW} ))
+VLIM VSUPPLY gnd_loc DC=1.2
+BE_BVALLEY IV gnd_loc V=((V(IVX)>0) ? (V(IVX)) : (0))
+BE_BDUTY D gnd_loc V=((V(DX) < 0) ? (0) : (V(DX)))
+BE_BDUTYX DX gnd_loc V=((( {L} * {FSW} *(V(IP)-V(IV))/V(VON)) > 0.95) ? (0.95) : (( {L} * {FSW} *(V(IP)-V(IV))/V(VON))))
+BE_BPEAK IP gnd_loc V=((V(IPX) > 0) ? (V(IPX)) : (0))
+BE_BVALLEYX IVX gnd_loc V=(V(IP)-V(VSW)*(1-V(VSW)/V(VIN))/( {L} * {FSW} ))
+VGND gnd_loc GND1 DC=0
 REXT GND1 0 1m
-BG_BIN 6 GND I=V(VSW)*I(VIL1)/(V(VIN))
+BG_BIN 6 gnd_loc I=V(VSW)*I(VIL1)/(V(VIN))
 VIL1 VSWX VSW DC=0
-BG_BOUT GND VSWX I=((V(IV)>0) ? (V(ILS)) : (V(IL)))
-BE_BON VON GND V=V(VIN,VSW)
+BG_BOUT gnd_loc VSWX I=((V(IV)>0) ? (V(ILS)) : (V(IL)))
+BE_BON VON gnd_loc V=V(VIN,VSW)
 .ends
 .end

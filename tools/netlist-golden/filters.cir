@@ -16,8 +16,8 @@ BU1_W xu1_w 0 V = min(max(0.5*1e-1, 1e-3), 0.02*max(abs(V(xu1_hi) - V(xu1_lo)), 
 BU1_VT xu1_vt 0 V = (V(xu1_hi) - V(xu1_lo)) > 0 ? (0.5*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) + V(xu1_hi) - sqrt(((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi))*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) : 0.5*(V(xu1_lo) + V(xu1_hi))
 BU1_IO xu1_io 0 V = 2e-2*(V(VOUT) - V(xu1_vt))
 BU1_OUT VOUT 0 I = V(xu1_io)
-BU1_VP VCC 0 I = 1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0)
-BU1_VN VEE 0 I = -(1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0) + V(xu1_io))
+BU1_VP VCC 0 I = 1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0)
+BU1_VN VEE 0 I = -(1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0) + V(xu1_io))
 R1 N_9_6 VOUT 1.13e4
 R2 N_15_6 0 2.25e4
 VP VCC 0 DC 1.2e1
@@ -478,8 +478,8 @@ BU1_W xu1_w 0 V = min(max(0.5*1e-1, 1e-3), 0.02*max(abs(V(xu1_hi) - V(xu1_lo)), 
 BU1_VT xu1_vt 0 V = (V(xu1_hi) - V(xu1_lo)) > 0 ? (0.5*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) + V(xu1_hi) - sqrt(((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi))*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) : 0.5*(V(xu1_lo) + V(xu1_hi))
 BU1_IO xu1_io 0 V = 2e-2*(V(VOUT) - V(xu1_vt))
 BU1_OUT VOUT 0 I = V(xu1_io)
-BU1_VP VCC 0 I = 1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0)
-BU1_VN VEE 0 I = -(1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0) + V(xu1_io))
+BU1_VP VCC 0 I = 1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0)
+BU1_VN VEE 0 I = -(1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0) + V(xu1_io))
 R2 N_9_8 0 1.65e3
 C2 N_9_8 VOUT 1e-8
 R3 N_18_8 VOUT 1.6e5
@@ -750,8 +750,8 @@ BU1_W xu1_w 0 V = min(max(0.5*1e-1, 1e-3), 0.02*max(abs(V(xu1_hi) - V(xu1_lo)), 
 BU1_VT xu1_vt 0 V = (V(xu1_hi) - V(xu1_lo)) > 0 ? (0.5*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) + V(xu1_hi) - sqrt(((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi))*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) : 0.5*(V(xu1_lo) + V(xu1_hi))
 BU1_IO xu1_io 0 V = 2e-2*(V(VOUT) - V(xu1_vt))
 BU1_OUT VOUT 0 I = V(xu1_io)
-BU1_VP VCC 0 I = 1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0)
-BU1_VN VEE 0 I = -(1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0) + V(xu1_io))
+BU1_VP VCC 0 I = 1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0)
+BU1_VN VEE 0 I = -(1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0) + V(xu1_io))
 C1 N_9_6 VOUT 2e-8
 C2 N_15_6 0 1e-8
 VP VCC 0 DC 1.2e1
@@ -773,8 +773,8 @@ BU1_W xu1_w 0 V = min(max(0.5*1e-1, 1e-3), 0.02*max(abs(V(xu1_hi) - V(xu1_lo)), 
 BU1_VT xu1_vt 0 V = (V(xu1_hi) - V(xu1_lo)) > 0 ? (0.5*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) + V(xu1_hi) - sqrt(((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi))*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) : 0.5*(V(xu1_lo) + V(xu1_hi))
 BU1_IO xu1_io 0 V = 2e-2*(V(VOUT) - V(xu1_vt))
 BU1_OUT VOUT 0 I = V(xu1_io)
-BU1_VP VCC 0 I = 1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0)
-BU1_VN VEE 0 I = -(1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0) + V(xu1_io))
+BU1_VP VCC 0 I = 1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0)
+BU1_VN VEE 0 I = -(1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0) + V(xu1_io))
 C1 N_9_6 VOUT 2e-8
 C2 N_15_6 0 1e-8
 VP VCC 0 DC 1.2e1
@@ -929,8 +929,8 @@ BU1_W xu1_w 0 V = min(max(0.5*1e-1, 1e-3), 0.02*max(abs(V(xu1_hi) - V(xu1_lo)), 
 BU1_VT xu1_vt 0 V = (V(xu1_hi) - V(xu1_lo)) > 0 ? (0.5*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) + V(xu1_hi) - sqrt(((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi))*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) : 0.5*(V(xu1_lo) + V(xu1_hi))
 BU1_IO xu1_io 0 V = 2e-2*(V(VOUT) - V(xu1_vt))
 BU1_OUT VOUT 0 I = V(xu1_io)
-BU1_VP VCC 0 I = 1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0)
-BU1_VN VEE 0 I = -(1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0) + V(xu1_io))
+BU1_VP VCC 0 I = 1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0)
+BU1_VN VEE 0 I = -(1e-3*((max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0))*(3 - 2*(max(min(V(VCC) - V(VEE) - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0) + V(xu1_io))
 VP VCC 0 DC 1.2e1
 VN 0 VEE DC 1.2e1
 *#### filters/voice-band-pass-300hz-3-4khz-telephone-filter.bsc

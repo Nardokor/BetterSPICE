@@ -104,7 +104,7 @@ BU2_W xu2_w 0 V = min(max(0.5*0, 1e-3), 0.02*max(abs(V(xu2_hi) - V(xu2_lo)), 0.1
 BU2_VT xu2_vt 0 V = (V(xu2_hi) - V(xu2_lo)) > 0 ? (0.5*((0.5*(V(xu2_pole) + V(xu2_lo) + sqrt((V(xu2_pole) - V(xu2_lo))*(V(xu2_pole) - V(xu2_lo)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) + V(xu2_hi) - sqrt(((0.5*(V(xu2_pole) + V(xu2_lo) + sqrt((V(xu2_pole) - V(xu2_lo))*(V(xu2_pole) - V(xu2_lo)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) - V(xu2_hi))*((0.5*(V(xu2_pole) + V(xu2_lo) + sqrt((V(xu2_pole) - V(xu2_lo))*(V(xu2_pole) - V(xu2_lo)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) - V(xu2_hi)) + min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))*min(V(xu2_w), 0.25*(V(xu2_hi) - V(xu2_lo)))))) : 0.5*(V(xu2_lo) + V(xu2_hi))
 BU2_IO xu2_io 0 V = 2e-2*(V(VCTRL) - V(xu2_vt))
 BU2_OUT VCTRL 0 I = V(xu2_io)
-BU2_VP V5 0 I = 1e-3*((max(min(V(V5) - 0 - 0.5, 1), 0))*(max(min(V(V5) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V5) - 0 - 0.5, 1), 0)))) + ((-V(xu2_io)) > 0 ? ((-V(xu2_io)) < 1e-6 ? (-V(xu2_io))*(-V(xu2_io))/(2*1e-6) : (-V(xu2_io)) - 0.5*1e-6) : 0)
+BU2_VP V5 0 I = 1e-3*((max(min(V(V5) - 0 - 0.5, 1), 0))*(max(min(V(V5) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V5) - 0 - 0.5, 1), 0)))) + ((-V(xu2_io)) > 0 ? ((-V(xu2_io)) < 1e-6 ? (-V(xu2_io))*((-V(xu2_io))/1e-6)*(2 - (-V(xu2_io))/1e-6) : (-V(xu2_io))) : 0)
 R1B DN N_20_7 1e4
 R2B N_20_7 N_24_7 4.7e3
 CB N_24_7 VCTRL 1e-7
@@ -140,7 +140,7 @@ BU3_W xu3_w 0 V = min(max(0.5*1e-1, 1e-3), 0.02*max(abs(V(xu3_hi) - V(xu3_lo)), 
 BU3_VT xu3_vt 0 V = (V(xu3_hi) - V(xu3_lo)) > 0 ? (0.5*((0.5*(V(xu3_pole) + V(xu3_lo) + sqrt((V(xu3_pole) - V(xu3_lo))*(V(xu3_pole) - V(xu3_lo)) + min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))*min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))))) + V(xu3_hi) - sqrt(((0.5*(V(xu3_pole) + V(xu3_lo) + sqrt((V(xu3_pole) - V(xu3_lo))*(V(xu3_pole) - V(xu3_lo)) + min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))*min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))))) - V(xu3_hi))*((0.5*(V(xu3_pole) + V(xu3_lo) + sqrt((V(xu3_pole) - V(xu3_lo))*(V(xu3_pole) - V(xu3_lo)) + min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))*min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))))) - V(xu3_hi)) + min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))*min(V(xu3_w), 0.25*(V(xu3_hi) - V(xu3_lo)))))) : 0.5*(V(xu3_lo) + V(xu3_hi))
 BU3_IO xu3_io 0 V = 2e-2*(V(N_30_7) - V(xu3_vt))
 BU3_OUT N_30_7 0 I = V(xu3_io)
-BU3_VP VIN 0 I = 1e-3*((max(min(V(VIN) - 0 - 0.5, 1), 0))*(max(min(V(VIN) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(VIN) - 0 - 0.5, 1), 0)))) + ((-V(xu3_io)) > 0 ? ((-V(xu3_io)) < 1e-6 ? (-V(xu3_io))*(-V(xu3_io))/(2*1e-6) : (-V(xu3_io)) - 0.5*1e-6) : 0)
+BU3_VP VIN 0 I = 1e-3*((max(min(V(VIN) - 0 - 0.5, 1), 0))*(max(min(V(VIN) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(VIN) - 0 - 0.5, 1), 0)))) + ((-V(xu3_io)) > 0 ? ((-V(xu3_io)) < 1e-6 ? (-V(xu3_io))*((-V(xu3_io))/1e-6)*(2 - (-V(xu3_io))/1e-6) : (-V(xu3_io))) : 0)
 Q1 VIN N_30_7 RAIL1 QM_Q1
 R1L RAIL1 0 1e2
 * U4 (uvlo) on RAIL1 EN2 0: approximate-class model, not exported
@@ -156,7 +156,7 @@ BU6_W xu6_w 0 V = min(max(0.5*1e-1, 1e-3), 0.02*max(abs(V(xu6_hi) - V(xu6_lo)), 
 BU6_VT xu6_vt 0 V = (V(xu6_hi) - V(xu6_lo)) > 0 ? (0.5*((0.5*(V(xu6_pole) + V(xu6_lo) + sqrt((V(xu6_pole) - V(xu6_lo))*(V(xu6_pole) - V(xu6_lo)) + min(V(xu6_w), 0.25*(V(xu6_hi) - V(xu6_lo)))*min(V(xu6_w), 0.25*(V(xu6_hi) - V(xu6_lo)))))) + V(xu6_hi) - sqrt(((0.5*(V(xu6_pole) + V(xu6_lo) + sqrt((V(xu6_pole) - V(xu6_lo))*(V(xu6_pole) - V(xu6_lo)) + min(V(xu6_w), 0.25*(V(xu6_hi) - V(xu6_lo)))*min(V(xu6_w), 0.25*(V(xu6_hi) - V(xu6_lo)))))) - V(xu6_hi))*((0.5*(V(xu6_pole) + V(xu6_lo) + sqrt((V(xu6_pole) - V(xu6_lo))*(V(xu6_pole) - V(xu6_lo)) + min(V(xu6_w), 0.25*(V(xu6_hi) - V(xu6_lo)))*min(V(xu6_w), 0.25*(V(xu6_hi) - V(xu6_lo)))))) - V(xu6_hi)) + min(V(xu6_w), 0.25*(V(xu6_hi) - V(xu6_lo)))*min(V(xu6_w), 0.25*(V(xu6_hi) - V(xu6_lo)))))) : 0.5*(V(xu6_lo) + V(xu6_hi))
 BU6_IO xu6_io 0 V = 2e-2*(V(N_30_15) - V(xu6_vt))
 BU6_OUT N_30_15 0 I = V(xu6_io)
-BU6_VP VIN 0 I = 1e-3*((max(min(V(VIN) - 0 - 0.5, 1), 0))*(max(min(V(VIN) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(VIN) - 0 - 0.5, 1), 0)))) + ((-V(xu6_io)) > 0 ? ((-V(xu6_io)) < 1e-6 ? (-V(xu6_io))*(-V(xu6_io))/(2*1e-6) : (-V(xu6_io)) - 0.5*1e-6) : 0)
+BU6_VP VIN 0 I = 1e-3*((max(min(V(VIN) - 0 - 0.5, 1), 0))*(max(min(V(VIN) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(VIN) - 0 - 0.5, 1), 0)))) + ((-V(xu6_io)) > 0 ? ((-V(xu6_io)) < 1e-6 ? (-V(xu6_io))*((-V(xu6_io))/1e-6)*(2 - (-V(xu6_io))/1e-6) : (-V(xu6_io))) : 0)
 Q2 VIN N_30_15 RAIL2 QM_Q2
 R2L RAIL2 0 6.6e1
 .model QM_Q1 NPN(IS=1e-14 BF=1e2 NF=1e0 BR=1e0 NR=1e0 ISE=0 NE=1.5e0 ISC=0 NC=2e0 RB=0 IRB=0 RE=0 RC=0 CJE=0 VJE=7.5e-1 MJE=3.3e-1 TF=0 XTF=0 ITF=0 PTF=0 CJC=0 VJC=7.5e-1 MJC=3.3e-1 XCJC=1e0 TR=0 CJS=0 VJS=7.5e-1 MJS=0 FC=5e-1 NS=1e0)

@@ -207,7 +207,7 @@ BU1_W xu1_w 0 V = min(max(0.5*0, 1e-3), 0.02*max(abs(V(xu1_hi) - V(xu1_lo)), 0.1
 BU1_VT xu1_vt 0 V = (V(xu1_hi) - V(xu1_lo)) > 0 ? (0.5*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) + V(xu1_hi) - sqrt(((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi))*((0.5*(V(xu1_pole) + V(xu1_lo) + sqrt((V(xu1_pole) - V(xu1_lo))*(V(xu1_pole) - V(xu1_lo)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) - V(xu1_hi)) + min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))*min(V(xu1_w), 0.25*(V(xu1_hi) - V(xu1_lo)))))) : 0.5*(V(xu1_lo) + V(xu1_hi))
 BU1_IO xu1_io 0 V = 2e-2*(V(BUFFERED) - V(xu1_vt))
 BU1_OUT BUFFERED 0 I = V(xu1_io)
-BU1_VP V12 0 I = 1e-3*((max(min(V(V12) - 0 - 0.5, 1), 0))*(max(min(V(V12) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V12) - 0 - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*(-V(xu1_io))/(2*1e-6) : (-V(xu1_io)) - 0.5*1e-6) : 0)
+BU1_VP V12 0 I = 1e-3*((max(min(V(V12) - 0 - 0.5, 1), 0))*(max(min(V(V12) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(V12) - 0 - 0.5, 1), 0)))) + ((-V(xu1_io)) > 0 ? ((-V(xu1_io)) < 1e-6 ? (-V(xu1_io))*((-V(xu1_io))/1e-6)*(2 - (-V(xu1_io))/1e-6) : (-V(xu1_io))) : 0)
 BSL2 BUFFERED N_33_31 I=V(BUFFERED,N_33_31)*9.999999999999996e1*exp((-2.53284360229345e1)+(2.53284360229345e1)*min(max((V(N_8_19,0)-(2e-1))/(3e-1),0),1)*min(max((V(N_8_19,0)-(2e-1))/(3e-1),0),1)*(3-2*min(max((V(N_8_19,0)-(2e-1))/(3e-1),0),1)))
 RLD2 N_33_31 0 1e3
 *#### basics/rl-step.bsc

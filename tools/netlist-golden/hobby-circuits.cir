@@ -21,7 +21,7 @@ BCG_SC xcg_sc 0 V = tanh((V(acg_vd))/1e-3)
 CG_SC xcg_sc 0 1e-12
 BCG_O acg_oi 0 V = (V(VCC) - 0)*(min(max(V(acg_u),0),1)*min(max(V(acg_u),0),1)*(3-2*min(max(V(acg_u),0),1)))
 RCG_O acg_oi OG 1e1
-BCG_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(acg_oi) - V(OG))/1e1)) > 0 ? ((((V(acg_oi) - V(OG))/1e1)) < 1e-6 ? (((V(acg_oi) - V(OG))/1e1))*(((V(acg_oi) - V(OG))/1e1))/(2*1e-6) : (((V(acg_oi) - V(OG))/1e1)) - 0.5*1e-6) : 0)
+BCG_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(acg_oi) - V(OG))/1e1)) > 0 ? ((((V(acg_oi) - V(OG))/1e1)) < 1e-6 ? (((V(acg_oi) - V(OG))/1e1))*((((V(acg_oi) - V(OG))/1e1))/1e-6)*(2 - (((V(acg_oi) - V(OG))/1e1))/1e-6) : (((V(acg_oi) - V(OG))/1e1))) : 0)
 RLG OG N_43_16 4.7e2
 DG N_43_16 0 DM_DG
 RTY BAT N_22_28 3e4
@@ -41,7 +41,7 @@ BCY_SC xcy_sc 0 V = tanh((V(acy_vd))/1e-3)
 CY_SC xcy_sc 0 1e-12
 BCY_O acy_oi 0 V = (V(VCC) - 0)*(min(max(V(acy_u),0),1)*min(max(V(acy_u),0),1)*(3-2*min(max(V(acy_u),0),1)))
 RCY_O acy_oi OY 1e1
-BCY_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(acy_oi) - V(OY))/1e1)) > 0 ? ((((V(acy_oi) - V(OY))/1e1)) < 1e-6 ? (((V(acy_oi) - V(OY))/1e1))*(((V(acy_oi) - V(OY))/1e1))/(2*1e-6) : (((V(acy_oi) - V(OY))/1e1)) - 0.5*1e-6) : 0)
+BCY_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(acy_oi) - V(OY))/1e1)) > 0 ? ((((V(acy_oi) - V(OY))/1e1)) < 1e-6 ? (((V(acy_oi) - V(OY))/1e1))*((((V(acy_oi) - V(OY))/1e1))/1e-6)*(2 - (((V(acy_oi) - V(OY))/1e1))/1e-6) : (((V(acy_oi) - V(OY))/1e1))) : 0)
 RLY OY N_43_30 4.7e2
 DY N_43_30 0 DM_DY
 RTR BAT N_22_42 3e4
@@ -61,7 +61,7 @@ BCR_SC xcr_sc 0 V = tanh((V(acr_vd))/1e-3)
 CR_SC xcr_sc 0 1e-12
 BCR_O acr_oi 0 V = (V(VCC) - 0)*(min(max(V(acr_u),0),1)*min(max(V(acr_u),0),1)*(3-2*min(max(V(acr_u),0),1)))
 RCR_O acr_oi OR 1e1
-BCR_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(acr_oi) - V(OR))/1e1)) > 0 ? ((((V(acr_oi) - V(OR))/1e1)) < 1e-6 ? (((V(acr_oi) - V(OR))/1e1))*(((V(acr_oi) - V(OR))/1e1))/(2*1e-6) : (((V(acr_oi) - V(OR))/1e1)) - 0.5*1e-6) : 0)
+BCR_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(acr_oi) - V(OR))/1e1)) > 0 ? ((((V(acr_oi) - V(OR))/1e1)) < 1e-6 ? (((V(acr_oi) - V(OR))/1e1))*((((V(acr_oi) - V(OR))/1e1))/1e-6)*(2 - (((V(acr_oi) - V(OR))/1e1))/1e-6) : (((V(acr_oi) - V(OR))/1e1))) : 0)
 RLR OR N_43_44 4.7e2
 DR N_43_44 0 DM_DR
 .model ACG_ads adc_bridge(in_low=0 in_high=1e-15 rise_delay=1e-12 fall_delay=1e-12)
@@ -118,7 +118,7 @@ CU1_1_SH xu1_1_sh 0 1e-12
 BU1_1_O au1_1_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(au1_1_u),0),1)*min(max(V(au1_1_u),0),1)*(3-2*min(max(V(au1_1_u),0),1)))
 RU1_1_O au1_1_oi GATE 1e1
 BU1_1_D N_30_22 0 I = ((1-(min(max(V(au1_1_u),0),1)*min(max(V(au1_1_u),0),1)*(3-2*min(max(V(au1_1_u),0),1))))/1e1 + 1e-9)*(V(N_30_22) - 0)
-BU1_1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_1_oi) - V(GATE))/1e1)) > 0 ? ((((V(au1_1_oi) - V(GATE))/1e1)) < 1e-6 ? (((V(au1_1_oi) - V(GATE))/1e1))*(((V(au1_1_oi) - V(GATE))/1e1))/(2*1e-6) : (((V(au1_1_oi) - V(GATE))/1e1)) - 0.5*1e-6) : 0)
+BU1_1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_1_oi) - V(GATE))/1e1)) > 0 ? ((((V(au1_1_oi) - V(GATE))/1e1)) < 1e-6 ? (((V(au1_1_oi) - V(GATE))/1e1))*((((V(au1_1_oi) - V(GATE))/1e1))/1e-6)*(2 - (((V(au1_1_oi) - V(GATE))/1e1))/1e-6) : (((V(au1_1_oi) - V(GATE))/1e1))) : 0)
 * U1_2 (555): divider 3 x 5e3 ohm, XSPICE set / reset latch (reset below 7e-1 V, trigger below 5e-1 x control, threshold above 1e0 x control), output edge over 1e-7 s
 RU1_2_R1 VCC CTRL2 5e3
 RU1_2_R2 CTRL2 au1_2_mid 5e3
@@ -144,7 +144,7 @@ CU1_2_SH xu1_2_sh 0 1e-12
 BU1_2_O au1_2_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(au1_2_u),0),1)*min(max(V(au1_2_u),0),1)*(3-2*min(max(V(au1_2_u),0),1)))
 RU1_2_O au1_2_oi AUD 1e1
 BU1_2_D N_26_37 0 I = ((1-(min(max(V(au1_2_u),0),1)*min(max(V(au1_2_u),0),1)*(3-2*min(max(V(au1_2_u),0),1))))/1e1 + 1e-9)*(V(N_26_37) - 0)
-BU1_2_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_2_oi) - V(AUD))/1e1)) > 0 ? ((((V(au1_2_oi) - V(AUD))/1e1)) < 1e-6 ? (((V(au1_2_oi) - V(AUD))/1e1))*(((V(au1_2_oi) - V(AUD))/1e1))/(2*1e-6) : (((V(au1_2_oi) - V(AUD))/1e1)) - 0.5*1e-6) : 0)
+BU1_2_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_2_oi) - V(AUD))/1e1)) > 0 ? ((((V(au1_2_oi) - V(AUD))/1e1)) < 1e-6 ? (((V(au1_2_oi) - V(AUD))/1e1))*((((V(au1_2_oi) - V(AUD))/1e1))/1e-6)*(2 - (((V(au1_2_oi) - V(AUD))/1e1))/1e-6) : (((V(au1_2_oi) - V(AUD))/1e1))) : 0)
 RT VCC N_30_22 1e4
 CT N_30_22 0 1e-5
 CB 0 N_26_33 1e-7
@@ -213,7 +213,7 @@ CU1_SH xu1_sh 0 1e-12
 BU1_O au1_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(au1_u),0),1)*min(max(V(au1_u),0),1)*(3-2*min(max(V(au1_u),0),1)))
 RU1_O au1_oi OUT 1e1
 BU1_D N_15_10 0 I = ((1-(min(max(V(au1_u),0),1)*min(max(V(au1_u),0),1)*(3-2*min(max(V(au1_u),0),1))))/1e1 + 1e-9)*(V(N_15_10) - 0)
-BU1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_oi) - V(OUT))/1e1)) > 0 ? ((((V(au1_oi) - V(OUT))/1e1)) < 1e-6 ? (((V(au1_oi) - V(OUT))/1e1))*(((V(au1_oi) - V(OUT))/1e1))/(2*1e-6) : (((V(au1_oi) - V(OUT))/1e1)) - 0.5*1e-6) : 0)
+BU1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_oi) - V(OUT))/1e1)) > 0 ? ((((V(au1_oi) - V(OUT))/1e1)) < 1e-6 ? (((V(au1_oi) - V(OUT))/1e1))*((((V(au1_oi) - V(OUT))/1e1))/1e-6)*(2 - (((V(au1_oi) - V(OUT))/1e1))/1e-6) : (((V(au1_oi) - V(OUT))/1e1))) : 0)
 RT VCC N_15_10 1e5
 CT N_15_10 0 1e-5
 CC N_28_26 0 1e-8
@@ -263,7 +263,7 @@ CU1_1_SH xu1_1_sh 0 1e-12
 BU1_1_O au1_1_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(au1_1_u),0),1)*min(max(V(au1_1_u),0),1)*(3-2*min(max(V(au1_1_u),0),1)))
 RU1_1_O au1_1_oi GATE 1e1
 BU1_1_D N_30_18 0 I = ((1-(min(max(V(au1_1_u),0),1)*min(max(V(au1_1_u),0),1)*(3-2*min(max(V(au1_1_u),0),1))))/1e1 + 1e-9)*(V(N_30_18) - 0)
-BU1_1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_1_oi) - V(GATE))/1e1)) > 0 ? ((((V(au1_1_oi) - V(GATE))/1e1)) < 1e-6 ? (((V(au1_1_oi) - V(GATE))/1e1))*(((V(au1_1_oi) - V(GATE))/1e1))/(2*1e-6) : (((V(au1_1_oi) - V(GATE))/1e1)) - 0.5*1e-6) : 0)
+BU1_1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_1_oi) - V(GATE))/1e1)) > 0 ? ((((V(au1_1_oi) - V(GATE))/1e1)) < 1e-6 ? (((V(au1_1_oi) - V(GATE))/1e1))*((((V(au1_1_oi) - V(GATE))/1e1))/1e-6)*(2 - (((V(au1_1_oi) - V(GATE))/1e1))/1e-6) : (((V(au1_1_oi) - V(GATE))/1e1))) : 0)
 * U1_2 (555): divider 3 x 5e3 ohm, XSPICE set / reset latch (reset below 7e-1 V, trigger below 5e-1 x control, threshold above 1e0 x control), output edge over 1e-7 s
 RU1_2_R1 VCC CTRL2 5e3
 RU1_2_R2 CTRL2 au1_2_mid 5e3
@@ -289,7 +289,7 @@ CU1_2_SH xu1_2_sh 0 1e-12
 BU1_2_O au1_2_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(au1_2_u),0),1)*min(max(V(au1_2_u),0),1)*(3-2*min(max(V(au1_2_u),0),1)))
 RU1_2_O au1_2_oi AUD 1e1
 BU1_2_D N_26_37 0 I = ((1-(min(max(V(au1_2_u),0),1)*min(max(V(au1_2_u),0),1)*(3-2*min(max(V(au1_2_u),0),1))))/1e1 + 1e-9)*(V(N_26_37) - 0)
-BU1_2_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_2_oi) - V(AUD))/1e1)) > 0 ? ((((V(au1_2_oi) - V(AUD))/1e1)) < 1e-6 ? (((V(au1_2_oi) - V(AUD))/1e1))*(((V(au1_2_oi) - V(AUD))/1e1))/(2*1e-6) : (((V(au1_2_oi) - V(AUD))/1e1)) - 0.5*1e-6) : 0)
+BU1_2_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_2_oi) - V(AUD))/1e1)) > 0 ? ((((V(au1_2_oi) - V(AUD))/1e1)) < 1e-6 ? (((V(au1_2_oi) - V(AUD))/1e1))*((((V(au1_2_oi) - V(AUD))/1e1))/1e-6)*(2 - (((V(au1_2_oi) - V(AUD))/1e1))/1e-6) : (((V(au1_2_oi) - V(AUD))/1e1))) : 0)
 R1A VCC N_30_18 1e4
 R2A N_30_18 N_30_22 6.8e4
 CA N_30_22 0 1e-5
@@ -349,7 +349,7 @@ CUA_SH xua_sh 0 1e-12
 BUA_O aua_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1)))
 RUA_O aua_oi CLK 1e1
 BUA_D N_16_17 0 I = ((1-(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1))))/1e1 + 1e-9)*(V(N_16_17) - 0)
-BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(CLK))/1e1)) > 0 ? ((((V(aua_oi) - V(CLK))/1e1)) < 1e-6 ? (((V(aua_oi) - V(CLK))/1e1))*(((V(aua_oi) - V(CLK))/1e1))/(2*1e-6) : (((V(aua_oi) - V(CLK))/1e1)) - 0.5*1e-6) : 0)
+BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(CLK))/1e1)) > 0 ? ((((V(aua_oi) - V(CLK))/1e1)) < 1e-6 ? (((V(aua_oi) - V(CLK))/1e1))*((((V(aua_oi) - V(CLK))/1e1))/1e-6)*(2 - (((V(aua_oi) - V(CLK))/1e1))/1e-6) : (((V(aua_oi) - V(CLK))/1e1))) : 0)
 R1A VCC N_16_17 1e3
 R2A N_16_17 N_20_25 1e5
 CA N_20_25 0 1e-6
@@ -423,7 +423,7 @@ CUA_SH xua_sh 0 1e-12
 BUA_O aua_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1)))
 RUA_O aua_oi OUT 1e1
 BUA_D N_16_15 0 I = ((1-(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1))))/1e1 + 1e-9)*(V(N_16_15) - 0)
-BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(OUT))/1e1)) > 0 ? ((((V(aua_oi) - V(OUT))/1e1)) < 1e-6 ? (((V(aua_oi) - V(OUT))/1e1))*(((V(aua_oi) - V(OUT))/1e1))/(2*1e-6) : (((V(aua_oi) - V(OUT))/1e1)) - 0.5*1e-6) : 0)
+BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(OUT))/1e1)) > 0 ? ((((V(aua_oi) - V(OUT))/1e1)) < 1e-6 ? (((V(aua_oi) - V(OUT))/1e1))*((((V(aua_oi) - V(OUT))/1e1))/1e-6)*(2 - (((V(aua_oi) - V(OUT))/1e1))/1e-6) : (((V(aua_oi) - V(OUT))/1e1))) : 0)
 R1A VCC N_16_15 1e3
 R2A N_16_15 ATH 4.7e4
 CA ATH 0 1e-5
@@ -482,7 +482,7 @@ CUA_SH xua_sh 0 1e-12
 BUA_O aua_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1)))
 RUA_O aua_oi OUT 1e1
 BUA_D N_16_15 0 I = ((1-(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1))))/1e1 + 1e-9)*(V(N_16_15) - 0)
-BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(OUT))/1e1)) > 0 ? ((((V(aua_oi) - V(OUT))/1e1)) < 1e-6 ? (((V(aua_oi) - V(OUT))/1e1))*(((V(aua_oi) - V(OUT))/1e1))/(2*1e-6) : (((V(aua_oi) - V(OUT))/1e1)) - 0.5*1e-6) : 0)
+BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(OUT))/1e1)) > 0 ? ((((V(aua_oi) - V(OUT))/1e1)) < 1e-6 ? (((V(aua_oi) - V(OUT))/1e1))*((((V(aua_oi) - V(OUT))/1e1))/1e-6)*(2 - (((V(aua_oi) - V(OUT))/1e1))/1e-6) : (((V(aua_oi) - V(OUT))/1e1))) : 0)
 R1A VCC N_16_15 1e4
 R2A N_16_15 N_20_23 3.3e4
 CA N_20_23 0 1e-5
@@ -529,7 +529,7 @@ CUA_SH xua_sh 0 1e-12
 BUA_O aua_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1)))
 RUA_O aua_oi OUT 1e1
 BUA_D N_20_15 0 I = ((1-(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1))))/1e1 + 1e-9)*(V(N_20_15) - 0)
-BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(OUT))/1e1)) > 0 ? ((((V(aua_oi) - V(OUT))/1e1)) < 1e-6 ? (((V(aua_oi) - V(OUT))/1e1))*(((V(aua_oi) - V(OUT))/1e1))/(2*1e-6) : (((V(aua_oi) - V(OUT))/1e1)) - 0.5*1e-6) : 0)
+BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(OUT))/1e1)) > 0 ? ((((V(aua_oi) - V(OUT))/1e1)) < 1e-6 ? (((V(aua_oi) - V(OUT))/1e1))*((((V(aua_oi) - V(OUT))/1e1))/1e-6)*(2 - (((V(aua_oi) - V(OUT))/1e1))/1e-6) : (((V(aua_oi) - V(OUT))/1e1))) : 0)
 R1A VCC N_20_15 4.7e3
 R2A N_20_15 N_24_23 2.2e4
 CA N_24_23 0 4.7e-8
@@ -576,7 +576,7 @@ CU1_1_SH xu1_1_sh 0 1e-12
 BU1_1_O au1_1_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(au1_1_u),0),1)*min(max(V(au1_1_u),0),1)*(3-2*min(max(V(au1_1_u),0),1)))
 RU1_1_O au1_1_oi OUT1 1e1
 BU1_1_D N_26_22 0 I = ((1-(min(max(V(au1_1_u),0),1)*min(max(V(au1_1_u),0),1)*(3-2*min(max(V(au1_1_u),0),1))))/1e1 + 1e-9)*(V(N_26_22) - 0)
-BU1_1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_1_oi) - V(OUT1))/1e1)) > 0 ? ((((V(au1_1_oi) - V(OUT1))/1e1)) < 1e-6 ? (((V(au1_1_oi) - V(OUT1))/1e1))*(((V(au1_1_oi) - V(OUT1))/1e1))/(2*1e-6) : (((V(au1_1_oi) - V(OUT1))/1e1)) - 0.5*1e-6) : 0)
+BU1_1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_1_oi) - V(OUT1))/1e1)) > 0 ? ((((V(au1_1_oi) - V(OUT1))/1e1)) < 1e-6 ? (((V(au1_1_oi) - V(OUT1))/1e1))*((((V(au1_1_oi) - V(OUT1))/1e1))/1e-6)*(2 - (((V(au1_1_oi) - V(OUT1))/1e1))/1e-6) : (((V(au1_1_oi) - V(OUT1))/1e1))) : 0)
 * U1_2 (555): divider 3 x 5e3 ohm, XSPICE set / reset latch (reset below 7e-1 V, trigger below 5e-1 x control, threshold above 1e0 x control), output edge over 1e-7 s
 RU1_2_R1 VCC CTRL2 5e3
 RU1_2_R2 CTRL2 au1_2_mid 5e3
@@ -602,7 +602,7 @@ CU1_2_SH xu1_2_sh 0 1e-12
 BU1_2_O au1_2_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(au1_2_u),0),1)*min(max(V(au1_2_u),0),1)*(3-2*min(max(V(au1_2_u),0),1)))
 RU1_2_O au1_2_oi OUT2 1e1
 BU1_2_D N_26_38 0 I = ((1-(min(max(V(au1_2_u),0),1)*min(max(V(au1_2_u),0),1)*(3-2*min(max(V(au1_2_u),0),1))))/1e1 + 1e-9)*(V(N_26_38) - 0)
-BU1_2_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_2_oi) - V(OUT2))/1e1)) > 0 ? ((((V(au1_2_oi) - V(OUT2))/1e1)) < 1e-6 ? (((V(au1_2_oi) - V(OUT2))/1e1))*(((V(au1_2_oi) - V(OUT2))/1e1))/(2*1e-6) : (((V(au1_2_oi) - V(OUT2))/1e1)) - 0.5*1e-6) : 0)
+BU1_2_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_2_oi) - V(OUT2))/1e1)) > 0 ? ((((V(au1_2_oi) - V(OUT2))/1e1)) < 1e-6 ? (((V(au1_2_oi) - V(OUT2))/1e1))*((((V(au1_2_oi) - V(OUT2))/1e1))/1e-6)*(2 - (((V(au1_2_oi) - V(OUT2))/1e1))/1e-6) : (((V(au1_2_oi) - V(OUT2))/1e1))) : 0)
 R1 VCC N_26_22 4.7e4
 C1 N_26_22 0 1e-6
 CD OUT1 TR2 1e-8
@@ -662,7 +662,7 @@ CUA_SH xua_sh 0 1e-12
 BUA_O aua_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1)))
 RUA_O aua_oi MOD 1e1
 BUA_D N_12_13 0 I = ((1-(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1))))/1e1 + 1e-9)*(V(N_12_13) - 0)
-BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(MOD))/1e1)) > 0 ? ((((V(aua_oi) - V(MOD))/1e1)) < 1e-6 ? (((V(aua_oi) - V(MOD))/1e1))*(((V(aua_oi) - V(MOD))/1e1))/(2*1e-6) : (((V(aua_oi) - V(MOD))/1e1)) - 0.5*1e-6) : 0)
+BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(MOD))/1e1)) > 0 ? ((((V(aua_oi) - V(MOD))/1e1)) < 1e-6 ? (((V(aua_oi) - V(MOD))/1e1))*((((V(aua_oi) - V(MOD))/1e1))/1e-6)*(2 - (((V(aua_oi) - V(MOD))/1e1))/1e-6) : (((V(aua_oi) - V(MOD))/1e1))) : 0)
 R1A VCC N_12_13 4.7e3
 R2A N_12_13 N_16_21 3.3e4
 CA N_16_21 0 4.7e-6
@@ -692,7 +692,7 @@ CUB_SH xub_sh 0 1e-12
 BUB_O aub_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(aub_u),0),1)*min(max(V(aub_u),0),1)*(3-2*min(max(V(aub_u),0),1)))
 RUB_O aub_oi AUD 1e1
 BUB_D N_36_13 0 I = ((1-(min(max(V(aub_u),0),1)*min(max(V(aub_u),0),1)*(3-2*min(max(V(aub_u),0),1))))/1e1 + 1e-9)*(V(N_36_13) - 0)
-BUB_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aub_oi) - V(AUD))/1e1)) > 0 ? ((((V(aub_oi) - V(AUD))/1e1)) < 1e-6 ? (((V(aub_oi) - V(AUD))/1e1))*(((V(aub_oi) - V(AUD))/1e1))/(2*1e-6) : (((V(aub_oi) - V(AUD))/1e1)) - 0.5*1e-6) : 0)
+BUB_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aub_oi) - V(AUD))/1e1)) > 0 ? ((((V(aub_oi) - V(AUD))/1e1)) < 1e-6 ? (((V(aub_oi) - V(AUD))/1e1))*((((V(aub_oi) - V(AUD))/1e1))/1e-6)*(2 - (((V(aub_oi) - V(AUD))/1e1))/1e-6) : (((V(aub_oi) - V(AUD))/1e1))) : 0)
 R1B VCC N_36_13 2.2e3
 R2B N_36_13 N_40_21 1e4
 CB N_40_21 0 4.7e-8
@@ -747,7 +747,7 @@ CUA_SH xua_sh 0 1e-12
 BUA_O aua_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1)))
 RUA_O aua_oi OUT 1e1
 BUA_D N_16_15 0 I = ((1-(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1))))/1e1 + 1e-9)*(V(N_16_15) - 0)
-BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(OUT))/1e1)) > 0 ? ((((V(aua_oi) - V(OUT))/1e1)) < 1e-6 ? (((V(aua_oi) - V(OUT))/1e1))*(((V(aua_oi) - V(OUT))/1e1))/(2*1e-6) : (((V(aua_oi) - V(OUT))/1e1)) - 0.5*1e-6) : 0)
+BUA_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(aua_oi) - V(OUT))/1e1)) > 0 ? ((((V(aua_oi) - V(OUT))/1e1)) < 1e-6 ? (((V(aua_oi) - V(OUT))/1e1))*((((V(aua_oi) - V(OUT))/1e1))/1e-6)*(2 - (((V(aua_oi) - V(OUT))/1e1))/1e-6) : (((V(aua_oi) - V(OUT))/1e1))) : 0)
 R1A VCC N_16_15 1e3
 R2A N_16_15 N_20_23 3.3e3
 CA N_20_23 0 1e-8

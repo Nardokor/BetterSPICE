@@ -198,6 +198,23 @@ RL OUT 0 5e0
 R1 OUT N_6_24 5.25e4
 R2 N_6_24 0 1e4
 .model DM_D1 D(IS=3e-5 N=1.1e0 RS=3e-2 CJO=1e-10 VJ=1e0 M=5e-1 FC=5e-1 TT=0 BV=1e2 IBV=1e-3)
+*#### switching-converters/buck-converter-losses.bsc
+* Buck converter losses, 48 V to 12 V, 5 A
+* exported by bs-engine for ngspice
+* loss models: ideal switches, no losses
+V1 N_2_2 0 DC 4.8e1
+SM1_CH N_2_2 SW N_8__1 SW SW_SM1
+RM1_G N_8__1 SW 9.999999999999999e8
+BM1_D SW N_2_2 I='2.5e0*(max(((V(SW) - V(N_2_2)) - (9.800924272341295e-1))/5e-3, 0) + ln(1 + exp(-abs(((V(SW) - V(N_2_2)) - (9.800924272341295e-1))/5e-3))))'
+VG1 N_8__1 SW DC 0 PULSE(0 1e1 0 2e-8 2e-8 2.62e-6 1e-5)
+RD1_OFF SW 0 9.999999999999999e8
+BD1_D 0 SW I='3.125e0*(max(((0 - V(SW)) - (7.842080813617643e-1))/5e-3, 0) + ln(1 + exp(-abs(((0 - V(SW)) - (7.842080813617643e-1))/5e-3))))'
+RL1_DCR L1_dcr VOUT 2e-2
+L1 SW L1_dcr 1e-4
+RC1_ESR VOUT C1_esr 1e-2
+C1 C1_esr 0 1e-4
+RL VOUT 0 2.4e0
+.model SW_SM1 SW(VT=2.85e0 VH=1.499999999999999e-1 RON=2.5e-2 ROFF=9.999999999999999e8)
 *#### switching-converters/buck-discontinuous-mode.bsc
 * Buck converter in discontinuous conduction mode
 * exported by bs-engine for ngspice
@@ -245,8 +262,8 @@ CU1_NT xu1_nt 0 2e-5
 BU1_NT 0 xu1_nt I = V(xu1_tg)
 BU1_TGT xu1_tgt 0 V = V(xu1_nt) - 0
 BU1_X0 xu1_x0 0 V = (V(xu1_tgt) - V(xu1_vo))/5e-2
-BU1_XS xu1_xs 0 V = ((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) > 0 ? ((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) < 1e-6 ? (V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))*(V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))/(2*1e-6) : (V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) - 0.5*1e-6) : 0) + ((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) - ((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) > 0 ? ((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) < 1e-6 ? (V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))*(V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))/(2*1e-6) : (V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) - 0.5*1e-6) : 0))*V(xu1_on) + 1e-9*(V(xu1_tgt) - V(xu1_vo))
-BU1_IIN xu1_iin 0 V = ((V(xu1_vo)*V(xu1_xs)) > 0 ? ((V(xu1_vo)*V(xu1_xs)) < 1e-6 ? (V(xu1_vo)*V(xu1_xs))*(V(xu1_vo)*V(xu1_xs))/(2*1e-6) : (V(xu1_vo)*V(xu1_xs)) - 0.5*1e-6) : 0)/(9e-1*(0.5*((abs(V(xu1_vi))) + (0.5) + sqrt(((abs(V(xu1_vi))) - (0.5))*((abs(V(xu1_vi))) - (0.5)) + 5e-2*5e-2))))*V(xu1_on) + 1e-4*V(xu1_on)
+BU1_XS xu1_xs 0 V = ((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) > 0 ? ((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) < 1e-6 ? (V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))*((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))/1e-6)*(2 - (V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))/1e-6) : (V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))) : 0) + ((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) - ((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) > 0 ? ((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)))) < 1e-6 ? (V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))*((V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))/1e-6)*(2 - (V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))/1e-6) : (V(xu1_x0)/sqrt(sqrt(1 + (V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0)*(V(xu1_x0)/3e0))))) : 0))*V(xu1_on) + 1e-9*(V(xu1_tgt) - V(xu1_vo))
+BU1_IIN xu1_iin 0 V = ((V(xu1_vo)*V(xu1_xs)) > 0 ? ((V(xu1_vo)*V(xu1_xs)) < 1e-6 ? (V(xu1_vo)*V(xu1_xs))*((V(xu1_vo)*V(xu1_xs))/1e-6)*(2 - (V(xu1_vo)*V(xu1_xs))/1e-6) : (V(xu1_vo)*V(xu1_xs))) : 0)/(9e-1*(0.5*((abs(V(xu1_vi))) + (0.5) + sqrt(((abs(V(xu1_vi))) - (0.5))*((abs(V(xu1_vi))) - (0.5)) + 5e-2*5e-2))))*V(xu1_on) + 1e-4*V(xu1_on)
 BU1_IN N_2_2 0 I = V(xu1_iin)
 BU1_OUT 0 VOUT I = V(xu1_xs)
 RC1_ESR VOUT C1_esr 1e-2
@@ -720,7 +737,7 @@ BU_EA_W xu_ea_w 0 V = min(max(0.5*0, 1e-3), 0.02*max(abs(V(xu_ea_hi) - V(xu_ea_l
 BU_EA_VT xu_ea_vt 0 V = (V(xu_ea_hi) - V(xu_ea_lo)) > 0 ? (0.5*((0.5*(V(xu_ea_pole) + V(xu_ea_lo) + sqrt((V(xu_ea_pole) - V(xu_ea_lo))*(V(xu_ea_pole) - V(xu_ea_lo)) + min(V(xu_ea_w), 0.25*(V(xu_ea_hi) - V(xu_ea_lo)))*min(V(xu_ea_w), 0.25*(V(xu_ea_hi) - V(xu_ea_lo)))))) + V(xu_ea_hi) - sqrt(((0.5*(V(xu_ea_pole) + V(xu_ea_lo) + sqrt((V(xu_ea_pole) - V(xu_ea_lo))*(V(xu_ea_pole) - V(xu_ea_lo)) + min(V(xu_ea_w), 0.25*(V(xu_ea_hi) - V(xu_ea_lo)))*min(V(xu_ea_w), 0.25*(V(xu_ea_hi) - V(xu_ea_lo)))))) - V(xu_ea_hi))*((0.5*(V(xu_ea_pole) + V(xu_ea_lo) + sqrt((V(xu_ea_pole) - V(xu_ea_lo))*(V(xu_ea_pole) - V(xu_ea_lo)) + min(V(xu_ea_w), 0.25*(V(xu_ea_hi) - V(xu_ea_lo)))*min(V(xu_ea_w), 0.25*(V(xu_ea_hi) - V(xu_ea_lo)))))) - V(xu_ea_hi)) + min(V(xu_ea_w), 0.25*(V(xu_ea_hi) - V(xu_ea_lo)))*min(V(xu_ea_w), 0.25*(V(xu_ea_hi) - V(xu_ea_lo)))))) : 0.5*(V(xu_ea_lo) + V(xu_ea_hi))
 BU_EA_IO xu_ea_io 0 V = 2e-2*(V(COMP) - V(xu_ea_vt))
 BU_EA_OUT COMP 0 I = V(xu_ea_io)
-BU_EA_VP _5V 0 I = 1e-3*((max(min(V(_5V) - 0 - 0.5, 1), 0))*(max(min(V(_5V) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(_5V) - 0 - 0.5, 1), 0)))) + ((-V(xu_ea_io)) > 0 ? ((-V(xu_ea_io)) < 1e-6 ? (-V(xu_ea_io))*(-V(xu_ea_io))/(2*1e-6) : (-V(xu_ea_io)) - 0.5*1e-6) : 0)
+BU_EA_VP _5V 0 I = 1e-3*((max(min(V(_5V) - 0 - 0.5, 1), 0))*(max(min(V(_5V) - 0 - 0.5, 1), 0))*(3 - 2*(max(min(V(_5V) - 0 - 0.5, 1), 0)))) + ((-V(xu_ea_io)) > 0 ? ((-V(xu_ea_io)) < 1e-6 ? (-V(xu_ea_io))*((-V(xu_ea_io))/1e-6)*(2 - (-V(xu_ea_io))/1e-6) : (-V(xu_ea_io))) : 0)
 C_COMP COMP FB 3.3e-8
 * U_PWM (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 2e-8 s (rising) and 2e-8 s (falling) behind 1e1 ohm
 BU_PWM_VD au_pwm_vd 0 V = V(COMP) - V(RAMP) + 0
@@ -737,7 +754,7 @@ BU_PWM_SC xu_pwm_sc 0 V = tanh((V(au_pwm_vd))/1e-3)
 CU_PWM_SC xu_pwm_sc 0 1e-12
 BU_PWM_O au_pwm_oi 0 V = (V(_5V) - 0)*(min(max(V(au_pwm_u),0),1)*min(max(V(au_pwm_u),0),1)*(3-2*min(max(V(au_pwm_u),0),1)))
 RU_PWM_O au_pwm_oi PWM 1e1
-BU_PWM_Q _5V 0 I = 1e-4*(min(max(((V(_5V) - 0) - 0.5)/1,0),1)*min(max(((V(_5V) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(_5V) - 0) - 0.5)/1,0),1))) + ((((V(au_pwm_oi) - V(PWM))/1e1)) > 0 ? ((((V(au_pwm_oi) - V(PWM))/1e1)) < 1e-6 ? (((V(au_pwm_oi) - V(PWM))/1e1))*(((V(au_pwm_oi) - V(PWM))/1e1))/(2*1e-6) : (((V(au_pwm_oi) - V(PWM))/1e1)) - 0.5*1e-6) : 0)
+BU_PWM_Q _5V 0 I = 1e-4*(min(max(((V(_5V) - 0) - 0.5)/1,0),1)*min(max(((V(_5V) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(_5V) - 0) - 0.5)/1,0),1))) + ((((V(au_pwm_oi) - V(PWM))/1e1)) > 0 ? ((((V(au_pwm_oi) - V(PWM))/1e1)) < 1e-6 ? (((V(au_pwm_oi) - V(PWM))/1e1))*((((V(au_pwm_oi) - V(PWM))/1e1))/1e-6)*(2 - (((V(au_pwm_oi) - V(PWM))/1e1))/1e-6) : (((V(au_pwm_oi) - V(PWM))/1e1))) : 0)
 .model AU_PWM_ads adc_bridge(in_low=0 in_high=1e-15 rise_delay=1e-12 fall_delay=1e-12)
 .model AU_PWM_adr adc_bridge(in_low=0 in_high=0 rise_delay=1e-12 fall_delay=1e-12)
 .model AU_PWM_or d_or(rise_delay=1e-12 fall_delay=1e-12)

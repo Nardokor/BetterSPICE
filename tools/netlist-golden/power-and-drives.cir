@@ -183,6 +183,26 @@ RL LOAD 0 2.4e1
 .model QM_Q1 NPN(IS=6.734e-15 BF=2e2 NF=1e0 BR=7.371e-1 NR=1e0 ISE=0 NE=1.5e0 ISC=0 NC=2e0 RB=0 IRB=0 RE=0 RC=0 CJE=4.5e-12 VJE=7.5e-1 MJE=3.3e-1 TF=0 XTF=0 ITF=0 PTF=0 CJC=3.6e-12 VJC=7.5e-1 MJC=3.3e-1 XCJC=1e0 TR=0 CJS=0 VJS=7.5e-1 MJS=0 FC=5e-1 NS=1e0 VAF=7.4e1)
 .model MM_M1 PMOS(LEVEL=1 VTO=-2e0 KP=5e-1 LAMBDA=1e-2 IS=1e-14 PB=8e-1 CGSO=0 CGDO=0 CGBO=0 MJ=5e-1 MJSW=5e-1 JS=0 LD=0 FC=5e-1)
 .model DBODY_M1 D(IS=1e-12 N=1)
+*#### power-and-drives/igbt-inverter-leg-losses.bsc
+* IGBT inverter leg losses, 400 V, 20 A
+* exported by bs-engine for ngspice
+* loss models: ideal switches, no losses
+V1 N_2_2 0 DC 2e2
+V2 0 N_2_19 DC 2e2
+SQ1_CH N_2_2 Q1_on N_7_6 SW SW_SQ1
+BQ1_ON Q1_on SW I='1.6666666666666669e-1*(max(((V(Q1_on) - V(SW)) - (9e-1))/5e-3, 0) + ln(1 + exp(-abs(((V(Q1_on) - V(SW)) - (9e-1))/5e-3))))'
+RQ1_G N_7_6 SW 9.999999999999999e8
+BQ1_D SW N_2_2 I='3.0303030303030307e0*(max(((V(SW) - V(N_2_2)) - (1.6170068064708907e0))/5e-3, 0) + ln(1 + exp(-abs(((V(SW) - V(N_2_2)) - (1.6170068064708907e0))/5e-3))))'
+VG1 N_7_6 SW DC -5e0 PULSE(-5e0 1.5e1 0 1e-7 1e-7 3.65e-5 5e-5)
+SQ2_CH SW Q2_on N_7_16 N_2_19 SW_SQ2
+BQ2_ON Q2_on N_2_19 I='1.6666666666666669e-1*(max(((V(Q2_on) - V(N_2_19)) - (9e-1))/5e-3, 0) + ln(1 + exp(-abs(((V(Q2_on) - V(N_2_19)) - (9e-1))/5e-3))))'
+RQ2_G N_7_16 N_2_19 9.999999999999999e8
+BQ2_D N_2_19 SW I='3.0303030303030307e0*(max(((V(N_2_19) - V(SW)) - (1.6170068064708907e0))/5e-3, 0) + ln(1 + exp(-abs(((V(N_2_19) - V(SW)) - (1.6170068064708907e0))/5e-3))))'
+VG2 N_7_16 N_2_19 DC -5e0 PULSE(-5e0 1.5e1 3.75e-5 1e-7 1e-7 1.15e-5 5e-5)
+L1 SW N_25_12 2e-3
+RL N_25_12 0 5e0
+.model SW_SQ1 SW(VT=4.75e0 VH=2.5e-1 RON=2.9999999999999997e-5 ROFF=9.999999999999999e8)
+.model SW_SQ2 SW(VT=4.75e0 VH=2.5e-1 RON=2.9999999999999997e-5 ROFF=9.999999999999999e8)
 *#### power-and-drives/igbt-pwm-chopper-dc-motor-48v.bsc
 * IGBT chopper that controls the speed of a 48 V DC motor with a 5 kHz PWM gate drive
 * exported by bs-engine for ngspice
@@ -588,7 +608,7 @@ BUA_SC xua_sc 0 V = tanh((V(aua_vd))/1e-3)
 CUA_SC xua_sc 0 1e-12
 BUA_O aua_oi 0 V = (V(VCC) - 0)*(min(max(V(aua_u),0),1)*min(max(V(aua_u),0),1)*(3-2*min(max(V(aua_u),0),1)))
 RUA_O aua_oi N_23_6 1e1
-BUA_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(aua_oi) - V(N_23_6))/1e1)) > 0 ? ((((V(aua_oi) - V(N_23_6))/1e1)) < 1e-6 ? (((V(aua_oi) - V(N_23_6))/1e1))*(((V(aua_oi) - V(N_23_6))/1e1))/(2*1e-6) : (((V(aua_oi) - V(N_23_6))/1e1)) - 0.5*1e-6) : 0)
+BUA_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(aua_oi) - V(N_23_6))/1e1)) > 0 ? ((((V(aua_oi) - V(N_23_6))/1e1)) < 1e-6 ? (((V(aua_oi) - V(N_23_6))/1e1))*((((V(aua_oi) - V(N_23_6))/1e1))/1e-6)*(2 - (((V(aua_oi) - V(N_23_6))/1e1))/1e-6) : (((V(aua_oi) - V(N_23_6))/1e1))) : 0)
 * UB (comparator): XSPICE hysteresis latch, hysteresis 0 V, offset 0 V, output edges over 5e-8 s (rising) and 5e-8 s (falling) behind 1e1 ohm
 BUB_VD aub_vd 0 V = V(N_6_33) - V(N_0_18) + 0
 BUB_SET aub_set 0 V = V(aub_vd) - 0
@@ -604,7 +624,7 @@ BUB_SC xub_sc 0 V = tanh((V(aub_vd))/1e-3)
 CUB_SC xub_sc 0 1e-12
 BUB_O aub_oi 0 V = (V(VCC) - 0)*(min(max(V(aub_u),0),1)*min(max(V(aub_u),0),1)*(3-2*min(max(V(aub_u),0),1)))
 RUB_O aub_oi N_23_28 1e1
-BUB_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(aub_oi) - V(N_23_28))/1e1)) > 0 ? ((((V(aub_oi) - V(N_23_28))/1e1)) < 1e-6 ? (((V(aub_oi) - V(N_23_28))/1e1))*(((V(aub_oi) - V(N_23_28))/1e1))/(2*1e-6) : (((V(aub_oi) - V(N_23_28))/1e1)) - 0.5*1e-6) : 0)
+BUB_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(aub_oi) - V(N_23_28))/1e1)) > 0 ? ((((V(aub_oi) - V(N_23_28))/1e1)) < 1e-6 ? (((V(aub_oi) - V(N_23_28))/1e1))*((((V(aub_oi) - V(N_23_28))/1e1))/1e-6)*(2 - (((V(aub_oi) - V(N_23_28))/1e1))/1e-6) : (((V(aub_oi) - V(N_23_28))/1e1))) : 0)
 MP1 LEG_A N_23_6 VCC VCC MM_MP1 L=1e-4 W=1e-4
 DMP1_BODY LEG_A VCC DBODY_MP1
 CMP1_GS N_23_6 VCC 1.5e-9

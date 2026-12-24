@@ -194,7 +194,7 @@ CU1_SH xu1_sh 0 1e-12
 BU1_O au1_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(au1_u),0),1)*min(max(V(au1_u),0),1)*(3-2*min(max(V(au1_u),0),1)))
 RU1_O au1_oi CLK 1e1
 BU1_D N_18_22 0 I = ((1-(min(max(V(au1_u),0),1)*min(max(V(au1_u),0),1)*(3-2*min(max(V(au1_u),0),1))))/1e1 + 1e-9)*(V(N_18_22) - 0)
-BU1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_oi) - V(CLK))/1e1)) > 0 ? ((((V(au1_oi) - V(CLK))/1e1)) < 1e-6 ? (((V(au1_oi) - V(CLK))/1e1))*(((V(au1_oi) - V(CLK))/1e1))/(2*1e-6) : (((V(au1_oi) - V(CLK))/1e1)) - 0.5*1e-6) : 0)
+BU1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_oi) - V(CLK))/1e1)) > 0 ? ((((V(au1_oi) - V(CLK))/1e1)) < 1e-6 ? (((V(au1_oi) - V(CLK))/1e1))*((((V(au1_oi) - V(CLK))/1e1))/1e-6)*(2 - (((V(au1_oi) - V(CLK))/1e1))/1e-6) : (((V(au1_oi) - V(CLK))/1e1))) : 0)
 CC N_31_28 0 1e-8
 RB CLK N_40_22 1e3
 Q1 N_43_18 N_40_22 0 QM_Q1
@@ -268,7 +268,7 @@ CU1_SH xu1_sh 0 1e-12
 BU1_O au1_oi 0 V = 1e-1 + ((0.5*((V(VCC) - 0 - 1.7e0) + (0) + sqrt(((V(VCC) - 0 - 1.7e0) - (0))*((V(VCC) - 0 - 1.7e0) - (0)) + 5e-2*5e-2))) - 1e-1)*(min(max(V(au1_u),0),1)*min(max(V(au1_u),0),1)*(3-2*min(max(V(au1_u),0),1)))
 RU1_O au1_oi N_34_22 1e1
 BU1_D N_18_22 0 I = ((1-(min(max(V(au1_u),0),1)*min(max(V(au1_u),0),1)*(3-2*min(max(V(au1_u),0),1))))/1e1 + 1e-9)*(V(N_18_22) - 0)
-BU1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_oi) - V(N_34_22))/1e1)) > 0 ? ((((V(au1_oi) - V(N_34_22))/1e1)) < 1e-6 ? (((V(au1_oi) - V(N_34_22))/1e1))*(((V(au1_oi) - V(N_34_22))/1e1))/(2*1e-6) : (((V(au1_oi) - V(N_34_22))/1e1)) - 0.5*1e-6) : 0)
+BU1_Q VCC 0 I = 3e-3*(min(max((V(VCC) - 0 - 1.2)/1,0),1)*min(max((V(VCC) - 0 - 1.2)/1,0),1)*(3-2*min(max((V(VCC) - 0 - 1.2)/1,0),1))) + ((((V(au1_oi) - V(N_34_22))/1e1)) > 0 ? ((((V(au1_oi) - V(N_34_22))/1e1)) < 1e-6 ? (((V(au1_oi) - V(N_34_22))/1e1))*((((V(au1_oi) - V(N_34_22))/1e1))/1e-6)*(2 - (((V(au1_oi) - V(N_34_22))/1e1))/1e-6) : (((V(au1_oi) - V(N_34_22))/1e1))) : 0)
 CC N_31_28 0 1e-8
 RB N_34_22 N_40_22 1e3
 Q1 N_43_18 N_40_22 0 QM_Q1
@@ -485,7 +485,14 @@ RG N_52_18 0 1e4
 * Pull-up network on an 8-bit DIP switch port: one bussed resistor package for eight lines
 * exported by bs-engine for ngspice
 VS VCC 0 DC 5e0
-* S1 (sw) on 0 L1 0 L2 0 L3 0 L4 0 L5 0 L6 0 L7 0 L8: approximate-class model, not exported
+RS1_1 0 L1 2e-2
+RS1_2 0 L2 1e9
+RS1_3 0 L3 2e-2
+RS1_4 0 L4 1e9
+RS1_5 0 L5 1e9
+RS1_6 0 L6 2e-2
+RS1_7 0 L7 1e9
+RS1_8 0 L8 2e-2
 * N1 (rnet) on VCC L1 L2 L3 L4 L5 L6 L7 L8: approximate-class model, not exported
 *#### interface/rs232-level-shifter-max3232.bsc
 * RS-232 level shifting with a MAX3232
@@ -565,7 +572,7 @@ BU1_SC xu1_sc 0 V = tanh((V(au1_vd) - 2.5e-2)/1e-3) + tanh((V(au1_vd) + 2.5e-2)/
 CU1_SC xu1_sc 0 1e-12
 BU1_O au1_oi 0 V = (V(VCC) - 0)*(min(max(V(au1_u),0),1)*min(max(V(au1_u),0),1)*(3-2*min(max(V(au1_u),0),1)))
 RU1_O au1_oi RX1 1e1
-BU1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au1_oi) - V(RX1))/1e1)) > 0 ? ((((V(au1_oi) - V(RX1))/1e1)) < 1e-6 ? (((V(au1_oi) - V(RX1))/1e1))*(((V(au1_oi) - V(RX1))/1e1))/(2*1e-6) : (((V(au1_oi) - V(RX1))/1e1)) - 0.5*1e-6) : 0)
+BU1_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au1_oi) - V(RX1))/1e1)) > 0 ? ((((V(au1_oi) - V(RX1))/1e1)) < 1e-6 ? (((V(au1_oi) - V(RX1))/1e1))*((((V(au1_oi) - V(RX1))/1e1))/1e-6)*(2 - (((V(au1_oi) - V(RX1))/1e1))/1e-6) : (((V(au1_oi) - V(RX1))/1e1))) : 0)
 BSA2 N_9_18 N_40_11 I=V(N_9_18,N_40_11)*9.999999999999998e-2*exp((-2.53284360229345e1)+(2.53284360229345e1)*min(max((V(N_10_24,0)-(2e-1))/(3e-1),0),1)*min(max((V(N_10_24,0)-(2e-1))/(3e-1),0),1)*(3-2*min(max((V(N_10_24,0)-(2e-1))/(3e-1),0),1)))
 RN2 N_42_26 LA2 1e3
 VN2 N_42_26 LB2 DC 0 SIN(0 1.5e0 2e5 0 0 0)
@@ -589,7 +596,7 @@ BU2_SC xu2_sc 0 V = tanh((V(au2_vd) - 2.5e-2)/1e-3) + tanh((V(au2_vd) + 2.5e-2)/
 CU2_SC xu2_sc 0 1e-12
 BU2_O au2_oi 0 V = (V(VCC) - 0)*(min(max(V(au2_u),0),1)*min(max(V(au2_u),0),1)*(3-2*min(max(V(au2_u),0),1)))
 RU2_O au2_oi RX2 1e1
-BU2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au2_oi) - V(RX2))/1e1)) > 0 ? ((((V(au2_oi) - V(RX2))/1e1)) < 1e-6 ? (((V(au2_oi) - V(RX2))/1e1))*(((V(au2_oi) - V(RX2))/1e1))/(2*1e-6) : (((V(au2_oi) - V(RX2))/1e1)) - 0.5*1e-6) : 0)
+BU2_Q VCC 0 I = 1e-4*(min(max(((V(VCC) - 0) - 0.5)/1,0),1)*min(max(((V(VCC) - 0) - 0.5)/1,0),1)*(3-2*min(max(((V(VCC) - 0) - 0.5)/1,0),1))) + ((((V(au2_oi) - V(RX2))/1e1)) > 0 ? ((((V(au2_oi) - V(RX2))/1e1)) < 1e-6 ? (((V(au2_oi) - V(RX2))/1e1))*((((V(au2_oi) - V(RX2))/1e1))/1e-6)*(2 - (((V(au2_oi) - V(RX2))/1e1))/1e-6) : (((V(au2_oi) - V(RX2))/1e1))) : 0)
 .model AU1_ads adc_bridge(in_low=0 in_high=1e-15 rise_delay=1e-12 fall_delay=1e-12)
 .model AU1_adr adc_bridge(in_low=0 in_high=0 rise_delay=1e-12 fall_delay=1e-12)
 .model AU1_or d_or(rise_delay=1e-12 fall_delay=1e-12)
