@@ -1,13 +1,15 @@
 /* Language packs dialog and Languages menu (G2). Built from the app's own .dlg / .dlg-h / .dlg-f / .btn2. */
 .backdrop.clear.lang-bd { padding-top: 96px; }
 .dlg.lang { width: 640px; }
-.lang-b { padding-top: 0; overflow: auto; }
-/* many packs: the list scrolls, the rest of the dialog stays put */
-.lang-list { display: grid; gap: 4px; max-height: 188px; overflow-y: auto; }
+.lang-b { flex: 1 1 auto; display: flex; flex-direction: column; padding-top: 0; overflow: auto; }
+.lang-b > * { flex: none; }
+/* many packs: the list scrolls, the rest of the dialog stays put. In a taller dialog the list grows up to its last row */
+.lang-list { flex: 1 0 188px; max-height: max-content; display: grid; gap: 4px; align-content: start; overflow-y: auto; }
 .lang-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) 210px 64px 62px; align-items: center; gap: 14px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 170px 118px 62px; align-items: center; gap: 14px;
   padding: 6px 12px; color: var(--text); background: var(--raised); border: 1px solid var(--rule); border-radius: var(--radius-surface);
 }
+.lang-row .btn2 { justify-content: center; }
 .lang-row.on { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
 .lang-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; line-height: 1.35; }
 .lang-name b { font-size: 15px; font-weight: 700; }
@@ -65,7 +67,7 @@
 .lang-chk input { accent-color: var(--accent); }
 .lang-edsum { display: flex; gap: 14px; align-items: baseline; margin: 10px 0 6px; font-size: 12px; color: var(--muted); }
 .lang-edsum .warn { color: var(--warn); font-size: 13px; }
-.lang-tbl { border: 1px solid var(--rule); border-radius: var(--radius-surface); max-height: 400px; overflow: auto; background: var(--ground); }
+.lang-tbl { border: 1px solid var(--rule); border-radius: var(--radius-surface); flex: 1 0 400px; max-height: max-content; overflow: auto; background: var(--ground); }
 .lang-th, .lang-tr { display: grid; grid-template-columns: 250px 240px minmax(0, 1fr); gap: 12px; align-items: center; padding: 6px 10px; }
 .lang-th { position: sticky; top: 0; background: var(--raised); color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; border-bottom: 1px solid var(--rule); z-index: 1; }
 .lang-tr { border-bottom: 1px solid var(--rule); }
