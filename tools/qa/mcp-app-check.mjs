@@ -286,10 +286,10 @@ try {
   fs.writeFileSync(path.join(shots, 'bg-run.json'), JSON.stringify({ args: bgArgs, working: W._meta[KEY].task, done: D?._meta[KEY].task }, null, 1));
 
   // Cancel on a long run, through the page and the host: the card and the task end as cancelled
-  const long = await task({ ...bgArgs, runs: 20000 });
+  const long = await task({ ...bgArgs, runs: 20000, ptsPerDec: 400 });
   const lid = long.task.taskId;
   const live = await hostPage(browser, 820, 460); watch(live);
-  const lv = await frameIn(live, html, { id: 'lv', width: 780, args: { ...bgArgs, runs: 20000 }, result: long });
+  const lv = await frameIn(live, html, { id: 'lv', width: 780, args: { ...bgArgs, runs: 20000, ptsPerDec: 400 }, result: long });
   await ready(lv.frame);
   await lv.frame.waitForFunction(() => parseFloat(document.querySelector('.c-bar i')?.style.width) > 0, { timeout: 60000 }).catch(() => {});
   const lvBar = await lv.frame.$eval('.c-bar i', n => parseFloat(n.style.width)).catch(() => -1);
