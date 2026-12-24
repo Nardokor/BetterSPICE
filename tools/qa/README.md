@@ -13,6 +13,7 @@ This folder holds the end-to-end QA scripts. Most are Node scripts (`.mjs`) that
 | `analysis-zoom-memory-exe.mjs` | The Analysis plot keeps its zoom per analysis tab and view mode until the result is replaced. |
 | `analysis.mjs` | Analyses plot only probed signals in the browser and desktop paths, plus progress, cancel, errors, cursors, CSV and PNG. |
 | `app-start-time.mjs` | Measures app start and file open on the real exe for the performance tests P10 and P12. |
+| `assign-certain.mjs` | Assign model puts a vendor part on a drawn symbol only when its pins are certain, else on the pointer with all its pins. Simulate judges what the app made. |
 | `axis-digits-exe.mjs` | Axis tick labels and cursor readout digits on a signal near 15 V that moves by microvolts. |
 | `bigdoc.mjs` | Times editor interactions (p50, p95, max, frame rate) on a large document or a stress ladder of generated parts. |
 | `browser-mode.mjs` | Browser mode end to end: the app started with `--browser` on a hidden desktop and its page loaded in headless Chrome. |
