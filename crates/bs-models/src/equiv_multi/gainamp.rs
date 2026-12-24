@@ -538,6 +538,11 @@ fn swing(dut: &mut Dut, st: &Stage, s: f64, rl: f64, a: f64, one_sided: bool) ->
     Ok(dut.run(&b)?.and_then(|p| p.get("v(bsout)").and_then(|v| v.last()).copied()))
 }
 
+/// What a record without the short-circuit current says of it.
+fn current_note(isc: Option<f64>) -> &'static str {
+    if isc.is_none() { " Output current not measured and not limited." } else { "" }
+}
+
 /// Output current into 1 ohm, the last reading of the vendor's model: into a short INA351_G20 never ends in ngspice, and the other figures stay.
 fn short_circuit(rig: &mut PinRig, st: &Stage, m: &Read) -> Result<Option<f64>, NgFail> {
     if m.hi.is_none() {
@@ -1118,8 +1123,10 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
         t.figure(format!("supply current {}", fmt_si(i, "A")));
     }
     let mut detail = format!("gain stage on {}/{} V, pins {:?}: {}; worst error {:.0} % of the limit ({key})", st.vp, st.vn, st.roles, e.iter().map(|(k, v)| format!("{k} {:.0} %", v * 100.0)).collect::<Vec<_>>().join(", "), worst * 100.0);
-    if short.is_err() {
-        detail += "; output current not read: ngspice did not finish with the output shorted";
+    // the live op-amp has no limit of its own without the figure: the record says so
+    let how = t.how() + current_note(m.isc);
+    if m.isc.is_none() {
+        detail += if short.is_err() { "; output current not measured: ngspice did not finish with the output shorted" } else { "; output current not measured" };
     }
     Ok(Some(EquivOut {
         id: job.id.clone(),
@@ -1132,7 +1139,7 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
         max: sig(worst),
         limit: 1.0,
         over_limit: worst > 1.0,
-        how: t.how(),
+        how,
         detail,
         ..Default::default()
     }))
@@ -1247,6 +1254,17 @@ mod tests {
         let (gp, _, _, dv) = gains_at(&mut Dut::Record(&eq), &st, &st.drive(), 51.0).unwrap().unwrap();
         assert!((gp - 51.0).abs() < 0.1 && dv == 0.02, "{gp} {dv}");
         assert!(gains_at(&mut Dut::Record(&eq), &st, &st.drive(), 1e6).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_stage_without_a_measured_output_current_has_no_limit_and_says_so() {
+        // the record carries no value of its own in place of the figure
+        let st = stage(&["inp", "inn", "vp", "vn", "out", "ref"]);
+        let m = Read { g: 20.0, gp: 20.0, gn: -20.0, refs: vec![1.0], f3: Some(5e4), slew: Some(1e6), iq: Some(1e-4), hi: Some(14.0), lo: Some(-14.0), ..Default::default() };
+        let k = Knobs { f: 5e4, slew: 1e6, f_in: None, f2: None, fz: None, hi: 1.0, lo: 1.0 };
+        assert!(!record(&st, &m, &k).unwrap().to_string().contains("isc"));
+        assert!(record(&st, &Read { isc: Some(0.02), ..m }, &k).unwrap().to_string().contains("\"isc\":0.02"));
+        assert!(current_note(None).contains("not measured") && current_note(Some(0.02)).is_empty());
     }
 
     #[test]
