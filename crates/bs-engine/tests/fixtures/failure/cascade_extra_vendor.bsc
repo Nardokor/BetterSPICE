@@ -1,10 +1,10 @@
 {
   "bsc": 1,
   "name": "Cascade extra fixture: a vendor (subckt) part on the rated pair (12 V, 2 k + 2 k, OUT)",
-  "description": "Stage 2 (E3), the vendor/accurate refusal case of the extra test binary (`tests/cascade_extra.rs`): the rated pair of cascade_extra_pair.bsc (12 V, R1 = R2 = 2 k, both prated 0.05 W) plus U1, a `subckt` part (accurate-only: bs_models::accurate::needs_accurate is true for any subckt), so `bs_verify::report_sec::accurate_derate_refusal` refuses this circuit. The built-in engine simulates U1 as an open stand-in, so the nominal op is the pair's: V(OUT) = 6 V, 18 mW = 36 % each. R1 short still puts 12 V across R2 (72 mW = 144 %), which is exactly the cascade the refusal must suppress: with FmeaOptions::cascade_refusal set, every row keeps cascade [] and says `cascade not checked: ...`, no derating runs and no row is severity 3.",
+  "description": "Stage 2 (E3), the vendor/accurate refusal case of the extra test binary (`tests/cascade_extra.rs`): the rated pair of cascade_extra_pair.bsc (12 V, R1 = R2 = 2 k, both prated 0.05 W) plus U1, a `subckt` part (accurate-only: bs_models::accurate::needs_accurate is true for any subckt), so `bs_verify::report_sec::accurate_derate_refusal` refuses this circuit. The built-in engine simulates U1 as its live model, 1 k across the ideal source, so the nominal op is the pair's: V(OUT) = 6 V, 18 mW = 36 % each. R1 short still puts 12 V across R2 (72 mW = 144 %), which is exactly the cascade the refusal must suppress: with FmeaOptions::cascade_refusal set, every row keeps cascade [] and says `cascade not checked: ...`, no derating runs and no row is severity 3.",
   "parts": [
     { "id": "V1", "type": "vdc", "pins": [[0, 0], [0, 8]], "p": { "v": 12 } },
-    { "id": "U1", "type": "subckt", "pins": [[4, 0], [4, 8]], "p": { "model": "LOAD", "pinmap": [0, 1], "modelText": ".subckt LOAD a b\nR1 a b 1k\n.ends\n" } },
+    { "id": "U1", "type": "subckt", "pins": [[4, 0], [4, 8]], "p": { "model": "LOAD", "pinmap": [0, 1], "equiv": { "type": "res", "p": { "r": 1000 }, "pins": [0, 1] }, "modelText": ".subckt LOAD a b\nR1 a b 1k\n.ends\n" } },
     { "id": "R1", "type": "res", "pins": [[8, 0], [8, 4]], "p": { "r": 2000 }, "prated": 0.05 },
     { "id": "R2", "type": "res", "pins": [[12, 4], [12, 8]], "p": { "r": 2000 }, "prated": 0.05 },
     { "id": "GND", "type": "gnd", "pins": [[16, 8]] }

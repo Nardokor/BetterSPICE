@@ -401,16 +401,17 @@ fn max_depth_defaults_to_three_and_explicit_zero_and_two_are_honoured() {
 fn a_vendor_circuit_is_refused_and_never_cascades() {
     let c = load_fixture("cascade_extra_vendor");
     assert!(c.parts.iter().any(|p| p.kind == "subckt"), "the fixture must carry the accurate-only subckt U1: {:?}", c.parts.iter().map(|p| (p.id.as_str(), p.kind.as_str())).collect::<Vec<_>>());
-    assert!(
-        c.diags.iter().any(|d| d.code == bs_engine::codes::E_MODEL && !d.is_error() && d.message.contains("U1") && d.message.contains("accurate-only")),
-        "the loader leaves the vendor pins open and says so: {:?}",
-        c.diags.iter().map(|d| (d.code.as_str(), d.message.as_str())).collect::<Vec<_>>()
-    );
     let defs = pair_defs();
+
+    // without its live model U1 would be left out of every run: the estimate does not start and names it
+    let mut open = c.clone();
+    open.parts.iter_mut().find(|p| p.id == "U1").unwrap().p.remove("equiv");
+    let e = fmea::run(&open, &options(Some(&["short"]), 2), &defs).expect_err("a part would be left out");
+    assert!(e[0].is_error() && e[0].message == "The failure estimate cannot run U1 (LOAD): no live model." && e[0].parts == ["U1"], "{e:?}");
 
     // the control: without the refusal the same fixture does cascade, so the test below cannot pass by accident
     let control = run_with(&c, options(Some(&["short"]), 2), &defs);
-    assert!(close_rel(nominal_value(&control.nominal.measures[0]), 6.0, 1e-12), "the open U1 does not change the pair's nominal OUT");
+    assert!(close_rel(nominal_value(&control.nominal.measures[0]), 6.0, 1e-12), "U1 across the source does not change the pair's nominal OUT");
     let burned = row(&control, "R1", "short");
     assert_eq!(burned.severity, Some(3), "without the refusal R1 short destroys R2");
     assert_eq!(cascade_of(burned), vec![(1, "R2".to_string(), "res".to_string(), "prated".to_string(), "open".to_string())]);

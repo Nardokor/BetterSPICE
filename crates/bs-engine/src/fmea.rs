@@ -892,6 +892,9 @@ fn run_inner(c: &Circuit, opts: &FmeaOptions, defs: &[MeasureDef], owner: u64) -
             "Lower the fault count (`maxFaults`), pick fewer modes, lower `maxDepth`, or pass `force` to run it anyway.",
         )]);
     }
+    if let Some((ids, names)) = tolerance::left_out(c) {
+        return Err(vec![Diag::error(codes::E_MODEL, format!("The failure estimate cannot run {names}: no live model."), "Assign a model that runs live, or take the part out.").with_parts(ids)]);
+    }
     // the nominal run: the reference values, and the warning set a fault is compared against
     let started = if cfg!(target_arch = "wasm32") { None } else { Some(Instant::now()) };
     let base_out = tolerance::run_base(c, &opts.base).map_err(|d| {

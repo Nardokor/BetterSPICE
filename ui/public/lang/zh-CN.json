@@ -16492,5 +16492,9 @@
  "Correct the library or the model name and import again.": "更正库或模型名称，然后重新导入。",
  "Correct the pin assignment and import again.": "更正引脚分配，然后重新导入。",
  "Put the library in the project folder and import again.": "将库放入项目文件夹，然后重新导入。",
- "Included file `{x}` is not on this computer. It is not read.": "包含文件 `{x}` 不在此计算机上。不会读取。"
+ "Included file `{x}` is not on this computer. It is not read.": "包含文件 `{x}` 不在此计算机上。不会读取。",
+ "Assign a model that runs live, or take the part out.": "分配可实时运行的模型，或移除该元件。",
+ "The built-in engine cannot run {x}: no live model.": "内置引擎无法运行 {x}：没有实时模型。",
+ "The failure estimate cannot run {x}: no live model.": "失败估计无法运行 {x}：没有实时模型。",
+ "Tolerance cannot run {x}: no live model.": "容差分析无法运行 {x}：没有实时模型。"
 }

@@ -14136,5 +14136,9 @@
  "Correct the library or the model name and import again.": "ライブラリまたはモデル名を修正して、もう一度インポートしてください。",
  "Correct the pin assignment and import again.": "ピンの割り当てを修正して、もう一度インポートしてください。",
  "Put the library in the project folder and import again.": "ライブラリをプロジェクトフォルダーに置いて、もう一度インポートしてください。",
- "Included file `{x}` is not on this computer. It is not read.": "取り込むファイル`{x}`はこのコンピューターにありません。読み込みません。"
+ "Included file `{x}` is not on this computer. It is not read.": "取り込むファイル`{x}`はこのコンピューターにありません。読み込みません。",
+ "Assign a model that runs live, or take the part out.": "ライブで動作するモデルを割り当てるか、部品を外してください。",
+ "The built-in engine cannot run {x}: no live model.": "内蔵エンジンは{x}を実行できません：ライブモデルがありません。",
+ "The failure estimate cannot run {x}: no live model.": "故障推定は{x}を実行できません：ライブモデルがありません。",
+ "Tolerance cannot run {x}: no live model.": "公差解析は{x}を実行できません：ライブモデルがありません。"
 }

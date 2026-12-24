@@ -746,6 +746,10 @@ mod imp {
         let c = load(json)?;
         Ok(to_js(&e::tolerance::tol_parts(&c)))
     }
+    /// Refuses a tolerance run that would leave a part out.
+    pub fn tol_check(json: &str) -> Result<(), JsValue> {
+        e::tolerance::check_live(&load(json)?).map_err(|d| throw(&d))
+    }
     /// The part values of each run of a tolerance plan (see `bs_engine::tolerance`).
     pub fn tol_plan(parts_json: &str, kind: &str, n: u32, seed: f64, effect: Option<Vec<f64>>) -> Result<JsValue, JsValue> {
         let parts: Vec<e::tolerance::TolPart> = serde_json::from_str(parts_json).map_err(|er| JsValue::from_str(&format!("bad parts: {er}")))?;
@@ -925,6 +929,9 @@ mod imp {
     pub fn tol_parts(_j: &str) -> Result<JsValue, JsValue> {
         Err(missing())
     }
+    pub fn tol_check(_j: &str) -> Result<(), JsValue> {
+        Err(missing())
+    }
     pub fn tol_plan(_p: &str, _k: &str, _n: u32, _s: f64, _e: Option<Vec<f64>>) -> Result<JsValue, JsValue> {
         Err(missing())
     }
@@ -985,6 +992,12 @@ pub fn tran_pick(bsc_json: &str, stop: f64, max_step: f64, names: &Array, progre
 #[wasm_bindgen(js_name = tolParts)]
 pub fn tol_parts(bsc_json: &str) -> Result<JsValue, JsValue> {
     imp::tol_parts(bsc_json)
+}
+
+/// Throws EngineError when a tolerance run would leave a part out: a vendor part with no live model.
+#[wasm_bindgen(js_name = tolCheck)]
+pub fn tol_check(bsc_json: &str) -> Result<(), JsValue> {
+    imp::tol_check(bsc_json)
 }
 
 /// The runs of a tolerance analysis, each the absolute value of every part in `parts_json` (the `tolParts` array):

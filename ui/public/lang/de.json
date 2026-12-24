@@ -14413,5 +14413,9 @@
  "Correct the library or the model name and import again.": "Die Bibliothek oder den Modellnamen korrigieren und erneut importieren.",
  "Correct the pin assignment and import again.": "Die Pin-Zuordnung korrigieren und erneut importieren.",
  "Put the library in the project folder and import again.": "Die Bibliothek in den Projektordner legen und erneut importieren.",
- "Included file `{x}` is not on this computer. It is not read.": "Eingebundene Datei `{x}` liegt nicht auf diesem Computer. Sie wird nicht gelesen."
+ "Included file `{x}` is not on this computer. It is not read.": "Eingebundene Datei `{x}` liegt nicht auf diesem Computer. Sie wird nicht gelesen.",
+ "Assign a model that runs live, or take the part out.": "Ein Modell zuweisen, das live läuft, oder das Bauteil herausnehmen.",
+ "The built-in engine cannot run {x}: no live model.": "Die eingebaute Engine kann {x} nicht ausführen: kein Live-Modell.",
+ "The failure estimate cannot run {x}: no live model.": "Die Ausfallschätzung kann {x} nicht ausführen: kein Live-Modell.",
+ "Tolerance cannot run {x}: no live model.": "Toleranz kann {x} nicht ausführen: kein Live-Modell."
 }

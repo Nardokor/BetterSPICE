@@ -393,6 +393,22 @@ mod tests {
         assert_eq!(bad["results"][0]["pass"], false);
     }
 
+    /// Tolerance and the failure estimate run on the built-in engine: a vendor part with no live model stops them, by name.
+    #[test]
+    fn a_vendor_part_without_a_live_model_stops_the_run() {
+        let mut h = open(json!({"bsc":1,"name":"t","parts":[
+            {"id":"V1","type":"vdc","pins":[[0,0],[0,4]],"p":{"v":5}}, {"id":"G1","type":"gnd","pins":[[0,4]]}, {"id":"R1","type":"res","pins":[[0,0],[4,0]],"p":{"r":1000}},
+            {"id":"X1","type":"subckt","pins":[[4,0],[0,4]],"p":{"pinout":"A:l B:r","pinmap":[0,1],"model":"MY","modelText":".subckt MY 1 2\nR1 1 2 1k\n.ends\n"}}],
+            "wires":[],"labels":[{"name":"OUT","at":[4,0]}]}));
+        let m = json!([{"name": "out", "kind": "final", "signal": "V(OUT)"}]);
+        for mode in ["mc", "worst"] {
+            let e = h.call("tolerance", &json!({"analysis": "op", "mode": mode, "runs": 4, "measurements": m})).unwrap_err();
+            assert_eq!(e.message, "Tolerance cannot run X1 (MY): no live model. Assign a model that runs live, or take the part out.");
+        }
+        let e = h.call("fmea", &json!({"analysis": "op", "measurements": [{"name": "out", "kind": "value", "signal": "V(OUT)", "min": 2, "max": 3}]})).unwrap_err();
+        assert!(e.message.contains("The failure estimate cannot run X1 (MY): no live model."), "{}", e.message);
+    }
+
     #[test]
     fn tolerance_of_an_ac_corner_and_a_transient_work() {
         let mut d = rc_pulse();

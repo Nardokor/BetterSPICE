@@ -13330,5 +13330,9 @@
  "Correct the library or the model name and import again.": "Popraw bibliotekę lub nazwę modelu i zaimportuj ponownie.",
  "Correct the pin assignment and import again.": "Popraw przypisanie pinów i zaimportuj ponownie.",
  "Put the library in the project folder and import again.": "Umieść bibliotekę w folderze projektu i zaimportuj ponownie.",
- "Included file `{x}` is not on this computer. It is not read.": "Dołączony plik `{x}` nie znajduje się na tym komputerze. Nie zostanie odczytany."
+ "Included file `{x}` is not on this computer. It is not read.": "Dołączony plik `{x}` nie znajduje się na tym komputerze. Nie zostanie odczytany.",
+ "Assign a model that runs live, or take the part out.": "Przypisz model działający na żywo lub usuń część.",
+ "The built-in engine cannot run {x}: no live model.": "Wbudowany silnik nie może uruchomić {x}: brak modelu na żywo.",
+ "The failure estimate cannot run {x}: no live model.": "Oszacowanie awaryjności nie może uruchomić {x}: brak modelu na żywo.",
+ "Tolerance cannot run {x}: no live model.": "Tolerancja nie może uruchomić {x}: brak modelu na żywo."
 }

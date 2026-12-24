@@ -25,7 +25,7 @@ use serde_json::Value;
 
 use crate::analysis::{self, SimOptions};
 use crate::circuit::{Circuit, Part};
-use crate::diag::Diag;
+use crate::diag::{codes, Diag};
 use crate::measure::{self, Data, MeasureDef, MeasureResult};
 use crate::threads;
 use crate::types::{AcResult, OpResult, Waves};
@@ -360,7 +360,34 @@ impl Out {
     }
 }
 
+/// The subcircuits this engine would leave out of a run, their pins open: a vendor part with no live model (only Simulate runs it, in
+/// ngspice), or a box with no model at all (Simulate refuses it too). Their ids and a text that names them, `X1 (LM358)`. A probe, a label
+/// or a part bypassed on purpose is not one of them.
+pub fn left_out(c: &Circuit) -> Option<(Vec<String>, String)> {
+    let out: Vec<&Part> = c.parts.iter().filter(|p| p.kind == "subckt" && crate::devices::subckt::equiv_units(p).is_none()).collect();
+    if out.is_empty() {
+        return None;
+    }
+    let name = |p: &Part| match ["model", "modelId"].iter().find_map(|k| p.str(k).filter(|s| !s.trim().is_empty())) {
+        Some(m) => format!("{} ({m})", p.id),
+        None => p.id.clone(),
+    };
+    Some((out.iter().map(|p| p.id.clone()).collect(), out.iter().map(|p| name(p)).collect::<Vec<_>>().join(", ")))
+}
+
+/// Why a tolerance run does not start: a part it would leave out ([`left_out`]).
+pub fn check_live(c: &Circuit) -> Result<(), Vec<Diag>> {
+    match left_out(c) {
+        None => Ok(()),
+        Some((ids, names)) => Err(vec![Diag::error(codes::E_MODEL, format!("Tolerance cannot run {names}: no live model."), "Assign a model that runs live, or take the part out.").with_parts(ids)]),
+    }
+}
+
+/// One run of `base` on this engine. It refuses a circuit with a part it would leave out, so no caller compares wrong runs.
 pub fn run_base(c: &Circuit, base: &Base) -> Result<Out, Vec<Diag>> {
+    if let Some((ids, names)) = left_out(c) {
+        return Err(vec![Diag::error(codes::E_MODEL, format!("The built-in engine cannot run {names}: no live model."), "Assign a model that runs live, or take the part out.").with_parts(ids)]);
+    }
     let o = SimOptions::for_circuit(c);
     Ok(match base {
         Base::Op => Out::Op(analysis::op_with(c, &o)?),
@@ -485,6 +512,7 @@ fn run_many(c: &Circuit, spec: &Spec, defs: &[MeasureDef], parts: &[TolPart], pl
 
 /// The tolerance analysis. Errors only for a bad request (no runs); a run that fails is a result (`error`).
 pub fn run(c: &Circuit, spec: &Spec, defs: &[MeasureDef]) -> Result<Report, Vec<Diag>> {
+    check_live(c)?;
     if spec.mode == Mode::Mc && (spec.n == 0 || spec.n > MAX_RUNS) {
         return Err(vec![Diag::error(crate::diag::codes::E_PARAM, format!("The number of runs must be between 1 and {MAX_RUNS}, got {}.", spec.n), "Use for example 200 runs.")]);
     }
@@ -692,6 +720,39 @@ mod tests {
         let tp = tol_parts(&c);
         assert_eq!(tp.iter().map(|p| (p.id.as_str(), p.tol)).collect::<Vec<_>>(), vec![("V1", 0.02), ("R1", 0.05)], "tol 0 is exact");
         assert!(tp.iter().all(|p| p.explicit));
+    }
+
+    /// 5 V, 1 k and a vendor part of 1 k to ground: every run said 5 V, because the part has no live model and was left out.
+    #[test]
+    fn a_part_without_a_live_model_is_refused_by_name() {
+        let doc = |x1: &str| format!(r#"{{"bsc":1,"name":"t","parts":[{{"id":"V1","type":"vdc","pins":[[0,0],[0,4]],"p":{{"v":5}}}},{{"id":"G1","type":"gnd","pins":[[0,4]]}},
+            {{"id":"R1","type":"res","pins":[[0,0],[4,0]],"p":{{"r":1000}}}}{x1}],"wires":[],"labels":[{{"name":"OUT","at":[4,0]}}]}}"#);
+        let my = r#""pinout":"A:l B:r","pinmap":[0,1],"model":"MY","modelText":".subckt MY 1 2\nR1 1 2 1k\n.ends\n""#;
+        let part = |p: &str| format!(r#",{{"id":"X1","type":"subckt","pins":[[4,0],[0,4]],"p":{{{p}}}}}"#);
+        let defs = vec![MeasureDef { name: "out".into(), kind: "value".into(), signal: "V(OUT)".into(), ..Default::default() }];
+        let bases = [Base::Op, Base::Tran { stop: 1e-4, max_step: 1e-5 }, Base::Ac { source: "V1".into(), f_start: 10.0, f_stop: 100.0, ppd: 2 }, Base::Dc { source: "V1".into(), start: 0.0, stop: 5.0, step: 1.0 }];
+        let c = crate::load(&doc(&part(my))).unwrap();
+        for base in &bases {
+            for mode in [Mode::Mc, Mode::Worst] {
+                let e = run(&c, &Spec { base: base.clone(), mode, n: 3, seed: 1, metric: 0, keep: false }, &defs).expect_err("X1 would be left out");
+                assert!(e[0].message == "Tolerance cannot run X1 (MY): no live model." && e[0].parts == ["X1"], "{e:?}");
+            }
+            assert!(run_base(&c, base).is_err_and(|e| e[0].message == "The built-in engine cannot run X1 (MY): no live model."));
+        }
+        // a part that only loads its pins computes nothing either
+        let nport = crate::load(&doc(&part(&format!(r#"{my},"equiv":{{"type":"nport"}}"#)))).unwrap();
+        assert!(check_live(&nport).is_err());
+        // with a live model it runs, and is right
+        let live = crate::load(&doc(&part(&format!(r#"{my},"equiv":{{"type":"res","p":{{"r":1000}},"pins":[0,1]}}"#)))).unwrap();
+        let r = run(&live, &Spec { base: Base::Op, mode: Mode::Mc, n: 3, seed: 1, metric: 0, keep: false }, &defs).unwrap();
+        assert!((r.nominal.measures[0].value.unwrap() - 2.5).abs() < 1e-6);
+        // a box with no model is left out just the same
+        let e = check_live(&crate::load(&doc(&part(r#""pinout":"A:l B:r""#))).unwrap()).expect_err("an empty box");
+        assert_eq!(e[0].message, "Tolerance cannot run X1: no live model.");
+        // no reason: a probe, a part left out on purpose
+        for x in [r#",{"id":"P1","type":"probe","pins":[[4,0]],"p":{}}"#.into(), format!(r#",{{"id":"X1","type":"subckt","bypass":"open","pins":[[4,0],[0,4]],"p":{{{my}}}}}"#)] {
+            assert!(check_live(&crate::load(&doc(&x)).unwrap()).is_ok(), "{x}");
+        }
     }
 
     #[test]
