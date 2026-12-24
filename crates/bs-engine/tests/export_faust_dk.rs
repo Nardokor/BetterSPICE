@@ -713,6 +713,38 @@ fn omega_solves_w_plus_log_w_equals_x() {
     }
 }
 
+/// One diode port (a diode, or diodes between the same two nodes) starts Newton from a bound on its voltage, from which
+/// the steps descend to the answer in a number that does not grow with the drive: from 0.01 to 100 times the
+/// circuit's own input, the model with the iterations chosen stays within 1e-6 of the converged one. Started from the
+/// last sample with its steps limited as SPICE limits a junction, the limiter took 9 iterations and the overdrive 12 at
+/// 48 kHz, and a 440 Hz sine of 20 V (limiter) or 1 V (overdrive) left them 4.3e-2 and 5.6e-2 V off. A pot that moves
+/// the resistance the diode sees keeps the bound; the circuits with more port voltages keep the last sample's start.
+#[test]
+fn one_diode_port_starts_from_a_bound_and_converges_at_any_drive() {
+    use bs_engine::export_faust::dk::Solver;
+    let opts = FaustOpts { method: Method::Dk, srs: vec![48_000.0], ..Default::default() };
+    for f in ["audio/diode-soft-limiter.bsc", "audio/overdrive-diode-clipping-stage.bsc"] {
+        let c = example(f);
+        let m = to_faust(&c, &opts).unwrap().dk.unwrap();
+        assert!(matches!(m.solver, Solver::Bound(_)), "{f}: {:?}", m.solver);
+        assert!(m.iters <= 5, "{f}: {} iterations", m.iters);
+        for level in [0.01, 0.1, 1.0, 10.0, 100.0] {
+            let u: Vec<Vec<f64>> = dk::test_input(&c, &m, 48_000.0).into_iter().map(|x| x.into_iter().map(|v| v * level).collect()).collect();
+            let (yc, _) = m.run_converged(0, &u, 1e-12, 200);
+            let e = rel_rms(&m.run(0, &u), &yc);
+            eprintln!("{f} at {level} times its input: {e:.1e} from the converged model");
+            assert!(e < 1e-6, "{f} at {level} times its input: {e:.1e} from the converged model");
+        }
+    }
+    let c = bs_engine::load(BIASED_DIODE).unwrap();
+    let m = to_faust(&c, &opts).unwrap().dk.unwrap();
+    assert!(matches!(m.solver, Solver::Bound(_)) && !m.controls.is_empty(), "{:?}", m.solver);
+    for f in ["op-amp-circuits/guitar-overdrive-diode-clipper-in-feedback-loop.bsc", "audio/class-ab-complementary-emitter-follower-diode-bias.bsc"] {
+        let m = to_faust(&example(f), &opts).unwrap().dk.unwrap();
+        assert_eq!(m.solver, Solver::Newton, "{f}");
+    }
+}
+
 /// The `table` and `omega` solvers on the diode circuits: as close to the transient as Newton, with fewer Newton steps
 /// (none for omega on one diode or a pair, one after the table).
 #[test]

@@ -3,8 +3,8 @@
 // Circuit file: overdrive-diode-clipping-stage.bsc
 //
 // The circuit as a state-space system around its nonlinear parts (nodal DK method, trapezoidal
-// rule): 1 state, 1 port voltage solved by 12 Newton iterations per sample
-// (the fewest that stay within 1e-6 of the converged model on the circuit's own input).
+// rule): 1 state, 1 port voltage solved by 5 Newton iterations per sample from a bound on the port voltage
+// (the fewest that stay within 1e-6 of the converged model on the circuit's own input, from 0.03 to 10 times its level).
 // Nonlinear parts: D1+D2 (diode)
 // Linearized at the operating point: U1
 // Signal level: 1.0 is 1 V. The inputs are the source voltages less their DC value, the outputs
@@ -35,29 +35,17 @@ with {
     t1 = ((0.0 - v0)/2.5864917007157463e-2);
 };
 
-NI = 12; // Newton iterations per sample
+NI = 5; // Newton iterations per sample, after the start
 
-// junction voltage limiting of a Newton step from vo to vn (ngspice DEVpnjlim)
-pnj(vt, vc, vo, vn) = select2(fwd, select2(vn < 0.0, vn, select2(vn < ar, vn, ar)), lim)
-with {
-    fwd = (vn > vc) & (abs(vn - vo) > 2.0*vt);
-    arg = 1.0 + (vn - vo)/vt;
-    lim = select2(vo > 0.0, vt*log(vn/vt), select2(arg > 0.0, vc, vo + vt*log(arg)));
-    ar = select2(vo > 0.0, 2.0*vo - 1.0, 0.0 - vo - 1.0);
-};
-// forward limiting on either side of 0 (diodes both ways between the same nodes)
-pnf(vt, vc, vo, vn) = select2((vn > vc) & (abs(vn - vo) > 2.0*vt), vn, select2(vo > 0.0, vt*log(vn/vt), select2(arg > 0.0, vc, vo + vt*log(arg))))
-with {
-    arg = 1.0 + (vn - vo)/vt;
-};
-pnjs(vt, vc, vo, vn) = select2(vn >= 0.0, 0.0 - pnf(vt, vc, 0.0 - vo, 0.0 - vn), pnf(vt, vc, vo, vn));
+// the inverse of the exponential continued as its tangent above 80: the x of exl(x) = y, for y >= 1
+xli(y) = select2(y > 5.54062238439351e34, log(y), 7.9e1 + y/5.54062238439351e34);
 
 // one sample: states x, port voltages w (less their operating point) and inputs u in;
 // the next states, port voltages and the outputs out
 dkstep(x0, w0, u0) = xn0, wn0, y0
 with {
     p0 = 0.0 - 4.8492743733725463e-1*x0 - 1.5869213277529129e1*u0;
-    nwt(v0, _q0) = pnjs(2.5864917007157463e-2, 7.302894635903548e-1, v0, v0 - d0), f0 - j0_0*d0
+    nwt(v0, lo, hi, _q0) = vb0, lo1, hi1, f0 - j0_0*d0
     with {
         qv = fq(v0);
         jv = fj(v0);
@@ -66,10 +54,23 @@ with {
         b0_0 = v0 - p0 + 7.573775885860325e4*f0;
         a0_0_0 = 1.0 + 7.573775885860325e4*j0_0;
         d0 = (b0_0) / a0_0_0;
+        lo1 = select2(b0_0 > 0.0, v0, lo);
+        hi1 = select2(b0_0 > 0.0, hi, v0);
+        vn0 = v0 - d0;
+        vb0 = select2((vn0 < lo1) | (vn0 > hi1), vn0, 0.5*(lo1 + hi1));
     };
-    vs = (w0, 0.0) : seq(i, NI, nwt);
-    v0 = vs : ba.selector(0, 2);
-    q0 = (vs : ba.selector(1, 2));
+    // the start: the port voltage bounded by |p| and by the current the resistance it sees lets through the
+    // paths that conduct for the sign of p, and the bracket [0, start] of the answer
+    rbd = 0.0 - (0.0 - 7.573775885860325e4);
+    ap0 = abs(p0);
+    bp0 = min(ap0, 2.5864917007157463e-2*xli(3.0 + ap0*1.0e14/rbd));
+    bn0 = min(ap0, 2.5864917007157463e-2*xli(3.0 + ap0*1.0e14/rbd));
+    vst = select2(p0 >= 0.0, 0.0 - bn0, bp0);
+    lo0 = select2(p0 >= 0.0, vst, 0.0);
+    hi0 = select2(p0 >= 0.0, 0.0, vst);
+    vs = (vst, lo0, hi0, 0.0) : seq(i, NI, nwt);
+    v0 = vs : ba.selector(0, 4);
+    q0 = (vs : ba.selector(3, 4));
     wn0 = v0;
     xn0 = 0.0 - 4.9203850810674643e-1*x0 + 1.66230009501808e1*u0 + 7.458530259269668e4*q0;
     y0 = 5.077190268921056e-1*x0 + 1.6615066301573e1*u0 + 7.459743352495761e4*q0;

@@ -246,15 +246,17 @@ x' = A x + B u + C q~     y = G x + H u + K q~
 
 - **Deviations**: the inputs are the source voltages less their DC value, the outputs have their DC value removed,
   and the program starts at the operating point, with no start-up transient. The header lists the DC values.
-- **Newton**: each sample starts from the previous sample's port voltages and runs a fixed number of iterations
-  (`NI`). Each step solves the Jacobian by Gaussian elimination and is limited junction by junction as ngspice limits
-  a junction voltage (`DEVpnjlim`, `pnj` in the program). The states and outputs take the currents of the last
-  linearization (the Newton model at the last step): they equal `q(v)` once the iteration has converged, and when it
-  has not they still satisfy the linear network's equations, so the program cannot blow up.
+- **Newton**: each sample runs a fixed number of iterations (`NI`), each solving the Jacobian by Gaussian elimination.
+  On one diode port they start from a bound on the port voltage and keep to a bracket of the answer (see Newton from
+  a bound); elsewhere they start from the previous sample's port voltages, and each step is limited junction by
+  junction as ngspice limits a junction voltage (`DEVpnjlim`, `pnj` in the program). The states and outputs take the
+  currents of the last linearization (the Newton model at the last step): they equal `q(v)` once the iteration has
+  converged, and when it has not they still satisfy the linear network's equations, so the program cannot blow up.
 - **Iterations**: by default the export runs the model on the circuit's own input sources (over its simulation time,
   10 to 50 ms) at every sample rate it writes, and takes the fewest iterations that stay within 1e-6 (relative RMS)
-  of the fully converged model, at most 32. The header says how many and why. A louder input than the file's may
-  need more: give them with `--iters`.
+  of the fully converged model, at most 32; from a bound, on that input from 0.03 to 10 times its level too. The
+  header says how many and why. From the previous sample, a louder input than the file's may need more: give them
+  with `--iters`.
 - **Sample rates**: the matrices depend on T, so the program holds one set per rate in `--sr` and picks the nearest at
   init (`sri`, `rate(…)`). At another rate the nearest set runs, and every frequency of the circuit scales with the
   rate. Each rate must be from 1 kHz to 768 kHz: a rate outside that range is refused before any matrix is built.
@@ -262,11 +264,49 @@ x' = A x + B u + C q~     y = G x + H u + K q~
 - **Names**: the sample function is `dkstep`. It is not named `dk`, the prefix `stdfaust.lib` gives `dkmodels.lib`,
   a library of the same method: a program that imports `stdfaust.lib` cannot define `dk` again.
 
+### Newton from a bound
+
+Newton from the previous sample needs many iterations where a clipper's port voltage moves fast (9 for the diode
+limiter, 17 for the overdrive stage), and its limited steps fall behind as the drive grows: a 440 Hz sine of 20 V left
+the limiter 4.3e-2 V off the converged model. On one diode port (a diode or LED, or diodes between the same two
+nodes, with their charges and breakdown) each sample starts instead from `p` alone. With R = -F the resistance the
+port sees, the answer of `v + R i(v) = p` (and the charges' currents, whose F entries have the sign of R) lies between
+0 and `p`, and each path that conducts for the sign s of `p`, a diode facing s or one facing -s in breakdown, carries
+at most `|p|/R` plus what the other paths carry the other way, at most the saturation currents summed:
+
+```
+s v <= shift + N Vt ln(1 + (|p|/R + ΣIS)/IS)        shift 0, or BV with NBV Vt in breakdown
+```
+
+The smallest of these and `|p|` is the start (`vst`), and [0, start] the bracket of the answer (`lo0`, `hi0`; `xli`
+inverts the exponential continued as its tangent above 80, as the port currents compute it). Where the port's
+current is convex on the side of `p` (a diode, two diodes that match both ways), Newton descends from the start to the
+answer without overshooting it: no step needs limiting, no exponential goes beyond the bound, and the number of steps
+does not grow with the drive. Each step moves one end of the bracket to where it starts, by the sign of the residual,
+and a step that would leave the bracket takes its middle (`lo1`, `hi1`, `vb0` in `nwt`), so a port whose current is
+not convex there (a zener with large junction charges) still converges. The export takes the bound where every
+sample rate, and every corner of the live controls that reach F, sees the port through a resistance (F < 0, and the
+charges' entries not positive); elsewhere, and with more than one port voltage, Newton starts from the previous
+sample. On one diode, a pair of unequal diodes and a zener with its charges, from 10 Ω to 10 MΩ and `|p|` from 1 µV to
+3 kV, the answer lies in the bracket and Newton reaches it within 1e-12 V in at most 7 steps
+(`export_faust::dk::tests::the_bound_start_brackets_the_answer`).
+
+On 16 December 2026 (four rate sets, run at 48 kHz, `faustprobe --double --time`, 440 Hz sine), against the model
+converged by 40 iterations from the bound, the sine from 0.01 V to 100 V:
+
+| Circuit | From the previous sample | From a bound |
+|---|---|---|
+| `diode-soft-limiter` | 9 iterations, 53× real time, 4.3e-2 V off at 20 V, 0.40 V at 100 V | 5, 301×, within 1.9e-7 V |
+| `overdrive-diode-clipping-stage` | 17, 28×, within 6.6e-7 V | 5, 163×, within 4.2e-8 V |
+
+With 6 iterations from the bound both stay within 4.6e-13 V at every level. Exported at 48 kHz alone, the overdrive
+took 12 iterations from the previous sample and was 5.6e-2 V off at 1 V; from a bound it takes 5 at any set of rates.
+The differences with the transient analysis do not change (5.04e-5 and 5.31e-3, `bspice verify-faust`).
+
 ### Port solvers
 
-Newton from the previous sample needs many iterations where a clipper's port voltage moves fast: 9 for the diode
-limiter, 17 for the overdrive stage. With one port voltage, `--solver` gives each sample a start close to the answer,
-which fewer Newton steps refine (the export chooses their number as above, from 0):
+With one port voltage, `--solver` gives each sample a start closer to the answer than a bound, which fewer Newton
+steps refine (the export chooses their number as above, from 0):
 
 - `table`: the port voltage against `p`, tabulated in Rust at evenly spaced points for every sample rate, over the
   range of `p` that the circuit's own input reaches, widened by half of it on each side. The program reads it with
@@ -283,12 +323,12 @@ which fewer Newton steps refine (the export chooses their number as above, from 
   down below 30 V is refused. R may follow a live control.
 
 Elsewhere the export refuses the option and says which solvers apply. On 5 December 2026 (48 kHz,
-`faustprobe --double --time`, 440 Hz sine):
+`faustprobe --double --time`, 440 Hz sine; `newton` from a bound on 16 December):
 
 | Circuit | `newton` | `omega` | `table` |
 |---|---|---|---|
-| `diode-soft-limiter` | 9 iterations, 53× real time | 0, 352× | 256 points + 1, 2144× |
-| `overdrive-diode-clipping-stage` | 17, 28× | 0, 223× | 1024 points + 1, 475× |
+| `diode-soft-limiter` | 5 iterations, 301× real time | 0, 352× | 256 points + 1, 2144× |
+| `overdrive-diode-clipping-stage` | 5, 163× | 0, 223× | 1024 points + 1, 475× |
 
 The differences with the transient analysis do not change (5.0e-5 and 5.3e-3), and the programs compute what the
 Rust model computes within 1.4e-13 (`crates/bs-engine/tests/export_faust_dk.rs`).
@@ -435,12 +475,12 @@ its coefficients lose most of their digits.
 
 Measured on 5 December 2026 with `bspice verify-faust` at 48 kHz: the model against `analysis::tran` on the
 circuit's own sources, relative RMS difference of each output. Speed is `faustprobe --double --time` on a 440 Hz sine
-(JIT, one core).
+(JIT, one core). The first two rows' iterations and speed are those of Newton from a bound (16 December).
 
 | Circuit | Ports | States | `NI` | Difference | Speed |
 |---|---|---|---|---|---|
-| `diode-soft-limiter` | D1+D2 | 0 | 9 | 5.0e-5 | 56× real time |
-| `overdrive-diode-clipping-stage` | D1+D2 (op-amp linearized) | 1 | 17 | 5.3e-3 | 30× |
+| `diode-soft-limiter` | D1+D2 | 0 | 5 | 5.0e-5 | 301× real time |
+| `overdrive-diode-clipping-stage` | D1+D2 (op-amp linearized) | 1 | 5 | 5.3e-3 | 163× |
 | `guitar-overdrive-diode-clipper-in-feedback-loop` | D1, D2 (with RS) | 3 | 6 | 2.6e-3 | 60× |
 | `jfet-guitar-input-buffer` | Q1 | 2 | 2 | 7.1e-6 | 199× |
 | `audio-envelope-follower` | U1 (multiplier), D1 | 1 | 5 | 3.1e-3 (ENV), 2.0e-3 (AM) | 121× |

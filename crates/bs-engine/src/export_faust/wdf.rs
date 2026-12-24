@@ -166,7 +166,7 @@ pub fn build(c: &Circuit, inputs: &[String], outputs: &[String], controls: &[Con
                     a = next_net;
                     next_net += 1;
                 }
-                diodes.push((a, k, PortDiode { id: p.id.clone(), is: m.is, vte: m.vte, bv: m.bv, o: 1.0 }, m.rs));
+                diodes.push((a, k, PortDiode { id: p.id.clone(), is: m.is, vte: m.vte, bv: m.bv, vtb: m.vtebrk, o: 1.0 }, m.rs));
             }
             _ if crate::devices::part_is_linear(p) && p.nets.len() < 2 => {}
             _ => other.push(format!("{} ({})", p.id, p.kind)),

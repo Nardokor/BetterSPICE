@@ -729,7 +729,10 @@ fn to_faust_dk(c: &Circuit, o: &FaustOpts, inputs: &[String], outputs: &[String]
     let mut m = dk::build(c, inputs, outputs, &srs, o.iters.max(1), live, o.opamp_rails, o.solver != PortSolver::Newton)?;
     m.os = os;
     match o.solver {
-        PortSolver::Newton => {}
+        // one diode port starts from a bound on its voltage where its bracket holds, the others from the last sample
+        PortSolver::Newton => {
+            m.use_bound();
+        }
         PortSolver::Table => m.use_table(c)?,
         PortSolver::Omega => m.use_omega()?,
     }
@@ -969,7 +972,7 @@ fn dk_head(c: &Circuit, o: &FaustOpts, frozen: &[Control], m: &dk::DkModel) -> S
         wln!(t, "declare bspice_opamps \"rails\";");
     }
     match m.solver {
-        dk::Solver::Newton => {}
+        dk::Solver::Newton | dk::Solver::Bound(_) => {}
         dk::Solver::Table => {
             wln!(t, "declare bspice_solver \"table\";");
         }

@@ -1242,14 +1242,15 @@ pub struct DkPort {
     pub diodes: Vec<PortDiode>,
 }
 
-/// A diode behind a diode port, for the `omega` solver: saturation current, N Vt at the device temperature, breakdown
-/// voltage, and its direction along the port (+1 or -1).
+/// A diode behind a diode port, for the `omega` solver and the bound start: saturation current, N Vt at the device
+/// temperature, breakdown voltage and NBV Vt, and its direction along the port (+1 or -1).
 #[derive(Clone, Debug)]
 pub struct PortDiode {
     pub id: String,
     pub is: f64,
     pub vte: f64,
     pub bv: Option<f64>,
+    pub vtb: f64,
     pub o: f64,
 }
 
@@ -1264,6 +1265,72 @@ pub enum Solver {
     Table,
     /// one diode port given by the Wright omega function
     Omega(OmegaPort),
+    /// Newton on one diode port from a bound on its voltage, inside a bracket of the answer that each step narrows
+    /// ([`BoundPort`]): what `newton` takes where it applies ([`DkModel::use_bound`])
+    Bound(BoundPort),
+}
+
+/// The start of the Newton steps on one diode port, from p alone. With R = -F the resistance the port sees (more with
+/// the charges, whose F entries have the same sign), the answer v of `v + R i(v) = p` lies between 0 and p, and where
+/// a path conducts for the sign s of p (a diode facing s, or one facing -s in breakdown), its current `IS exl((s v -
+/// shift) / vt)` is at most `|p| / R` plus the current of every other path against s, at most the sum of the
+/// saturation currents: so `s v <= shift + vt exl^-1(1 + (|p| / R + sum IS) / IS)`. The smallest of these bounds and
+/// |p| is the start, and [0, start] the bracket. Where the port's current is convex for the sign of p (a diode, diodes
+/// both ways that match), Newton from above descends to the answer without leaving the bracket, with no overflow and
+/// no limiting, in a number of steps that does not grow with the drive; elsewhere a step that would leave the bracket
+/// takes its middle.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoundPort {
+    pub paths: Vec<BoundPath>,
+    /// the saturation currents of the port's diodes, summed
+    pub irev: f64,
+}
+
+/// A path that conducts along the port in direction `dir`: `is exl((dir v - shift) / vt)`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoundPath {
+    pub dir: f64,
+    pub shift: f64,
+    pub is: f64,
+    pub vt: f64,
+}
+
+/// The inverse of `exl`, the exponential continued as its tangent above [`XL`]: the x of exl(x) = y, for y >= 1.
+pub fn exl_inv(y: f64) -> f64 {
+    let e = XL.cr_exp();
+    if y > e {
+        XL - 1.0 + y / e
+    } else {
+        y.cr_ln()
+    }
+}
+
+impl BoundPort {
+    /// The paths of a diode port's diodes: each forward, and in breakdown the other way.
+    fn of(ds: &[PortDiode]) -> BoundPort {
+        let mut paths = Vec::new();
+        for d in ds.iter().filter(|d| d.is > 0.0) {
+            paths.push(BoundPath { dir: d.o, shift: 0.0, is: d.is, vt: d.vte });
+            if let Some(bv) = d.bv {
+                paths.push(BoundPath { dir: -d.o, shift: bv, is: d.is, vt: d.vtb });
+            }
+        }
+        BoundPort { paths, irev: ds.iter().map(|d| d.is).sum() }
+    }
+
+    /// The start for p and the port's F entry, and the bracket (lo, hi) of the answer. The program's `vst`, `lo0` and
+    /// `hi0` compute the same.
+    pub fn at(&self, p: f64, f: f64) -> (f64, f64, f64) {
+        let r = -f;
+        let ap = p.abs();
+        let s = if p >= 0.0 { 1.0 } else { -1.0 };
+        let b = self.paths.iter().filter(|x| x.dir == s).fold(ap, |m, x| m.min(x.shift + x.vt * exl_inv((1.0 + self.irev / x.is) + ap * (1.0 / x.is) / r)));
+        if p >= 0.0 {
+            (b, 0.0, b)
+        } else {
+            (-b, -b, 0.0)
+        }
+    }
 }
 
 /// A port voltage tabulated against p = D x + E u + c0 at evenly spaced points: point i is at p0 + i / idp.
@@ -1621,7 +1688,7 @@ pub fn build(c: &Circuit, inputs: &[String], outputs: &[String], srs: &[f64], it
             .filter_map(|(i, (s, o))| match s {
                 Src::Diode(x) => {
                     let m = x.dk();
-                    Some(PortDiode { id: ids.get(i).unwrap_or(&"").to_string(), is: m.is, vte: m.vte, bv: m.bv, o: *o })
+                    Some(PortDiode { id: ids.get(i).unwrap_or(&"").to_string(), is: m.is, vte: m.vte, bv: m.bv, vtb: m.vtebrk, o: *o })
                 }
                 _ => None,
             })
@@ -1886,43 +1953,54 @@ pub fn own_input(c: &Circuit, inputs: &[String], u_op: &[f64], sr: f64) -> (Vec<
         .unzip()
 }
 
+/// The levels of the circuit's own input on which [`choose_iters`] chooses the iterations after the bound start.
+pub const BOUND_LEVELS: [f64; 6] = [1.0, 0.03, 0.1, 0.3, 3.0, 10.0];
+
 /// The fewest Newton iterations per sample (at most [`MAX_ITERS`]) with which the program, run on [`test_input`] at
-/// every sample rate it holds, stays within [`ITERS_TOL`] (relative RMS) of the fully converged model. Returns the
-/// count and a sentence for the header.
+/// every sample rate it holds, stays within [`ITERS_TOL`] (relative RMS) of the fully converged model. After the bound
+/// start the input is also taken at the other [`BOUND_LEVELS`]: that start is furthest from the answer near the
+/// diodes' knee, which the circuit's own input may cross in a few samples. Returns the count and a sentence for the
+/// header.
 pub fn choose_iters(c: &Circuit, m: &DkModel) -> (usize, String) {
     if m.nv == 0 {
         return (1, "no nonlinear port: one pass".into());
     }
-    let mut need = if m.solver == Solver::Newton { 1 } else { 0 };
+    let mut need = if matches!(m.solver, Solver::Newton | Solver::Bound(_)) { 1 } else { 0 };
     let mut worst = 0.0f64;
+    let bound = matches!(m.solver, Solver::Bound(_));
+    let levels: &[f64] = if bound { &BOUND_LEVELS } else { &[1.0] };
     for (set, s) in m.sets.iter().enumerate() {
-        let u = test_input(c, m, s.sr);
-        let (yref, _) = m.run_converged(set, &u, 1e-12, 200);
-        let rms = |y: &[Vec<f64>]| y.iter().flatten().map(|x| x * x).sum::<f64>().sqrt();
-        let scale = rms(&yref).max(1e-12);
-        let mut mm = m.clone();
-        let mut found = false;
-        for ni in need..=MAX_ITERS {
-            mm.iters = ni;
-            let y = mm.run_mats(&mm.sets[set], &u);
-            let e = y.iter().flatten().zip(yref.iter().flatten()).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt() / scale;
-            if e <= ITERS_TOL || !e.is_finite() && ni == MAX_ITERS {
-                need = ni;
-                found = true;
-                break;
+        for &level in levels {
+            // one input in memory at a time, as the export's budget counts (scaled where it is)
+            let u: Vec<Vec<f64>> = test_input(c, m, s.sr).into_iter().map(|x| x.into_iter().map(|v| v * level).collect()).collect();
+            let (yref, _) = m.run_converged(set, &u, 1e-12, 200);
+            let rms = |y: &[Vec<f64>]| y.iter().flatten().map(|x| x * x).sum::<f64>().sqrt();
+            let scale = rms(&yref).max(1e-12);
+            let mut mm = m.clone();
+            let mut found = false;
+            for ni in need..=MAX_ITERS {
+                mm.iters = ni;
+                let y = mm.run_mats(&mm.sets[set], &u);
+                let e = y.iter().flatten().zip(yref.iter().flatten()).map(|(a, b)| (a - b) * (a - b)).sum::<f64>().sqrt() / scale;
+                if e <= ITERS_TOL || !e.is_finite() && ni == MAX_ITERS {
+                    need = ni;
+                    found = true;
+                    break;
+                }
+                if ni == MAX_ITERS {
+                    worst = worst.max(e);
+                }
             }
-            if ni == MAX_ITERS {
-                worst = worst.max(e);
+            if !found {
+                need = MAX_ITERS;
             }
-        }
-        if !found {
-            need = MAX_ITERS;
         }
     }
+    let on = if bound { "the circuit's own input, from 0.03 to 10 times its level" } else { "the circuit's own input" };
     if worst > 0.0 {
-        (need, format!("{need} iterations (the most), {worst:.1e} from the converged model on the circuit's own input"))
+        (need, format!("{need} iterations (the most), {worst:.1e} from the converged model on {on}"))
     } else {
-        (need, format!("the fewest that stay within {ITERS_TOL:.0e} of the converged model on the circuit's own input"))
+        (need, format!("the fewest that stay within {ITERS_TOL:.0e} of the converged model on {on}"))
     }
 }
 
@@ -2069,10 +2147,10 @@ impl DkModel {
             let dx = matvec(&m.d, &x);
             let eu = matvec(&m.e, &un);
             let p: Vec<f64> = (0..nv).map(|i| dx[i] + eu[i] + m.c0[i]).collect();
-            self.start(m, &p, &mut v);
+            let mut br = self.start(m, &p, &mut v);
             let mut ql = if self.iters == 0 { self.q.iter().map(|e| eval(e, &v)).collect() } else { Vec::new() };
             for _ in 0..self.iters {
-                ql = self.newton(m, &p, &mut v);
+                ql = self.newton(m, &p, &mut v, br.as_mut());
             }
             let qt: Vec<f64> = (0..nq).map(|a| ql.get(a).copied().unwrap_or(0.0) - self.q_op[a]).collect();
             for o in 0..y.len() {
@@ -2110,7 +2188,7 @@ impl DkModel {
             let mut ql = Vec::new();
             for it in 1..=max {
                 let before = v.clone();
-                ql = self.newton(m, &p, &mut v);
+                ql = self.newton(m, &p, &mut v, None);
                 its[n] = it;
                 if v.iter().zip(&before).all(|(a, b)| (a - b).abs() <= tol) {
                     break;
@@ -2125,13 +2203,20 @@ impl DkModel {
         (y, its)
     }
 
-    /// The start of the Newton steps: the last sample's port voltages, or the table's or the omega function's.
-    fn start(&self, m: &DkMats, p: &[f64], v: &mut [f64]) {
+    /// The start of the Newton steps: the last sample's port voltages, or the table's, the omega function's or the
+    /// bound's; with the bound, the bracket of the answer the steps keep to.
+    fn start(&self, m: &DkMats, p: &[f64], v: &mut [f64]) -> Option<(f64, f64)> {
         match &self.solver {
             Solver::Newton => {}
             Solver::Table => v[0] = m.table.as_ref().expect("a port table in every set").at(p[0]),
             Solver::Omega(o) => v[0] = o.at(p[0], m.f[0][0]),
+            Solver::Bound(b) => {
+                let (v0, lo, hi) = b.at(p[0], m.f[0][0]);
+                v[0] = v0;
+                return Some((lo, hi));
+            }
         }
+        None
     }
 
     /// The port voltage at `p` from `v`, Newton to convergence (one port voltage).
@@ -2139,7 +2224,7 @@ impl DkModel {
         let mut vv = [v];
         for _ in 0..500 {
             let before = vv[0];
-            self.newton(m, &[p], &mut vv);
+            self.newton(m, &[p], &mut vv, None);
             if (vv[0] - before).abs() <= 1e-14 * (1.0 + before.abs()) {
                 break;
             }
@@ -2240,11 +2325,39 @@ impl DkModel {
         Ok(())
     }
 
+    /// Takes the bound start ([`BoundPort`]) for Newton where its bracket holds: one port voltage, a diode port (a
+    /// diode, or diodes between the same two nodes, with their charges and breakdown), which every set sees through a
+    /// resistance, its charges' F entries of the same sign, at the controls' values in the file and at every corner of
+    /// the live controls that reach F. Elsewhere Newton starts from the last sample. Returns whether it took it.
+    pub fn use_bound(&mut self) -> bool {
+        if self.solver != Solver::Newton || self.nv != 1 || self.ports.len() != 1 || self.ports[0].kind != "diode" {
+            return false;
+        }
+        let ok = |m: &DkMats| m.f[0][0] < 0.0 && m.f[0].iter().all(|&f| f <= 0.0);
+        if !self.sets.iter().all(ok) {
+            return false;
+        }
+        let live = self.live_entries();
+        if (0..self.nq).any(|a| live.contains(&('F', 0, a))) {
+            // the corners of the live controls, at most 2^8 of them (the first eight controls, the others at their value)
+            let n = self.controls.len().min(8);
+            for corner in 0..1usize << n {
+                let theta: Vec<f64> = self.controls.iter().enumerate().map(|(i, k)| if i >= n { k.value } else if corner >> i & 1 == 1 { k.max } else { k.min }).collect();
+                if !(0..self.sets.len()).all(|s| ok(&self.mats_at(s, &theta))) {
+                    return false;
+                }
+            }
+        }
+        self.solver = Solver::Bound(BoundPort::of(&self.ports[0].diodes));
+        true
+    }
+
     /// How the port voltages are found, for the header.
     pub fn solver_text(&self) -> String {
         let it = |n: usize| format!("{n} Newton iteration{}", if n == 1 { "" } else { "s" });
         match &self.solver {
             Solver::Newton => format!("solved by {} per sample", it(self.iters)),
+            Solver::Bound(_) => format!("solved by {} per sample from a bound on the port voltage", it(self.iters)),
             Solver::Table => {
                 let n = self.sets[0].table.as_ref().map_or(0, |t| t.v.len());
                 let err = self.sets.iter().filter_map(|m| m.table.as_ref()).fold(0.0f64, |a, t| a.max(t.err));
@@ -2258,10 +2371,12 @@ impl DkModel {
         }
     }
 
-    /// One Newton step on the port voltages `v`, limited: returns the currents of the model linearized at the old `v`
-    /// and taken at the unlimited new one, q(v) - dq/dv d. They satisfy the linear network's equations exactly, so a
-    /// sample whose iteration has not converged still feeds the states currents the circuit can carry.
-    fn newton(&self, m: &DkMats, p: &[f64], v: &mut [f64]) -> Vec<f64> {
+    /// One Newton step on the port voltages `v`, limited, or with a bracket `br` (one port voltage) kept inside it: the
+    /// residual's sign moves one end to `v`, and a step that would leave it takes its middle. Returns the currents of
+    /// the model linearized at the old `v` and taken at the unlimited new one, q(v) - dq/dv d. They satisfy the linear
+    /// network's equations exactly, so a sample whose iteration has not converged still feeds the states currents the
+    /// circuit can carry.
+    fn newton(&self, m: &DkMats, p: &[f64], v: &mut [f64], br: Option<&mut (f64, f64)>) -> Vec<f64> {
         let (nv, nq) = (self.nv, self.nq);
         let q: Vec<f64> = self.q.iter().map(|e| eval(e, v)).collect();
         let jq: Vec<Vec<f64>> = self.jq.iter().map(|r| r.iter().map(|e| eval(e, v)).collect()).collect();
@@ -2273,9 +2388,22 @@ impl DkModel {
                 jm[i][j] = if i == j { 1.0 } else { 0.0 } - (0..nq).map(|a| m.f[i][a] * jq[a][j]).sum::<f64>();
             }
         }
-        let d = solve(jm, g);
-        for i in 0..nv {
-            v[i] = self.lims[i].apply(v[i], v[i] - d[i]);
+        let d = solve(jm, g.clone());
+        match br {
+            Some(b) => {
+                if g[0] > 0.0 {
+                    b.1 = v[0];
+                } else {
+                    b.0 = v[0];
+                }
+                let vn = v[0] - d[0];
+                v[0] = if vn < b.0 || vn > b.1 { 0.5 * (b.0 + b.1) } else { vn };
+            }
+            None => {
+                for i in 0..nv {
+                    v[i] = self.lims[i].apply(v[i], v[i] - d[i]);
+                }
+            }
         }
         (0..nq).map(|a| q[a] - (0..nv).map(|j| jq[a][j] * d[j]).sum::<f64>()).collect()
     }
@@ -2472,6 +2600,9 @@ impl DkModel {
         }
         let lc = |letter: char, i: usize| live.contains(&(letter, i, usize::MAX)).then(|| format!("{letter}c{i}"));
 
+        // the bound start keeps its steps in a bracket instead of limiting them
+        let bound = matches!(self.solver, Solver::Bound(_));
+        let lims: Vec<Lim> = if bound { vec![Lim::None; nv] } else { self.lims.clone() };
         if nv > 0 {
             wln!(t, "// port currents q(v) and their Jacobian dq/dv");
             let (defs, outs) = faust_scope(&self.q, &vs);
@@ -2482,6 +2613,11 @@ impl DkModel {
             wln!(t);
             wln!(t, "NI = {}; // Newton iterations per sample{}", self.iters, if self.solver == Solver::Newton { "" } else { ", after the start" });
             wln!(t);
+            if bound {
+                let e = super::fnum(XL.cr_exp());
+                wln!(t, "// the inverse of the exponential continued as its tangent above {XL}: the x of exl(x) = y, for y >= 1");
+                wln!(t, "xli(y) = select2(y > {e}, log(y), {} + y/{e});", super::fnum(XL - 1.0));
+            }
             if let Solver::Omega(_) = self.solver {
                 write_omega(&mut t);
             }
@@ -2498,7 +2634,7 @@ impl DkModel {
                 wln!(t, "tv(i) = tw, int(i) : rdtable;");
                 wln!(t);
             }
-            if self.lims.iter().any(|l| *l != Lim::None) {
+            if lims.iter().any(|l| *l != Lim::None) {
                 wln!(t, "// junction voltage limiting of a Newton step from vo to vn (ngspice DEVpnjlim)");
                 wln!(t, "pnj(vt, vc, vo, vn) = select2(fwd, select2(vn < 0.0, vn, select2(vn < ar, vn, ar)), lim)");
                 wln!(t, "with {{");
@@ -2508,7 +2644,7 @@ impl DkModel {
                 wln!(t, "    ar = select2(vo > 0.0, 2.0*vo - 1.0, 0.0 - vo - 1.0);");
                 wln!(t, "}};");
             }
-            if self.lims.iter().any(|l| matches!(l, Lim::Sym { .. })) {
+            if lims.iter().any(|l| matches!(l, Lim::Sym { .. })) {
                 wln!(t, "// forward limiting on either side of 0 (diodes both ways between the same nodes)");
                 wln!(t, "pnf(vt, vc, vo, vn) = select2((vn > vc) & (abs(vn - vo) > 2.0*vt), vn, select2(vo > 0.0, vt*log(vn/vt), select2(arg > 0.0, vc, vo + vt*log(arg))))");
                 wln!(t, "with {{");
@@ -2516,7 +2652,7 @@ impl DkModel {
                 wln!(t, "}};");
                 wln!(t, "pnjs(vt, vc, vo, vn) = select2(vn >= 0.0, 0.0 - pnf(vt, vc, 0.0 - vo, 0.0 - vn), pnf(vt, vc, vo, vn));");
             }
-            if self.lims.iter().any(|l| matches!(l, Lim::PnBv { .. })) {
+            if lims.iter().any(|l| matches!(l, Lim::PnBv { .. })) {
                 wln!(t, "// the same, in breakdown (reverse voltage beyond bv)");
                 wln!(t, "pnjbv(vt, vc, bv, vtb, vo, vn) = select2(vn < min(0.0, 10.0*vtb - bv), pnj(vt, vc, vo, vn), 0.0 - (pnj(vtb, vc, 0.0 - (vo + bv), 0.0 - (vn + bv)) + bv));");
             }
@@ -2542,7 +2678,7 @@ impl DkModel {
             }
             // Newton on the absolute port voltages
             let upd: Vec<String> = (0..nv)
-                .map(|i| match self.lims[i] {
+                .map(|i| match lims[i] {
                     Lim::None => format!("v{i} - d{i}"),
                     Lim::Pn { vt, vcrit } => format!("pnj({}, {}, v{i}, v{i} - d{i})", lit(vt), lit(vcrit)),
                     Lim::PnBv { vt, vcrit, bv, vtb } => format!("pnjbv({}, {}, {}, {}, v{i}, v{i} - d{i})", lit(vt), lit(vcrit), lit(bv), lit(vtb)),
@@ -2558,8 +2694,13 @@ impl DkModel {
                 .collect();
             let qin: Vec<String> = (0..nq).map(|a| format!("_q{a}")).collect();
             let mut nargs = vs.clone();
+            let mut nouts = if bound { vec!["vb0".to_string()] } else { upd.clone() };
+            if bound {
+                // the bracket [lo, hi] of the answer, after the voltage
+                nargs.extend(["lo".to_string(), "hi".to_string()]);
+                nouts.extend(["lo1".to_string(), "hi1".to_string()]);
+            }
             nargs.extend(qin);
-            let mut nouts = upd.clone();
             nouts.extend(lin);
             wln!(t, "    nwt({}) = {}", nargs.join(", "), nouts.join(", "));
             wln!(t, "    with {{");
@@ -2606,6 +2747,13 @@ impl DkModel {
                 }
                 wln!(t, "        d{r} = ({s}) / a{r}_{r}_{r};");
             }
+            if bound {
+                // the residual's sign moves one end of the bracket to v0; a step that would leave it takes its middle
+                wln!(t, "        lo1 = select2(b0_0 > 0.0, v0, lo);");
+                wln!(t, "        hi1 = select2(b0_0 > 0.0, hi, v0);");
+                wln!(t, "        vn0 = v0 - d0;");
+                wln!(t, "        vb0 = select2((vn0 < lo1) | (vn0 > hi1), vn0, 0.5*(lo1 + hi1));");
+            }
             wln!(t, "    }};");
             // a constant across the sets, as text
             let ctext = |get: &dyn Fn(&DkMats) -> f64| coef(get, 0.0).map_or("0.0".to_string(), |(neg, cf, _)| if neg { format!("(0.0 - {cf})") } else { cf });
@@ -2643,6 +2791,25 @@ impl DkModel {
                     }
                     start[0] = "vst".into();
                 }
+                Solver::Bound(b) => {
+                    let f = if live.contains(&('F', 0, 0)) { "F0_0".to_string() } else { ctext(&|m: &DkMats| m.f[0][0]) };
+                    wln!(t, "    // the start: the port voltage bounded by |p| and by the current the resistance it sees lets through the");
+                    wln!(t, "    // paths that conduct for the sign of p, and the bracket [0, start] of the answer");
+                    wln!(t, "    rbd = 0.0 - {f};");
+                    wln!(t, "    ap0 = abs(p0);");
+                    let side = |s: f64| -> String {
+                        b.paths.iter().filter(|x| x.dir == s).fold("ap0".to_string(), |acc, x| {
+                            let shift = if x.shift == 0.0 { String::new() } else { format!("{} + ", super::fnum(x.shift)) };
+                            format!("min({acc}, {shift}{}*xli({} + ap0*{}/rbd))", super::fnum(x.vt), super::fnum(1.0 + b.irev / x.is), super::fnum(1.0 / x.is))
+                        })
+                    };
+                    wln!(t, "    bp0 = {};", side(1.0));
+                    wln!(t, "    bn0 = {};", side(-1.0));
+                    wln!(t, "    vst = select2(p0 >= 0.0, 0.0 - bn0, bp0);");
+                    wln!(t, "    lo0 = select2(p0 >= 0.0, vst, 0.0);");
+                    wln!(t, "    hi0 = select2(p0 >= 0.0, 0.0, vst);");
+                    start[0] = "vst".into();
+                }
             }
             if self.iters == 0 {
                 // the start as it is: the currents of the port law at it
@@ -2654,14 +2821,18 @@ impl DkModel {
                     wln!(t, "    q{a} = {};", plus(&format!("(qs : ba.selector({a}, {nq}))"), -self.q_op[a]));
                 }
             } else {
+                let nb = if bound { 2 } else { 0 };
+                if bound {
+                    start.extend(["lo0".to_string(), "hi0".to_string()]);
+                }
                 start.extend((0..nq).map(|_| "0.0".to_string()));
                 wln!(t, "    vs = ({}) : seq(i, NI, nwt);", start.join(", "));
                 for i in 0..nv {
-                    wln!(t, "    v{i} = vs : ba.selector({i}, {});", nv + nq);
+                    wln!(t, "    v{i} = vs : ba.selector({i}, {});", nv + nb + nq);
                 }
                 // the states take the currents of the last linearization: exact once converged, bounded when not
                 for a in 0..nq {
-                    wln!(t, "    q{a} = {};", plus(&format!("(vs : ba.selector({}, {}))", nv + a, nv + nq), -self.q_op[a]));
+                    wln!(t, "    q{a} = {};", plus(&format!("(vs : ba.selector({}, {}))", nv + nb + a, nv + nb + nq), -self.q_op[a]));
                 }
             }
             for i in 0..nv {
@@ -2959,5 +3130,93 @@ mod tests {
             let (got_gs, got_gd) = (eval(&der(&j.q[2], 0), &v), eval(&der(&j.q[3], 1), &v));
             assert!(close(got_gs, cgs) && close(got_gd, cgd), "JFET at {v:?}: ({got_gs:e}, {got_gd:e}) against ({cgs:e}, {cgd:e})");
         }
+    }
+
+    /// The bound start brackets the answer of `v + R i(v) + Rq qc(v) = p` on one diode port (a diode, two unequal
+    /// diodes both ways, a zener breaking down at 5.1 V with its charges), from 10 ohms to 10 Mohms, with no charge
+    /// current and with the trapezoidal rule's at 48 kHz, and p from 1 uV to 1 kV either way: the answer, found by
+    /// bisection on the port's own current, lies in [lo, hi]. Newton from the start, kept in the bracket, reaches it
+    /// within 1e-12 V in at most 8 steps everywhere, however far p drives the port.
+    #[test]
+    fn the_bound_start_brackets_the_answer() {
+        let one = |id: &str, a: i32, k: i32, p: &str| format!(r#"{{"id":"{id}","type":"diode","pins":[[{a},0],[{k},0]],"p":{{{p}}}}}"#);
+        let circuit = |parts: Vec<String>| format!(r#"{{"bsc":1,"parts":[{},{{"id":"G1","type":"gnd","pins":[[10,0]]}},{{"id":"R1","type":"res","pins":[[0,0],[0,10]],"p":{{"r":1000}}}},{{"id":"G2","type":"gnd","pins":[[0,10]]}}],"wires":[]}}"#, parts.join(","));
+        let build_all = |json: &str| -> Vec<PDev> {
+            let c = crate::load(json).unwrap();
+            let devs = (0..c.parts.len()).filter(|&i| port_kind(&c.parts[i]).is_some()).map(|i| build_port(&c, i, &mut 1000, &mut Vec::new(), false)).collect();
+            merge_diodes(devs)
+        };
+        let ports = [
+            ("diode", circuit(vec![one("D1", 0, 10, r#""is":1e-14,"n":1"#)])),
+            ("pair", circuit(vec![one("D1", 0, 10, r#""is":2.5e-9,"n":1.8"#), one("D2", 10, 0, r#""is":1e-14,"n":1"#)])),
+            ("zener", circuit(vec![one("D1", 0, 10, r#""is":1e-14,"n":1,"bv":5.1,"nbv":1.5,"cjo":4e-11,"m":0.4,"vj":0.7,"tt":5e-9"#)])),
+        ];
+        let mut most = 0;
+        for (name, json) in ports {
+            let devs = build_all(&json);
+            assert_eq!(devs.len(), 1, "{name}");
+            let d = &devs[0];
+            let ds: Vec<PortDiode> = d
+                .srcs
+                .iter()
+                .map(|(s, o)| match s {
+                    Src::Diode(x) => {
+                        let m = x.dk();
+                        PortDiode { id: String::new(), is: m.is, vte: m.vte, bv: m.bv, vtb: m.vtebrk, o: *o }
+                    }
+                    _ => panic!("{name}: a diode port"),
+                })
+                .collect();
+            let b = BoundPort::of(&ds);
+            let (iq, diq) = (|v: f64| eval(&d.q[0], &[v]), |v: f64| eval(&der(&d.q[0], 0), &[v]));
+            let charge = d.q.len() > 1;
+            let (qc, dqc) = (|v: f64| if charge { eval(&d.q[1], &[v]) } else { 0.0 }, |v: f64| if charge { eval(&der(&d.q[1], 0), &[v]) } else { 0.0 });
+            for r in [10.0, 1e3, 1e5, 1e7] {
+                for rq in [0.0, 2.0 * 48_000.0 * r] {
+                    let g = |p: f64, v: f64| v - p + r * iq(v) + rq * qc(v);
+                    for e in -6..=3 {
+                        for m in [1.0, 3.0] {
+                            for p in [m * 10f64.powi(e), -m * 10f64.powi(e)] {
+                                let (v0, lo, hi) = b.at(p, -r);
+                                assert_eq!(v0, if p >= 0.0 { hi } else { lo }, "{name}: the start is the end away from 0");
+                                // the answer by bisection between -|p| - 10 and |p| + 10
+                                let (mut a, mut z) = (-p.abs() - 10.0, p.abs() + 10.0);
+                                loop {
+                                    let mid = 0.5 * (a + z);
+                                    if mid <= a || mid >= z {
+                                        break;
+                                    }
+                                    if g(p, mid) > 0.0 {
+                                        z = mid;
+                                    } else {
+                                        a = mid;
+                                    }
+                                }
+                                let vs = 0.5 * (a + z);
+                                assert!(lo - 1e-12 <= vs && vs <= hi + 1e-12, "{name}, R {r}, Rq {rq}, p {p}: {vs} outside [{lo}, {hi}]");
+                                // Newton from the start, in the bracket
+                                let (mut v, mut br) = (v0, (lo, hi));
+                                let mut steps = 0;
+                                while (v - vs).abs() > 1e-12 * vs.abs().max(1.0) {
+                                    let gv = g(p, v);
+                                    let d = gv / (1.0 + r * diq(v) + rq * dqc(v));
+                                    if gv > 0.0 {
+                                        br.1 = v;
+                                    } else {
+                                        br.0 = v;
+                                    }
+                                    let vn = v - d;
+                                    v = if vn < br.0 || vn > br.1 { 0.5 * (br.0 + br.1) } else { vn };
+                                    steps += 1;
+                                    assert!(steps <= 8, "{name}, R {r}, Rq {rq}, p {p}: {v} after {steps} steps, the answer {vs}");
+                                }
+                                most = most.max(steps);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("the most Newton steps from the bound: {most}");
     }
 }
