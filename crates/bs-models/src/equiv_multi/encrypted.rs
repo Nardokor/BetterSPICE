@@ -44,7 +44,16 @@ mod two_lead;
 use converter::fit_converter;
 use ldo::fit_ldo;
 
+#[cfg(not(test))]
 const FACTS_JSON: &str = include_str!("encrypted_facts.json");
+
+/// The facts file. The tests read it when they run, so new figures need no new build.
+fn facts_json() -> std::borrow::Cow<'static, str> {
+    #[cfg(not(test))]
+    return FACTS_JSON.into();
+    #[cfg(test)]
+    std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/equiv_multi/encrypted_facts.json")).expect("facts file").into()
+}
 
 /// Family limits of the datasheet checks (relative residuals; the worst ratio is `err`).
 const LIM_UVLO: f64 = 0.01;
@@ -120,7 +129,7 @@ fn facts() -> &'static HashMap<String, PartFacts> {
     static FACTS: OnceLock<HashMap<String, PartFacts>> = OnceLock::new();
     FACTS.get_or_init(|| {
         let mut map = HashMap::new();
-        let Ok(v) = serde_json::from_str::<Value>(FACTS_JSON) else { return map };
+        let Ok(v) = serde_json::from_str::<Value>(&facts_json()) else { return map };
         let Some(parts) = v.get("parts").and_then(|p| p.as_object()) else { return map };
         for (id, p) in parts {
             let mut values = HashMap::new();
@@ -261,6 +270,14 @@ fn note_checked(id: &str, o: &EquivOut, bad: &mut Vec<String>) {
     }
 }
 
+/// A user text longer than its box, or with a bracket.
+#[cfg(test)]
+fn note_text(o: &EquivOut, bad: &mut Vec<String>) {
+    if o.how.chars().count() > 240 || o.how.contains('(') {
+        bad.push(format!("{} text: {}", o.mpn, o.how));
+    }
+}
+
 /// Worst residual over the family limits: (worst ratio, worst residual, its figure, that figure's limit, count).
 fn worst(checks: &[(&'static str, f64, f64)]) -> (f64, f64, &'static str, f64, usize) {
     let mut w = (0.0f64, 0.0f64, "", 0.0f64);
@@ -354,6 +371,10 @@ fn make(job: &EquivJob, family: &str, equiv: Value, checks: &[(&'static str, f64
     // a residual under 1e-12 is floating-point noise on a figure that matches exactly: report err 0
     let ratio = if r <= 1e-12 { 0.0 } else { ratio };
     let over = ratio > 1.0 + 1e-9;
+    #[cfg(test)]
+    for (n, x, lim) in checks.iter().filter(|c| built_from_datasheet && c.1.abs() > c.2) {
+        println!("OVER {} {n}: {x:.4} of {lim}", job.mpn);
+    }
     detail.push_str("; ");
     detail.push_str(&check_text(checks));
     let how = user.how();
@@ -1816,7 +1837,7 @@ mod tests {
         let f = facts();
         assert!(f.len() >= 40, "facts entries: {}", f.len());
         let allowed_missing = [
-            "ovp", "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "gm", "ciss", "crss", "coss", "vsd", "ron", "t_rise", "von", "r_ilim", "hys", "delay", "open_drain", "active_high", "vset", "vdo", "psrr_db", "line_reg", "load_reg", "ven", "fsw", "ron_hs", "ron_ls", "ss_time", "l_int", "t_flt",
+            "ovp", "dmax", "gm_ea", "lvl_shift", "ss95", "ilim_vreg5", "v_valley", "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "gm", "ciss", "crss", "coss", "vsd", "ron", "t_rise", "von", "r_ilim", "hys", "delay", "open_drain", "active_high", "vset", "vdo", "psrr_db", "line_reg", "load_reg", "ven", "fsw", "ron_hs", "ron_ls", "ss_time", "l_int", "t_flt",
         ];
         let allowed_keys = [
             "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "if2", "if3", "vf2", "vf3", "leak_nA", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "rds_vgs", "rds_on2", "rds_vgs2", "gm", "gm_id", "ciss", "crss", "coss", "vsd", "vsd_i", "pin_g", "pin_s", "pin_d",
@@ -1835,17 +1856,35 @@ mod tests {
             // voltage detectors
             "hys_max", "iq_det", "iq_rel", "iq_rel6", "iol1", "iol2", "iol3", "iol4", "iol5", "iol6", "ioh1", "ioh6", "r_sen", "i_leak", "r_dly", "i_cd", "vtcd1", "vtcd6", "tdf0", "tdr0", "cd_ref", "tdr_ref",
             // regulators that follow a pin, current sense outputs
-            "vtrk", "trk_max", "cso_ratio", "cso_v", "cso_r",
+            "vtrk", "trk_max", "vsw_nom", "fb_ratio", "cso_ratio", "cso_v", "cso_r",
             // diodes with datasheet limits, modules with a divider resistor inside
             "vf1", "if1", "vf4", "if4", "vf5", "if5", "vrrm", "vr", "ir", "vz", "izt", "zzt", "izk", "zzk", "pin_a", "pin_k", "r_int",
             // modules set by a control voltage, two converters in one part
             "gain", "vref_gain", "iq_both",
+            // step-down controllers with the MOSFETs outside
+            "vcc_nom", "b_vin", "b_vout", "b_vout2", "ton_ref", "ton_ref2", "fsw2", "ss95", "toff_min", "ton_min", "ven_off", "uvlo_on", "uvlo_off", "r_dh_src", "r_dh_snk", "r_dl_src", "r_dl_snk", "dt_h", "dt_l",
+            "i_trip", "dcap", "iq_vin", "trip_top", "vref_o", "ilim_vref_o", "v_trip", "vocl", "pg_on", "pg_off", "vreg5", "ilim_vreg5", "vreg3", "ilim_vreg3", "boot_i", "boot_v", "vramp", "dmax", "dmax_min", "gbw", "aol_db", "vds_peak", "en_vdd", "blank",
+            // termination regulators
+            "v_set", "k_out", "trk_i", "i_src", "i_src_min", "i_snk", "i_snk_min", "i_ref", "i_ref_min", "iq_stby", "lvl_hi", "lvl_lo", "r_dis", "i_dis", "v_dis", "pg_in", "pg_out",
+            // averaged stages
+            "gm_ea", "gm_ps", "bw3", "kpwm", "v_valley", "comp_lo", "comp_hi",
+            // current-mode controllers of the UC384x type
+            "iq_off", "iq_on", "ref_dv", "ref_di", "ref_short", "vfb", "i_ea_src", "i_ea_snk", "comp_hi_min", "cs_gain", "cs_max", "cs_off", "tpd_cs", "r_hi", "r_lo", "osc_f", "osc_rt", "osc_ct", "osc_amp", "i_osc", "half",
+            // gate drivers with a chain per output
+            "open_lo", "open_hi", "r_hi_l", "r_lo_l", "pk_hi", "pk_lo", "pk_hi_l", "pk_lo_l", "td_on", "td_off", "td_on_l", "td_off_l", "rdt1", "td_r1", "dt_r1", "rdt2", "td_r2", "dt_r2", "v_rdt", "vb_hys", "iq_ch", "iq_sd", "en_hi", "en_hys",
+            "boot_i2", "boot_v2", "boot_r", "inv_a", "inv_b",
+            // low-side current-mode controllers
+            "fb_ref", "cs_ref", "adj_v", "cs_ref2", "adj_clamp", "gm_cs", "gm_hs", "lvl_shift", "cs_amp", "cs_limit", "rt1", "f1", "rt2", "f2", "vcc_reg", "ilim_vcc", "uvlo_vin", "i_ss", "dim_on", "dim_off", "ov_on", "ov_off", "dis_on", "dis_off", "r_dd_hi", "r_dd_lo",
+            "k_mon", "mon_clamp", "i_sw_lim", "iq_dim0", "dim_hi", "dim_lo",
+            // small parts of one kind each
+            "vol_max", "iol", "tpd_hl", "tpd_lh", "k_cd", "vol", "v_cd", "iq_v1", "iq_1", "iq_v2", "iq_2", "i_in", "r_sense", "vih", "vil", "i_lim", "voh_min", "vol_neg", "gain_db", "r_in", "bw", "voh", "r_out", "v_cm", "v_drop", "r_nr", "r_load", "i_led", "r_adj", "i_adj", "r_vref", "i_vref", "dim_hys", "v_led",
+            "g_r1", "g_a1", "g_z1", "g_r2", "g_a2", "g_z2", "g_r3", "g_a3", "g_z3", "g_r4", "g_a4", "g_z4", "g_r5", "g_a5", "g_z5", "g_r6", "g_a6", "g_z6", "g_r7", "g_a7", "g_z7", "g_r8", "g_a8", "g_z8", "g_r9", "g_a9", "g_z9", "g_r10", "g_a10", "g_z10", "g_r11", "g_a11", "g_z11", "g_r12", "g_a12", "g_z12", "g_r13", "g_a13", "g_z13",
             // LED drivers with an analog adjust pin
             "adj_ratio", "adj_v1", "adj_i1", "adj_v2", "adj_i2", "adj_row", "vref_row",
             // the pins of a dual MOSFET
             "pin_d1", "pin_d1b", "pin_g1", "pin_s1", "pin_d2", "pin_d2b", "pin_g2", "pin_s2",
         ];
-        let raw: Value = serde_json::from_str(FACTS_JSON).expect("facts json");
+        let raw: Value = serde_json::from_str(&facts_json()).expect("facts json");
         // facts conventions: md lines are 1-based; the file names its source and carries no item name
         let about = raw["about"].as_str().expect("about");
         assert!(about.contains("1-based"), "about states the line convention: {about}");

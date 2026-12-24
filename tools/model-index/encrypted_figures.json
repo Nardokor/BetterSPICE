@@ -208,7 +208,8 @@
   "ti/TPS2596.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps2596.pdf", "sha256": "66f6bae4494f7bfe7dfdc314e508f0291d9ca1e87265cca9b6fdfeaa5cb19fe9"},
   "ti/TPS3831.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps3831.pdf", "sha256": "a18940237afc63cf6d1a0bb5e1c8c0b2c3274e01c47fa5f27e470a005072621b"},
   "ti/TPS62420.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps62420.pdf", "sha256": "29e0cd22a56f84454b1ba1ad9a2afb0e162ba04ec5bb20d2cbab7d4f65966aa0"},
-  "ti/TPS62410.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps62410.pdf", "sha256": "b6fe6354f309bcaa3b322e5d8bd8ff9636f5c90b9f378ceadde58914e163d231"}
+  "ti/TPS62410.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps62410.pdf", "sha256": "b6fe6354f309bcaa3b322e5d8bd8ff9636f5c90b9f378ceadde58914e163d231"},
+  "onsemi/NCV47722.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47722-d.pdf", "sha256": "0b0af7ee8b423436196e5a007e5e6f4bd05ad1b48710a9f898d0839a9c76b4c6"}
  },
  "groups": [
   {
@@ -399,7 +400,8 @@
    "parts": {
     "5b790207a6b085a5": {"mpn": "LP2951_N_3P0_TRANS", "pins": "VTAP FB IN SHUTDOWN ERROR_BAR SENSE OUT GND", "values": {"vset": [3.0, "V", 7, "3"], "line_reg": [0.0009, "V", 7, "0.03%"], "line_dvin": [26.0, "V", 7, "30"], "line_vmid": [17.0, "V", 7, "30"], "load_reg": [0.0012000000000000001, "V", 7, "0.04%"], "load_di": [0.0999, "A", 7, "100mA"]}},
     "776237966510676d": {"mpn": "LP2951_N_3P3_TRANS", "pins": "VTAP FB IN SHUTDOWN ERROR_BAR SENSE OUT GND", "values": {"vset": [3.3, "V", 7, "3.3"], "line_reg": [0.00099, "V", 7, "0.03%"], "line_dvin": [25.7, "V", 7, "30"], "line_vmid": [17.15, "V", 7, "30"], "load_reg": [0.00132, "V", 7, "0.04%"], "load_di": [0.0999, "A", 7, "100mA"]}},
-    "0d31f437b1a2d638": {"mpn": "LP2951_N_5P0_TRANS", "pins": "VTAP FB IN SHUTDOWN ERROR_BAR SENSE OUT GND", "values": {"vset": [5.0, "V", 7, "5"], "line_reg": [0.0015, "V", 7, "0.03%"], "line_dvin": [24.0, "V", 7, "30"], "line_vmid": [18.0, "V", 7, "30"], "load_reg": [0.002, "V", 7, "0.04%"], "load_di": [0.0999, "A", 7, "100mA"]}}
+    "0d31f437b1a2d638": {"mpn": "LP2951_N_5P0_TRANS", "pins": "VTAP FB IN SHUTDOWN ERROR_BAR SENSE OUT GND", "values": {"vset": [5.0, "V", 7, "5"], "line_reg": [0.0015, "V", 7, "0.03%"], "line_dvin": [24.0, "V", 7, "30"], "line_vmid": [18.0, "V", 7, "30"], "load_reg": [0.002, "V", 7, "0.04%"], "load_di": [0.0999, "A", 7, "100mA"]}},
+    "479cc2c2cf80058c": {"mpn": "LP2951", "pins": "OUTPUT SENSE SHUTDOWN GND ERROR VTAP FEEDBACK INPUT", "values": {"vset": [5.0, "V", 7, "5"], "line_reg": [0.0015, "V", 7, "0.03%"], "line_dvin": [24.0, "V", 7, "30"], "line_vmid": [18.0, "V", 7, "30"], "load_reg": [0.002, "V", 7, "0.04%"], "load_di": [0.0999, "A", 7, "100mA"]}}
    }
   },
   {
@@ -4805,6 +4807,26 @@
    "note": "the ramp is given from 5 % to 95 %",
    "parts": {
     "7d7ad55d49e91134": {"mpn": "TPS62410_TRANS_ES", "pins": "ADJ2 MODE_DATA VIN FB1 DEF_1 SW1 EN1 GND EN2 SW2", "values": {}}
+   }
+  },
+  {
+   "doc": "onsemi/NCV47722.pdf",
+   "family": "ldo",
+   "template": "switch-cso",
+   "values": {
+    "vsw_nom": [13.5, "V", 5, "Vin = 13.5 V"],
+    "vdo": [0.2, "V", 5, "200"],
+    "i_vdo": [0.2, "A", 5, "200 mA"],
+    "ilim_min": [0.35, "A", 5, "350"],
+    "iq": [0.0005, "A", 5, "0.5"],
+    "ven": [1.9, "V", 5, "1.9"],
+    "cso_ratio": [285, "A/A", 5, "285"],
+    "cso_v": [2.55, "V", 5, "2.55"],
+    "cso_r": [3300.0, "ohm", 5, "3.3 k"],
+    "fb_ratio": [6.0, "V/V", 5, "6"]
+   },
+   "parts": {
+    "790388ad245baae8": {"mpn": "NCV47722", "pins": "VIN DE EN GND VOUT CSO VOUTFB EF", "values": {}}
    }
   }
  ]

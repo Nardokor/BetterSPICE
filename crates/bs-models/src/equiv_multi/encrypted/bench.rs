@@ -17,7 +17,7 @@ pub(super) fn put(c: &mut Checks, name: &'static str, got: Option<f64>, lim: f64
 /// The record among sources, one net name per pin (`0` is ground).
 pub(super) struct Rig<'a> {
     equiv: &'a Value,
-    nets: Vec<String>,
+    pub(super) nets: Vec<String>,
 }
 
 impl<'a> Rig<'a> {
@@ -32,7 +32,7 @@ impl<'a> Rig<'a> {
     pub(super) fn op(&self, els: &[El]) -> Option<Point> {
         bs_engine::analysis::op(&bench_circuit(self.equiv, &self.nets, els)?).ok().map(Point)
     }
-    fn tran(&self, els: &[El], stop: f64, step: f64) -> Option<Waves> {
+    pub(super) fn tran(&self, els: &[El], stop: f64, step: f64) -> Option<Waves> {
         bs_engine::analysis::tran(&bench_circuit(self.equiv, &self.nets, els)?, stop, step).ok()
     }
     /// The capacitance seen at `net` at 1 MHz: the corner of 1 / (2 pi R C) with a source `VS` of `bias` behind R.
@@ -67,21 +67,21 @@ pub(super) fn into(id: &'static str, i: f64, net: &'static str) -> El {
     (id, "idc", json!({ "i": i }), vec![net, "0"])
 }
 
-fn res(id: &'static str, r: f64, a: &'static str, b: &'static str) -> El {
+pub(super) fn res(id: &'static str, r: f64, a: &'static str, b: &'static str) -> El {
     (id, "res", json!({ "r": r }), vec![a, b])
 }
 
 /// One pulse: `v1` to `v2` after `delay`, back after `width`, both edges `edge` long.
-fn pulse(id: &'static str, net: &'static str, v1: f64, v2: f64, delay: f64, edge: f64, width: f64) -> El {
+pub(super) fn pulse(id: &'static str, net: &'static str, v1: f64, v2: f64, delay: f64, edge: f64, width: f64) -> El {
     (id, "vpulse", json!({ "v1": v1, "v2": v2, "delay": delay, "rise": edge, "fall": edge, "width": width, "period": 1e4 }), vec![net, "0"])
 }
 
 /// Up from `v1` to `v2` in `t` seconds and down again.
-fn ramp(id: &'static str, net: &'static str, v1: f64, v2: f64, t: f64) -> El {
+pub(super) fn ramp(id: &'static str, net: &'static str, v1: f64, v2: f64, t: f64) -> El {
     pulse(id, net, v1, v2, 0.0, t, 1e-3 * t)
 }
 
-fn wave<'a>(w: &'a Waves, net: &str) -> Option<&'a Vec<f64>> {
+pub(super) fn wave<'a>(w: &'a Waves, net: &str) -> Option<&'a Vec<f64>> {
     let name = format!("V({net})");
     w.series.iter().find(|s| s.name.eq_ignore_ascii_case(&name)).map(|s| &s.values)
 }
@@ -96,7 +96,7 @@ fn between(w: &Waves, net: &str, low: &str) -> Option<Vec<f64>> {
 }
 
 /// The first time from `t0` on where `y` goes through `level`, up or down.
-fn cross(t: &[f64], y: &[f64], level: f64, up: bool, t0: f64) -> Option<f64> {
+pub(super) fn cross(t: &[f64], y: &[f64], level: f64, up: bool, t0: f64) -> Option<f64> {
     (1..y.len()).filter(|&k| t[k] >= t0).find_map(|k| {
         let (a, b) = (y[k - 1], y[k]);
         let hit = if up { a < level && b >= level } else { a > level && b <= level };
@@ -104,7 +104,7 @@ fn cross(t: &[f64], y: &[f64], level: f64, up: bool, t0: f64) -> Option<f64> {
     })
 }
 
-fn at(t: &[f64], y: &[f64], x: f64) -> Option<f64> {
+pub(super) fn at(t: &[f64], y: &[f64], x: f64) -> Option<f64> {
     let k = t.iter().position(|v| *v >= x)?;
     if k == 0 {
         return Some(y[0]);
@@ -742,7 +742,7 @@ mod tests {
                 n += 1;
                 assert!(super::super::nodes_match(o.equiv.as_ref().unwrap(), pins.len()), "{mpn}: {}", o.equiv.as_ref().unwrap());
                 super::super::note_checked(id, &o, &mut bad);
-                assert!(o.how.chars().count() <= 240 && !o.how.contains('('), "{}", o.how);
+                super::super::note_text(&o, &mut bad);
             }
         }
         assert!(n >= 9, "{n} parts");
