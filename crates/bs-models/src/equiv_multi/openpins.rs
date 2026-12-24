@@ -32,6 +32,9 @@ enum Says {
     /// shut-down, disable, standby, mute
     Shutdown,
     Needed,
+    /// an input of a second amplifier, when that has an open output too (`IN1`, `IN2` of the NJU7031 are its offset trim)
+    SecondInput,
+    SecondOutput,
     Nothing,
 }
 
@@ -130,12 +133,17 @@ fn says(label: &str) -> Says {
     // a second channel: `+IN2`, `IN2-`, `IN-2`, `OUTB`, `2OUT`
     let core = k.strip_prefix('v').unwrap_or(&k);
     let other = |c: char| matches!(c, '2'..='4' | 'b'..='d');
-    let channel = ["input", "output", "in", "out"].iter().find_map(|p| core.strip_prefix(p)).is_some_and(|r| r.trim_start_matches(['p', 'n', 'm']).chars().next().is_some_and(other));
-    let second = channel || core.strip_prefix(other).is_some_and(|r| r.starts_with("in") || r.starts_with("out"));
+    let channel = |p: [&str; 2]| p.iter().find_map(|p| core.strip_prefix(p)).is_some_and(|r| r.trim_start_matches(['p', 'n', 'm']).chars().next().is_some_and(other));
+    let second = |p: [&str; 2]| channel(p) || core.strip_prefix(other).is_some_and(|r| r.starts_with(p[1]));
+    if second(["output", "out"]) || k == "vo2" {
+        return Says::SecondOutput;
+    }
+    if second(["input", "in"]) {
+        return Says::SecondInput;
+    }
     let supply = |p: &str| k.strip_prefix(p).is_some_and(|r| r.chars().all(|c| c.is_ascii_digit()) || matches!(r, "i" | "o" | "a" | "d"));
-    if second
-        || has(&["ref", "feedback", "sense", "ground", "emit", "gainset"])
-        || is(&["v", "vo2", "com", "sns", "gnd", "agnd", "dgnd", "vocm", "vfg", "set", "iset", "rset"])
+    if has(&["ref", "feedback", "sense", "ground", "emit", "gainset"])
+        || is(&["v", "com", "sns", "gnd", "agnd", "dgnd", "vocm", "vfg", "set", "iset", "rset"])
         || k.starts_with("rg")
         || k.starts_with("fb")
         || ["vcc", "vdd", "vee", "vss"].iter().any(|p| supply(p))
@@ -283,10 +291,18 @@ fn on_supply(rig: &mut PinRig, f: &Fitted, (ip, im, out): (usize, usize, usize),
 /// The verdict on the open pins, by what each does in the vendor model and, where that was not read (`does`: None), by its name.
 pub fn judge(does: Option<&[Does]>, f: &Fitted, pins: &[String], labels: &[String]) -> Verdict {
     let mut out = Verdict::default();
+    let label_of = |k: usize| labels.get(k).map_or("", |l| l.as_str());
+    let second = f.open.iter().any(|&k| says(label_of(k)) == Says::SecondOutput);
     for &k in &f.open {
-        let label = labels.get(k).map_or("", |l| l.as_str());
+        let label = label_of(k);
         let name = if label.is_empty() { pins[k].clone() } else { label.to_string() };
-        let why = match (says(label), does.map(|v| v[k])) {
+        let says = match says(label) {
+            Says::SecondOutput => Says::Needed,
+            Says::SecondInput if second => Says::Needed,
+            Says::SecondInput => Says::Nothing,
+            s => s,
+        };
+        let why = match (says, does.map(|v| v[k])) {
             (Says::Shutdown, _) => {
                 out.shutdown.push(name);
                 continue;
@@ -346,6 +362,9 @@ mod tests {
         // a compensation pin: the gain node, which follows the output
         let v = verdict(&["INP", "INN", "OUT", "VCC", "VEE", "q8"], [0, 1, 2, 3, 4], "G1 0 x INP INN 20u\nRX x 0 1e9\nRC x q8 1\nE1 y 0 x 0 1\nRO y OUT 50\nRI INP INN 10meg\n");
         assert_eq!((v.needed.clone(), v.idle.len()), (None, 1), "{v:?}");
+        // two trim pins with the names of inputs, and no second output (NJU7031)
+        let v = verdict(&["INP", "INN", "OUT", "VCC", "VEE", "IN1", "IN2"], [0, 1, 2, 3, 4], &format!("RN IN1 VEE 1k\nRM IN2 VEE 1k\nGN 0 x1 IN1 IN2 1u\n{}", amp("INP", "INN", "OUT", 1)));
+        assert_eq!((v.needed.clone(), v.idle.len()), (None, 2), "{v:?}");
         // a shut-down pin the amplifier works with when it is open
         let v = verdict(&["INP", "INN", "OUT", "VCC", "VEE", "SHDN"], [0, 1, 2, 3, 4], &format!("RS SHDN VEE 10meg\n{}", amp("INP", "INN", "OUT", 1)));
         assert_eq!((v.needed.clone(), v.text().as_str()), (None, " Shut-down pin has no effect in the live view."), "{v:?}");
@@ -392,7 +411,9 @@ mod tests {
     #[test]
     fn what_a_pin_name_says() {
         let of = |want: Says, labels: &[&str]| labels.iter().for_each(|l| assert_eq!(says(l), want, "{l}"));
-        of(Says::Needed, &["+IN2", "IN-2", "/output2", "OUTB", "2OUT", "REF", "RG", "RG+", "SENSE", "FB", "GND", "VCC2", "VCCO", "V+", "SET", "FB_1", "EMIT_OUT"]);
+        of(Says::SecondInput, &["+IN2", "IN-2", "/input2_-_", "2IN+", "INB"]);
+        of(Says::SecondOutput, &["/output2", "OUTB", "2OUT", "VO2"]);
+        of(Says::Needed, &[ "REF", "RG", "RG+", "SENSE", "FB", "GND", "VCC2", "VCCO", "V+", "SET", "FB_1", "EMIT_OUT"]);
         of(Says::Spare, &["TRM8", "COMP", "NC", "NULL", "LEHY", "STROB", "VOS1"]);
         of(Says::Shutdown, &["DisA", "PDBAR", "PD_NOT", "STBY", "SHDN", "MUTE", "SD"]);
         of(Says::Nothing, &["8", "VH", ""]);
