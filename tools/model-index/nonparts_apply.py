@@ -207,7 +207,7 @@ def apply(acc, backup, stamp, cat=CAT, broken=BROKEN, decision=DECISION):
         for i in gone:
             del ds["models"][i]
         ds["count"] = len(ds["models"])
-        save_json(dsp, ds, compact=False)
+        save_json(dsp, ds)
     bk(decision)
     prev = [x for x in (load_json(decision, {}) or {}).get("fragment", []) if x["id"] not in new_ids]
     save_json(decision, {"kind": "nonparts", "generated": stamp, "agent": AGENT,
@@ -281,7 +281,7 @@ def undo(cat=CAT, broken=BROKEN, decision=DECISION):
         ds["models"].update({i: r for i, (_, r) in dc.items()})
         ds["models"] = dict(sorted(ds["models"].items()))
         ds["count"] = len(ds["models"])
-        save_json(dsp, ds, compact=False)
+        save_json(dsp, ds)
     if os.path.exists(decision):
         os.remove(decision)
     sys.path.insert(0, HERE)

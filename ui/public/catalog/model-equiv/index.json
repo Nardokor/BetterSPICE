@@ -1,1 +1,1 @@
-{"count":94312,"generated":"1795835452","kinds":{"comparator":1,"diode":1,"jfet":1,"led":1,"logic":1,"nmos":1,"npn":1,"opamp":1,"other":3,"pmos":1,"pnp":1,"reference":1,"regulator":1,"schottky":1,"timer":1,"zener":1}}
+{"kinds":{"comparator":1,"diode":1,"jfet":1,"led":1,"logic":2,"nmos":1,"npn":1,"opamp":1,"other":8,"pmos":1,"pnp":1,"reference":1,"regulator":1,"schottky":1,"timer":1,"zener":1},"generated":"2026-12-24T17:46:42Z","count":104746}

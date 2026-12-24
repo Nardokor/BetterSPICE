@@ -1,8 +1,8 @@
 {
  "generated": "2026-11-07T03:09:51Z",
- "total": 160784,
+ "total": 160527,
  "kinds": {
-  "other": 92837,
+  "other": 92624,
   "nmos": 18158,
   "zener": 10136,
   "diode": 7248,
@@ -11,11 +11,11 @@
   "pnp": 4505,
   "pmos": 3497,
   "schottky": 3389,
-  "logic": 3119,
-  "regulator": 1968,
+  "logic": 3117,
+  "regulator": 1931,
   "led": 1344,
   "jfet": 1274,
-  "comparator": 448,
+  "comparator": 443,
   "reference": 325,
   "timer": 48
  },
@@ -27,7 +27,7 @@
  },
  "sources": {
   "kicad": {
-   "count": 36471,
+   "count": 36412,
    "root": "sources/models/KiCad-Spice-Library/Models"
   },
   "va-models": {
@@ -35,11 +35,11 @@
    "root": "sources/models/VA-Models"
   },
   "raw": {
-   "count": 245943,
+   "count": 245932,
    "root": "library/raw"
   },
   "rawfix": {
-   "count": 3295,
+   "count": 3365,
    "root": "library/raw-fix"
   },
   "ltspice": {
@@ -47,7 +47,7 @@
    "root": "${LOCALAPPDATA}/LTspice/lib"
   }
  },
- "encrypted": 2935,
+ "encrypted": 2678,
  "manufacturers": {
   "Murata": 72652,
   "unknown": 41550,
@@ -311,10 +311,10 @@
   "models_ignored": 30530,
   "skipped_size": 82
  },
- "fragments": 72413,
+ "fragments": 72670,
  "status_counts": {
-  "w": 143771,
-  "c": 14009,
+  "w": 143765,
+  "c": 14015,
   "e": 0,
   "b": 66,
   "p": 3084,
@@ -354,7 +354,7 @@
   ],
   "dropped": 110968,
   "retired": 715,
-  "fragments": 15559,
+  "fragments": 15816,
   "changed": 21227,
   "fixed": 459,
   "aliases": 110969,
@@ -363,11 +363,11 @@
    "dropped": 2794
   },
   "nonparts": {
-   "applied": "2026-11-21T04:06:31Z",
-   "removed": 6019,
+   "applied": "2026-12-24T17:40:39Z",
+   "removed": 6276,
    "by_class": {
     "generic-block": 2106,
-    "helper": 2271,
+    "helper": 2528,
     "pdk-process": 1626,
     "test-fixture": 16
    }

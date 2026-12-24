@@ -1,6 +1,6 @@
 {
  "kind": "nonparts",
- "generated": "2026-11-21T04:06:31Z",
+ "generated": "2026-12-24T17:40:39Z",
  "agent": "nonparts",
  "about": "catalog entries that are not real parts (helper sub-models, PDK primitives, generic blocks, test fixtures): out of the user-facing catalog, listed in fragments.json; the vendor files keep their text (nonparts_apply.py)",
  "fragment": [
@@ -82,6 +82,16 @@
    "why": "not a real part (pdk-process): SkyWater SKY130 open-source PDK: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "004ec3304ef763a6",
+   "mpn": "EX210_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -397,6 +407,16 @@
    ]
   },
   {
+   "id": "01ae6197df65fe4a",
+   "mpn": "AND4A_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C D Y NY R; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "01d41df8e53156a4",
    "mpn": "Si5513CDCP",
    "kind": "nmos",
@@ -435,6 +455,16 @@
    "parents": [
     "ncp1200",
     "ncp1200a"
+   ]
+  },
+  {
+   "id": "0229e53330c2a6b6",
+   "mpn": "AN3",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y DVDD DVSS; file is the model of ?; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -575,6 +605,16 @@
    "kind": "nmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): SkyWater SKY130 open-source PDK: an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "029d3e229286e03d",
+   "mpn": "TPS544X28_CAP_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -780,6 +820,16 @@
    ]
   },
   {
+   "id": "039b6cf6adf07348",
+   "mpn": "INVBX11",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by lm5005_trans_steady in ti-pspice/SNVMAL0/LM5005_PSPICE_TRANS/LM5005_TRANS.LIB; file is the model of LM5005_TR",
+   "parents": [
+    "lm5005_trans_steady"
+   ]
+  },
+  {
    "id": "039cff7487756eb4",
    "mpn": "LT1764MD",
    "kind": "regulator",
@@ -805,6 +855,16 @@
    "kind": "nmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "03ce23e021f196da",
+   "mpn": "NOR4_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C D Y R; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -1017,6 +1077,16 @@
    ]
   },
   {
+   "id": "04e3ca7e9e9daec8",
+   "mpn": "NAND4_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C D Y R; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "04e7d51155cb0327",
    "mpn": "RLED",
    "kind": "led",
@@ -1192,6 +1262,16 @@
    ]
   },
   {
+   "id": "056f6c0e947a6fb9",
+   "mpn": "FFLOPC2",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 6 pins called as a sub-model by ucc28c42_start in bordodynov/lib/lib/sub/UCC28C42_TRANS.lib and 36 more files; file is the model of UCC28C43_",
+   "parents": [
+    "ucc28c42_start"
+   ]
+  },
+  {
    "id": "0575d0111ced8597",
    "mpn": "CMOSN",
    "kind": "nmos",
@@ -1239,6 +1319,16 @@
    "why": "not a real part (generic-block): generic function block (name is a function plus an index, no part number)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "05c44b3d8ff6ff21",
+   "mpn": "D_D1_TPS2662x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by tps259621_trans in ti-pspice/SLVMD53/SLVMD53/TPS259621_PSpice_Model/TPS259621_trans.lib and 1 more files; fil",
+   "parents": [
+    "tps259621_trans"
    ]
   },
   {
@@ -1299,6 +1389,16 @@
    "why": "not a real part (pdk-process): GlobalFoundries GF180MCU open-source PDK: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "0615b1f573a6e33a",
+   "mpn": "NO220F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -1474,6 +1574,26 @@
    ]
   },
   {
+   "id": "06a8302ceda1236f",
+   "mpn": "ITRI_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "06b0c1847d227439",
+   "mpn": "INV402",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins 1 2 Gnd; file is the model of TPS40200; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "06bdab4490cd968c",
    "mpn": "CMOSP",
    "kind": "pmos",
@@ -1563,6 +1683,26 @@
    "why": "not a real part (generic-block): internal block of a vendor macromodel file (78 definitions in dig_prim.lib), generic name, no part number (owner 21 Nov: remove internal sub-models)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "07110af2b81ecc7d",
+   "mpn": "CCSS_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "071a3a939706b35a",
+   "mpn": "INVERTERA12",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by lm5001_trans in ti-pspice/SNVM921/LM5001_PSPICE_TRANS/LM5001_TRANS.LIB and 1 more files; file is the model of",
+   "parents": [
+    "lm5001_trans"
    ]
   },
   {
@@ -2123,6 +2263,16 @@
    "kind": "nmos",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "09e863aa75f4541d",
+   "mpn": "VCQS_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N CTRLP CTRLN; file is the model of STG; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -2914,11 +3064,31 @@
    ]
   },
   {
+   "id": "0d74f3677be9a4ec",
+   "mpn": "INV380x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by ucc3803 in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI pro",
+   "parents": [
+    "ucc3803"
+   ]
+  },
+  {
    "id": "0d7dfc1c8f058b84",
    "mpn": "pfet_03v3.14",
    "kind": "pmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): GlobalFoundries GF180MCU open-source PDK: an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "0d82b7105d92e624",
+   "mpn": "XOR2_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y R; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -3001,6 +3171,16 @@
    "why": "not a real part (pdk-process): gnucap / spice3 simulator reference test decks: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "0db32bfb26bfa3fc",
+   "mpn": "NOR2_BASIC",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by tps51275_trans in ti-pspice/SLUM311/TPS51275_PSPICE_TRANS/TPS51275_TRANS.lib and 4 more files; bare function ",
+   "parents": [
+    "tps51275_trans"
    ]
   },
   {
@@ -3501,6 +3681,16 @@
    ]
   },
   {
+   "id": "0fcb869c6660287b",
+   "mpn": "ONESHOT_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A R Y; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "0fcd7cda58d60e57",
    "mpn": "line_T1",
    "kind": "other",
@@ -3761,6 +3951,16 @@
    "kind": "diode",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "1137e6ae54c5f062",
+   "mpn": "XOR2A_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y NY R; file is the model of STG; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -4538,6 +4738,16 @@
    ]
   },
   {
+   "id": "1498350141c1f54e",
+   "mpn": "TPS544X28_D_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "14a2eb799c8ebe70",
    "mpn": "sky130_fd_pr__rf_pfet_01v8_aF04W2p00L0p15",
    "kind": "pmos",
@@ -4810,6 +5020,16 @@
    ]
   },
   {
+   "id": "15d845dd4ab2dea8",
+   "mpn": "CAPA_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "15e941d505bd2f9e",
    "mpn": "_D5_mod",
    "kind": "diode",
@@ -4877,6 +5097,16 @@
    "why": "not a real part (helper): sub-model instantiated inside mp206 in the same vendor file",
    "parents": [
     "mp206"
+   ]
+  },
+  {
+   "id": "1642240cd94ca1dc",
+   "mpn": "TPS544X28_ASUB2_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -4997,6 +5227,16 @@
    "kind": "pmos",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "16e63e635e977bf3",
+   "mpn": "BUFA_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A R Y NY; file is the model of STG; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -5428,6 +5668,16 @@
    ]
   },
   {
+   "id": "17e95be2573d92b8",
+   "mpn": "NO211_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; file is the model of TPA2029D",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "17f964cb42bf4803",
    "mpn": "NMOS01",
    "kind": "nmos",
@@ -5561,6 +5811,16 @@
     "fo64m3s",
     "fo64moc",
     "fout64m"
+   ]
+  },
+  {
+   "id": "1873af5a05e8a164",
+   "mpn": "AN260F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -5770,6 +6030,16 @@
    ]
   },
   {
+   "id": "19167bef83507731",
+   "mpn": "NATFET3102HSX2_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lmr24220_trans in ti-pspice/SNVM946/LMR24220_PSPICE_TRANS/LMR24220_TRANS.LIB and 2 more files; file is the mo",
+   "parents": [
+    "lmr24220_trans"
+   ]
+  },
+  {
    "id": "192f6a8792e008a4",
    "mpn": "NAND2OS",
    "kind": "other",
@@ -5785,6 +6055,16 @@
    "kind": "nmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): SkyWater SKY130 open-source PDK: an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "1945ef09d897a5f8",
+   "mpn": "IDC_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -6437,6 +6717,16 @@
    ]
   },
   {
+   "id": "1bb94ba4aa0d69c8",
+   "mpn": "BU140_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A VDD VSS ",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "1bbbfda57e3beec7",
    "mpn": "CMOSN",
    "kind": "nmos",
@@ -7077,6 +7367,16 @@
    ]
   },
   {
+   "id": "1ebbac362f7b551b",
+   "mpn": "OR2A_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y NY R; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "1ec14deae41fda92",
    "mpn": "gto",
    "kind": "other",
@@ -7186,6 +7486,16 @@
    "why": "not a real part (generic-block): generic function block (name is a function plus an index, no part number)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "1f3d53b248e88de4",
+   "mpn": "COMP2_1",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by ldo_bgtest_0 in bordodynov/lib/lib/sub/TPS40210.sub and 6 more files; file is the model of TPS40211-Q1_TRANS;",
+   "parents": [
+    "ldo_bgtest_0"
    ]
   },
   {
@@ -7525,6 +7835,16 @@
    ]
   },
   {
+   "id": "207b0333b47664dc",
+   "mpn": "IV110",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by msb_logic_pga870 in ti-pspice/SLOM170/pga870.lib and 11 more files; bare function pins 2 1 VDD VSS; file is t",
+   "parents": [
+    "msb_logic_pga870"
+   ]
+  },
+  {
    "id": "20bbe6a5eb2def01",
    "mpn": "CMOSP",
    "kind": "pmos",
@@ -7542,6 +7862,16 @@
    "why": "not a real part (pdk-process): GlobalFoundries GF180MCU open-source PDK: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "20d92efaf3b4e548",
+   "mpn": "NATIONALFET1AX8_LM5574",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by lm5574_trans in ti-pspice/SNVM934/LM5574_TRANS.LIB and 1 more files; file is the model of LM5574_TRANS; no su",
+   "parents": [
+    "lm5574_trans"
    ]
   },
   {
@@ -7859,6 +8189,26 @@
    ]
   },
   {
+   "id": "220eee33d6317759",
+   "mpn": "TPS544X28_OR2_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y R; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "222656efa8ae528c",
+   "mpn": "TPS544X28_COMPA_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUT NOUT REF; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "222a207938e711de",
    "mpn": "div",
    "kind": "other",
@@ -7926,6 +8276,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "22633c8943adff37",
+   "mpn": "d_d1_REFE",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by rising_falling_edge_delay in bordodynov/lib/lib/sub/LM5155-Q1.lib and 23 more files; file is the model of TPS",
+   "parents": [
+    "rising_falling_edge_delay"
    ]
   },
   {
@@ -8086,6 +8446,26 @@
    "why": "not a real part (helper): sub-model instantiated inside tps563211_trans in the same vendor file",
    "parents": [
     "tps563211_trans"
+   ]
+  },
+  {
+   "id": "22fafd035d640b8e",
+   "mpn": "NATIONALFET1AX8_LM25576",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by lm25576_trans in ti-pspice/SNVM872/LM25576_TRANS.LIB; file is the model of LM25576_TRANS; no such TI product ",
+   "parents": [
+    "lm25576_trans"
+   ]
+  },
+  {
+   "id": "231595cfa9fa2365",
+   "mpn": "DZ_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -8267,6 +8647,16 @@
    "why": "not a real part (helper): sub-model instantiated inside lm43603_trans in the same vendor file",
    "parents": [
     "lm43603_trans"
+   ]
+  },
+  {
+   "id": "23cecf372617e675",
+   "mpn": "AND4_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C D Y R; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -9359,6 +9749,16 @@
    ]
   },
   {
+   "id": "279a34ad49a3de01",
+   "mpn": "JKFFSR_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins J K CLK SET RST Q QN RTN; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "279b92a46805ef4c",
    "mpn": "DRP",
    "kind": "zener",
@@ -9408,6 +9808,16 @@
    "parents": [
     "jcap",
     "jcapsub1"
+   ]
+  },
+  {
+   "id": "27ca3ddcd3e16d2f",
+   "mpn": "VDC_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -9492,6 +9902,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "27f5b2b435e3640d",
+   "mpn": "FFLOP380x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 6 pins called as a sub-model by ucc3803 in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI pro",
+   "parents": [
+    "ucc3803"
    ]
   },
   {
@@ -9709,6 +10129,16 @@
    ]
   },
   {
+   "id": "29055bab229390d5",
+   "mpn": "LM10011_S23T",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: called as a sub-model by lm10011_trans in the readable copy ti-pspice/SNVMAC5/LM10011_PSPICE_TRANS/LM10011_TRANS.LIB, same 4 pins; no maker part number of its o",
+   "parents": [
+    "lm10011_trans"
+   ]
+  },
+  {
    "id": "290583f50120afec",
    "mpn": "VREF_SS",
    "kind": "other",
@@ -9729,6 +10159,16 @@
    ]
   },
   {
+   "id": "2918e2301798665e",
+   "mpn": "COMPWDELENX10_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins 1 2 3 EN; file is the model of LM3406_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "29199aa081e1752d",
    "mpn": "Si1555N",
    "kind": "nmos",
@@ -9736,6 +10176,16 @@
    "why": "not a real part (helper): sub-model instantiated inside si1555dl in the same vendor file",
    "parents": [
     "si1555dl"
+   ]
+  },
+  {
+   "id": "291bc9ee3019f26c",
+   "mpn": "AND2_BASIC_GEN",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by drv8876 in bordodynov/lib/lib/sub/DRV8876_LTspice.txt and 1377 more files; bare function pins A B Y; file is ",
+   "parents": [
+    "drv8876"
    ]
   },
   {
@@ -9766,6 +10216,16 @@
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "292fb0cf077771bf",
+   "mpn": "LM5574_STBY",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: called as a sub-model by lm5574_trans in the readable copy ti-pspice/SNVM934/LM5574_TRANS.LIB, same 4 pins; no maker part number of its own",
+   "parents": [
+    "lm5574_trans"
    ]
   },
   {
@@ -9946,6 +10406,16 @@
    "kind": "diode",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "29e88c7e3fdf4be8",
+   "mpn": "TPS544X28_VCSS_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -10423,6 +10893,16 @@
    "why": "not a real part (pdk-process): GlobalFoundries GF180MCU open-source PDK: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "2bab5a7dc654a843",
+   "mpn": "COMPARX21_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lm21212-2_trans in ti-pspice/SNVM397/LM21212-2_PSPICE_TRANS/LM21212-2_TRANS.LIB and 14 more files; file is th",
+   "parents": [
+    "lm21212-2_trans"
    ]
   },
   {
@@ -11073,6 +11553,16 @@
    ]
   },
   {
+   "id": "2e89031489d4572b",
+   "mpn": "NAND380x1",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by fflop380x in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI p",
+   "parents": [
+    "fflop380x"
+   ]
+  },
+  {
    "id": "2e8b52a33eeb67c2",
    "mpn": "t75t_P",
    "kind": "pmos",
@@ -11573,6 +12063,16 @@
    "why": "not a real part (helper): sub-model instantiated inside mpc100x2 in the same vendor file",
    "parents": [
     "mpc100x2"
+   ]
+  },
+  {
+   "id": "3030e67a9a277957",
+   "mpn": "COMPHYS2_BASIC_GEN",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by lm5145_trans in bordodynov/lib/lib/sub/LM5145.lib and 66 more files; bare function pins INP INM HYS OUT; file",
+   "parents": [
+    "lm5145_trans"
    ]
   },
   {
@@ -12580,6 +13080,16 @@
    ]
   },
   {
+   "id": "347210250193af00",
+   "mpn": "AND2380x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by ucc3803 in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI pro",
+   "parents": [
+    "ucc3803"
+   ]
+  },
+  {
    "id": "347c3da1aa7a80d4",
    "mpn": "sc_diode",
    "kind": "diode",
@@ -12782,6 +13292,16 @@
    ]
   },
   {
+   "id": "357718e1f7541076",
+   "mpn": "Amp_40192avg",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins Vcc In Out RTN; file is the model of TPS40192_AVG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "357c02435cab117a",
    "mpn": "CMOSN",
    "kind": "nmos",
@@ -12849,6 +13369,16 @@
    "kind": "pmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "35c691c6b8d92e6d",
+   "mpn": "CCTS_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -13207,6 +13737,16 @@
    ]
   },
   {
+   "id": "374411a0e5700f59",
+   "mpn": "LZEN7_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by lm2675-adj_trans in bordodynov/lib/lib/sub/LM2675-ADJ_TRANS.LIB and 10 more files; file is the model of LM267",
+   "parents": [
+    "lm2675-adj_trans"
+   ]
+  },
+  {
    "id": "3748097dbd2db3b8",
    "mpn": "PMOS01",
    "kind": "pmos",
@@ -13316,6 +13856,16 @@
     "e1220",
     "e1230",
     "e1240"
+   ]
+  },
+  {
+   "id": "37c7a7bc0520588b",
+   "mpn": "DFF_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins D CLK Q QN RTN; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -14145,6 +14695,16 @@
    ]
   },
   {
+   "id": "3b0a99bad230768c",
+   "mpn": "NO311F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 6 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; file is the model of TPA2029D",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "3b0f900f036f58ed",
    "mpn": "nuf2230xv6-diode",
    "kind": "diode",
@@ -14485,6 +15045,16 @@
    ]
   },
   {
+   "id": "3c7729a224025e7f",
+   "mpn": "NAND3_0C2",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by fflopc2 in bordodynov/lib/lib/sub/UCC28C42_TRANS.lib and 36 more files; file is the model of UCC28C43_STEADY;",
+   "parents": [
+    "fflopc2"
+   ]
+  },
+  {
    "id": "3c8b6de5d163a651",
    "mpn": "MOST2",
    "kind": "nmos",
@@ -14598,6 +15168,16 @@
    ]
   },
   {
+   "id": "3cc9e8140c4df505",
+   "mpn": "TPS544X28_VPULSE_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "3ccb57e800f77f6d",
    "mpn": "DtoA_HC_E",
    "kind": "other",
@@ -14665,6 +15245,16 @@
    "kind": "diode",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "3d0bd8c70852c299",
+   "mpn": "CAPAI_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -14855,6 +15445,26 @@
    ]
   },
   {
+   "id": "3ddece441027fab1",
+   "mpn": "FETOUTC4X",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by ucc28c42_start in bordodynov/lib/lib/sub/UCC28C42_TRANS.lib and 51 more files; bare function pins Vcc Gnd In ",
+   "parents": [
+    "ucc28c42_start"
+   ]
+  },
+  {
+   "id": "3de253a1002f8c6d",
+   "mpn": "LZEN10_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by lm2673_trans in bordodynov/lib/lib/sub/LM2673_LTspice.LIB and 29 more files; file is the model of LM2679_TRAN",
+   "parents": [
+    "lm2673_trans"
+   ]
+  },
+  {
    "id": "3de8335ba5a67b7a",
    "mpn": "mg2040tvs",
    "kind": "diode",
@@ -14995,6 +15605,16 @@
    "why": "not a real part (pdk-process): SkyWater SKY130 open-source PDK: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "3e749695b12f094f",
+   "mpn": "COMP_HYS2_1",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by tps2491 in gh-UpcakeMoms-TPS2490_ltspice/TPS2491 test/TPS2491_PSPICE_TRANS/tps2491.lib and 4 more files; bare",
+   "parents": [
+    "tps2491"
    ]
   },
   {
@@ -15794,6 +16414,16 @@
    ]
   },
   {
+   "id": "41d58bf8dad1f672",
+   "mpn": "ASYMDLY_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A R Y; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "41fa8127da2c795c",
    "mpn": "DIODE1",
    "kind": "diode",
@@ -15969,6 +16599,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "42a59d138bab87b3",
+   "mpn": "TPS544X28_VDC_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -16195,6 +16835,16 @@
    "why": "not a real part (helper): sub-model instantiated inside tps2120_trans in the same vendor file",
    "parents": [
     "tps2120_trans"
+   ]
+  },
+  {
+   "id": "43e4e81d68e1acd7",
+   "mpn": "TPS544X28_COMP_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUT REF; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -16674,6 +17324,16 @@
    ]
   },
   {
+   "id": "4536a9883bdc3586",
+   "mpn": "VCCS_0",
+   "kind": "comparator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by lm27341_trans in ti-pspice/SNVM841/LM27341_PSPICE_TRANS/LM27341_TRANS.LIB and 17 more files; file is the mode",
+   "parents": [
+    "lm27341_trans"
+   ]
+  },
+  {
    "id": "45430a1480ec61c7",
    "mpn": "t5bj_N",
    "kind": "nmos",
@@ -16953,6 +17613,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "469f7318ecf5eee3",
+   "mpn": "TPS544X28_SRFFSD_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins S R Q QN RTN; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -17566,6 +18236,16 @@
    ]
   },
   {
+   "id": "492d4f16db9d7702",
+   "mpn": "COMPARX12",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lm25119_trans in ti-pspice/SNVM865/LM25119_PSPICE_TRANS/LM25119_TRANS.LIB and 1 more files; file is the model",
+   "parents": [
+    "lm25119_trans"
+   ]
+  },
+  {
    "id": "493480fb2eb66187",
    "mpn": "nnn",
    "kind": "nmos",
@@ -17986,6 +18666,16 @@
    ]
   },
   {
+   "id": "4aa1b43cfa61ea55",
+   "mpn": "LMlatch380x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by latch_hd in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; bare function pins set reset Q Qbar; file i",
+   "parents": [
+    "latch_hd"
+   ]
+  },
+  {
    "id": "4aa697f2e07b9840",
    "mpn": "n36301",
    "kind": "nmos",
@@ -18357,6 +19047,16 @@
    ]
   },
   {
+   "id": "4bbb01a59f14f7c8",
+   "mpn": "TPS544X28_CCCSWL_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "4bc916059bdc11e9",
    "mpn": "PNP2_APEX",
    "kind": "pnp",
@@ -18512,6 +19212,16 @@
    "kind": "nmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "4c484bcebfdb46a7",
+   "mpn": "TPS544X28_OR3_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y R; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -18793,6 +19503,16 @@
    "why": "not a real part (helper): sub-model instantiated inside mun5312dw1t1g in the same vendor file",
    "parents": [
     "mun5312dw1t1g"
+   ]
+  },
+  {
+   "id": "4d88f3fd618ea5c5",
+   "mpn": "DFFSR1_SHPBASIC_GEN",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins Q QB CLK D R S; file is the model of LMR51450_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -19282,6 +20002,16 @@
    ]
   },
   {
+   "id": "4f9c4b3019b867ce",
+   "mpn": "ldo_basic",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 6 pins called as a sub-model by tlv7161218p_trans in ti-pspice/SBVM501/TLV7161218P_TRANS.lib and 60 more files; file is the model of LP38798-",
+   "parents": [
+    "tlv7161218p_trans"
+   ]
+  },
+  {
    "id": "4fa1c8ffdb4943ef",
    "mpn": "CMOSP",
    "kind": "pmos",
@@ -19319,6 +20049,16 @@
    "why": "not a real part (helper): sub-model instantiated inside si4972dy in the same vendor file",
    "parents": [
     "si4972dy"
+   ]
+  },
+  {
+   "id": "4fcb7a736a63e231",
+   "mpn": "TPS544X28_AND3_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y R; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -19514,6 +20254,16 @@
    ]
   },
   {
+   "id": "50b916b051be873e",
+   "mpn": "SRLENSD_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins S R EN Q QN RTN; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "50d048cfa68c24b9",
    "mpn": "A931BCEX",
    "kind": "diode",
@@ -19529,6 +20279,16 @@
    "kind": "nmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): gnucap / spice3 simulator reference test decks: an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "50f627c309640cea",
+   "mpn": "NA3FF",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins SB1 SB2 RB1 RB2 Q QB DVDD DVSS; file is the model of ?; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -19551,6 +20311,16 @@
    "why": "not a real part (helper): sub-model instantiated inside 2n7000 in the same vendor file",
    "parents": [
     "2n7000"
+   ]
+  },
+  {
+   "id": "510a99b7bc77d219",
+   "mpn": "CCVSWL_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -19677,6 +20447,16 @@
    ]
   },
   {
+   "id": "5199038f7118ec51",
+   "mpn": "OPAMP2X44_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lm21212-2_trans in ti-pspice/SNVM397/LM21212-2_PSPICE_TRANS/LM21212-2_TRANS.LIB and 12 more files; file is th",
+   "parents": [
+    "lm21212-2_trans"
+   ]
+  },
+  {
    "id": "51a0042757320e32",
    "mpn": "Library",
    "kind": "other",
@@ -19707,6 +20487,16 @@
    ]
   },
   {
+   "id": "51c02e1a0795a2e8",
+   "mpn": "CAPI_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "51c048e96a57429b",
    "mpn": "p6smb11tvs",
    "kind": "zener",
@@ -19714,6 +20504,16 @@
    "why": "not a real part (helper): sub-model instantiated inside p6smb11cat3g in the same vendor file",
    "parents": [
     "p6smb11cat3g"
+   ]
+  },
+  {
+   "id": "51c3010a9a2d278e",
+   "mpn": "NA210F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -19784,6 +20584,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "521d334f4e79fb03",
+   "mpn": "NOR2_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y R; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -20016,6 +20826,16 @@
    "why": "not a real part (pdk-process): GlobalFoundries GF180MCU open-source PDK: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "5304d7d637d33ef4",
+   "mpn": "COMPAR380x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by ucc3803 in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI pro",
+   "parents": [
+    "ucc3803"
    ]
   },
   {
@@ -20703,6 +21523,16 @@
    ]
   },
   {
+   "id": "55db9966b54ed6bd",
+   "mpn": "LM25574_STBY",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: called as a sub-model by lm25574_trans in the readable copy ti-pspice/SNVMBA3/LM25574_TRANS.LIB, same 4 pins; no maker part number of its own",
+   "parents": [
+    "lm25574_trans"
+   ]
+  },
+  {
    "id": "55ecc9515b238390",
    "mpn": "Si6544P",
    "kind": "pmos",
@@ -21247,6 +22077,16 @@
    ]
   },
   {
+   "id": "58767fde31013e79",
+   "mpn": "MONO5n",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins OUT IN; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "588df6a9cfcf192f",
    "mpn": "DL",
    "kind": "diode",
@@ -21549,6 +22389,16 @@
    ]
   },
   {
+   "id": "599c5b870a90f124",
+   "mpn": "VSIN_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "599c81b6de6026fb",
    "mpn": "_D2_mod",
    "kind": "diode",
@@ -21558,6 +22408,16 @@
     "ncp1027",
     "ncv4269",
     "pwmcomp"
+   ]
+  },
+  {
+   "id": "599e7175194dd5ca",
+   "mpn": "OR2_BASIC_GEN",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by drv8876 in bordodynov/lib/lib/sub/DRV8876_LTspice.txt and 1020 more files; bare function pins A B Y; file is ",
+   "parents": [
+    "drv8876"
    ]
   },
   {
@@ -21598,6 +22458,16 @@
    "why": "not a real part (helper): sub-model instantiated inside fln001 in the same vendor file",
    "parents": [
     "fln001"
+   ]
+  },
+  {
+   "id": "59ee6a5afccabbe7",
+   "mpn": "OR220_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -21874,6 +22744,16 @@
    ]
   },
   {
+   "id": "5af8bd121ff60cf5",
+   "mpn": "TPS544X28_DFF_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins D CLK Q QN RTN; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "5afdc4d727e79241",
    "mpn": "Q2",
    "kind": "pmos",
@@ -21949,6 +22829,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "5b6450877e83a3f9",
+   "mpn": "VF1_TP_CCCS",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins OUT_P OUT_N SENSE_P SENSE_N; file is the model of STG; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -22096,6 +22986,16 @@
    ]
   },
   {
+   "id": "5c1ccd1d1b7b19af",
+   "mpn": "OR4_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C D Y R; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "5c2838b4660f986b",
    "mpn": "t58f_P",
    "kind": "pmos",
@@ -22153,6 +23053,16 @@
    "why": "not a real part (helper): sub-model instantiated inside si7530dp in the same vendor file",
    "parents": [
     "si7530dp"
+   ]
+  },
+  {
+   "id": "5c4d341f3467e24a",
+   "mpn": "VCVS_0",
+   "kind": "comparator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by drv632 in ti-pspice/SLOM207/DRV632_TINA_AIO/DRV632.lib and 14 more files; file is the model of LM20143_TRANS;",
+   "parents": [
+    "drv632"
    ]
   },
   {
@@ -22226,6 +23136,16 @@
    ]
   },
   {
+   "id": "5ce485fcdd7d67f8",
+   "mpn": "TPS544X28_AND4_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C D Y R; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "5cecb5755216de4f",
    "mpn": "AND2OS",
    "kind": "other",
@@ -22261,6 +23181,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "5d4509aefefd5083",
+   "mpn": "TPS544X28_DFFPC_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins D CLK PRE CLR Q QN RTN; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -22303,6 +23233,16 @@
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "5d7806bed0b62fb0",
+   "mpn": "LM25576_STBY",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: called as a sub-model by lm25576_trans in the readable copy ti-pspice/SNVM872/LM25576_TRANS.LIB, same 4 pins; no maker part number of its own",
+   "parents": [
+    "lm25576_trans"
    ]
   },
   {
@@ -22527,6 +23467,16 @@
    "kind": "led",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "5e478c926475691d",
+   "mpn": "RES_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -22761,6 +23711,16 @@
    "kind": "pmos",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "5f445aad8736bae0",
+   "mpn": "OR2_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y R; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -23570,6 +24530,16 @@
    ]
   },
   {
+   "id": "62c538b378812d17",
+   "mpn": "LM10011_S71T",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: called as a sub-model by lm10011_trans in the readable copy ti-pspice/SNVMAC5/LM10011_PSPICE_TRANS/LM10011_TRANS.LIB, same 4 pins; no maker part number of its o",
+   "parents": [
+    "lm10011_trans"
+   ]
+  },
+  {
    "id": "62c8bf1998fc6b7a",
    "mpn": "THD_Analyzer",
    "kind": "other",
@@ -23763,6 +24733,16 @@
    ]
   },
   {
+   "id": "63603d24c70f0f3c",
+   "mpn": "NO210F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "636a8a6ec84cccd7",
    "mpn": "Xanalogue_XA_CSWO",
    "kind": "other",
@@ -23823,6 +24803,16 @@
    ]
   },
   {
+   "id": "63a03be937d4ec1e",
+   "mpn": "VCVSWL_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "63a521c2b3dbe70e",
    "mpn": "p1",
    "kind": "pmos",
@@ -23853,6 +24843,16 @@
    "why": "not a real part (pdk-process): SkyWater SKY130 open-source PDK: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "63c02f94acd4f8e5",
+   "mpn": "LATCH380x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by ucc3803 in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI pro",
+   "parents": [
+    "ucc3803"
    ]
   },
   {
@@ -23923,6 +24923,16 @@
    "why": "not a real part (helper): sub-model instantiated inside 2n7000 in the same vendor file",
    "parents": [
     "2n7000"
+   ]
+  },
+  {
+   "id": "641180ef807e512b",
+   "mpn": "ISAW_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -24033,6 +25043,16 @@
    "kind": "nmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "646a5ef7a37047be",
+   "mpn": "TPS544X28_NAND2_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y R; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -24185,6 +25205,16 @@
    "why": "not a real part (helper): sub-model instantiated inside ntljf3117p in the same vendor file",
    "parents": [
     "ntljf3117p"
+   ]
+  },
+  {
+   "id": "653f56fb9fbba887",
+   "mpn": "NO3",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y DVDD DVSS; file is the model of ?; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -24955,6 +25985,16 @@
    ]
   },
   {
+   "id": "685012ae216c66f7",
+   "mpn": "LM25575_STBY",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: called as a sub-model by lm25575_trans in the readable copy ti-pspice/SNVM870/LM25575_TRANS.LIB, same 4 pins; no maker part number of its own",
+   "parents": [
+    "lm25575_trans"
+   ]
+  },
+  {
    "id": "68555398290f7746",
    "mpn": "Mult_Laplace",
    "kind": "other",
@@ -25343,6 +26383,16 @@
    ]
   },
   {
+   "id": "696a7a8e42b5a1c6",
+   "mpn": "NAND3_PS",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by tps51218 in ti-pspice/SLIM117/TPS51218/Release_TI/PSPICE/TPS51218_PSPICE_TRANS/tps51218.lib and 64 more files",
+   "parents": [
+    "tps51218"
+   ]
+  },
+  {
    "id": "697e295de7beda55",
    "mpn": "LT176130",
    "kind": "regulator",
@@ -25360,6 +26410,16 @@
    "why": "not a real part (helper): sub-model instantiated inside 2n7000 in the same vendor file",
    "parents": [
     "2n7000"
+   ]
+  },
+  {
+   "id": "69938fad6e690d49",
+   "mpn": "COMP_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUT REF; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -25962,6 +27022,16 @@
    ]
   },
   {
+   "id": "6bcdde710d13e8ed",
+   "mpn": "AND5A_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C D E Y NY R; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "6bce13618ba94cba",
    "mpn": "SIMPLIS_VC_QSWITCHxx",
    "kind": "other",
@@ -26200,6 +27270,26 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name); the JLC/LCSC match is a generic word, not a part number",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "6cd755633b4c39ee",
+   "mpn": "RSFFLOP_0",
+   "kind": "comparator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by lm21212-2_trans in ti-pspice/SNVM397/LM21212-2_PSPICE_TRANS/LM21212-2_TRANS.LIB and 24 more files; file is th",
+   "parents": [
+    "lm21212-2_trans"
+   ]
+  },
+  {
+   "id": "6cefcaa83ffb540b",
+   "mpn": "TPS544X28_SRFFRD_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins S R Q QN RTN; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -27298,6 +28388,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "70c5ff38dfb9ed19",
+   "mpn": "UTD",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by ncp1217 in community-reg/lucasmoraeseng-CanisTech_LTSpice/bkp_Ltspice_org/examples/Basso/BassoBook20100103/Ne",
+   "parents": [
+    "ncp1217"
    ]
   },
   {
@@ -28425,6 +29525,16 @@
    ]
   },
   {
+   "id": "754b3b6be8c810be",
+   "mpn": "LM10011_S66T",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: called as a sub-model by lm10011_trans in the readable copy ti-pspice/SNVMAC5/LM10011_PSPICE_TRANS/LM10011_TRANS.LIB, same 4 pins; no maker part number of its o",
+   "parents": [
+    "lm10011_trans"
+   ]
+  },
+  {
    "id": "7574c42cbb7e9eaf",
    "mpn": "Arcsine",
    "kind": "other",
@@ -28475,6 +29585,16 @@
    ]
   },
   {
+   "id": "75a94dcb4bf57b7f",
+   "mpn": "TPS544X28_ASYMDLY_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A R Y; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "75c263e03ca684c8",
    "mpn": "Si1016N",
    "kind": "nmos",
@@ -28520,6 +29640,16 @@
    "kind": "pmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "7602325570f16d8a",
+   "mpn": "CCCSWL_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -28575,6 +29705,16 @@
    ]
   },
   {
+   "id": "762ef138bf5bc845",
+   "mpn": "VTRI_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "7630ebf7dd903176",
    "mpn": "nfet_03v3.14",
    "kind": "nmos",
@@ -28624,6 +29764,16 @@
    "why": "not a real part (generic-block): internal block of a vendor macromodel file (121 definitions in tps543A26_trans.lib), generic name, no part number (owner 21 Nov: remove internal sub-models)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "764c5d7feb18e7d6",
+   "mpn": "NO211F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; file is the model of TPA2029D",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -28719,6 +29869,16 @@
    ]
   },
   {
+   "id": "76c114b673124ade",
+   "mpn": "NationalFET1AX8",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lm22672-5p0_trans in ti-pspice/SNVM143/LM22672-5.0_PSPICE_TRANS/LM22672-5.0_TRANS.LIB and 26 more files; file",
+   "parents": [
+    "lm22672-5p0_trans"
+   ]
+  },
+  {
    "id": "76e13ecb0e050279",
    "mpn": "PMOS01",
    "kind": "pmos",
@@ -28776,6 +29936,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "7707a292c6c43cca",
+   "mpn": "AN310",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 6 pins called as a sub-model by d1a_logic_pga870 in ti-pspice/SLOM170/pga870.lib and 6 more files; bare function pins 4 1 2 3 VDD VSS; file i",
+   "parents": [
+    "d1a_logic_pga870"
    ]
   },
   {
@@ -29223,6 +30393,16 @@
    ]
   },
   {
+   "id": "787273221b7539d4",
+   "mpn": "OPTO_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A K C E; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "7877e5e13d260537",
    "mpn": "DCGD",
    "kind": "diode",
@@ -29263,6 +30443,16 @@
     "bfg505",
     "bfg505x",
     "bfg505xr"
+   ]
+  },
+  {
+   "id": "78c64a39574c9211",
+   "mpn": "NATFET3100LSX10_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lmz14202_trans in ti-pspice/SNVM140/LMZ14202_PSPICE_TRANS/LMZ14202_TRANS.lib and 15 more files; file is the m",
+   "parents": [
+    "lmz14202_trans"
    ]
   },
   {
@@ -29670,6 +30860,16 @@
    ]
   },
   {
+   "id": "7b17d303be81bfad",
+   "mpn": "AND3_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y R; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "7b1b6914a7121449",
    "mpn": "COMPARHYS",
    "kind": "other",
@@ -29821,6 +31021,16 @@
    "why": "not a real part (helper): sub-model instantiated inside 2n7000 in the same vendor file",
    "parents": [
     "2n7000"
+   ]
+  },
+  {
+   "id": "7bde6a297c517aa4",
+   "mpn": "XOR2_BASIC",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by tps51275_trans in ti-pspice/SLUM311/TPS51275_PSPICE_TRANS/TPS51275_TRANS.lib and 3 more files; bare function ",
+   "parents": [
+    "tps51275_trans"
    ]
   },
   {
@@ -30017,6 +31227,16 @@
    ]
   },
   {
+   "id": "7c8716040b0e8b65",
+   "mpn": "LM10011_S24T",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: called as a sub-model by lm10011_trans in the readable copy ti-pspice/SNVMAC5/LM10011_PSPICE_TRANS/LM10011_TRANS.LIB, same 4 pins; no maker part number of its o",
+   "parents": [
+    "lm10011_trans"
+   ]
+  },
+  {
    "id": "7c9016827cb377b7",
    "mpn": "CMOSN",
    "kind": "nmos",
@@ -30035,6 +31255,16 @@
    "parents": [
     "ucc28c44_start",
     "ucc28c44_steady"
+   ]
+  },
+  {
+   "id": "7cc9e966c66bb504",
+   "mpn": "IV180_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A VDD VSS ",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -30505,6 +31735,16 @@
    ]
   },
   {
+   "id": "7eb263b9dcb22898",
+   "mpn": "OPAMP2X44",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lm2852y_trans in ti-pspice/SNVM911/LM2852Y_PSPICE_TRANS/LM2852Y_TRANS.LIB and 2 more files; file is the model",
+   "parents": [
+    "lm2852y_trans"
+   ]
+  },
+  {
    "id": "7eb3b78726d33f49",
    "mpn": "CMOSN",
    "kind": "nmos",
@@ -30556,11 +31796,31 @@
    ]
   },
   {
+   "id": "7ed24342a11d0026",
+   "mpn": "OR310_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 6 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B C VDD ",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "7eddc905b6a75da8",
    "mpn": "CMOSP",
    "kind": "pmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "7ee0267f3fca3ad1",
+   "mpn": "TPS544X28_ONESHOT_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A R Y; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -30707,11 +31967,31 @@
    ]
   },
   {
+   "id": "7f81b3cdbe590bc1",
+   "mpn": "AND2A_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y NY R; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "7f955908e8d10ced",
    "mpn": "TFFSH",
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): internal block of a vendor macromodel file (78 definitions in dig_prim.lib), generic name, no part number (owner 21 Nov: remove internal sub-models)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "7fa07c23b6b5af21",
+   "mpn": "DFF1SBRB_RHPBASIC_GEN",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins q qb clk d r s; file is the model of TPS513885VABR_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -30764,6 +32044,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "7ff8646200cad008",
+   "mpn": "AND_2_1INV_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by ina300 in ti-pspice/SBOM879/INA300_TINA_AIO/INA300.LIB and 1 more files; bare function pins VDD A B Y VSS; fi",
+   "parents": [
+    "ina300"
    ]
   },
   {
@@ -31327,6 +32617,16 @@
    ]
   },
   {
+   "id": "821460d4fc268adf",
+   "mpn": "TPS544X28_SRLATCHNOP_BASIC_NEW",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins Q Qb R S; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "822ac198688fa06d",
    "mpn": "MOST1",
    "kind": "nmos",
@@ -31557,6 +32857,16 @@
    ]
   },
   {
+   "id": "8330d8fb8c0820a7",
+   "mpn": "VCVS-2-QR_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins IN1 IN2 OUT GND; file is the model of UCC28600_0; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "834010b47dc6020e",
    "mpn": "Si5513CDCN",
    "kind": "nmos",
@@ -31612,6 +32922,16 @@
    "kind": "diode",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): IHP SG13G2 open-source PDK: an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "837c8ccd6348574f",
+   "mpn": "RES_VPWL_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -31862,6 +33182,16 @@
     "bc",
     "cb",
     "db"
+   ]
+  },
+  {
+   "id": "847ffc076b832e72",
+   "mpn": "CAP_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -32228,6 +33558,16 @@
    ]
   },
   {
+   "id": "86178b957f53fb3d",
+   "mpn": "COMPARX1",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by ucc3803 in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI pro",
+   "parents": [
+    "ucc3803"
+   ]
+  },
+  {
    "id": "861c6ccd7144b13e",
    "mpn": "NMOS01",
    "kind": "nmos",
@@ -32423,6 +33763,16 @@
    ]
   },
   {
+   "id": "869f673c1ce96d23",
+   "mpn": "VCCSWL_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "86aa0a24e31206b7",
    "mpn": "Xanalogue_XA_int_SE",
    "kind": "other",
@@ -32490,6 +33840,16 @@
    "why": "not a real part (helper): sub-model instantiated inside lf441b in the same vendor file",
    "parents": [
     "lf441b"
+   ]
+  },
+  {
+   "id": "871348b93c648c64",
+   "mpn": "NAND2380x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by ucc3803 in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI pro",
+   "parents": [
+    "ucc3803"
    ]
   },
   {
@@ -32802,6 +34162,16 @@
    "why": "not a real part (helper): sub-model instantiated inside si7900aedn in the same vendor file",
    "parents": [
     "si7900aedn"
+   ]
+  },
+  {
+   "id": "8820ab07c1b7f1a3",
+   "mpn": "DC_1mV_1A_1V_1nA",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by mcp6n11 in bordodynov/lib/lib/sub/MCP6N11_001.sub and 69 more files; bare function pins A C; file is the mode",
+   "parents": [
+    "mcp6n11"
    ]
   },
   {
@@ -33131,6 +34501,16 @@
    ]
   },
   {
+   "id": "8966ea0248e2287e",
+   "mpn": "TPS544X28_VCVSWL_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "8981bbd4393e991b",
    "mpn": "Xtal",
    "kind": "other",
@@ -33196,6 +34576,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "89ce72f264e61bb0",
+   "mpn": "OR3_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y R; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -33705,6 +35095,16 @@
    ]
   },
   {
+   "id": "8bf486afb88f95bd",
+   "mpn": "AND_2_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by ina300 in ti-pspice/SBOM879/INA300_TINA_AIO/INA300.LIB and 3 more files; bare function pins VDD A B Y VSS; fi",
+   "parents": [
+    "ina300"
+   ]
+  },
+  {
    "id": "8bf48f269ae9119a",
    "mpn": "EA",
    "kind": "opamp",
@@ -33999,6 +35399,16 @@
    ]
   },
   {
+   "id": "8d068709b8278c1d",
+   "mpn": "SRLATCH_EN_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins S R EN Q QN RTN; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "8d12c4fcae30b837",
    "mpn": "XNOR",
    "kind": "other",
@@ -34006,6 +35416,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "8d252d78e1869487",
+   "mpn": "AND2BLM",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by latch_hd in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI pr",
+   "parents": [
+    "latch_hd"
    ]
   },
   {
@@ -34090,6 +35510,16 @@
    ]
   },
   {
+   "id": "8d7b245fb1f4cfff",
+   "mpn": "UDCNT_7_15",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins UP CLK EN TOP; file is the model of TPS543320_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "8d841f950fbc88ea",
    "mpn": "MOS",
    "kind": "nmos",
@@ -34168,6 +35598,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "8de6b574f5ecd765",
+   "mpn": "COMPARX21x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lm25119_trans in ti-pspice/SNVM865/LM25119_PSPICE_TRANS/LM25119_TRANS.LIB and 1 more files; file is the model",
+   "parents": [
+    "lm25119_trans"
    ]
   },
   {
@@ -34582,6 +36022,26 @@
    ]
   },
   {
+   "id": "8f981e81b013b983",
+   "mpn": "OCCNT15",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins CLK OUT EN UP; file is the model of TPS543320_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "8fa97fd661ebd598",
+   "mpn": "NOR2A10",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lm5001_trans in ti-pspice/SNVM921/LM5001_PSPICE_TRANS/LM5001_TRANS.LIB and 1 more files; file is the model of",
+   "parents": [
+    "lm5001_trans"
+   ]
+  },
+  {
    "id": "8fb82c06bc2191c1",
    "mpn": "P",
    "kind": "pmos",
@@ -34855,6 +36315,16 @@
    ]
   },
   {
+   "id": "909504d8337f8e69",
+   "mpn": "VCVS-2-FD_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins IN1 IN2 OUT GND; file is the model of UCC28600_0; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "9099ecdf25105e2e",
    "mpn": "D_D",
    "kind": "diode",
@@ -34922,6 +36392,16 @@
    "why": "not a real part (helper): sub-model instantiated inside esd in the same vendor file",
    "parents": [
     "esd"
+   ]
+  },
+  {
+   "id": "90e71561c2d0fe5e",
+   "mpn": "AN2_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by pwm_comp_rk_0 in bordodynov/lib/lib/sub/TPS40210.sub and 8 more files; bare function pins A B Y DVDD DVSS; fi",
+   "parents": [
+    "pwm_comp_rk_0"
    ]
   },
   {
@@ -35293,6 +36773,16 @@
    ]
   },
   {
+   "id": "92877debfeb563be",
+   "mpn": "NO240_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "928e96f87965103d",
    "mpn": "Si3586N",
    "kind": "nmos",
@@ -35415,6 +36905,26 @@
    "parents": [
     "bf998",
     "gate2lw"
+   ]
+  },
+  {
+   "id": "933fd42076a337e4",
+   "mpn": "5INP_SUMMER",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP1 INP2 INP3 INP4 INP5 OUT; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "9343b0932d73fd11",
+   "mpn": "VPULSE_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -35580,6 +37090,16 @@
    "why": "not a real part (helper): sub-model instantiated inside lm218 in the same vendor file",
    "parents": [
     "lm218"
+   ]
+  },
+  {
+   "id": "93ca57c1b4d51704",
+   "mpn": "ASUB2_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y; file is the model of AND2_S2P; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -35885,6 +37405,16 @@
    ]
   },
   {
+   "id": "94f11d7b2a62d4e6",
+   "mpn": "MIN2_PS",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y; file is the model of TPS51116_trans; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "94fa7cef9d48a54b",
    "mpn": "PSTR",
    "kind": "other",
@@ -35892,6 +37422,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "9508260a65bdeb4c",
+   "mpn": "COMPDEL2X11",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lm5010a in ti-regulators/LM5010A/SNVM976_LM5010A.LIB; file is the model of LM5010A; no such TI product in the",
+   "parents": [
+    "lm5010a"
    ]
   },
   {
@@ -36082,6 +37622,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "95de9fc2af583634",
+   "mpn": "MONO20n",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins OUT IN; file is the model of TPS543320_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -36302,6 +37852,16 @@
    "kind": "pmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): GlobalFoundries GF180MCU open-source PDK: an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "96e6b00c2d505d0a",
+   "mpn": "DFFPC_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins D CLK PRE CLR Q QN RTN; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -36869,6 +38429,16 @@
    ]
   },
   {
+   "id": "9919f5fa3b1175bb",
+   "mpn": "NO210_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "991aa2e3928d612e",
    "mpn": "CMOSN",
    "kind": "nmos",
@@ -37304,6 +38874,16 @@
    ]
   },
   {
+   "id": "9af8e6f0cba9ad1a",
+   "mpn": "AN2",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y DVDD DVSS; file is the model of ?; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "9af9e0dced9268e8",
    "mpn": "t71m_N",
    "kind": "nmos",
@@ -37411,6 +38991,16 @@
    "kind": "other",
    "class": "test-fixture",
    "why": "not a real part (test-fixture): test bench / demo circuit (name), not a part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "9b6eda9cd0e4ef9b",
+   "mpn": "TPS544X28_NOR2_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y R; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -38415,6 +40005,16 @@
    ]
   },
   {
+   "id": "9f143b4223232c50",
+   "mpn": "AN240F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "9f1522553b9066cf",
    "mpn": "xsixteencm",
    "kind": "other",
@@ -38482,6 +40082,16 @@
    "why": "not a real part (generic-block): internal block of a vendor macromodel file (9 definitions in ucc27200.lib), generic name, no part number (owner 21 Nov: remove internal sub-models)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "9f89d985790e3255",
+   "mpn": "BU150F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A VDD VSS ",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -39108,6 +40718,26 @@
    ]
   },
   {
+   "id": "a1d0fe24ad04427f",
+   "mpn": "OR210",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by d3a_logic_pga870 in ti-pspice/SLOM170/pga870.lib; bare function pins 3 1 2 VDD VSS; file is the model of AFE5",
+   "parents": [
+    "d3a_logic_pga870"
+   ]
+  },
+  {
+   "id": "a1dd5bbbe3a48875",
+   "mpn": "TPS544X28_RES_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "a1e6a11c1e148b51",
    "mpn": "sky130_fd_pr__esd_nfet_05v0_nvt",
    "kind": "nmos",
@@ -39299,6 +40929,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "a2c456c186b4141c",
+   "mpn": "INDA_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -39768,6 +41408,16 @@
    ]
   },
   {
+   "id": "a48abed42ec07c00",
+   "mpn": "UVLOX2",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by ucc3803 in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI pro",
+   "parents": [
+    "ucc3803"
+   ]
+  },
+  {
    "id": "a499374a6974b9b8",
    "mpn": "CMOSN",
    "kind": "nmos",
@@ -39858,6 +41508,16 @@
    ]
   },
   {
+   "id": "a4e1c892631dd92a",
+   "mpn": "COUNTER_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins CLK EN RST B0 B1 B2 B3 RTN; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "a4e612ad803be297",
    "mpn": "clamp",
    "kind": "diode",
@@ -39878,6 +41538,16 @@
    ]
   },
   {
+   "id": "a5040f5bec34744f",
+   "mpn": "VCVS-2FB_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins IN1 IN2 OUT GND; file is the model of UCC28600_0; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "a50c3d17e088162e",
    "mpn": "VARICAP",
    "kind": "other",
@@ -39885,6 +41555,26 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "a50d1cd3167e0bec",
+   "mpn": "IND_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "a512f1a6d296c293",
+   "mpn": "IV120_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A VDD VSS ",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -40016,6 +41706,16 @@
    "parents": [
     "abtoutkn",
     "abtoutln"
+   ]
+  },
+  {
+   "id": "a5d893b53b8b9929",
+   "mpn": "VCVS-2FB_2",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins IN1 IN2 OUT GND; file is the model of UCC28600_0; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -40199,6 +41899,16 @@
    "kind": "nmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "a6d7508ff06434be",
+   "mpn": "BUF_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A R Y; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -40503,6 +42213,16 @@
    "why": "not a real part (helper): sub-model instantiated inside auir3240 in the same vendor file",
    "parents": [
     "auir3240"
+   ]
+  },
+  {
+   "id": "a8805a7fb2b7fa65",
+   "mpn": "RES_IPWL_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -40907,6 +42627,16 @@
    ]
   },
   {
+   "id": "a9e3152ccd70dc05",
+   "mpn": "NAND2_PS",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by tps51218 in ti-pspice/SLIM117/TPS51218/Release_TI/PSPICE/TPS51218_PSPICE_TRANS/tps51218.lib and 64 more files",
+   "parents": [
+    "tps51218"
+   ]
+  },
+  {
    "id": "a9ea192c0b7521a8",
    "mpn": "t47r_N",
    "kind": "nmos",
@@ -40934,6 +42664,16 @@
    "why": "not a real part (generic-block): generic block / helper without a part number (trace, line section, lumped element, fork, test project, generic diode card, generic mux); flagged by DS8, checked by hand",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "aa16cbe7828f30a6",
+   "mpn": "NATIONALFET1AX8_LM25575",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by lm25575_trans in ti-pspice/SNVM870/LM25575_TRANS.LIB; file is the model of LM25575_TRANS; no such TI product ",
+   "parents": [
+    "lm25575_trans"
    ]
   },
   {
@@ -41047,6 +42787,16 @@
     "ips6011",
     "ips6011r",
     "ips6011s"
+   ]
+  },
+  {
+   "id": "aab0afdee4a31017",
+   "mpn": "SWITCHS11",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by ucc27200 in ti-pspice/SLUM523/UCC27200_PSPICE_TRANS/UCC27200.lib; file is the model of UCC27200; no such TI p",
+   "parents": [
+    "ucc27200"
    ]
   },
   {
@@ -41274,6 +43024,16 @@
    ]
   },
   {
+   "id": "ab6bcb9896092659",
+   "mpn": "IV110_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by lm3886_sub in gh-ra3xdh-qucs_s/library/AudioIC.lib and 9 more files; bare function pins A Y DVDD DVSS; file i",
+   "parents": [
+    "lm3886_sub"
+   ]
+  },
+  {
    "id": "ab6c9d9f104c0dd8",
    "mpn": "INVSMTT",
    "kind": "other",
@@ -41409,6 +43169,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "ac173fe199385154",
+   "mpn": "TPS544X28_CAPI_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -41846,6 +43616,16 @@
    ]
   },
   {
+   "id": "ad9df79246d099cb",
+   "mpn": "SRFFSD_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins S R Q QN RTN; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "ada3260f70915c0d",
    "mpn": "DSUBS001",
    "kind": "diode",
@@ -41978,6 +43758,16 @@
    ]
   },
   {
+   "id": "ae611b82781ed386",
+   "mpn": "VCCSGM1_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lmz23608_trans in ti-pspice/SNVM206/LMZ23608_PSPICE_TRANS/LMZ23608_TRANS.lib and 10 more files; bare function",
+   "parents": [
+    "lmz23608_trans"
+   ]
+  },
+  {
    "id": "ae7043bcc7385cea",
    "mpn": "jumpernewInvCtrl",
    "kind": "other",
@@ -42078,6 +43868,16 @@
     "sub24",
     "sub28",
     "sub37"
+   ]
+  },
+  {
+   "id": "aeff14077092878a",
+   "mpn": "LM10011_S54T1",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: called as a sub-model by lm10011_trans in the readable copy ti-pspice/SNVMAC5/LM10011_PSPICE_TRANS/LM10011_TRANS.LIB, same 4 pins; no maker part number of its o",
+   "parents": [
+    "lm10011_trans"
    ]
   },
   {
@@ -42735,6 +44535,16 @@
    ]
   },
   {
+   "id": "b1380e9b22017880",
+   "mpn": "TPS544X28_BUF_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A R Y; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "b139440fb423b6b7",
    "mpn": "DMRF9411M",
    "kind": "npn",
@@ -42785,6 +44595,16 @@
    ]
   },
   {
+   "id": "b15dc8a4e47acadf",
+   "mpn": "NA260F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "b16fd4d7f14c8cc7",
    "mpn": "EA1XXXXN",
    "kind": "npn",
@@ -42795,11 +44615,31 @@
    ]
   },
   {
+   "id": "b1711602878414de",
+   "mpn": "NOR5_BASIC_GEN",
+   "kind": "logic",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 6 pins called as a sub-model by drv8701e_trans in ti-pspice/SLVMAR3/DRV8701E_TRANS.LIB; bare function pins A B C D E Y; file is the model of ",
+   "parents": [
+    "drv8701e_trans"
+   ]
+  },
+  {
    "id": "b173d42ec35bfde1",
    "mpn": "t72w_P",
    "kind": "pmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "b17f9cefe237f489",
+   "mpn": "TPS544X28_INV_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A R Y; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -43405,6 +45245,16 @@
    "kind": "nmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "b415ce9d396fe29d",
+   "mpn": "NAND2_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y R; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -44632,6 +46482,16 @@
    ]
   },
   {
+   "id": "b93ed5faad5e1473",
+   "mpn": "n36333",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by csd86360q5d in ti-pspice/SLPM165/CSD86360Q5D.lib; file is the model of CSD95378BQ5M; no such TI product in th",
+   "parents": [
+    "csd86360q5d"
+   ]
+  },
+  {
    "id": "b94023b43696db82",
    "mpn": "t4bg_P",
    "kind": "pmos",
@@ -44854,6 +46714,16 @@
    ]
   },
   {
+   "id": "ba2a85ef5745a1c6",
+   "mpn": "VCVS-2FB_3",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins IN1 IN2 OUT GND; file is the model of UCC28600_0; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "ba452a5b9968d694",
    "mpn": "NMOS_1",
    "kind": "nmos",
@@ -44921,6 +46791,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): internal block of a vendor macromodel file (35 definitions in generic_blocks.lib), generic name, no part number (owner 21 Nov: remove internal sub-models)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "ba755a9e202db65f",
+   "mpn": "VCVS-2FB_1",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins IN1 IN2 OUT GND; file is the model of UCC28600_0; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -45133,6 +47013,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "bafa5bf90e83694d",
+   "mpn": "DFF1SR_RHPBASIC_GEN",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins q qb clk d r s; file is the model of TPS513885VABR_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -45477,6 +47367,26 @@
    "why": "not a real part (pdk-process): SkyWater SKY130 open-source PDK: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "bc6e1e7abc9a1b7a",
+   "mpn": "FFLOPX1_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 6 pins called as a sub-model by lm21212-2_trans in ti-pspice/SNVM397/LM21212-2_PSPICE_TRANS/LM21212-2_TRANS.LIB and 10 more files; file is th",
+   "parents": [
+    "lm21212-2_trans"
+   ]
+  },
+  {
+   "id": "bc7d6fc7fe5e7f0d",
+   "mpn": "LM10011_S65T",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: called as a sub-model by lm10011_trans in the readable copy ti-pspice/SNVMAC5/LM10011_PSPICE_TRANS/LM10011_TRANS.LIB, same 4 pins; no maker part number of its o",
+   "parents": [
+    "lm10011_trans"
    ]
   },
   {
@@ -45990,6 +47900,16 @@
    ]
   },
   {
+   "id": "bea45134e86dd219",
+   "mpn": "NAND32",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by fflop0 in ti-pspice/SNVM848/LM2832Z_PSPICE_TRANS/LM2832Z_TRANS.LIB and 15 more files; file is the model of LM",
+   "parents": [
+    "fflop0"
+   ]
+  },
+  {
    "id": "bea6731ea27cfa5c",
    "mpn": "INV",
    "kind": "other",
@@ -46174,6 +48094,16 @@
    ]
   },
   {
+   "id": "bf3c7121adcb90c3",
+   "mpn": "NATIONALFET1AX8_LM5575",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by lm5575_trans in ti-pspice/SNVM963/LM5575_TRANS.LIB; file is the model of LM5575_TRANS; no such TI product in ",
+   "parents": [
+    "lm5575_trans"
+   ]
+  },
+  {
    "id": "bf3dc1c480ca762c",
    "mpn": "CMOSP",
    "kind": "pmos",
@@ -46244,6 +48174,16 @@
    ]
   },
   {
+   "id": "bf7ae12484e73cf4",
+   "mpn": "IV110_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A VDD VSS ",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "bf889c072db4aa85",
    "mpn": "chf",
    "kind": "other",
@@ -46302,6 +48242,16 @@
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "bfce65e30b018a71",
+   "mpn": "EN220_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -46545,6 +48495,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "c0d173a252507bac",
+   "mpn": "NATFET3102LSX10_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lmr24220_trans in ti-pspice/SNVM946/LMR24220_PSPICE_TRANS/LMR24220_TRANS.LIB and 2 more files; file is the mo",
+   "parents": [
+    "lmr24220_trans"
    ]
   },
   {
@@ -46998,6 +48958,16 @@
    ]
   },
   {
+   "id": "c265352c720f8620",
+   "mpn": "NATFET3100HSX2_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lmz14202_trans in ti-pspice/SNVM140/LMZ14202_PSPICE_TRANS/LMZ14202_TRANS.lib and 15 more files; file is the m",
+   "parents": [
+    "lmz14202_trans"
+   ]
+  },
+  {
    "id": "c289aa769bc5f08d",
    "mpn": "sky130_fd_pr__rf_nfet_01v8_lvt_bM04W1p65L0p25",
    "kind": "nmos",
@@ -47379,6 +49349,16 @@
    ]
   },
   {
+   "id": "c434928f0c7ea072",
+   "mpn": "NOR3_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y R; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "c434ff0e0d0c439f",
    "mpn": "Q_PNP_INP",
    "kind": "pnp",
@@ -47466,6 +49446,16 @@
    "why": "not a real part (helper): sub-model instantiated inside si7872dp in the same vendor file",
    "parents": [
     "si7872dp"
+   ]
+  },
+  {
+   "id": "c49bc4391112bdab",
+   "mpn": "BODY_DIODE_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A K; file is the model of AND2_S2P; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -47699,6 +49689,16 @@
    ]
   },
   {
+   "id": "c5bee8bf169b5402",
+   "mpn": "NAND2_BASIC",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by srnandlatch_basicoriginal in ti-pspice/SLIM036/TPS54418_PSPICE_TRANS/tps54418_trans.lib and 14 more files; ba",
+   "parents": [
+    "srnandlatch_basicoriginal"
+   ]
+  },
+  {
    "id": "c5bf918b1b0e6217",
    "mpn": "CMOSP",
    "kind": "pmos",
@@ -47724,6 +49724,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "c5eff4cfb58eff22",
+   "mpn": "NAND3_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y R; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -47926,6 +49936,16 @@
    "why": "not a real part (pdk-process): GlobalFoundries GF180MCU open-source PDK: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "c6d5550b20e4b274",
+   "mpn": "BU120F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A VDD VSS ",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -48197,6 +50217,16 @@
    "kind": "pmos",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): MOSIS wafer-test process cards (IBM / TSMC CMOS runs): an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "c81d5a8fbb0bcc54",
+   "mpn": "NO2",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y DVDD DVSS; file is the model of ?; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -48726,6 +50756,16 @@
    ]
   },
   {
+   "id": "c9ea1e117b21cbad",
+   "mpn": "COMPARATOR2_1",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP OUT; file is the model of UCC28070_AVG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "c9ebdee99a763cae",
    "mpn": "INVO",
    "kind": "other",
@@ -48841,6 +50881,16 @@
    "kind": "other",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): IHP SG13G2 open-source PDK: an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "ca52272a42bd5db8",
+   "mpn": "SRFFRD_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins S R Q QN RTN; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -49208,6 +51258,16 @@
    ]
   },
   {
+   "id": "cb9b2a88b7505493",
+   "mpn": "OR2_01",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by softstart_0 in bordodynov/lib/lib/sub/TPS40210.sub and 6 more files; bare function pins A B Y; file is the mo",
+   "parents": [
+    "softstart_0"
+   ]
+  },
+  {
    "id": "cb9f2eb93bc732ab",
    "mpn": "CoreChan",
    "kind": "other",
@@ -49298,6 +51358,16 @@
    ]
   },
   {
+   "id": "cbe93d91a58423d8",
+   "mpn": "NAND3_1C2",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by fflopc2 in bordodynov/lib/lib/sub/UCC28C42_TRANS.lib and 36 more files; file is the model of UCC28C43_STEADY;",
+   "parents": [
+    "fflopc2"
+   ]
+  },
+  {
    "id": "cbee0a04fb376b4a",
    "mpn": "ATOD_HCT",
    "kind": "other",
@@ -49335,6 +51405,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "cc2775d2388e5cf9",
+   "mpn": "EX220_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -49507,6 +51587,26 @@
     "h125io",
     "h351io",
     "h352io"
+   ]
+  },
+  {
+   "id": "ccdd52eb6c2332b1",
+   "mpn": "ISTEP_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "ccf64bc1fe265fa3",
+   "mpn": "SUP_18N_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lm25011_trans in ti-regulators/LM25011/SNVMAL4_lm25011_trans.lib; file is the model of LM25011_TRANS; no such",
+   "parents": [
+    "lm25011_trans"
    ]
   },
   {
@@ -49832,6 +51932,16 @@
    ]
   },
   {
+   "id": "ce6a55a49e8ba81d",
+   "mpn": "BUF_U2_DIFFER1",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by tps7a3901_top_trans in ti-regulators/TPS7A39/SBVM712_TPS7A3901_TRANS.LIB; bare function pins IN OUT; file is ",
+   "parents": [
+    "tps7a3901_top_trans"
+   ]
+  },
+  {
    "id": "ce7583b6dc3f689f",
    "mpn": "X_Q8.DCGD",
    "kind": "diode",
@@ -50016,6 +52126,16 @@
    ]
   },
   {
+   "id": "cf7a8b53ee411bd3",
+   "mpn": "HYSTCOMP_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by control_0 in gh-jlsalvat-LTSpice/LTspiceIV/lib/sub/addon/INA282.lib and 9 more files; file is the model of UC",
+   "parents": [
+    "control_0"
+   ]
+  },
+  {
    "id": "cf82da05fff09520",
    "mpn": "t71m_N",
    "kind": "nmos",
@@ -50071,6 +52191,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "cfcf8d5367d3000e",
+   "mpn": "OR4A_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C D Y NY R; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -50349,6 +52479,16 @@
    ]
   },
   {
+   "id": "d14b6fb354bc7067",
+   "mpn": "AND2_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y R; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "d155c7dc85da138c",
    "mpn": "NMOS",
    "kind": "nmos",
@@ -50406,6 +52546,16 @@
    "why": "not a real part (helper): sub-model instantiated inside max4337 in the same vendor file",
    "parents": [
     "max4337"
+   ]
+  },
+  {
+   "id": "d1b51af4c7fa8975",
+   "mpn": "LM2842XEA_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: called as a sub-model by lm2841y_avg in the readable copy ti-pspice/SNVM857/LM2841Y_PSPICE_AVG/LM2841Y_AVG.LIB, same 3 pins; no maker part number of its own",
+   "parents": [
+    "lm2841y_avg"
    ]
   },
   {
@@ -50764,6 +52914,16 @@
    ]
   },
   {
+   "id": "d32cba13c8f84b5c",
+   "mpn": "COMPHYS2_EN_BASIC_GEN",
+   "kind": "comparator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by lmr36506r_trans in ti-pspice/SNVMBW4/LMR36506R_PSPICE_TRANS/LMR36506R_TRANS.LIB and 6 more files; bare functi",
+   "parents": [
+    "lmr36506r_trans"
+   ]
+  },
+  {
    "id": "d34de1397c0cb897",
    "mpn": "BFG193x",
    "kind": "npn",
@@ -50832,6 +52992,16 @@
    "why": "not a real part (helper): sub-model instantiated inside siz980dt in the same vendor file; hand check: the datasheet found under this name is the parent part's sheet, the name is the parent plus a stage / channel / chip suffix",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "d3af9367e477f5a6",
+   "mpn": "UTD380x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by ucc3803 in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI pro",
+   "parents": [
+    "ucc3803"
    ]
   },
   {
@@ -51189,6 +53359,16 @@
    ]
   },
   {
+   "id": "d556abf8b56eda59",
+   "mpn": "NOR6_BASIC_GEN",
+   "kind": "logic",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C D E F Y; file is the model of TPS92518; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "d55b682fa0578fbe",
    "mpn": "RXCX1",
    "kind": "npn",
@@ -51200,11 +53380,41 @@
    ]
   },
   {
+   "id": "d5636890a944abda",
+   "mpn": "VSTEP_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "d57916f6cd351a52",
    "mpn": "DMODEL2",
    "kind": "diode",
    "class": "generic-block",
    "why": "not a real part (generic-block): generic block / helper without a part number (trace, line section, lumped element, fork, test project, generic diode card, generic mux); flagged by DS8, checked by hand",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "d58243d9dc40cb98",
+   "mpn": "PWMX3_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by lm2854x_avg in ti-pspice/SNVM915/LM2854X_PSPICE_AVG/LM2854X_AVG.LIB and 1 more files; file is the model of LM",
+   "parents": [
+    "lm2854x_avg"
+   ]
+  },
+  {
+   "id": "d5860d53c25c0478",
+   "mpn": "TPS544X28_NAND3_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y R; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -51400,6 +53610,16 @@
    ]
   },
   {
+   "id": "d6672650573c6190",
+   "mpn": "INVL_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A R Y; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "d672bdb848e3ca32",
    "mpn": "NOR2",
    "kind": "logic",
@@ -51487,6 +53707,16 @@
    "why": "not a real part (pdk-process): SkyWater SKY130 open-source PDK: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "d6c5c4be022e373f",
+   "mpn": "NA220F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A B VDD VS",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -52220,6 +54450,16 @@
    ]
   },
   {
+   "id": "d9cf50b1d063d16b",
+   "mpn": "NA3",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y DVDD DVSS; file is the model of ?; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "d9dc025f144af6de",
    "mpn": "pfet_03v3.2",
    "kind": "pmos",
@@ -52247,6 +54487,16 @@
    "why": "not a real part (helper): sub-model instantiated inside half_vm in the same vendor file",
    "parents": [
     "half_vm"
+   ]
+  },
+  {
+   "id": "d9ea7ad2023f1ee8",
+   "mpn": "INV380x1",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by fflop380x in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI p",
+   "parents": [
+    "fflop380x"
    ]
   },
   {
@@ -52667,6 +54917,16 @@
    "why": "not a real part (helper): sub-model instantiated inside si4563dy in the same vendor file",
    "parents": [
     "si4563dy"
+   ]
+  },
+  {
+   "id": "dbbe7bbc547959b8",
+   "mpn": "OR3A_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y NY R; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -53320,6 +55580,16 @@
    ]
   },
   {
+   "id": "de8b1aa043479e44",
+   "mpn": "OR2380x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by ucc3803 in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI pro",
+   "parents": [
+    "ucc3803"
+   ]
+  },
+  {
    "id": "de947e70588a9bdb",
    "mpn": "MosP3",
    "kind": "nmos",
@@ -53341,6 +55611,16 @@
     "h601io",
     "h603out",
     "h605out"
+   ]
+  },
+  {
+   "id": "deadbbcc06d7a793",
+   "mpn": "TPS544X28_AND2_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y R; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -53568,6 +55848,16 @@
    "why": "not a real part (helper): sub-model instantiated inside lm118 in the same vendor file",
    "parents": [
     "lm118"
+   ]
+  },
+  {
+   "id": "df8ea47f017686f8",
+   "mpn": "MONO80n",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins OUT IN; file is the model of TPS543320_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -53821,6 +56111,16 @@
    ]
   },
   {
+   "id": "e08053d4ede33c06",
+   "mpn": "INV_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A R Y; file is the model of TPS543A26RYS_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "e08091a5ffc28013",
    "mpn": "F2929X8",
    "kind": "npn",
@@ -53859,6 +56159,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "e0bf9e4d65fd5550",
+   "mpn": "NO311_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 6 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; file is the model of TPA2029D",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
    ]
   },
   {
@@ -54104,6 +56414,16 @@
    ]
   },
   {
+   "id": "e1d7a0af66e3e2ba",
+   "mpn": "S_XFER",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by lmz23608_avg in ti-pspice/SNVM207/LMZ23608_PSPICE_AVG/LMZ23608_AVG.LIB and 29 more files; file is the model o",
+   "parents": [
+    "lmz23608_avg"
+   ]
+  },
+  {
    "id": "e1dd0389e12e1ef3",
    "mpn": "MOS",
    "kind": "nmos",
@@ -54269,6 +56589,16 @@
    "kind": "other",
    "class": "pdk-process",
    "why": "not a real part (pdk-process): SkyWater SKY130 open-source PDK: an IC process primitive or process card, not a sold part",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "e25f7f93614f22af",
+   "mpn": "TPS544X28_VCCSWL_S2P",
+   "kind": "regulator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of TPS544B2x_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -54842,6 +57172,16 @@
    ]
   },
   {
+   "id": "e597df299fc1261b",
+   "mpn": "NO241F_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; file is the model of TPA2029D",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "e5a734d161c796ba",
    "mpn": "NMOS01",
    "kind": "nmos",
@@ -54990,6 +57330,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "e641554d44b7814f",
+   "mpn": "SWITCHS22",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by ucc27200 in ti-pspice/SLUM523/UCC27200_PSPICE_TRANS/UCC27200.lib; file is the model of UCC27200; no such TI p",
+   "parents": [
+    "ucc27200"
    ]
   },
   {
@@ -55595,6 +57945,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "e86900ccac13d800",
+   "mpn": "IPULSE_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -56236,6 +58596,16 @@
    ]
   },
   {
+   "id": "eb651c8af7435b22",
+   "mpn": "COMPA_S2P",
+   "kind": "comparator",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUT NOUT REF; file is the model of AND2_S2P; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "eb66cf95c5733524",
    "mpn": "Ba",
    "kind": "other",
@@ -56473,6 +58843,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): internal block of a vendor macromodel file (62 definitions in dig_io.lib), generic name, no part number (owner 21 Nov: remove internal sub-models)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "ec59b3657466dd96",
+   "mpn": "D_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -56803,6 +59183,16 @@
    ]
   },
   {
+   "id": "ed9ec7af2ac0acb0",
+   "mpn": "BU1G0_7V",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by tpa2028d1_pga_decoder1_ht1 in ti-pspice/SLOM164/TPA2028D1.lib and 1 more files; bare function pins A VDD VSS ",
+   "parents": [
+    "tpa2028d1_pga_decoder1_ht1"
+   ]
+  },
+  {
    "id": "eda1b6abbbcea0a7",
    "mpn": "DM2",
    "kind": "diode",
@@ -56937,6 +59327,16 @@
    ]
   },
   {
+   "id": "ee73d706671861a2",
+   "mpn": "VCVS-2-OSC_1",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins IN1 IN2 OUT GND; file is the model of UCC28600_0; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "ee7453add7e82b56",
    "mpn": "CMOSP",
    "kind": "pmos",
@@ -56982,6 +59382,16 @@
    "kind": "other",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "ee991ec28eff948f",
+   "mpn": "VSAW_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -57282,6 +59692,16 @@
    ]
   },
   {
+   "id": "f036006a958a984d",
+   "mpn": "COMP2_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by osc_0 in bordodynov/lib/lib/sub/TPS40210.sub and 6 more files; file is the model of TPS40211-Q1_TRANS; no suc",
+   "parents": [
+    "osc_0"
+   ]
+  },
+  {
    "id": "f03a3098595d09c7",
    "mpn": "D_ESD_P3",
    "kind": "diode",
@@ -57500,6 +59920,16 @@
    "kind": "jfet",
    "class": "generic-block",
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
+   "id": "f16ed496d05f5210",
+   "mpn": "VCVS-2-OSC_0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins IN1 IN2 OUT GND; file is the model of UCC28600_0; no such TI product in the product list or the datasheet store",
    "parents": [
     "(not a part)"
    ]
@@ -58657,6 +61087,16 @@
    ]
   },
   {
+   "id": "f66ece25851e3e45",
+   "mpn": "NAND380x0",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by fflop380x in bordodynov/lib/lib/sub/UCC3803.sub and 14 more files; file is the model of UCC3802; no such TI p",
+   "parents": [
+    "fflop380x"
+   ]
+  },
+  {
    "id": "f6722adb8a7696c6",
    "mpn": "t51s-params.txt_P",
    "kind": "pmos",
@@ -58695,6 +61135,16 @@
    "parents": [
     "buff485l",
     "ltc485"
+   ]
+  },
+  {
+   "id": "f688f476f7f4f98a",
+   "mpn": "NA2",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B Y DVDD DVSS; file is the model of ?; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -58830,6 +61280,16 @@
    "why": "not a real part (pdk-process): SkyWater SKY130 open-source PDK: an IC process primitive or process card, not a sold part",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "f7060570d6b9509c",
+   "mpn": "BUFFERA15",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by lm5001_trans in ti-pspice/SNVM921/LM5001_PSPICE_TRANS/LM5001_TRANS.LIB and 1 more files; file is the model of",
+   "parents": [
+    "lm5001_trans"
    ]
   },
   {
@@ -59103,6 +61563,16 @@
    ]
   },
   {
+   "id": "f7fa4539d4bfb894",
+   "mpn": "VCTS_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "f7fe5fc30e021498",
    "mpn": "ATOD_HCT_NX",
    "kind": "other",
@@ -59160,6 +61630,16 @@
    "why": "not a real part (helper): sub-model instantiated inside ucc27524 in the same vendor file",
    "parents": [
     "ucc27524"
+   ]
+  },
+  {
+   "id": "f85a0875c19e363a",
+   "mpn": "AND3A_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins A B C Y NY R; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
    ]
   },
   {
@@ -59371,6 +61851,16 @@
    ]
   },
   {
+   "id": "f8f15e59810aac42",
+   "mpn": "ISIN_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins P N; file is the model of TPSM8F7620APG_TRANS; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "f8fa837054cde3b1",
    "mpn": "t49s_N",
    "kind": "nmos",
@@ -59422,6 +61912,16 @@
    "why": "not a real part (generic-block): internal block of a vendor macromodel file (62 definitions in dig_io.lib), generic name, no part number (owner 21 Nov: remove internal sub-models)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "f92b356a6cd6ddc7",
+   "mpn": "INV_01",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by softstart_0 in bordodynov/lib/lib/sub/TPS40210.sub and 6 more files; bare function pins A Y; file is the mode",
+   "parents": [
+    "softstart_0"
    ]
   },
   {
@@ -59646,6 +62146,16 @@
    "why": "not a real part (generic-block): behavioural / internal block with no part number in its name (a function or helper name)",
    "parents": [
     "(not a part)"
+   ]
+  },
+  {
+   "id": "fa570fcc910191b3",
+   "mpn": "COMP_HYS2",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by tps63000 in bordodynov/lib/lib/sub/TPS63000.sub and 69 more files; bare function pins INP OUT; file is the mo",
+   "parents": [
+    "tps63000"
    ]
   },
   {
@@ -60206,6 +62716,16 @@
    ]
   },
   {
+   "id": "fc23fb78db727f9c",
+   "mpn": "D_D_TPS2662x",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by tps259621_trans in ti-pspice/SLVMD53/SLVMD53/TPS259621_PSpice_Model/TPS259621_trans.lib and 1 more files; fil",
+   "parents": [
+    "tps259621_trans"
+   ]
+  },
+  {
    "id": "fc339b2da77f3bce",
    "mpn": "Generic5Pin",
    "kind": "other",
@@ -60387,6 +62907,16 @@
    ]
   },
   {
+   "id": "fd2c568c211af868",
+   "mpn": "OR4_PS",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 5 pins called as a sub-model by tps51218 in ti-pspice/SLIM117/TPS51218/Release_TI/PSPICE/TPS51218_PSPICE_TRANS/tps51218.lib and 51 more files",
+   "parents": [
+    "tps51218"
+   ]
+  },
+  {
    "id": "fd370380dbbe9a72",
    "mpn": "P12L5",
    "kind": "pmos",
@@ -60547,6 +63077,16 @@
    ]
   },
   {
+   "id": "fdd124b673d563ba",
+   "mpn": "VCSS_S2P",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: bare function pins INP INN OUTP OUTN; file is the model of STG; no such TI product in the product list or the datasheet store",
+   "parents": [
+    "(not a part)"
+   ]
+  },
+  {
    "id": "fddcf6eaa0c17870",
    "mpn": "nuf2015w1-diode",
    "kind": "diode",
@@ -60574,6 +63114,16 @@
    "why": "not a real part (helper): sub-model instantiated inside driver6700_revb1 in the same vendor file",
    "parents": [
     "driver6700_revb1"
+   ]
+  },
+  {
+   "id": "fe08a20dd29699b9",
+   "mpn": "INVERTERA13",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 2 pins called as a sub-model by lm5117_trans in ti-regulators/LM5117/SNVM960_LM5117_TRANS.LIB; file is the model of LM5117_TRANS; no such TI ",
+   "parents": [
+    "lm5117_trans"
    ]
   },
   {
@@ -60657,6 +63207,16 @@
     "sub24",
     "sub28",
     "sub37"
+   ]
+  },
+  {
+   "id": "fe5167c66bb0bb48",
+   "mpn": "COMPARX21",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 3 pins called as a sub-model by lm25119_trans in ti-pspice/SNVM865/LM25119_PSPICE_TRANS/LM25119_TRANS.LIB and 5 more files; file is the model",
+   "parents": [
+    "lm25119_trans"
    ]
   },
   {
@@ -60780,6 +63340,16 @@
    "why": "not a real part (helper): sub-model instantiated inside drv8701e_trans in the same vendor file",
    "parents": [
     "drv8701e_trans"
+   ]
+  },
+  {
+   "id": "fefde7e057e90a5b",
+   "mpn": "AND3A13",
+   "kind": "other",
+   "class": "helper",
+   "why": "not a real part (helper): internal block, not a part: readable copy with 4 pins called as a sub-model by lm5001_trans in ti-pspice/SNVM921/LM5001_PSPICE_TRANS/LM5001_TRANS.LIB and 1 more files; file is the model of",
+   "parents": [
+    "lm5001_trans"
    ]
   },
   {

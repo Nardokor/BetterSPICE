@@ -1,6 +1,6 @@
 {
  "about": "Licence ledger for the BetterSPICE model catalog. One entry per catalog source (origin \"raw\": the top folder of the model file; \"rawfix\": rawfix/<folder>; \"kicad\" and \"ltspice\": the origin itself). The web build ships no vendor model text from any source; its notices page lists the \"allowed\" sources. Default is \"unknown\", which counts as not allowed. See README.md.",
- "generated": "2026-12-23",
+ "generated": "2026-12-24",
  "counts": "models: models per source in ui/public/catalog on the generated date (160,784 models). models_in_committed_catalog: the same count in the catalog committed at 602ccbfee (282,469 models).",
  "sources": [
   {
@@ -26,7 +26,7 @@
   {
    "source": "kicad",
    "origin": "kicad",
-   "models": 20678,
+   "models": 20619,
    "models_in_committed_catalog": 35350,
    "encrypted_models": 0,
    "status": "not-allowed",
@@ -56,9 +56,9 @@
   {
    "source": "ltspice-yahoo-group",
    "origin": "raw",
-   "models": 8488,
+   "models": 8474,
    "models_in_committed_catalog": 24616,
-   "encrypted_models": 15,
+   "encrypted_models": 10,
    "status": "unknown",
    "licence": "none found",
    "evidence": "No licence file or terms read for this source. library/raw/ltspice-yahoo-group/SOURCE.md: \"Licence: user-contributed files, mixed/unknown; private use (owner-authorised).\"."
@@ -96,9 +96,9 @@
   {
    "source": "ti-pspice",
    "origin": "raw",
-   "models": 3973,
+   "models": 3752,
    "models_in_committed_catalog": 13030,
-   "encrypted_models": 693,
+   "encrypted_models": 472,
    "status": "not-allowed",
    "licence": "Texas Instruments model terms, all rights reserved",
    "evidence": "library/raw/ti-pspice/SBAM350/ADS8168_TRANS.LIB:4 \"(C) Copyright 2018 Texas Instruments Incorporated. All rights reserved.\"; no grant of redistribution (.claude/agent-reports/license-audit.md section 5)."
@@ -136,7 +136,7 @@
   {
    "source": "bordodynov",
    "origin": "raw",
-   "models": 1737,
+   "models": 1735,
    "models_in_committed_catalog": 3894,
    "encrypted_models": 0,
    "status": "not-allowed",
@@ -164,6 +164,37 @@
    "evidence": "No licence file or terms read for this source."
   },
   {
+   "source": "rawfix/dsfix",
+   "origin": "rawfix",
+   "models": 1059,
+   "models_in_committed_catalog": 0,
+   "encrypted_models": 0,
+   "status": "not-allowed",
+   "licence": "the licence of the model each copy was made from (made_from)",
+   "evidence": "Vendor models with parameters corrected by the project from the datasheet: raw-fix/dsfix/<vendor>/<part>.lib and its .change.json. Each catalog row names its original (original.source, original.file). A corrected copy stays under the terms of its original, and no original is from an allowed source.",
+   "made_from": {
+    "infineon": 496,
+    "microcap-12": 202,
+    "kicad": 100,
+    "gh-metacollin-LTspiceInfineonNMOSLibrary": 78,
+    "ltspice-yahoo-group": 71,
+    "ltspice": 46,
+    "central-semi": 19,
+    "smc-diodes": 13,
+    "bordodynov": 10,
+    "vishay": 7,
+    "gl-forregister84-ltspice": 4,
+    "rawfix/audit": 3,
+    "community-reg": 2,
+    "gh-KSKelvin-Qspice": 2,
+    "kraus-spice-model-cd": 2,
+    "gh-GLuisF-LTspice": 1,
+    "gh-VicKoz-LTspice_Library": 1,
+    "rawfix/cat": 1,
+    "ti-pspice": 1
+   }
+  },
+  {
    "source": "central-semi",
    "origin": "raw",
    "models": 1052,
@@ -174,46 +205,6 @@
    "evidence": "library/raw/central-semi/1SMB5.0A.LIB:27 \"Copyright(c) Symmetry Design Systems\"; license-audit.md section 5: \"Commercial Use or Resale Restricted by Symmetry License Agreement\"."
   },
   {
-   "source": "rawfix/dsfix",
-   "origin": "rawfix",
-   "models": 988,
-   "models_in_committed_catalog": 0,
-   "encrypted_models": 0,
-   "status": "not-allowed",
-   "licence": "the licence of the model each copy was made from (made_from)",
-   "evidence": "Vendor models with parameters corrected by the project from the datasheet: raw-fix/dsfix/<vendor>/<part>.lib and its .change.json. Each catalog row names its original (original.source, original.file). A corrected copy stays under the terms of its original, and no original is from an allowed source.",
-   "made_from": {
-    "infineon": 496,
-    "microcap-12": 202,
-    "gh-metacollin-LTspiceInfineonNMOSLibrary": 78,
-    "ltspice-yahoo-group": 62,
-    "ltspice": 46,
-    "kicad": 41,
-    "central-semi": 19,
-    "smc-diodes": 13,
-    "bordodynov": 8,
-    "vishay": 7,
-    "gl-forregister84-ltspice": 4,
-    "rawfix/audit": 3,
-    "community-reg": 2,
-    "gh-KSKelvin-Qspice": 2,
-    "kraus-spice-model-cd": 2,
-    "gh-GLuisF-LTspice": 1,
-    "gh-VicKoz-LTspice_Library": 1,
-    "ti-pspice": 1
-   }
-  },
-  {
-   "source": "rawfix/cat",
-   "origin": "rawfix",
-   "models": 800,
-   "models_in_committed_catalog": 1369,
-   "encrypted_models": 27,
-   "status": "unknown",
-   "licence": "none found",
-   "evidence": "Models corrected or made by the project from datasheet values for vendor parts; the owner has not stated a licence for them."
-  },
-  {
    "source": "diotec",
    "origin": "raw",
    "models": 798,
@@ -222,6 +213,16 @@
    "status": "unknown",
    "licence": "none found",
    "evidence": "No licence file or terms read for this source."
+  },
+  {
+   "source": "rawfix/cat",
+   "origin": "rawfix",
+   "models": 791,
+   "models_in_committed_catalog": 1369,
+   "encrypted_models": 19,
+   "status": "unknown",
+   "licence": "none found",
+   "evidence": "Models corrected or made by the project from datasheet values for vendor parts; the owner has not stated a licence for them."
   },
   {
    "source": "community-reg",
@@ -266,9 +267,9 @@
   {
    "source": "ti-regulators",
    "origin": "raw",
-   "models": 554,
+   "models": 532,
    "models_in_committed_catalog": 2787,
-   "encrypted_models": 216,
+   "encrypted_models": 194,
    "status": "not-allowed",
    "licence": "Texas Instruments model terms, all rights reserved",
    "evidence": "library/raw/ti-regulators/LM1084/SNVM616_LM1084_ADJ_TRANS.lib:7 \"(C) Copyright 2014 Texas Instruments Incorporated. All rights reserved.\""
@@ -376,9 +377,9 @@
   {
    "source": "gh-mainster-LTspiceWorkspace",
    "origin": "raw",
-   "models": 172,
+   "models": 171,
    "models_in_committed_catalog": 454,
-   "encrypted_models": 2,
+   "encrypted_models": 1,
    "status": "not-allowed",
    "licence": "Bee Technologies, all rights reserved",
    "evidence": "library/raw/gh-mainster-LTspiceWorkspace/LTspice_galvo/njm4580_2.lib:4 \"All Rights Reserved Copyright (c) Bee Technologies Inc. 2007\""

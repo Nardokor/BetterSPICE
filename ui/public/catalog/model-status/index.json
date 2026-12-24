@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-05T05:39:57Z",
+  "generated": "2026-12-24T12:24:48Z",
   "kinds": {
     "comparator": {
       "counts": {
@@ -137,11 +137,11 @@
       "counts": {
         "broken": 2,
         "class:approx": 1,
-        "converted": 9070,
+        "converted": 9011,
         "fit": 1,
         "sim:pspice": 2418,
         "total": 92837,
-        "works": 83765
+        "works": 83824
       },
       "files": [
         "other-1.json",
