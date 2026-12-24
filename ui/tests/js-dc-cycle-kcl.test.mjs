@@ -81,3 +81,37 @@ test('JS 555 astable starts in the state WASM starts in (U1 out at the first fra
   // out (pin 2) high drives R1 and the LED, low takes nothing from them: the two states differ by milliamps
   for (const k of [2, 7]) assert.ok(Math.abs(pin('U1', k) - wpin('U1', k)) < 1e-6, `U1 pin ${k}: JS ${pin('U1', k)} A, WASM ${wpin('U1', k)} A`);
 });
+
+/** the operating point of parts given with their nets, as crates/bs-engine/tests/it/dc_cycle_kcl.rs builds them */
+function point(parts) {
+  const P = [], L = [];
+  parts.forEach(([id, type, variant, p, nets], k) => {
+    const pins = nets.map((_, j) => [8 * k, 4 * j]);
+    P.push({ id, type, ...(variant ? { variant } : {}), pins, p });
+    nets.forEach((n, j) => { if (n === '0') P.push({ id: `G${k}_${j}`, type: 'gnd', pins: [pins[j]] }); else L.push({ name: n, at: pins[j] }); });
+  });
+  const e = new JsEngine();
+  const diags = e.load({ bsc: 1, name: 't', parts: P, wires: [], labels: L, probes: [] });
+  const f = e.frame();
+  return { cycle: [...diags, ...(f.diags ?? [])].some(d => d.code === 'W_DC_CYCLE'), v: n => f.nodeV[f.netOfPoint.get(L.find(l => l.name === n).at.join(','))] };
+}
+const supply = ['V1', 'vdc', null, { v: 5 }, ['vdd', '0']];
+const driver = { vth: 2.5, vhys: 0.5, vdd_uvlo: 3, tpd: 0 };
+
+test('a part without a saved state is no cycle', () => {
+  const r = point([supply, ['U1', 'gatedrv', 'low', driver, ['vdd', 'vdd', '0', 'q']], ['S1', 'vswitch', null, { von: 3, voff: 2, ron: 1, roff: 1e9 }, ['o', '0', 'q', '0']],
+    ['RL', 'res', null, { r: 1000 }, ['vdd', 'o']], ['U2', 'supervisor', 'reset', { vth: 7 }, ['vdd', '0', 'r']]]);
+  assert.ok(!r.cycle && r.v('o') < 0.01, `${r.v('o')} V`);
+});
+
+test('a part that reports a change every time is settled', () => {
+  assert.ok(!point([['V1', 'vdc', null, { v: 12 }, ['vin', '0']], ['VC', 'vdc', null, { v: 2 }, ['comp', '0']], ['RZ', 'res', null, { r: 1 }, ['z', '0']],
+    ['U1', 'pwmctl', 'cmode', { fsw: 1e5 }, ['vin', '0', 'z', 'comp', '0', 'gate', 'n1', 'n2', 'n3']], ['RG', 'res', null, { r: 1000 }, ['gate', '0']]]).cycle);
+});
+
+test('a ring that never settles is a cycle', () => {
+  const ring = [supply, ['U3', 'comparator', null, { hyst: 0.1 }, ['r', 'o', 'o', 'vdd', '0']], ['R1', 'res', null, { r: 1e4 }, ['vdd', 'r']], ['R2', 'res', null, { r: 1e4 }, ['r', '0']]];
+  assert.ok(point(ring).cycle);
+  assert.ok(point([...ring, ['U1', 'gatedrv', 'low', driver, ['vdd', 'vdd', '0', 'q']]]).cycle);
+  assert.ok(point([supply, ['B1', 'bsrc', null, { out: 'v', expr: '5-v(2,3)' }, ['i', '0', 'q', '0']], ['U1', 'gatedrv', 'low', driver, ['i', 'vdd', '0', 'q']]]).cycle);
+});

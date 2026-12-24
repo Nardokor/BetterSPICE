@@ -1462,6 +1462,15 @@ impl Engine {
         }
     }
 
+    fn warn_dc_cycle(&mut self, who: &[usize]) {
+        if self.diags.iter().any(|d| d.code == "W_DC_CYCLE") {
+            return;
+        }
+        let ids: Vec<String> = who.iter().map(|&i| self.parts[i].id.clone()).collect();
+        let text = format!("{} keep switching at the DC point: no stable DC state. The point uses the last state.", crate::checks::join_and(&ids));
+        self.diags.push(Diag::warning("W_DC_CYCLE", text, "Use a transient analysis, or break the feedback loop for DC.").with_parts(ids));
+    }
+
     pub fn op_from(&mut self, warm: bool) -> Result<&'static str, Diag> {
         let itl = self.opts.itl_dc;
         let start: Vec<f64> = if warm { self.x.clone() } else { vec![0.0; self.x.len()] };
@@ -1482,21 +1491,29 @@ impl Engine {
         let mut seen: Vec<Vec<f64>> = vec![self.devs.iter().flat_map(|d| d.save()).collect()];
         // a DC accept settles discrete states; no change here restarts an integration (the flag is read in `step` only)
         let smooth = std::cell::Cell::new(false);
+        // the parts that changed in the last round: any left after 20 rounds have not settled
+        let mut last: Vec<usize> = Vec::new();
         for _round in 0..20 {
             let a = AcceptCtx { x: &self.x, x_prev: &self.x_prev, st: &self.st, t: 0.0, t_prev: 0.0, dc: true, uic: false, smooth: &smooth };
             let mut changed = false;
+            // a device can change a state it does not save (a gate driver, a switch block, a package that holds one): the saved
+            // states then stay as they were, and that is no cycle
+            let mut unseen = false;
             let mut who = Vec::new();
             for (i, d) in self.devs.iter_mut().enumerate() {
+                let before = d.save();
                 if d.accept(&a) {
                     changed = true;
+                    unseen |= d.save() == before;
                     who.push(i);
                 }
             }
             if !changed {
+                last.clear();
                 break;
             }
             let sig: Vec<f64> = self.devs.iter().flat_map(|d| d.save()).collect();
-            if !sig.is_empty() && seen.contains(&sig) {
+            if !sig.is_empty() && !unseen && seen.contains(&sig) {
                 // the point is the solution of the states before this accept: put the devices back in them, so their
                 // pin currents, powers and the transient's start agree with the node voltages (HX4-9: a 555 astable
                 // reported out +0.709 A, dis +0.900 A and 13.2 W, the currents of the flipped state at the old voltages)
@@ -1510,23 +1527,13 @@ impl Engine {
                         k += n;
                     }
                 }
-                let ids: Vec<String> = who.iter().map(|&i| self.parts[i].id.clone()).collect();
-                if !self.diags.iter().any(|d| d.code == "W_DC_CYCLE") {
-                    self.diags.push(
-                        Diag::warning(
-                            "W_DC_CYCLE",
-                            format!(
-                                "{} keep switching at the DC point: no stable DC state. The point uses the last state.",
-                                crate::checks::join_and(&ids)
-                            ),
-                            "Use a transient analysis, or break the feedback loop for DC.",
-                        )
-                        .with_parts(ids),
-                    );
-                }
+                self.warn_dc_cycle(&who);
+                last.clear();
                 break;
             }
+            let idle = unseen && seen.last() == Some(&sig);
             seen.push(sig);
+            last = who;
             self.xg.copy_from_slice(&self.x);
             match self.newton(Mode::Dc, 0.0, 0.0, false, 1.0, 0.0, itl, false) {
                 Ok(_) => {}
@@ -1540,9 +1547,19 @@ impl Engine {
                     }
                 }
             }
+            // some parts report a change at every DC step (a controller, a stepper driver): where no saved state and no voltage
+            // moves any more, the point is settled
+            let still = idle && self.x.iter().zip(&self.xg).all(|(a, b)| (a - b).abs() <= 1e-9 + 1e-6 * a.abs().max(b.abs()));
             self.x.copy_from_slice(&self.xg);
             self.x_prev.copy_from_slice(&self.xg);
             self.st.freeze();
+            if still {
+                last.clear();
+                break;
+            }
+        }
+        if !last.is_empty() {
+            self.warn_dc_cycle(&last);
         }
         self.collect_dev_diags();
         self.record_digital();

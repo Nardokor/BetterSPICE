@@ -66,3 +66,59 @@ fn the_555_astable_operating_point_currents_match_the_hand_values() {
     assert!(r.power[k] > 0.0 && r.power[k] < 0.2, "U1 power {} W", r.power[k]);
     let _ = u;
 }
+
+/// A gate driver saves no state. Beside a part that does, its first DC step is no cycle: the switch behind it closes.
+#[test]
+fn a_part_without_a_saved_state_is_no_cycle() {
+    let gd = r#"{"vth":2.5,"vhys":0.5,"vdd_uvlo":3,"tpd":0}"#;
+    let c = crate::common::net_var(
+        &[
+            ("V1", "vdc", &["vdd", "0"], r#"{"v":5}"#),
+            ("U1", "gatedrv", &["vdd", "vdd", "0", "q"], gd),
+            ("S1", "vswitch", &["o", "0", "q", "0"], r#"{"von":3,"voff":2,"ron":1,"roff":1e9}"#),
+            ("RL", "res", &["vdd", "o"], r#"{"r":1000}"#),
+            ("U2", "supervisor", &["vdd", "0", "r"], r#"{"vth":7}"#),
+        ],
+        &[("U1", "low"), ("U2", "reset")],
+    );
+    let r = bs_engine::analysis::op(&c).unwrap();
+    let v = r.node_v[r.net_names.iter().position(|n| n == "o").unwrap()];
+    assert!(!r.diags.iter().any(|d| d.code == "W_DC_CYCLE") && v < 0.01, "{v} V, {:?}", r.diags);
+}
+
+/// A controller reports a change at every DC step. Its point is settled all the same: no warning, and no 20 rounds.
+#[test]
+fn a_part_that_reports_a_change_every_time_is_settled() {
+    let c = crate::common::net_var(
+        &[
+            ("V1", "vdc", &["vin", "0"], r#"{"v":12}"#),
+            ("VC", "vdc", &["comp", "0"], r#"{"v":2}"#),
+            ("U1", "pwmctl", &["vin", "0", "0", "comp", "0", "gate", "", "", ""], r#"{"fsw":1e5}"#),
+            ("RG", "res", &["gate", "0"], r#"{"r":1000}"#),
+        ],
+        &[("U1", "cmode")],
+    );
+    let r = bs_engine::analysis::op(&c).unwrap();
+    assert!(!r.diags.iter().any(|d| d.code == "W_DC_CYCLE") && r.iters < 15, "{} iterations, {:?}", r.iters, r.diags);
+}
+
+fn cycle_of(parts: &[(&str, &str, &[&str], &str)], variants: &[(&str, &str)]) -> bool {
+    let r = bs_engine::analysis::op(&crate::common::net_var(parts, variants)).unwrap();
+    r.diags.iter().any(|d| d.code == "W_DC_CYCLE")
+}
+
+/// Rings with no stable state still get the warning: one that saves its states, the same beside a gate driver, and one of
+/// a gate driver alone, whose changes the saved states never show and which ends at the limit of rounds.
+#[test]
+fn a_ring_that_never_settles_is_a_cycle() {
+    let supply = ("V1", "vdc", &["vdd", "0"][..], r#"{"v":5}"#);
+    let ring = ("U3", "comparator", &["r", "o", "o", "vdd", "0"][..], r#"{"hyst":0.1}"#);
+    let r1 = ("R1", "res", &["vdd", "r"][..], r#"{"r":10000}"#);
+    let r2 = ("R2", "res", &["r", "0"][..], r#"{"r":10000}"#);
+    assert!(cycle_of(&[supply, ring, r1, r2], &[]));
+    let gd = ("U1", "gatedrv", &["vdd", "vdd", "0", "q"][..], r#"{"vth":2.5,"vhys":0.5,"vdd_uvlo":3,"tpd":0}"#);
+    assert!(cycle_of(&[supply, ring, r1, r2, gd], &[("U1", "low")]));
+    let inv = ("B1", "bsrc", &["i", "0", "q", "0"][..], r#"{"out":"v","expr":"5-v(2,3)"}"#);
+    let own = ("U1", "gatedrv", &["i", "vdd", "0", "q"][..], r#"{"vth":2.5,"vhys":0.5,"vdd_uvlo":3,"tpd":0}"#);
+    assert!(cycle_of(&[supply, inv, own], &[("U1", "low")]));
+}

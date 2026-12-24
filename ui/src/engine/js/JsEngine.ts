@@ -379,35 +379,45 @@ export class JsEngine implements LiveEngine {
     // the DC point here either (and a circuit whose discrete parts are all ctrl has no state set to compare).
     const sig = () => JSON.stringify(disc.map(d => (d.part.type === 'ctrl' ? null : d.save())), (_k, v) => (typeof v === 'bigint' ? `${v}n` : v));
     const seen = [sig()];
+    const cycle = (who: string[]) => diags.push(diag('W_DC_CYCLE', `${who.join(', ')} keep switching at the DC point: no stable DC state. The point uses the last state.`,
+      'Use a transient analysis, or break the feedback loop for DC.', who, [], 'warning', 0));
+    // the parts that changed in the last round: any left after 20 rounds have not settled
+    let last: string[] = [];
     for (let round = 0; round < 20 && disc.length; round++) {
       const c: Ctx = { S, A: this.A, z: this.z, x: this.x, t: this.t, dt: OP_DT, trap: false, dc: true, ms: this._dt };
       // the states this round's solution was solved with (engine.rs op_from keeps them as the last of `seen`)
       const solvedWith = disc.map(d => d.save());
       const who: string[] = [];
-      for (const d of disc) {
+      let unseen = false;
+      disc.forEach((d, k) => {
         d.changed = false;
         d.dcAccept(c);
-        if (d.changed) who.push(d.id);
+        if (d.changed) { who.push(d.id); if (d.part.type === 'ctrl' || JSON.stringify(d.save() ?? []) === JSON.stringify(solvedWith[k] ?? [])) unseen = true; }
         d.changed = false;
         if (d.matrixChanged) { d.matrixChanged = false; this.linDirty = true; this.factorValid = false; }
-      }
-      if (!who.length) break;
+      });
+      if (!who.length) { last = []; break; }
       const now = sig();
-      // engine.rs op_from: a cycle is a set of states seen before, and parts that keep no state (a gate driver, whose save is
-      // empty) give no set to see: the rounds go on while a part changes (a gatedrv's first DC accept takes its inputs and
-      // UVLO and reports a change, the next one none; its null save read as the same set at once gave W_DC_CYCLE, WASM none)
-      const stateless = disc.every(d => { const s = d.save(); return d.part.type === 'ctrl' || s === null || s === undefined || (Array.isArray(s) && s.length === 0); });
-      if (!stateless && seen.includes(now)) {
+      // engine.rs op_from: a part can change a state it does not save (a gate driver, a package that holds one). The saved states
+      // then stay as they were, and that is no cycle: the rounds go on while a part changes
+      if (!unseen && seen.includes(now)) {
         // as engine.rs op_from (HX4-9): the point is the solution of the states before this accept, so the parts go back to
         // them; their pin currents and the transient's start then agree with the node voltages, and JS starts where WASM does
         disc.forEach((d, k) => d.restore(solvedWith[k]));
-        diags.push(diag('W_DC_CYCLE', `${who.join(', ')} keep switching at the DC point: no stable DC state. The point uses the last state.`,
-          'Use a transient analysis, or break the feedback loop for DC.', who, [], 'warning', 0));
+        cycle(who);
+        last = [];
         break;
       }
+      const idle = unseen && seen[seen.length - 1] === now;
+      const before = this.x.slice();
       seen.push(now);
+      last = who;
       if (!this.dcRetry(diags)) return fail();
+      // some parts report a change at every DC step (a controller, a stepper driver): where no saved state and no voltage moves
+      // any more, the point is settled
+      if (idle && before.length === this.x.length && before.every((v, k) => Math.abs(v - this.x[k]) <= 1e-9 + 1e-6 * Math.max(Math.abs(v), Math.abs(this.x[k])))) { last = []; break; }
     }
+    if (last.length) cycle(last);
     this.linDirty = true;
     this.factorValid = false;
     // held parts keep their starting state (their iteration state from the solves stays: it matches the voltages)
