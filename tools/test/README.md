@@ -71,7 +71,7 @@ Parsers: `verify` counts SKIP and APPROX rows as skips. `verify-approx` reads it
 * D22: a test that returns early prints `<reason>: skipped` and the runner moves it from pass to skip. `#[ignore]` counts as a skip. A step that ran no check is "skipped".
 * D23: the preflight compares `bspice` (version and mtime), the WASM package and the harness exe with the sources. It exports the fresh binary to every child as `BSPICE_BIN`, `BSPICE` and `BSPICE_EXE`, so no test falls back to an old `target/release`.
 * D40: CLI tests that need "nothing listens" use a free port of their own. Real-app scripts get their own `BSPICE_PORT`, never 1.
-* PSpice is never started: every entry gets `BSPICE_PSPICE=off`, and the edge, compat, perf and robustness scripts set it themselves. Only a path in `BSPICE_PSPICE` allows it. The two tests of PSpice itself are ignored and run by hand with `--ignored`.
+* PSpice is never started: every entry gets `BSPICE_PSPICE=off`, and `edge_lib.py`, `compat.py`, `perf.py` and `robust.py` set it themselves. Only a path in `BSPICE_PSPICE` allows it. The two tests of PSpice itself are ignored and run by hand with `--ignored`.
 * D41: every identity row has an explicit stop. The two tline circuits run 30 ns at 20 ps in `quick.tsv` and at the long stop in `full-long.tsv`.
 
 ## Speed
