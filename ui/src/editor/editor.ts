@@ -902,7 +902,7 @@ export class Editor {
     if (!has(c)) return c;
     if (has(this.gl!.canvas)) x.drawImage(this.gl!.canvas, 0, 0);
     x.drawImage(this.canvas, 0, 0);
-    if (this.dotsGL && !this.dotsGL.lost && has(this.dotsGL.canvas)) x.drawImage(this.dotsGL.canvas, 0, 0);
+    if (this.dotsGL && !this.dotsGL.lost && this.dotsGL.visible && has(this.dotsGL.canvas)) x.drawImage(this.dotsGL.canvas, 0, 0);
     return c;
   }
 

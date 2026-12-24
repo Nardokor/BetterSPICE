@@ -41,6 +41,7 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `csv-write.test.mjs` | The Analysis CSV text is byte-identical to the old export, and the pieces the desktop writes join to the same text. |
 | `curve-editor.test.mjs` | The shared curve editor's pure side: reading pasted tables, units, percent columns, log axes and interpolation. |
 | `damage.test.mjs` | The live frame damage check and the GPU dot pieces: which frames count as a visible change. |
+| `dots-layer-hide.test.mjs` | The GPU current dot layer hides its canvas when emptied (zoomed out below the dot zoom), so the last dots cannot stay on screen frozen. |
 | `datasheet-check.test.mjs` | The Checked against datasheet mark: only a model with a record is marked, and edited copies are not. |
 | `datasheet-mismatch.test.mjs` | The datasheet-mismatch records are the tracked file, are same-vendor and lie outside the documented threshold. |
 | `decimate-exact.test.mjs` | `rangeMinMax` gives exactly the extremes a scan of every sample gives, also at ragged block ends. |

@@ -120,6 +120,8 @@ export class DotLayer {
   lost = false;
   /** the canvas holds dots now (so an empty frame must clear it) */
   private inked = false;
+  /** the canvas element is shown (an empty layer is also hidden, not only cleared: see clear) */
+  private shown = true;
 
   static create(host: HTMLElement, after: Element, onLost: () => void): DotLayer | null {
     if (typeof location !== 'undefined' && /[?&]gldots=0/.test(location.search)) return null;
@@ -213,16 +215,32 @@ export class DotLayer {
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.n);
     gl.bindVertexArray(null);
     this.inked = true;
+    this.show(true);
   }
 
-  /** Empty the canvas (once; nothing to do when it is empty already). */
+  /** Empty the layer: clear the canvas (once; nothing to do when it is empty already) and hide the element.
+   *  The hide is what takes the dots off the screen. Below the dot zoom (Editor.draw, scale 0.3) this canvas gets one
+   *  clear and then nothing at all until the view is zoomed back in, so the dots leaving the screen hung on one lone
+   *  gl.clear being repainted by the webview's compositor (reported on Linux: the last dots stayed on screen, frozen,
+   *  with the schematic zoomed out under them, until a zoom back in drew the layer again). A hidden element shows
+   *  nothing, whatever its drawing buffer holds. */
   clear() {
+    this.show(false);
     if (this.lost || !this.inked) return;
     const gl = this.gl;
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     this.inked = false;
+  }
+
+  /** Whether the layer is on screen now (false once cleared, true once dots are drawn). */
+  get visible() { return this.shown; }
+
+  private show(on: boolean) {
+    if (this.shown === on) return;
+    this.shown = on;
+    this.canvas.style.visibility = on ? '' : 'hidden';
   }
 
   destroy() {
