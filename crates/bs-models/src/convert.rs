@@ -62,6 +62,8 @@ impl Converted {
 /// value and ignores it beside a value of the part (measured, native and PSpice mode: 1 with `R=2` is 1 Ohm, not 2).
 pub const PASSIVE_MULT_RULE: &str = "RES/CAP/IND card's multiplier->value of the part";
 
+pub const PARAM_COLON_RULE: &str = ".PARAM: name=value->.param name=value";
+
 /// Rules without which ngspice fails on the vendor text as written (not just a syntax nicety): ksubthres below
 /// [`VDMOS_KSUBTHRES_MIN`] makes every operating point with the gate driven diverge ("timestep too small").
 pub const NGSPICE_REQUIRED_RULES: &[&str] = &[
@@ -70,6 +72,11 @@ pub const NGSPICE_REQUIRED_RULES: &[&str] = &[
     FLOP_PRESET_RULE,
     LEAK_OVERFLOW_RULE,
     PASSIVE_MULT_RULE,
+    // TI's `.PARAM pWidth 0.600368` without `=` (CSD86311W1723): ngspice drops the card, stops on "Undefined parameter [pwidth]" and,
+    // as below, cannot run the converted text after it
+    ".PARAM name value->name=value",
+    crate::digital::PARAM_VALUE_RULE,
+    PARAM_COLON_RULE,
     // LTspice digital libraries (74HC, CD4000): `vcc1={vcc}` names a symbol parameter nothing defines, so ngspice stops on
     // the raw text ("Undefined parameter [vcc]"); and a failed first run left Simulate's ngspice unable to run the converted
     // text in the same process. The supply-pin rule changes the levels, so it is the text to run.
@@ -298,6 +305,17 @@ impl Ctx<'_> {
 /// Convert an extracted deck (see [`crate::deck::closure`]) to ngspice-native syntax.
 /// `dialect` is the source file's feature vote ("pspice", "ltspice", "hspice", "generic").
 pub fn convert(lib: &Library, src: &Deck, dialect: &str) -> Converted {
+    // PSpice reads `.PARAM: uvlo=2.7` (TI LP38690) as `.PARAM`, ngspice drops the card and stops on the names it defines
+    let colon = |l: &String| l.trim_start().get(..7).is_some_and(|h| h.eq_ignore_ascii_case(".param:"));
+    if src.lines.iter().any(colon) {
+        let mut plain = src.clone();
+        for l in plain.lines.iter_mut().filter(|l| colon(l)) {
+            *l = l.replacen(':', " ", 1);
+        }
+        let mut c = convert(lib, &plain, dialect);
+        c.rules.insert(PARAM_COLON_RULE.into(), 1);
+        return c;
+    }
     let micro = lower_microcap_interfaces(src);
     let src = micro.as_ref().map(|m| &m.0).unwrap_or(src);
     let inlined = inline_node_params(src);
@@ -6387,6 +6405,15 @@ X0 SOURCE GATE DRAIN SUBSTRATE sky130_fd_pr__nfet_01v8 w=1.65e+06u l=150000u
         let bin1 = t.lines().find(|l| l.contains("model.1")).unwrap();
         assert!(bin1.contains("wmin=1.47e-6") || bin1.contains("wmin = 1.47e-6"), "{bin1}");
         assert!(c.rules.contains_key("binned model: gaps between bins closed (nearest bin)"));
+    }
+
+    #[test]
+    fn a_param_card_without_an_equals_sign_runs_converted_only() {
+        let c = conv_as(".subckt P a b\n.PARAM  pWidth  0.6\nR1 a b {pWidth}\n.ends\n", "P", "pspice");
+        assert!(c.deck.text().contains(".param pWidth=0.6") && c.required() == Some(crate::digital::PARAM_VALUE_RULE), "{:?}\n{}", c.rules, c.deck.text());
+        let c = conv_as(".subckt P a b\nR1 a b {uvlo}\n.PARAM: psrr=1.7m uvlo=2.7\n.ends\n", "P", "pspice");
+        assert!(c.deck.text().contains("uvlo=2.7") && c.required() == Some(PARAM_COLON_RULE), "{}", c.deck.text());
+        assert_eq!(conv_as(".subckt P a b\n.PARAM pWidth=0.6\nR1 a b {pWidth}\n.ends\n", "P", "pspice").required(), None);
     }
 
     /// N1-Schottky: natively ngspice reads the bracketed substrate `[s]` as a node of its own, open.

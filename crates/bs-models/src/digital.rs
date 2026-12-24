@@ -1836,6 +1836,9 @@ pub fn is_xspice_digital_model(mtype: &str) -> bool {
 
 // ---------------------------------------------------------------- LTspice digital library parameters
 
+/// A `.param name value` card without `=`, as LTspice and TI's PSpice models write it.
+pub const PARAM_VALUE_RULE: &str = "LTspice .param name value->name={value}";
+
 /// Rule text of the symbol-parameter defaults in [`fix_digital_params`].
 pub const SYMBOL_DEFAULT_RULE: &str = "LTspice symbol parameter default (vcc/vdd=5, speed=1, tripdt=1n)";
 
@@ -1973,7 +1976,7 @@ pub fn fix_digital_params(src: &Deck) -> Option<(Deck, BTreeMap<String, usize>)>
                 // a plain number needs no braces (the converter writes `.param name=value` the same way)
                 let v = ws[2].trim_matches(['{', '}']);
                 fixed = if crate::text::spice_num(v).is_some() { format!(".param {}={}", ws[1], v) } else { format!(".param {}={{{}}}", ws[1], v) };
-                *rules.entry("LTspice .param name value->name={value}".into()).or_insert(0) += 1;
+                *rules.entry(PARAM_VALUE_RULE.into()).or_insert(0) += 1;
                 &fixed
             } else {
                 l0
