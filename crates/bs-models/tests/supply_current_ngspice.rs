@@ -16,13 +16,14 @@ struct Block {
     eff: Option<f64>,
 }
 
-const BLOCKS: [Block; 9] = [
+const BLOCKS: [Block; 10] = [
     Block { name: "ldo", ty: "reg", p: r#"{"kind":"ldo","vset":3,"iq":4e-7}"#, nets: &["SUP", "OUT", "0"], pins: (0, 1), eff: None },
     Block { name: "ref", ty: "reg", p: r#"{"kind":"ref","vset":2.5,"iq":1e-6}"#, nets: &["SUP", "OUT", "0"], pins: (0, 1), eff: None },
     Block { name: "buck", ty: "reg", p: r#"{"kind":"buck","vset":3,"iq":1e-6,"eff":0.8,"ripple":0}"#, nets: &["SUP", "OUT", "0"], pins: (0, 1), eff: Some(0.8) },
     Block { name: "boost", ty: "reg", p: r#"{"kind":"boost","vset":9,"iq":1e-6,"eff":0.8,"ripple":0}"#, nets: &["SUP", "OUT", "0"], pins: (0, 1), eff: Some(0.8) },
     Block { name: "buckboost", ty: "reg", p: r#"{"kind":"buckboost","vset":5,"iq":1e-6,"eff":0.8,"ripple":0}"#, nets: &["SUP", "OUT", "0"], pins: (0, 1), eff: Some(0.8) },
     Block { name: "iso", ty: "reg", p: r#"{"kind":"iso","vset":5,"iq":1e-6,"eff":0.8,"ripple":0}"#, nets: &["SUP", "OUT", "0"], pins: (0, 1), eff: Some(0.8) },
+    Block { name: "chargepump", ty: "reg", p: r#"{"kind":"chargepump","mult":2,"iq":1e-6,"eff":0.8,"ripple":0}"#, nets: &["SUP", "OUT", "0"], pins: (0, 1), eff: Some(0.8) },
     Block { name: "opamp", ty: "opamp", p: r#"{"iq":1e-6}"#, nets: &["A", "OUT", "OUT", "SUP", "0"], pins: (3, 2), eff: None },
     Block { name: "comparator", ty: "comparator", p: r#"{"iq":1e-6}"#, nets: &["A", "B", "OUT", "SUP", "0"], pins: (3, 2), eff: None },
     Block { name: "timer555", ty: "timer555", p: r#"{"iq":1e-6}"#, nets: &["0", "0", "OUT", "SUP", "CTRL", "0", "DIS", "SUP"], pins: (7, 2), eff: None },

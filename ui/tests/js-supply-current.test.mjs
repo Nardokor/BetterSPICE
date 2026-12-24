@@ -15,7 +15,7 @@ const { sourced } = await vite.ssrLoadModule('/src/engine/js/devices.ts');
 const sw = (kind, vset) => ['reg', { kind, vset, iq: 1e-6, eff: 0.8, ripple: 0 }, ['SUP', 'OUT', '0'], 0.8];
 const BLOCKS = {
   ldo: ['reg', { kind: 'ldo', vset: 3, iq: 4e-7 }, ['SUP', 'OUT', '0']], ref: ['reg', { kind: 'ref', vset: 2.5, iq: 1e-6 }, ['SUP', 'OUT', '0']],
-  buck: sw('buck', 3), boost: sw('boost', 9), buckboost: sw('buckboost', 5), iso: sw('iso', 5),
+  buck: sw('buck', 3), boost: sw('boost', 9), buckboost: sw('buckboost', 5), iso: sw('iso', 5), chargepump: ['reg', { kind: 'chargepump', mult: 2, iq: 1e-6, eff: 0.8, ripple: 0 }, ['SUP', 'OUT', '0'], 0.8],
   opamp: ['opamp', { iq: 1e-6 }, ['A', 'OUT', 'OUT', 'SUP', '0']], comparator: ['comparator', { iq: 1e-6 }, ['A', 'B', 'OUT', 'SUP', '0']],
   timer555: ['timer555', { iq: 1e-6 }, ['0', '0', 'OUT', 'SUP', 'CTRL', '0', 'DIS', 'SUP']],
 };
