@@ -1,7 +1,7 @@
 {
  "version": 1,
  "about": "Datasheet key figures for encrypted catalog models. Numbers only; each value names its document, its page and its line (1-based, like an editor line number: of the md text, or of the page text for a PDF). A flag stored as 0 because the md gives no such row or statement cites the first line of the md electrical-characteristics section, the table searched for it. Built by tools/model-index/encrypted_facts.py from the read-only datasheet text, and by encrypted_figures.py for a .pdf document.",
- "count": 688,
+ "count": 691,
  "parts": {
   "3fc170fa1c3c50d9": {
    "mpn": "2N7002_0",
@@ -74217,6 +74217,387 @@
    "missing": [
     "psrr_db"
    ]
+  },
+  "f921cedd7cb82677": {
+   "mpn": "TPS51206",
+   "family": "terminator",
+   "template": "terminator",
+   "doc": "ti/TPS51206.pdf",
+   "pages": [
+    5
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 5.0,
+     "unit": "V",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 7
+    },
+    "v_set": {
+     "v": 1.8,
+     "unit": "V",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 13
+    },
+    "k_out": {
+     "v": 0.5,
+     "unit": "V/V",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 28
+    },
+    "trk_max": {
+     "v": 0.03,
+     "unit": "V",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 43
+    },
+    "trk_i": {
+     "v": 1.0,
+     "unit": "A",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 33
+    },
+    "i_src_min": {
+     "v": 2.0,
+     "unit": "A",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 28
+    },
+    "i_snk_min": {
+     "v": 2.0,
+     "unit": "A",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 28
+    },
+    "i_ref_min": {
+     "v": 0.01,
+     "unit": "A",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "iq": {
+     "v": 0.00017,
+     "unit": "A",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 13
+    },
+    "iq_stby": {
+     "v": 8e-05,
+     "unit": "A",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 15
+    },
+    "uvlo_on": {
+     "v": 2.9,
+     "unit": "V",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 68
+    },
+    "uvlo_off": {
+     "v": 2.7,
+     "unit": "V",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 70
+    },
+    "lvl_hi": {
+     "v": 1.8,
+     "unit": "V",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 13
+    },
+    "lvl_lo": {
+     "v": 0.5,
+     "unit": "V",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 30
+    },
+    "i_dis": {
+     "v": 0.007,
+     "unit": "A",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 55
+    },
+    "v_dis": {
+     "v": 0.5,
+     "unit": "V",
+     "doc": "ti/TPS51206.pdf",
+     "page": 5,
+     "line": 30
+    }
+   },
+   "missing": []
+  },
+  "b40aa4ae9d189f98": {
+   "mpn": "TPS51200",
+   "family": "terminator",
+   "template": "terminator",
+   "doc": "ti/TPS51200.pdf",
+   "pages": [
+    5,
+    6
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 3.3,
+     "unit": "V",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 7
+    },
+    "v_set": {
+     "v": 0.9,
+     "unit": "V",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 7
+    },
+    "k_out": {
+     "v": 1.0,
+     "unit": "V/V",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 7
+    },
+    "trk_max": {
+     "v": 0.025,
+     "unit": "V",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 12
+    },
+    "trk_i": {
+     "v": 2.0,
+     "unit": "A",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 50
+    },
+    "i_src_min": {
+     "v": 3.0,
+     "unit": "A",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 8
+    },
+    "i_snk_min": {
+     "v": 3.5,
+     "unit": "A",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 48
+    },
+    "i_ref": {
+     "v": 0.04,
+     "unit": "A",
+     "doc": "ti/TPS51200.pdf",
+     "page": 6,
+     "line": 22
+    },
+    "iq": {
+     "v": 0.0007,
+     "unit": "A",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 14
+    },
+    "uvlo_on": {
+     "v": 2.3,
+     "unit": "V",
+     "doc": "ti/TPS51200.pdf",
+     "page": 6,
+     "line": 28
+    },
+    "uvlo_off": {
+     "v": 2.25,
+     "unit": "V",
+     "doc": "ti/TPS51200.pdf",
+     "page": 6,
+     "line": 30
+    },
+    "lvl_hi": {
+     "v": 1.7,
+     "unit": "V",
+     "doc": "ti/TPS51200.pdf",
+     "page": 6,
+     "line": 32
+    },
+    "lvl_lo": {
+     "v": 0.3,
+     "unit": "V",
+     "doc": "ti/TPS51200.pdf",
+     "page": 6,
+     "line": 34
+    },
+    "r_dis": {
+     "v": 18.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 50
+    },
+    "v_dis": {
+     "v": 0.3,
+     "unit": "V",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 55
+    },
+    "pg_in": {
+     "v": 0.15,
+     "unit": "V/V",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 63
+    },
+    "pg_out": {
+     "v": 0.2,
+     "unit": "V/V",
+     "doc": "ti/TPS51200.pdf",
+     "page": 5,
+     "line": 60
+    }
+   },
+   "missing": []
+  },
+  "e340a865e33aea05": {
+   "mpn": "TPS51100",
+   "family": "terminator",
+   "template": "terminator",
+   "doc": "ti/TPS51100.pdf",
+   "pages": [
+    5,
+    6
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 5.0,
+     "unit": "V",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 7
+    },
+    "v_set": {
+     "v": 2.5,
+     "unit": "V",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 7
+    },
+    "k_out": {
+     "v": 0.5,
+     "unit": "V/V",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 15
+    },
+    "trk_max": {
+     "v": 0.03,
+     "unit": "V",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 23
+    },
+    "trk_i": {
+     "v": 1.5,
+     "unit": "A",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 37
+    },
+    "i_src": {
+     "v": 3.8,
+     "unit": "A",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 46
+    },
+    "i_snk": {
+     "v": 3.6,
+     "unit": "A",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 52
+    },
+    "i_ref": {
+     "v": 0.02,
+     "unit": "A",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 22
+    },
+    "iq": {
+     "v": 0.0005,
+     "unit": "A",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 13
+    },
+    "iq_stby": {
+     "v": 5e-05,
+     "unit": "A",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 15
+    },
+    "uvlo_on": {
+     "v": 3.7,
+     "unit": "V",
+     "doc": "ti/TPS51100.pdf",
+     "page": 6,
+     "line": 13
+    },
+    "uvlo_off": {
+     "v": 3.45,
+     "unit": "V",
+     "doc": "ti/TPS51100.pdf",
+     "page": 6,
+     "line": 15
+    },
+    "lvl_hi": {
+     "v": 1.6,
+     "unit": "V",
+     "doc": "ti/TPS51100.pdf",
+     "page": 6,
+     "line": 18
+    },
+    "lvl_lo": {
+     "v": 0.3,
+     "unit": "V",
+     "doc": "ti/TPS51100.pdf",
+     "page": 6,
+     "line": 20
+    },
+    "i_dis": {
+     "v": 0.017,
+     "unit": "A",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 41
+    },
+    "v_dis": {
+     "v": 0.5,
+     "unit": "V",
+     "doc": "ti/TPS51100.pdf",
+     "page": 5,
+     "line": 68
+    }
+   },
+   "missing": []
   },
   "673045bdad6450cc": {
    "mpn": "TPS51217_TRANS",

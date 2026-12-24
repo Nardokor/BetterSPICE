@@ -41,6 +41,7 @@ mod detector;
 mod efuse;
 mod ldo;
 mod mosfet;
+mod terminator;
 mod two_lead;
 use converter::fit_converter;
 use ldo::fit_ldo;
@@ -1779,6 +1780,7 @@ impl DatasheetFamily for EncryptedFamily {
                 "efuse" => efuse::fit_efuse(job, pins, f),
                 "buck" | "buck_module" | "boost" => fit_converter(job, pins, f),
                 "controller" => controller::fit_controller(job, pins, f),
+                "terminator" => terminator::fit_terminator(job, pins, f),
                 "detector" => detector::fit_detector(job, pins, f),
                 _ => None,
             };

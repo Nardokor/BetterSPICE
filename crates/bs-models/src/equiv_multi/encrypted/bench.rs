@@ -750,7 +750,7 @@ mod tests {
     }
 
     /// The families of the figures file without a test of their own.
-    const SMALL: &[&str] = &["reference", "two_lead", "supervisor", "mosfet"];
+    const SMALL: &[&str] = &["reference", "two_lead", "supervisor", "mosfet", "terminator"];
 
     /// The records of the first version, which compared each figure with the number it was built from.
     #[test]

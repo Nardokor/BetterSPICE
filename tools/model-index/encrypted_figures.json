@@ -212,6 +212,9 @@
   "ti/TPS51217.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51217.pdf", "sha256": "570e4a6cca99822c88a2529406f2af35bedae8b78da8c98d0194ef3ca9f923f4"},
   "ti/TPS53219.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps53219.pdf", "sha256": "7397f7771d2a4bf50c84e7ed77cfb2eb291077c0ea02e4840ca566bb90d542c7"},
   "ti/TPS51124.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51124.pdf", "sha256": "d4b93b07db96842df02b771671feeca5fd48accc9a93e00008466a23ce41212f"},
+  "ti/TPS51206.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51206.pdf", "sha256": "c3e923f1b2bcb292e5970354cbde6ad2ed654cc5955887c96e75e92dc5c50875"},
+  "ti/TPS51200.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51200.pdf", "sha256": "a8727c076b5d86e298696c260ddb098af15b8ff9589c4e8d6df52373d7874368"},
+  "ti/TPS51100.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51100.pdf", "sha256": "e73346bf2acf0acdd51c4efac43556b570e134a846512092a23b83e115beb756"},
   "ti/TPS40041.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps40041.pdf", "sha256": "a8871336e54fe070ac0deb626d66c23e9f8b9a220ca6aab07b209bd3286e6224"},
   "onsemi/NCV47722.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47722-d.pdf", "sha256": "0b0af7ee8b423436196e5a007e5e6f4bd05ad1b48710a9f898d0839a9c76b4c6"}
  },
@@ -4811,6 +4814,85 @@
    "note": "the ramp is given from 5 % to 95 %",
    "parts": {
     "7d7ad55d49e91134": {"mpn": "TPS62410_TRANS_ES", "pins": "ADJ2 MODE_DATA VIN FB1 DEF_1 SW1 EN1 GND EN2 SW2", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS51206.pdf",
+   "family": "terminator",
+   "template": "terminator",
+   "values": {
+    "vin_nom": [5.0, "V", 5, "VDD = 5 V"],
+    "v_set": [1.8, "V", 5, "1.8 V"],
+    "k_out": [0.5, "V/V", 5, "/2"],
+    "trk_max": [0.03, "V", 5, "30"],
+    "trk_i": [1.0, "A", 5, "1 A"],
+    "i_src_min": [2.0, "A", 5, "2"],
+    "i_snk_min": [2.0, "A", 5, "2"],
+    "i_ref_min": [0.01, "A", 5, "10"],
+    "iq": [0.00017, "A", 5, "170"],
+    "iq_stby": [8e-05, "A", 5, "80"],
+    "uvlo_on": [2.9, "V", 5, "2.90"],
+    "uvlo_off": [2.7, "V", 5, "0.2"],
+    "lvl_hi": [1.8, "V", 5, "1.8"],
+    "lvl_lo": [0.5, "V", 5, "0.5"],
+    "i_dis": [0.007, "A", 5, "7"],
+    "v_dis": [0.5, "V", 5, "0.5 V"]
+   },
+   "parts": {
+    "f921cedd7cb82677": {"mpn": "TPS51206", "pins": "VDDQSNS S3 S5 PGND VTTREF VDD VTT VTTSNS VLDOIN GND", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS51200.pdf",
+   "family": "terminator",
+   "template": "terminator",
+   "values": {
+    "vin_nom": [3.3, "V", 5, "VIN = 3.3V"],
+    "v_set": [0.9, "V", 5, "0.9V"],
+    "k_out": [1.0, "V/V", 5, "REFIN"],
+    "trk_max": [0.025, "V", 5, "25"],
+    "trk_i": [2.0, "A", 5, "2A"],
+    "i_src_min": [3.0, "A", 5, "3"],
+    "i_snk_min": [3.5, "A", 5, "3.5"],
+    "i_ref": [0.04, "A", 6, "40"],
+    "iq": [0.0007, "A", 5, "0.7"],
+    "uvlo_on": [2.3, "V", 6, "2.3"],
+    "uvlo_off": [2.25, "V", 6, "50"],
+    "lvl_hi": [1.7, "V", 6, "1.7"],
+    "lvl_lo": [0.3, "V", 6, "0.3"],
+    "r_dis": [18.0, "Ohm", 5, "18"],
+    "v_dis": [0.3, "V", 5, "0.3V"],
+    "pg_in": [0.15, "V/V", 5, "15%"],
+    "pg_out": [0.2, "V/V", 5, "20%"]
+   },
+   "parts": {
+    "b40aa4ae9d189f98": {"mpn": "TPS51200", "pins": "EN GND PGND PGOOD REFIN REFOUT VIN VLDOIN VO VOSNS", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS51100.pdf",
+   "family": "terminator",
+   "template": "terminator",
+   "values": {
+    "vin_nom": [5.0, "V", 5, "VVIN = 5 V"],
+    "v_set": [2.5, "V", 5, "2.5 V"],
+    "k_out": [0.5, "V/V", 5, "2"],
+    "trk_max": [0.03, "V", 5, "30"],
+    "trk_i": [1.5, "A", 5, "1.5 A"],
+    "i_src": [3.8, "A", 5, "3.8"],
+    "i_snk": [3.6, "A", 5, "3.6"],
+    "i_ref": [0.02, "A", 5, "20"],
+    "iq": [0.0005, "A", 5, "0.5"],
+    "iq_stby": [5e-05, "A", 5, "50"],
+    "uvlo_on": [3.7, "V", 6, "3.7"],
+    "uvlo_off": [3.45, "V", 6, "0.25"],
+    "lvl_hi": [1.6, "V", 6, "1.6"],
+    "lvl_lo": [0.3, "V", 6, "0.3"],
+    "i_dis": [0.017, "A", 5, "17"],
+    "v_dis": [0.5, "V", 5, "0.5 V"]
+   },
+   "parts": {
+    "e340a865e33aea05": {"mpn": "TPS51100", "pins": "GND PGND S3 S5 VDDQSNS VIN VLDOIN VTT VTTREF VTTSNS", "values": {}}
    }
   },
   {

@@ -14,4 +14,5 @@ Support for `../encrypted.rs`: vendor models that are encrypted get a live part 
 | `efuse.rs` | eFuses with several supply pins. |
 | `ldo.rs` | Linear regulators. |
 | `mosfet.rs` | Two power MOSFETs in one package. |
+| `terminator.rs` | Memory termination regulators that source and sink. |
 | `two_lead.rs` | Zener diodes, rectifiers and Schottky diodes with datasheet limits. |
