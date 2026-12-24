@@ -9,6 +9,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const vite = await createServer({ root: path.join(here, '..'), appType: 'custom', logLevel: 'silent', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] } });
 after(() => vite.close());
 const { JsEngine } = await vite.ssrLoadModule('/src/engine/js/JsEngine.ts');
+// ms of real time for one advance: never the limit, or a busy machine would stop the run early
+const BUDGET = 1e6;
 
 /** pulses per second of a 12 V to 5 V buck between 2 ms and 2.5 ms */
 function frequency(p) {
@@ -25,9 +27,9 @@ function frequency(p) {
   const e = new JsEngine();
   assert.deepEqual(e.load({ bsc: 1, name: 't', parts: P, wires: [], labels: L, probes: [] }).filter(x => x.severity === 'error'), []);
   const cycles = () => e.frame().extra.U1.cycles;
-  e.advance(2e-3, 4000);
+  e.advance(2e-3, BUDGET);
   const a = cycles();
-  e.advance(0.5e-3, 1000);
+  e.advance(0.5e-3, BUDGET);
   return (cycles() - a) / 0.5e-3;
 }
 
@@ -58,9 +60,9 @@ test('fsw_v: the clock follows the voltage at RT', () => {
   for (const v of [0.5, 1.5]) {
     const { e } = engine([['V1', 'vdc', null, { v: 12 }, ['in', '0']], ['VR', 'vdc', null, { v }, ['rt', '0']], ['VC', 'vdc', null, { v: 2 }, ['comp', '0']],
       ['U1', 'pwmctl', 'cmode', { fsw_v: 2e5, dmax: 0.5, ss_time: 0 }, ['in', '0', 'z', 'comp', '0', 'gate', 'n1', 'n2', 'rt']], ['RG', 'res', null, { r: 1000 }, ['gate', '0']], ['RZ', 'res', null, { r: 1 }, ['z', '0']]], 5e-8);
-    e.advance(5e-5, 1000);
+    e.advance(5e-5, BUDGET);
     const a = e.frame().extra.U1.cycles;
-    e.advance(1e-3, 20000);
+    e.advance(1e-3, BUDGET);
     const f = (e.frame().extra.U1.cycles - a) / 1e-3;
     assert.ok(Math.abs(f / (2e5 * v) - 1) < 0.011, `${f} Hz at ${v} V`);
   }
@@ -71,11 +73,11 @@ test('dt_lo: the low side has its own dead time, the same as deadtime without it
     const { e, v } = engine([['V1', 'vdc', null, { v: 12 }, ['in', '0']], ['VC', 'vdc', null, { v: 2 }, ['comp', '0']],
       ['U1', 'pwmctl', 'cmode', { fsw: 1e5, dmax: 0.5, ss_time: 0, ...q }, ['in', '0', 'z', 'comp', '0', 'gate', 'n1', 'n2', 'n3', '0', 'in', 'ho', 'lo']],
       ['RH', 'res', null, { r: 1000 }, ['ho', '0']], ['RL', 'res', null, { r: 1000 }, ['lo', '0']], ['RZ', 'res', null, { r: 1 }, ['z', '0']]], 2e-9);
-    e.advance(2e-5, 10000);
+    e.advance(2e-5, BUDGET);
     let h = v('ho') > 6, l = v('lo') > 6, hf = -1, lf = -1;
     const gu = [], gd = [];
     for (let k = 1; k <= 15000; k++) {
-      e.advance(2e-9, 1);
+      e.advance(2e-9, BUDGET);
       const t = 2e-9 * k, a = v('ho') > 6, b = v('lo') > 6;
       if (h && !a) hf = t;
       if (l && !b) lf = t;

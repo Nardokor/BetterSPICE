@@ -9,6 +9,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const vite = await createServer({ root: path.join(here, '..'), appType: 'custom', logLevel: 'silent', server: { middlewareMode: true, hmr: false, ws: false }, optimizeDeps: { noDiscovery: true, include: [] } });
 after(() => vite.close());
 const { JsEngine } = await vite.ssrLoadModule('/src/engine/js/JsEngine.ts');
+// ms of real time for one advance: never the limit, or a busy machine would stop the run early
+const BUDGET = 1e6;
 
 /** pulses at OUT in 0.4 ms with 10 kohm and 1.5 nF at RTCT, FB low */
 function pulses(p) {
@@ -22,7 +24,7 @@ function pulses(p) {
   });
   const e = new JsEngine();
   assert.deepEqual(e.load({ bsc: 1, name: 't', parts: P, wires: [], labels: L, probes: [] }).filter(x => x.severity === 'error'), []);
-  e.advance(4e-4, 8000);
+  e.advance(4e-4, BUDGET);
   return e.frame().extra.U1.cycles;
 }
 

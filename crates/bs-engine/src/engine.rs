@@ -262,6 +262,16 @@ impl Default for Opts {
 }
 
 
+/// A value of the operating point that a further round left where it was, but for rounding.
+fn unmoved(a: f64, b: f64) -> bool {
+    a == b || a.is_nan() && b.is_nan() || (a - b).abs() <= 1e-9 + 1e-6 * a.abs().max(b.abs())
+}
+
+/// Saved states of a device, or of all of them, that differ by rounding only.
+fn same_state(a: &[f64], b: &[f64]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| unmoved(*x, *y))
+}
+
 /// ngspice's ITL4 as this engine defaults it. Only this default is lifted while an update keeps walking one way (see
 /// `newton`): a limit the user or a test asked for is kept as it is.
 const DEFAULT_ITL_TRAN: u32 = 20;
@@ -1496,7 +1506,8 @@ impl Engine {
         for _round in 0..20 {
             let a = AcceptCtx { x: &self.x, x_prev: &self.x_prev, st: &self.st, t: 0.0, t_prev: 0.0, dc: true, uic: false, smooth: &smooth };
             let mut changed = false;
-            // a device can change a state it does not save (a gate driver, a switch block, a package that holds one): the saved
+            // a device can change a state it does not save (a gate driver, a switch block, a package that holds one), or save a
+            // voltage it sampled, which differs in its last digits from round to round (an ADC): the saved
             // states then stay as they were, and that is no cycle
             let mut unseen = false;
             let mut who = Vec::new();
@@ -1504,7 +1515,7 @@ impl Engine {
                 let before = d.save();
                 if d.accept(&a) {
                     changed = true;
-                    unseen |= d.save() == before;
+                    unseen |= same_state(&d.save(), &before);
                     who.push(i);
                 }
             }
@@ -1531,7 +1542,7 @@ impl Engine {
                 last.clear();
                 break;
             }
-            let idle = unseen && seen.last() == Some(&sig);
+            let idle = unseen && seen.last().is_some_and(|q| same_state(q, &sig));
             seen.push(sig);
             last = who;
             self.xg.copy_from_slice(&self.x);
@@ -1549,7 +1560,7 @@ impl Engine {
             }
             // some parts report a change at every DC step (a controller, a stepper driver): where no saved state and no voltage
             // moves any more, the point is settled
-            let still = idle && self.x.iter().zip(&self.xg).all(|(a, b)| (a - b).abs() <= 1e-9 + 1e-6 * a.abs().max(b.abs()));
+            let still = idle && self.x.iter().zip(&self.xg).all(|(a, b)| unmoved(*a, *b));
             self.x.copy_from_slice(&self.xg);
             self.x_prev.copy_from_slice(&self.xg);
             self.st.freeze();

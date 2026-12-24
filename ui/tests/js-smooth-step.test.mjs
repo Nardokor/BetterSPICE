@@ -60,31 +60,45 @@ function run(rel, dt, stop) {
   for (let k = 0; k < t.length; k++) if (t[k] >= a0 && t[k] <= stop) { lo = Math.min(lo, v[k]); hi = Math.max(hi, v[k]); }
   return { ld, stopped, steps, t, v, pp: hi - lo, last: t[t.length - 1] };
 }
-test('charlieplexing: the operating point is the DC cycle\'s last solve, as engine.rs op_from', () => {
+/** the x in [lo, hi] where the rising function f is 0 */
+const root0 = (f, lo, hi) => { for (let k = 0; k < 200; k++) { const m = (lo + hi) / 2; if (f(m) > 0) hi = m; else lo = m; } return lo; };
+test('charlieplexing: the operating point is the program\'s first step, by hand calculation', () => {
   const js = new JsEngine();
   const ld = js.load(example('displays/charlieplexing-3-pins-6-leds.bsc'));
   assert.deepEqual(ld.filter(d => d.severity === 'error'), [], JSON.stringify(ld));
-  // the script's step at the DC point keeps switching (no stable DC state): the point uses the states before that accept
-  assert.ok(ld.some(d => d.code === 'W_DC_CYCLE' && /U1/.test(d.message)), JSON.stringify(ld));
+  // the program sets its outputs once at the DC point and they stay: a stable state, no warning
+  assert.ok(!ld.some(d => d.code === 'W_DC_CYCLE'), JSON.stringify(ld));
   const f = js.frame();
-  // the WASM engine's point: every gate output low (1.32e-7 V), the controller's outputs as its DC accept left them
-  for (const name of ['L0', 'L1', 'L2']) {
-    const k = net(f, (JSON.parse(fs.readFileSync(path.join(root, 'examples', 'displays', 'charlieplexing-3-pins-6-leds.bsc'), 'utf8')).labels.find(l => l.name === name).at));
-    assert.ok(k !== undefined, `${name} on a net`);
-    assert.ok(Math.abs(f.nodeV[k] - 1.32e-7) < 1e-6, `${name} = ${f.nodeV[k]} V at the operating point`);
-  }
-  for (const q of [[23, 19], [23, 29], [23, 21], [23, 23], [23, 25], [23, 27]]) {
+  // step 0 of the program: hi[0] = 0, lo[0] = 1, so buffer 0 drives high, buffer 1 low and buffer 2 is off (its enable, active low, high)
+  for (const [q, v] of [[[23, 19], 3.3], [[23, 21], 0], [[23, 23], 0], [[23, 25], 0], [[23, 27], 0], [[23, 29], 3.3]]) {
     const k = net(f, q);
     assert.ok(k !== undefined, `controller output at ${q} on a net`);
-    assert.equal(f.nodeV[k], 0, `controller output at ${q} = ${f.nodeV[k]} V`);
+    assert.ok(Math.abs(f.nodeV[k] - v) < 1e-9, `controller output at ${q} = ${f.nodeV[k]} V, want ${v} V`);
+  }
+  // D01 (red) carries the current from L0 to L1: 3.3 V = I (50 + 330 + 40) + V(red, I). The HC buffer has 50 ohm up and 40 ohm down
+  // (common.rs Family::rout), an LED V = n Vt ln(I / Is + 1) + I Rs with 1e-18 / 1.9 / 2 for red, 1e-20 / 2.0 / 2 for green (DEVICES.md)
+  const Vt = 1.38064852e-23 / 1.6021766208e-19 * 300.15, led = (i, is, n) => n * Vt * Math.log(i / is + 1) + 2 * i;
+  const red = i => led(i, 1e-18, 1.9), green = i => led(i, 1e-20, 2.0);
+  const I = root0(i => i * (50 + 330 + 40) + red(i) - 3.3, 0, 0.02), L0 = 3.3 - 50 * I, L1 = 40 * I;
+  // L2 floats between D02 (red, from L0) and D21 (green, to L1), each behind 330 ohm
+  const J = root0(i => 660 * i + red(i) + green(i) - (L0 - L1), 0, 1e-3), L2 = L0 - 330 * J - red(J);
+  assert.ok(Math.abs(I - 3.65e-3) < 1e-5 && Math.abs(L0 - 3.1176) < 1e-4 && Math.abs(L1 - 0.1459) < 1e-4 && Math.abs(L2 - 1.7859) < 1e-4, `${I} A, ${L0}, ${L1}, ${L2} V`);
+  const labels = JSON.parse(fs.readFileSync(path.join(root, 'examples', 'displays', 'charlieplexing-3-pins-6-leds.bsc'), 'utf8')).labels;
+  for (const [name, v] of [['L0', L0], ['L1', L1], ['L2', L2]]) {
+    const k = net(f, labels.find(l => l.name === name).at);
+    assert.ok(k !== undefined, `${name} on a net`);
+    assert.ok(Math.abs(f.nodeV[k] - v) < 2e-4, `${name} = ${f.nodeV[k]} V at the operating point, want ${v} V`);
   }
 });
 test('charlieplexing: a digital output edge keeps the integration order and history (the same waveform as WASM)', () => {
   const r = run('displays/charlieplexing-3-pins-6-leds.bsc', 5e-7, 1.2e-3);
   assert.equal(r.stopped, null, `the run stopped: ${r.stopped}`);
-  assert.ok(r.steps > 2700 && r.steps < 2740, `accepted steps ${r.steps}`);
+  // counted from 1 us on: the start from the wrong operating point had a switching edge at t = 0, 32 steps in the first microsecond
+  // instead of 8. After it both starts take the same steps, 2,690 and 2,691
+  const steps = r.t.filter(t => t >= 1e-6).length;
+  assert.ok(steps > 2670 && steps < 2710, `accepted steps after 1 us ${steps}`);
   // What both engines accept here at this step: V(L2) over the last quarter 1.52675..3.15538 V, peak to peak
-  // 1.6286305706862672 V (2,722 accepted steps in the live suite's own sampler run). A restart as backward Euler at each
+  // 1.6286305706862672 V. A restart as backward Euler at each
   // gate edge leaves the falling edge's ring undamped: peak to peak 2.4314794788329 V (the engine before this change).
   const REF = 1.6286305706862672;
   if (!wasm) {

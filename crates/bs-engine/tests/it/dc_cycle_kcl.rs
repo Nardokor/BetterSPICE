@@ -102,6 +102,21 @@ fn a_part_that_reports_a_change_every_time_is_settled() {
     assert!(!r.diags.iter().any(|d| d.code == "W_DC_CYCLE") && r.iters < 15, "{} iterations, {:?}", r.iters, r.diags);
 }
 
+/// An ADC saves the voltage it sampled. Its last digits differ from round to round, which is no change of state: at 81 of 300
+/// input voltages this amplifier and ADC gave a false W_DC_CYCLE.
+#[test]
+fn the_last_digits_of_a_sampled_voltage_are_no_cycle() {
+    let json = std::fs::read_to_string(format!("{}/../../examples/data-converters/programmable-gain-amplifier-4052-adc-code-bar.bsc", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let mut doc: serde_json::Value = serde_json::from_str(&json).unwrap();
+    let at = doc["parts"].as_array().unwrap().iter().position(|p| p["id"] == "VI").unwrap();
+    for k in 0..60 {
+        let v = 0.05 + 0.0155 * k as f64;
+        doc["parts"][at]["p"]["v"] = serde_json::json!(v);
+        let r = op(&bs_engine::load(&doc.to_string()).unwrap()).unwrap();
+        assert!(!r.diags.iter().any(|d| d.code == "W_DC_CYCLE"), "{v} V: {:?}", r.diags);
+    }
+}
+
 fn cycle_of(parts: &[(&str, &str, &[&str], &str)], variants: &[(&str, &str)]) -> bool {
     let r = bs_engine::analysis::op(&crate::common::net_var(parts, variants)).unwrap();
     r.diags.iter().any(|d| d.code == "W_DC_CYCLE")
@@ -118,6 +133,9 @@ fn a_ring_that_never_settles_is_a_cycle() {
     assert!(cycle_of(&[supply, ring, r1, r2], &[]));
     let gd = ("U1", "gatedrv", &["vdd", "vdd", "0", "q"][..], r#"{"vth":2.5,"vhys":0.5,"vdd_uvlo":3,"tpd":0}"#);
     assert!(cycle_of(&[supply, ring, r1, r2, gd], &[("U1", "low")]));
+    // beside an ADC on the same node
+    let adc = ("U4", "adc", &["r", "vdd", "d0", "d1", "d2", "d3", "0"][..], r#"{"bits":4,"fs":0,"vref":5}"#);
+    assert!(cycle_of(&[supply, ring, r1, r2, adc], &[]));
     let inv = ("B1", "bsrc", &["i", "0", "q", "0"][..], r#"{"out":"v","expr":"5-v(2,3)"}"#);
     let own = ("U1", "gatedrv", &["i", "vdd", "0", "q"][..], r#"{"vth":2.5,"vhys":0.5,"vdd_uvlo":3,"tpd":0}"#);
     assert!(cycle_of(&[supply, inv, own], &[("U1", "low")]));

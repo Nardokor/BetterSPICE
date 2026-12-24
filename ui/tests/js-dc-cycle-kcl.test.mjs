@@ -109,9 +109,33 @@ test('a part that reports a change every time is settled', () => {
     ['U1', 'pwmctl', 'cmode', { fsw: 1e5 }, ['vin', '0', 'z', 'comp', '0', 'gate', 'n1', 'n2', 'n3']], ['RG', 'res', null, { r: 1000 }, ['gate', '0']]]).cycle);
 });
 
+test('the last digits of a sampled voltage are no cycle', () => {
+  // an ADC saves the voltage it sampled, which differs in its last digits from round to round (112 of 300 input voltages warned)
+  for (let k = 0; k < 60; k++) {
+    const d = example('data-converters/programmable-gain-amplifier-4052-adc-code-bar.bsc'), v = 0.05 + 0.0155 * k;
+    d.parts.find(p => p.id === 'VI').p.v = v;
+    assert.ok(!new JsEngine().load(d).some(x => x.code === 'W_DC_CYCLE'), `${v} V`);
+  }
+});
+
+test('saved states are compared by value: bigints, typed arrays, NaN and Infinity', async () => {
+  const { sameState, copyState, unmoved } = await vite.ssrLoadModule('/src/engine/js/stateCompare.ts');
+  const make = () => ({ n: 3n, big: 2n ** 63n - 1n, a: new Float64Array([1, NaN, Infinity]), m: new Map([['k', [1n, -0]]]), s: new Set(['x']), t: null, u: undefined });
+  const a = make(), c = copyState(a);
+  assert.ok(sameState(a, make()) && sameState(a, c));
+  c.a[0] = 2; c.m.get('k')[0] = 2n;
+  assert.ok(sameState(a, make()), 'the copy stands on its own');
+  for (const [x, y] of [[3n, 4n], [3n, 3], [NaN, Infinity], [NaN, null], [new Float64Array([1]), [1]], [new Float64Array([1]), new Float32Array([1])], [[1, 2], [1]], [{ a: 1 }, { b: 1 }], [{ a: undefined }, {}]]) assert.ok(!sameState(x, y), `${x} ${y}`);
+  const loop = { v: 1 }; loop.me = loop;
+  assert.ok(sameState(loop, copyState(loop)));
+  // rounding is no change where the caller says so, a bit is
+  assert.ok(!sameState([0.40249339399830857], [0.4024933939983061]) && sameState([0.40249339399830857], [0.4024933939983061], unmoved) && !sameState([0], [1], unmoved));
+});
+
 test('a ring that never settles is a cycle', () => {
   const ring = [supply, ['U3', 'comparator', null, { hyst: 0.1 }, ['r', 'o', 'o', 'vdd', '0']], ['R1', 'res', null, { r: 1e4 }, ['vdd', 'r']], ['R2', 'res', null, { r: 1e4 }, ['r', '0']]];
   assert.ok(point(ring).cycle);
+  assert.ok(point([...ring, ['U4', 'adc', null, { bits: 4, fs: 0, vref: 5 }, ['r', 'vdd', 'd0', 'd1', 'd2', 'd3', '0']]]).cycle, 'beside an ADC');
   assert.ok(point([...ring, ['U1', 'gatedrv', 'low', driver, ['vdd', 'vdd', '0', 'q']]]).cycle);
   assert.ok(point([supply, ['B1', 'bsrc', null, { out: 'v', expr: '5-v(2,3)' }, ['i', '0', 'q', '0']], ['U1', 'gatedrv', 'low', driver, ['i', 'vdd', '0', 'q']]]).cycle);
 });

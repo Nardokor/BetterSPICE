@@ -1,5 +1,6 @@
 // JsEngine: TypeScript live engine.
 // Dense MNA, backward Euler, Newton with junction limiting, step halving, exact diagnostics.
+import { copyState, sameState, unmoved } from './stateCompare';
 import { withPowerSources, powerConflicts, formatFlagVoltage } from '../powerSource';
 import type { AdvanceReport, BscDoc, Diag, Frame, LiveEngine, Pt } from '../types';
 import { pkey, gndDomain } from '../types';
@@ -374,10 +375,10 @@ export class JsEngine implements LiveEngine {
     };
     if (!this.dcRetry(diags)) return fail();
     const disc = this.devs.filter(d => DISCRETE.has(d.part.type));
-    // a ctrl script's state holds Rhai i64s (bigints): written as text with a mark. engine.rs's cycle signature is the
-    // devices' numeric save; a ctrl keeps its state through take_state/give_state, its save is empty, so it is no state of
-    // the DC point here either (and a circuit whose discrete parts are all ctrl has no state set to compare).
-    const sig = () => JSON.stringify(disc.map(d => (d.part.type === 'ctrl' ? null : d.save())), (_k, v) => (typeof v === 'bigint' ? `${v}n` : v));
+    // engine.rs's cycle signature is the devices' numeric save; a ctrl keeps its state through take_state/give_state, its save is
+    // empty, so it is no state of the DC point here either (and a circuit whose discrete parts are all ctrl has no state set
+    // to compare). The copies are compared by value (stateCompare.ts): a program's state can hold bigints.
+    const sig = () => disc.map(d => (d.part.type === 'ctrl' ? null : copyState(d.save() ?? null)));
     const seen = [sig()];
     const cycle = (who: string[]) => diags.push(diag('W_DC_CYCLE', `${who.join(', ')} keep switching at the DC point: no stable DC state. The point uses the last state.`,
       'Use a transient analysis, or break the feedback loop for DC.', who, [], 'warning', 0));
@@ -392,15 +393,16 @@ export class JsEngine implements LiveEngine {
       disc.forEach((d, k) => {
         d.changed = false;
         d.dcAccept(c);
-        if (d.changed) { who.push(d.id); if (d.part.type === 'ctrl' || JSON.stringify(d.save() ?? []) === JSON.stringify(solvedWith[k] ?? [])) unseen = true; }
+        if (d.changed) { who.push(d.id); if (d.part.type === 'ctrl' || sameState(d.save() ?? null, seen[seen.length - 1][k], unmoved)) unseen = true; }
         d.changed = false;
         if (d.matrixChanged) { d.matrixChanged = false; this.linDirty = true; this.factorValid = false; }
       });
       if (!who.length) { last = []; break; }
       const now = sig();
-      // engine.rs op_from: a part can change a state it does not save (a gate driver, a package that holds one). The saved states
+      // engine.rs op_from: a part can change a state it does not save (a gate driver, a package that holds one), or save a
+      // voltage it sampled, which differs in its last digits from round to round (an ADC). The saved states
       // then stay as they were, and that is no cycle: the rounds go on while a part changes
-      if (!unseen && seen.includes(now)) {
+      if (!unseen && seen.some(q => sameState(q, now))) {
         // as engine.rs op_from (HX4-9): the point is the solution of the states before this accept, so the parts go back to
         // them; their pin currents and the transient's start then agree with the node voltages, and JS starts where WASM does
         disc.forEach((d, k) => d.restore(solvedWith[k]));
@@ -408,14 +410,14 @@ export class JsEngine implements LiveEngine {
         last = [];
         break;
       }
-      const idle = unseen && seen[seen.length - 1] === now;
+      const idle = unseen && sameState(seen[seen.length - 1], now, unmoved);
       const before = this.x.slice();
       seen.push(now);
       last = who;
       if (!this.dcRetry(diags)) return fail();
       // some parts report a change at every DC step (a controller, a stepper driver): where no saved state and no voltage moves
       // any more, the point is settled
-      if (idle && before.length === this.x.length && before.every((v, k) => Math.abs(v - this.x[k]) <= 1e-9 + 1e-6 * Math.max(Math.abs(v), Math.abs(this.x[k])))) { last = []; break; }
+      if (idle && before.length === this.x.length && before.every((v, k) => unmoved(v, this.x[k]))) { last = []; break; }
     }
     if (last.length) cycle(last);
     this.linDirty = true;

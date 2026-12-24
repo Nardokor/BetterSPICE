@@ -73,12 +73,14 @@ test('adc: a 4-bit converter clocked by its clk pin codes a ramp as floor(v / LS
     ...bits.map((b, k) => R(`R${k}`, b, '0', 1e5)),
   ]);
   const nets = [...bits, 'E0', 'E3', 'S0', 'S3'];
-  // a clocked converter publishes its code at every round of the DC point (blocks.rs Adc::publish at dc), so both engines
-  // stop the rounds with W_DC_CYCLE
-  const { j, w } = both(d, 2e-3, nets, [], ['W_DC_CYCLE']);
+  // a clocked converter publishes its code at every round of the DC point (blocks.rs Adc::publish at dc). Its input stands still, so
+  // the code does too: a settled point, no W_DC_CYCLE in either engine
+  const { j, w } = both(d, 2e-3, nets);
   const we = new wasm.Engine(JSON.stringify(d)), wd = we.advance(1e-6, 1e6)?.diags ?? [];
   we.free();
-  for (const e of [j.load, wd]) assert.ok(e.some(x => x.code === 'W_DC_CYCLE' && x.parts.includes('U1')), JSON.stringify(e));
+  for (const e of [j.load, w.load, wd]) assert.ok(!e.some(x => x.code === 'W_DC_CYCLE'), JSON.stringify(e));
+  // the point itself: floor(0.3 V / (5 V / 16) + 1/2) = floor(1.46) = 1, so D0 is high into 100 kOhm and the others are low
+  for (const r of [j.rows, w.rows]) for (let q = 0; q < 4; q++) assert.ok(Math.abs(r[0][q + 1] - (q === 0 ? hiInto(1e5) : 0)) < 1e-6, `D${q} at the operating point ${r[0][q + 1]} V`);
   assertClose(j.rows, w.rows, nets, 1e-9);
   // the code of U1 at the clock edge k (rising at 50 us + k 100 us), on the outputs 2 us + 5 ns later
   for (let k = 2; k < 19; k += 4) {
@@ -261,8 +263,12 @@ test('timer556: two 555 astables on one package, each half as the WASM engine, t
     ['CC1', 'cap', ['C1', '0'], { c: 10e-9 }], ['CC2', 'cap', ['C2', '0'], { c: 10e-9 }],
     R('RL1', 'Q1', '0', 1e4), R('RL2', 'Q2', '0', 1e4),
   ]);
-  // an astable has no DC state: the 556 keeps no saved state, so both engines take the DC point's 20 rounds
-  const { j, w } = both(d, 8e-3, ['Q1', 'Q2', 'T1', 'T2']);
+  // an astable has no DC state: with the capacitors open THR and TRIG follow the discharge pin, so the output that is high turns itself
+  // off and back on. The 556 keeps no saved state, so both engines take the DC point's 20 rounds and say so
+  const { j, w } = both(d, 8e-3, ['Q1', 'Q2', 'T1', 'T2'], [], ['W_DC_CYCLE']);
+  const we = new wasm.Engine(JSON.stringify(d)), wd = we.advance(1e-6, 1e6)?.diags ?? [];
+  we.free();
+  for (const e of [j.load, [...w.load, ...wd]]) assert.ok(e.some(x => x.code === 'W_DC_CYCLE' && x.parts.includes('U1')), JSON.stringify(e));
   assertClose(j.rows, w.rows, ['Q1', 'Q2', 'T1', 'T2'], [1e-3, 1e-3, 1e-4, 1e-4]);
   for (const [k, ra, rb, c] of [[1, 1e3, 4.7e3, 100e-9], [2, 2.2e3, 10e3, 47e-9]]) {
     const up = rising(j.rows, 4.5, k), per = (up[up.length - 1] - up[1]) / (up.length - 2), want = Math.LN2 * (ra + 2 * rb) * c;
@@ -271,6 +277,20 @@ test('timer556: two 555 astables on one package, each half as the WASM engine, t
     assert.equal(up.length, uw.length);
     for (let q = 0; q < up.length; q++) assert.ok(Math.abs(up[q] - uw[q]) < 1e-8, `edge ${q} of half ${k}: ${up[q]} against ${uw[q]}`);
   }
+});
+
+test('timer556 with its inputs held settles: no warning, the outputs by hand', { skip: noWasm }, () => {
+  const d = circ('556 held', 1e-6, [
+    V('VCC', 'VCC', '0', 9), V('VL', 'LOW', '0', 1), V('VH', 'HIGH', '0', 8),
+    ['U1', 'timer556', ['D1', 'LOW', 'C1', 'VCC', 'Q1', 'LOW', '0', 'HIGH', 'Q2', 'VCC', 'C2', 'HIGH', 'D2', 'VCC']],
+    R('RD1', 'VCC', 'D1', 1e4), R('RD2', 'VCC', 'D2', 1e4), R('RL1', 'Q1', '0', 1e6), R('RL2', 'Q2', '0', 1e6),
+  ]);
+  const { j, w } = both(d, 1e-5, ['Q1', 'Q2']);
+  const we = new wasm.Engine(JSON.stringify(d)), wd = we.advance(1e-6, 1e6)?.diags ?? [];
+  we.free();
+  for (const e of [j.load, [...w.load, ...wd]]) assert.ok(!e.some(x => x.code === 'W_DC_CYCLE'), JSON.stringify(e));
+  // TRIG at 1 V is under VCC / 3 = 3 V: the first half is set, high 1.7 V under VCC. THR at 8 V is over 6 V: the second is reset, 0.1 V
+  for (const r of [j.rows, w.rows]) assert.ok(Math.abs(r[0][1] - (9 - 1.7)) < 5e-3 && Math.abs(r[0][2] - 0.1) < 5e-3, `outputs ${r[0][1]} and ${r[0][2]} V`);
 });
 
 /** a vpwl through levels (each [time, high]) with 50 ns ramps */
