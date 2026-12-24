@@ -1339,13 +1339,21 @@ table.bom td.n, table.bom th.n { text-align: right; }
 table.bom td.nt { max-width: 280px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 span.bom-tog { cursor: default; }
 /* THD figures beside the live spectrum */
-.fft-main { flex: 1; min-height: 0; display: flex; }
-.fft-side { flex: none; width: 250px; border-left: 1px solid var(--rule); padding: 8px 12px; display: flex; flex-direction: column; gap: 10px; overflow: hidden; font-size: 12px; }
+.fft-main { flex: 1; min-height: 0; display: flex; container: fft-main / size; }
+.fft-side { flex: none; width: 250px; border-left: 1px solid var(--rule); padding: 8px 12px; display: flex; flex-direction: column; gap: 10px; overflow: hidden auto; font-size: 12px; }
+.fft-side > * { flex: none; }
 .fft-chips { display: flex; gap: 8px; }
 .fft-chip { flex: 1; display: flex; flex-direction: column; gap: 1px; border: 1px solid var(--rule); padding: 4px 8px; background: var(--surface); }
 .fft-chip i { font-style: normal; color: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
 .fft-chip b { font-size: 18px; font-variant-numeric: tabular-nums; }
 .fft-chip em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* a low dock: name and percent share a line, so both chips are whole. The rest scrolls */
+@container fft-main (max-height: 76px) {
+  .fft-side { padding-top: 4px; padding-bottom: 4px; }
+  .fft-chip { flex-flow: row wrap; align-items: baseline; gap: 0 6px; padding: 1px 6px; line-height: 1.25; }
+  .fft-chip b { font-size: 14px; }
+  .fft-chip em { flex-basis: 100%; }
+}
 .fft-trend i { display: block; font-style: normal; color: var(--muted); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 2px; }
 .fft-trend svg { display: block; background: var(--scope-bg); }
 .fft-hl { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
