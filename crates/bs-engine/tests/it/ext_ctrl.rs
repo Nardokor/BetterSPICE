@@ -467,6 +467,71 @@ fn pwmctl_hyst_and_cot_bucks() {
     assert!(n > 3e5 && n < 6e5, "cot {n} Hz");
 }
 
+/// `dt_lo`: LO waits this long after HO turns off, HO waits `deadtime` after LO turns off; without it both wait `deadtime`.
+#[test]
+fn pwmctl_low_side_has_its_own_dead_time() {
+    for (p, up, down) in [(r#""deadtime":5e-8,"dt_lo":3e-7"#, 5e-8, 3e-7), (r#""deadtime":2e-7"#, 2e-7, 2e-7)] {
+        let q = format!(r#"{{"fsw":1e5,"dmax":0.5,"ss_time":0,{p}}}"#);
+        let w = tran(
+            &[
+                ("V1", "vdc", &["in", "0"], r#"{"v":12}"#),
+                ("VC", "vdc", &["comp", "0"], r#"{"v":2}"#),
+                ("U1", "pwmctl", &["in", "0", "0", "comp", "0", "gate", "", "", "", "0", "in", "ho", "lo"], &q),
+                ("RH", "res", &["ho", "0"], r#"{"r":1000}"#),
+                ("RL", "res", &["lo", "0"], r#"{"r":1000}"#),
+            ],
+            &[("U1", "cmode")],
+            6e-5,
+            2e-9,
+        );
+        let (h, l) = (rising_crossings(&w, "V(ho)", 6.0), rising_crossings(&w, "V(lo)", 6.0));
+        let falls = |n: &str| {
+            let v = &w.series.iter().find(|s| s.name == n).unwrap().values;
+            (1..w.t.len()).filter(|&k| v[k - 1] > 6.0 && v[k] <= 6.0).map(|k| w.t[k]).collect::<Vec<f64>>()
+        };
+        let (hf, lf) = (falls("V(ho)"), falls("V(lo)"));
+        // from the last edge before each turn-on
+        let gap = |on: f64, off: &[f64]| on - off.iter().copied().filter(|t| *t < on).fold(0.0, f64::max);
+        let (gu, gd) = (gap(h[3], &lf), gap(l[3], &hf));
+        assert!((gu - up).abs() < 1.5e-8 && (gd - down).abs() < 1.5e-8, "{p}: HO after {gu}, LO after {gd}");
+    }
+}
+
+/// `fsw_v`: the clock follows the voltage at RT.
+#[test]
+fn pwmctl_clock_follows_rt() {
+    for v in [0.5, 1.5] {
+        let rt = format!(r#"{{"v":{v}}}"#);
+        let w = tran(
+            &[
+                ("V1", "vdc", &["in", "0"], r#"{"v":12}"#),
+                ("VR", "vdc", &["rt", "0"], &rt),
+                ("VC", "vdc", &["comp", "0"], r#"{"v":2}"#),
+                ("U1", "pwmctl", &["in", "0", "0", "comp", "0", "gate", "", "", "rt"], r#"{"fsw_v":2e5,"dmax":0.5,"ss_time":0}"#),
+                ("RG", "res", &["gate", "0"], r#"{"r":1000}"#),
+            ],
+            &[("U1", "cmode")],
+            2e-4,
+            1e-7,
+        );
+        let t = rising_crossings(&w, "V(gate)", 6.0);
+        let f = (t.len() - 2) as f64 / (t[t.len() - 1] - t[1]);
+        assert!(close(f, 2e5 * v, 1e-2), "{f} Hz at {v} V");
+    }
+}
+
+/// `ton_auto`: the on-time follows the duty, so the frequency holds `fsw` whatever the duty is.
+#[test]
+fn pwmctl_cot_holds_its_frequency() {
+    for (f, lo, hi) in [(3e5, 2.9e5, 3.1e5), (5e5, 4.85e5, 5.15e5)] {
+        let w = ripple_buck("cot", &format!(r#"{{"vref":0.8,"ton":1e-7,"ton_auto":1,"fsw":{f},"ss_time":5e-4}}"#));
+        let vo = avg_between(&w, "V(out)", 2.5e-3, 3e-3);
+        assert!(close(vo, 5.0, 2e-2), "{vo}");
+        let n = rising_crossings(&w, "V(gate)", 6.0).iter().filter(|&&t| t > 2.5e-3).count() as f64 / 0.5e-3;
+        assert!(n > lo && n < hi, "{n} Hz for {f} Hz");
+    }
+}
+
 /// Detector template: a voltage detector as the live block runs it, `supervisor` variant `reset` with the thresholds
 /// and the release delay of the Rohm BD45xx models: open drain with a pull-up, push-pull levels, clean from rest.
 #[test]

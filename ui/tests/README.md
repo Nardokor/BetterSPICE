@@ -130,6 +130,8 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 | `inspector-nudge.test.mjs` | Keyboard nudging in the Inspector (step sizes with Shift and Ctrl), field headings and the reset rule. |
 | `efuse-light-load.test.mjs` | An eFuse with almost no load stays on past its current-limit timeout. |
 | `gatedrv-dead-time.test.mjs` | The gate driver's turn-off delay and least dead time in the JS engine. |
+| `pwmctl-ton-auto.test.mjs` | `ton_auto`, `fsw_v` and `dt_lo` of `pwmctl` in the JS engine, with the numbers of the Rust tests. |
+| `uc384x-half.test.mjs` | The toggle of the 50 % UC384x types in the JS engine. |
 | `iso-two-grounds.test.mjs` | Isolating parts (isolated DC/DC, isolated gate driver) have two grounds, and older files keep their symbol. |
 | `js-bjt-ise-multiplier.test.mjs` | The JS fallback BJT reads ISE and ISC above 1e-4 as multipliers of IS, as the Rust engine and ngspice do. |
 | `js-dc-cycle-kcl.test.mjs` | A JS operating point that keeps switching still satisfies Kirchhoff's current law at the reported state. |

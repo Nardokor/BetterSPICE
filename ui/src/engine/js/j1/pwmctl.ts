@@ -72,9 +72,9 @@ class PwmCtl extends Dev {
   fb = -1; comp = -1; cs = -1; rt = -1; en = -1;
   gate!: Out; hs: [Out, Out] | null = null; pulls: [number, number, number][] = [];
   gm = 1e-3; go = 1e-7; fd = new JFdLim([[0, 2]], 1); fdV: number[] = [0, 0, 0]; fdFresh = false;
-  vref = 0.8; tPer = 5e-6; dmax = 0.9; dmin = 0; slope = 0; csGain = 3; csLimit = 1; vcs = 0.2; ssTime = 1e-3; uvOn = 4.5; uvOff = 4; dt = 5e-8;
-  ton = 1e-6; blank = 1e-7; vramp = 2; vhys = 0.01; fmin = 1e5; fmax = 4e5; zcdTh = 0.05; toffMin = 2e-7; tRestart = 50e-6; iq = 2e-3;
-  run = false; uv = false; enOn = false; on = false; tStart = 0; tTick = 0; tNext = Infinity; tOn = -1; tOff = -1; tAcc = 0; cycles = 0;
+  vref = 0.8; tPer = 5e-6; dmax = 0.9; dmin = 0; slope = 0; csGain = 3; csLimit = 1; vcs = 0.2; ssTime = 1e-3; uvOn = 4.5; uvOff = 4; dt = 5e-8; dtLo = 5e-8;
+  ton = 1e-6; blank = 1e-7; vramp = 2; vhys = 0.01; fmin = 1e5; fmax = 4e5; zcdTh = 0.05; toffMin = 2e-7; tRestart = 50e-6; iq = 2e-3; tonAuto = false; fswV = 0;
+  dutyAvg = 0; run = false; uv = false; enOn = false; on = false; tStart = 0; tTick = 0; tNext = Infinity; tOn = -1; tOff = -1; tAcc = 0; cycles = 0;
   built = false;
   setup() {
     const p = this.part, led = p.type === 'ledctl';
@@ -106,10 +106,10 @@ class PwmCtl extends Dev {
     this.dmax = num(p, 'dmax', m === 'led' ? 0.95 : 0.9); this.dmin = num(p, 'dmin', 0); this.slope = num(p, 'slope', 0);
     this.csGain = num(p, 'cs_gain', 3); this.csLimit = num(p, 'cs_limit', 1); this.vcs = num(p, 'vcs', 0.2);
     this.ssTime = num(p, 'ss_time', m === 'led' ? 0 : 1e-3); this.uvOn = uvOn; this.uvOff = num(p, 'uvlo_off', Math.max(uvOn - 0.5, 0));
-    this.dt = num(p, 'deadtime', 5e-8); this.ton = num(p, 'ton', m === 'pfc' ? 10e-6 : 1e-6); this.blank = num(p, 'blanking', 1e-7);
+    this.dt = num(p, 'deadtime', 5e-8); this.dtLo = num(p, 'dt_lo', this.dt); this.ton = num(p, 'ton', m === 'pfc' ? 10e-6 : 1e-6); this.blank = num(p, 'blanking', 1e-7);
     this.vramp = num(p, 'vramp', 2); this.vhys = num(p, 'vhys', 0.01); this.fmin = num(p, 'fmin', 0.5 * fsw); this.fmax = num(p, 'fmax', 2 * fsw);
-    this.zcdTh = num(p, 'zcd_th', 0.05); this.toffMin = num(p, 'toff_min', 2e-7); this.tRestart = num(p, 't_restart', 50e-6); this.iq = num(p, 'iq', 2e-3);
-    this.run = false; this.uv = false; this.enOn = false; this.on = false; this.tStart = 0; this.tTick = 0; this.tNext = Infinity; this.tOn = -1; this.tOff = -1; this.tAcc = 0; this.cycles = 0;
+    this.zcdTh = num(p, 'zcd_th', 0.05); this.toffMin = num(p, 'toff_min', 2e-7); this.tRestart = num(p, 't_restart', 50e-6); this.iq = num(p, 'iq', 2e-3); this.tonAuto = num(p, 'ton_auto', 0) > 0.5; this.fswV = num(p, 'fsw_v', 0);
+    this.dutyAvg = 0; this.run = false; this.uv = false; this.enOn = false; this.on = false; this.tStart = 0; this.tTick = 0; this.tNext = Infinity; this.tOn = -1; this.tOff = -1; this.tAcc = 0; this.cycles = 0;
     if (prev) this.restore(prev);
     this.built = true;
   }
@@ -148,15 +148,20 @@ class PwmCtl extends Dev {
     }
     return on ? true : null;
   }
+  tonNow() { return this.tonAuto ? Math.max(this.dutyAvg * this.tPer, this.ton) : this.ton; }
   switch(t: number, on: boolean, dc: boolean) {
     if (on === this.on && !dc) return false;
     this.on = on;
-    if (on) { this.tOn = t; this.cycles++; } else this.tOff = t;
+    if (on) {
+      // the duty of the cycle that ends here, into a mean over 16 cycles
+      if (this.tonAuto && this.tOn >= 0 && this.tOff > this.tOn && t > this.tOn) this.dutyAvg += ((this.tOff - this.tOn) / (t - this.tOn) - this.dutyAvg) / 16;
+      this.tOn = t; this.cycles++;
+    } else this.tOff = t;
     let ch = this.gate.set(t, on, 0, dc);
     if (this.hs) {
       const [ho, lo] = this.hs;
       if (on) { if (lo.set(t, false, 0, dc)) ch = true; if (ho.set(t, true, dc ? 0 : this.dt, dc)) ch = true; }
-      else { if (ho.set(t, false, 0, dc)) ch = true; if (lo.set(t, this.run, dc ? 0 : this.dt, dc)) ch = true; } // synchronous rectifier / LLC low side
+      else { if (ho.set(t, false, 0, dc)) ch = true; if (lo.set(t, this.run, dc ? 0 : this.dtLo, dc)) ch = true; } // synchronous rectifier / LLC low side
     }
     return ch;
   }
@@ -167,12 +172,14 @@ class PwmCtl extends Dev {
     switch (this.mode) {
       case 'vmode': case 'cmode': case 'led':
         if (t >= this.tNext - eps) {
-          this.tTick = this.tNext; this.tNext = this.tTick + this.tPer;
+          this.tTick = this.tNext;
+          if (this.fswV > 0 && this.rt >= 0) this.tPer = 1 / Math.min(Math.max(this.fswV * this.v(c, this.rt), 1e3), 2e7);
+          this.tNext = this.tTick + this.tPer;
           const go = this.mode === 'vmode' ? this.dcmd(c) > Math.max(this.dmin, 1e-3) : this.mode === 'cmode' ? this.v(c, this.comp) > 1.45 : true;
           if (this.switch(t, go, false)) ch = true;
         } else if (this.on && t >= this.tTick + this.dmax * this.tPer - eps) { if (this.switch(t, false, false)) ch = true; }
         break;
-      case 'cot': if (this.on && t >= this.tOn + this.ton - eps && this.switch(t, false, false)) ch = true; break;
+      case 'cot': if (this.on && t >= this.tOn + this.tonNow() - eps && this.switch(t, false, false)) ch = true; break;
       case 'pfc': {
         const ton = this.ton * Math.min(Math.max(this.dcmd(c), 0), 1);
         if (this.on && t >= this.tOn + Math.max(ton, this.blank) - eps) { if (this.switch(t, false, false)) ch = true; }
@@ -193,7 +200,7 @@ class PwmCtl extends Dev {
           if (this.hs) {
             const [ho, lo] = this.hs, d = this.dt;
             if (ho.set(t, on, on ? d : 0, false)) ch = true;
-            if (lo.set(t, !on, on ? 0 : d, false)) ch = true;
+            if (lo.set(t, !on, on ? 0 : this.dtLo, false)) ch = true;
           }
         }
         break;
@@ -257,7 +264,7 @@ class PwmCtl extends Dev {
       if (run !== this.run || dc) {
         this.run = run;
         // the operating point is the switch-off state at t = 0: start-up (soft start) happens in the transient
-        if (run) { this.tStart = t; this.tNext = t; this.tOn = -1; this.tOff = -1; } else this.stop(t, dc);
+        if (run) { this.tStart = t; this.tNext = t; this.tOn = -1; this.tOff = -1; this.dutyAvg = 0; } else this.stop(t, dc);
         ch = true;
       }
     }
@@ -283,7 +290,7 @@ class PwmCtl extends Dev {
     if (this.on) {
       cnd(this.tOn + this.blank);
       if (this.mode === 'vmode' || this.mode === 'cmode' || this.mode === 'led') cnd(this.tTick + this.dmax * this.tPer);
-      else if (this.mode === 'cot') cnd(this.tOn + this.ton);
+      else if (this.mode === 'cot') cnd(this.tOn + this.tonNow());
       else if (this.mode === 'qr') cnd(this.tOn + this.dmax / this.fmin);
     } else {
       cnd(this.tOff + this.toffMin);
@@ -320,6 +327,7 @@ class PwmCtl extends Dev {
     if (!this.ok) return null;
     const v = [+this.run, +this.uv, +this.enOn, +this.on, this.tStart, this.tTick, this.tNext, this.tOn, this.tOff, this.cycles];
     for (const o of [this.gate, ...(this.hs ?? [])]) v.push(o.e.from, o.e.target, o.e.t0);
+    v.push(this.dutyAvg);
     return v;
   }
   restore(s: any) {
@@ -329,6 +337,7 @@ class PwmCtl extends Dev {
     const set = (o: Out, k: number) => { o.e.from = s[k]; o.e.target = s[k + 1]; o.e.t0 = s[k + 2]; };
     set(this.gate, 10);
     if (this.hs && s.length >= 19) { set(this.hs[0], 13); set(this.hs[1], 16); }
+    if (s.length === (this.hs ? 20 : 14)) this.dutyAvg = s[s.length - 1];
   }
   // a turned-down step keeps the limiter as the solve left it (the Rust FdLim is not part of the step's state)
   snap() { return null; }

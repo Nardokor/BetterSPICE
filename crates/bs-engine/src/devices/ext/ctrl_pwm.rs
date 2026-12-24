@@ -7,13 +7,15 @@
 //! - error amplifier: transconductance `ea_gm` into COMP with output
 //!   resistance ea_gain / ea_gm (open-loop gain `ea_gain`), COMP clamped to
 //!   0.1 .. 5 V; reference `vref` ramped over `ss_time` after enable;
-//! - clock: fixed `fsw`, ticks on breakpoints; GATE on at a tick;
+//! - clock: fixed `fsw`, ticks on breakpoints; GATE on at a tick. With `fsw_v` the frequency is `fsw_v` times V(RT), read at each
+//!   tick (vmode, cmode);
 //! - vmode: off when the ramp (t - t_tick) / T reaches (V(COMP) - 0.5) / vramp,
 //!   at dmax, or when V(CS) > cs_limit (cycle-by-cycle limit after `blanking`);
 //! - cmode (UC3843): off when V(CS) > min((V(COMP) - 1.4) / cs_gain, cs_limit)
 //!   - slope (t - t_tick) after `blanking`, or at dmax;
 //! - hyst: on below vref - vhys / 2 at FB, off above vref + vhys / 2;
-//! - cot: on-time `ton` when FB < vref (after toff_min);
+//! - cot: on-time `ton` when FB < vref (after toff_min). With `ton_auto` 1 the on-time is the mean duty over `fsw`, at
+//!   least `ton`: the frequency of a controller whose on-time follows VOUT / VIN;
 //! - pfc_tm (L6562): on-time ton (V(COMP) - 0.5) / vramp, off also at
 //!   cs_limit; the next cycle starts when the zero-current detector RT/ZCD
 //!   falls below zcd_th (transition mode), or after t_restart;
@@ -96,6 +98,8 @@ pub struct PwmCtl {
     uv_on: f64,
     uv_off: f64,
     dt: f64,
+    /// dead time before LO turns on
+    dt_lo: f64,
     ton: f64,
     blank: f64,
     vramp: f64,
@@ -106,7 +110,10 @@ pub struct PwmCtl {
     toff_min: f64,
     t_restart: f64,
     iq: f64,
+    ton_auto: bool,
+    fsw_v: f64,
     // state
+    duty_avg: f64,
     run: bool,
     uv: bool,
     en_on: bool,
@@ -197,6 +204,7 @@ impl PwmCtl {
             uv_on,
             uv_off: p.num("uvlo_off", (uv_on - 0.5).max(0.0)),
             dt: p.num("deadtime", 5e-8),
+            dt_lo: p.num("dt_lo", p.num("deadtime", 5e-8)),
             ton: p.num("ton", if mode == Mode::Pfc { 10e-6 } else { 1e-6 }),
             blank: p.num("blanking", 1e-7),
             vramp: p.num("vramp", 2.0),
@@ -207,6 +215,9 @@ impl PwmCtl {
             toff_min: p.num("toff_min", 2e-7),
             t_restart: p.num("t_restart", 50e-6),
             iq: p.num("iq", 2e-3),
+            ton_auto: p.num("ton_auto", 0.0) > 0.5,
+            fsw_v: p.num("fsw_v", 0.0),
+            duty_avg: 0.0,
             run: false,
             uv: false,
             en_on: false,
@@ -243,6 +254,9 @@ impl PwmCtl {
         let uv = if self.uv { vin > self.uv_off } else { vin > self.uv_on };
         let en = self.en == usize::MAX || hyst(self.v(x, self.en), 1.2, 0.1, self.en_on);
         (uv, en)
+    }
+    fn ton_now(&self) -> f64 {
+        if self.ton_auto { (self.duty_avg * self.t_per).max(self.ton) } else { self.ton }
     }
     fn dcmd(&self, x: &[f64]) -> f64 {
         (self.v(x, self.comp) - 0.5) / self.vramp
@@ -292,6 +306,10 @@ impl PwmCtl {
         }
         self.on = on;
         if on {
+            if self.ton_auto && self.t_on >= 0.0 && self.t_off > self.t_on && t > self.t_on {
+                // the duty of the cycle that ends here, into a mean over 16 cycles
+                self.duty_avg += ((self.t_off - self.t_on) / (t - self.t_on) - self.duty_avg) / 16.0;
+            }
             self.t_on = t;
             self.cycles += 1;
         } else {
@@ -305,7 +323,7 @@ impl PwmCtl {
             } else {
                 ch |= ho.set(t, false, 0.0, dc);
                 // synchronous rectifier / LLC low side
-                ch |= lo.set(t, self.run, if dc { 0.0 } else { self.dt }, dc);
+                ch |= lo.set(t, self.run, if dc { 0.0 } else { self.dt_lo }, dc);
             }
         }
         ch
@@ -318,6 +336,9 @@ impl PwmCtl {
             Mode::Vmode | Mode::Cmode | Mode::Led => {
                 if t >= self.t_next - eps {
                     self.t_tick = self.t_next;
+                    if self.fsw_v > 0.0 && self.rt != usize::MAX {
+                        self.t_per = 1.0 / (self.fsw_v * self.v(x, self.rt)).clamp(1e3, 2e7);
+                    }
                     self.t_next = self.t_tick + self.t_per;
                     let go = match self.mode {
                         Mode::Vmode => self.dcmd(x) > self.dmin.max(1e-3),
@@ -330,7 +351,7 @@ impl PwmCtl {
                 }
             }
             Mode::Cot => {
-                if self.on && t >= self.t_on + self.ton - eps {
+                if self.on && t >= self.t_on + self.ton_now() - eps {
                     ch |= self.switch(t, false, false);
                 }
             }
@@ -358,9 +379,9 @@ impl PwmCtl {
                     ch |= self.switch(t, on, false);
                     // complementary half-bridge: both phases with dead time
                     if let Some((ho, lo)) = self.hs.as_mut() {
-                        let d = self.dt;
+                        let (d, dl) = (self.dt, self.dt_lo);
                         ch |= ho.set(t, on, if on { d } else { 0.0 }, false);
-                        ch |= lo.set(t, !on, if on { 0.0 } else { d }, false);
+                        ch |= lo.set(t, !on, if on { 0.0 } else { dl }, false);
                     }
                 }
             }
@@ -437,6 +458,7 @@ impl Device for PwmCtl {
                     self.t_next = t;
                     self.t_on = -1.0;
                     self.t_off = -1.0;
+                    self.duty_avg = 0.0;
                 } else {
                     self.stop(t, a.dc);
                 }
@@ -486,7 +508,7 @@ impl Device for PwmCtl {
             c(self.t_on + self.blank);
             match self.mode {
                 Mode::Vmode | Mode::Cmode | Mode::Led => c(self.t_tick + self.dmax * self.t_per),
-                Mode::Cot => c(self.t_on + self.ton),
+                Mode::Cot => c(self.t_on + self.ton_now()),
                 Mode::Qr => c(self.t_on + self.dmax / self.fmin),
                 _ => {}
             }
@@ -567,6 +589,7 @@ impl Device for PwmCtl {
             e(h);
             e(l);
         }
+        v.push(self.duty_avg);
         v
     }
     fn restore(&mut self, s: &[f64]) {
@@ -581,6 +604,9 @@ impl Device for PwmCtl {
         if let (Some((h, l)), true) = (self.hs.as_mut(), s.len() >= 19) {
             set(h, 13);
             set(l, 16);
+        }
+        if s.len() == if self.hs.is_some() { 20 } else { 14 } {
+            self.duty_avg = s[s.len() - 1];
         }
     }
 }

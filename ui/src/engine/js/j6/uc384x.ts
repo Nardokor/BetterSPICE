@@ -25,7 +25,7 @@ interface UcP {
   ref_roff: number; ref_lnr: number; ref_vnom: number; ea_gm: number; ea_rout: number; ea_cout: number; ea_isrc: number; ea_isink: number;
   ea_vhi: number; ea_vlo: number; ea_ratio: number; cs_off: number; cs_gain: number; cs_max: number; tpd: number; td_on: number; osc_hi: number;
   osc_lo: number; idis: number; osc_td: number; osc_tau: number; osc_tau_off: number; vser: number; ron_hi: number; ron_lo: number; roff_hi: number;
-  roff_lo: number; out_tr: number;
+  roff_lo: number; out_tr: number; half: number;
 }
 /** UcP::of: the datasheet typical values as defaults (UC3843, TI SLUS223) */
 function ucP(p: BscPart): UcP {
@@ -38,7 +38,7 @@ function ucP(p: BscPart): UcP {
     ea_vhi: n('ea_vhi', 6), ea_vlo: n('ea_vlo', 0.7), ea_ratio: n('ea_ratio', 0.5), cs_off: n('cs_off', 1.4), cs_gain: n('cs_gain', 3), cs_max: n('cs_max', 1),
     tpd: n('tpd', 1.5e-7), td_on: n('td_on', 5e-8), osc_hi: n('osc_hi', 2.8), osc_lo: n('osc_lo', 1.1), idis: n('idis', 8.3e-3), osc_td: n('osc_td', 0),
     osc_tau: n('osc_tau', 1e-8), osc_tau_off: n('osc_tau_off', num(p, 'osc_tau', 1e-8)), vser: n('vser', 1.2), ron_hi: n('ron_hi', 2), ron_lo: n('ron_lo', 6),
-    roff_hi: n('roff_hi', 1e5), roff_lo: n('roff_lo', 3e5), out_tr: n('out_tr', 2e-8),
+    roff_hi: n('roff_hi', 1e5), roff_lo: n('roff_lo', 3e5), out_tr: n('out_tr', 2e-8), half: n('half', 0),
   };
 }
 /** Smooth limit of x to +-lim (the shape of the vref ilim): x / (1 + (x / lim)^4)^(1/4) */
@@ -99,6 +99,8 @@ class Uc384x extends Dev {
   pp: UcP = ucP({ id: '', type: 'uc384x', pins: [], p: {} } as unknown as BscPart);
   cout: Cap2 | null = null;
   run = false; q = false; dis = false;
+  /** this oscillator period gives no pulse (half) */
+  skip = false;
   ed = new Lag(0, 0, -1, 1e-8);
   eo = new Edge(0, 2e-8);
   /** OUT's duty and period, for the readouts */
@@ -114,7 +116,7 @@ class Uc384x extends Dev {
     if (!this.ok) { this.open = true; return; }
     const pp = this.pp = ucP(this.part);
     this.cout = new Cap2(this.n[COMP], this.n[GND]);
-    this.run = false; this.q = false; this.dis = false;
+    this.run = false; this.q = false; this.dis = false; this.skip = pp.half > 0.5; // the first pulse comes with half too
     this.ed = new Lag(0, 0, -1, Math.max(pp.osc_tau, 1e-15));
     this.eo = new Edge(0, pp.out_tr);
     this.tAcc = 0; this.cycles = 0;
@@ -183,6 +185,7 @@ class Uc384x extends Dev {
     if (!this.dis && vt > p.osc_hi) {
       // discharge: the latch is set (unless the current comparator holds it reset), the output is held low
       this.dis = true;
+      this.skip = p.half > 0.5 && !this.skip;
       this.ed.go(t, p.osc_td, 1, p.osc_tau);
       this.q = !this.csTrip(c);
       this.eo.go(t, 0);
@@ -192,7 +195,7 @@ class Uc384x extends Dev {
       if (!this.q && !this.csTrip(c)) this.q = true;
       this.dis = false;
       this.ed.go(t, 0, 0, p.osc_tau_off);
-      if (this.q) { this.eo.goDelayed(t, p.td_on, 1); this.cycles += 1; }
+      if (this.q && !this.skip) { this.eo.goDelayed(t, p.td_on, 1); this.cycles += 1; }
       ch = true;
     }
     // the oscillator pulse sets the latch as long as the current comparator does not reset it (reset wins)
@@ -221,7 +224,7 @@ class Uc384x extends Dev {
   }
   save() {
     const b = (x: boolean) => (x ? 1 : 0);
-    return [b(this.run), b(this.q), b(this.dis), this.cycles, this.ed.from, this.ed.target, this.ed.t0, this.eo.from, this.eo.target, this.eo.t0];
+    return [b(this.run), b(this.q), b(this.dis), this.cycles, this.ed.from, this.ed.target, this.ed.t0, this.eo.from, this.eo.target, this.eo.t0, b(this.skip)];
   }
   restore(s: any) {
     if (!Array.isArray(s) || s.length < 10) return;
@@ -230,6 +233,7 @@ class Uc384x extends Dev {
     this.ed = new Lag(s[4], s[5], s[6], Math.max(s[5] > 0.5 ? this.pp.osc_tau : this.pp.osc_tau_off, 1e-15));
     const tr = this.eo.tr;
     this.eo = new Edge(s[7], tr); this.eo.target = s[8]; this.eo.t0 = s[9];
+    if (s.length > 10) this.skip = this.pp.half > 0.5 && s[10] !== 0;
   }
 }
 

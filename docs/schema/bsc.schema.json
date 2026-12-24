@@ -4137,6 +4137,18 @@
                     "type": "number",
                     "description": "default none"
                   },
+                  "ton_auto": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "dt_lo": {
+                    "type": "number",
+                    "description": "default none"
+                  },
+                  "fsw_v": {
+                    "type": "number",
+                    "description": "default none"
+                  },
                   "iq": {
                     "type": "number",
                     "description": "default none"

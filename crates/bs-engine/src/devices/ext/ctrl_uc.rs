@@ -16,6 +16,7 @@
 //!   min(max((V(COMP) - `cs_off`) / `cs_gain`, 0), `cs_max`), with V(COMP) at or below `cs_off` from 2 mV below 0 V (the
 //!   shutdown by pulling COMP low, TI SLUS223 7.3.8); OUT is high while the latch is set and the oscillator is
 //!   charging. The output turns on `td_on` after the discharge ends and off `tpd` after the current comparator trips.
+//!   With `half` 1 every other oscillator period has no pulse (the UC3844 / UC3845 and UCC28C41 toggle).
 //! - Output: high side from VCC through `vser` and `ron_hi`, low side `ron_lo` to GND, off resistances `roff_hi` / `roff_lo`,
 //!   the switch over `out_tr`.
 //!
@@ -83,6 +84,7 @@ pub struct UcP {
     roff_hi: f64,
     roff_lo: f64,
     out_tr: f64,
+    half: bool,
 }
 
 impl UcP {
@@ -127,6 +129,7 @@ impl UcP {
             roff_hi: n("roff_hi", 1e5),
             roff_lo: n("roff_lo", 3e5),
             out_tr: n("out_tr", 2e-8),
+            half: n("half", 0.0) > 0.5,
         }
     }
 }
@@ -169,6 +172,7 @@ pub fn specs() -> Vec<Spec> {
         gt0("roff_hi"),
         gt0("roff_lo"),
         gt0("out_tr"),
+        range("half", 0.0, 1.0),
     ]
 }
 
@@ -266,6 +270,8 @@ pub struct Uc384x {
     run: bool,
     /// PWM latch
     q: bool,
+    /// this oscillator period gives no pulse (`half`)
+    skip: bool,
     /// discharging (oscillator above osc_hi until it falls to osc_lo)
     dis: bool,
     ed: Lag,
@@ -287,6 +293,8 @@ impl Uc384x {
             cout: Cap2::default(),
             run: false,
             q: false,
+            // the first pulse comes with `half` too
+            skip: pp.half,
             dis: false,
             ed: Lag { from: 0.0, target: 0.0, t0: -1.0, tau: pp.osc_tau.max(1e-15) },
             eo: Edge::new(0.0, pp.out_tr),
@@ -383,6 +391,7 @@ impl Device for Uc384x {
             if !self.dis && vt > self.p.osc_hi {
                 // discharge: the latch is set (unless the current comparator holds it reset), the output is held low
                 self.dis = true;
+                self.skip = self.p.half && !self.skip;
                 self.ed.go(t, self.p.osc_td, 1.0, self.p.osc_tau);
                 self.q = !self.cs_trip(x);
                 self.eo.go(t, 0.0);
@@ -394,7 +403,7 @@ impl Device for Uc384x {
                 }
                 self.dis = false;
                 self.ed.go(t, 0.0, 0.0, self.p.osc_tau_off);
-                if self.q {
+                if self.q && !self.skip {
                     self.eo.go_delayed(t, self.p.td_on, 1.0);
                     self.cycles += 1;
                 }
@@ -457,7 +466,7 @@ impl Device for Uc384x {
     fn save(&self) -> Vec<f64> {
         let b = |x: bool| x as u8 as f64;
         let mut v = vec![b(self.run), b(self.q), b(self.dis), self.cycles as f64];
-        v.extend([self.ed.from, self.ed.target, self.ed.t0, self.eo.from, self.eo.target, self.eo.t0]);
+        v.extend([self.ed.from, self.ed.target, self.ed.t0, self.eo.from, self.eo.target, self.eo.t0, b(self.skip)]);
         v
     }
     fn restore(&mut self, s: &[f64]) {
@@ -468,5 +477,8 @@ impl Device for Uc384x {
         self.cycles = s[3] as u64;
         self.ed = Lag { from: s[4], target: s[5], t0: s[6], tau: if s[5] > 0.5 { self.p.osc_tau } else { self.p.osc_tau_off }.max(1e-15) };
         self.eo = Edge { from: s[7], target: s[8], t0: s[9], tr: self.eo.tr };
+        if let Some(x) = s.get(10) {
+            self.skip = self.p.half && *x != 0.0;
+        }
     }
 }
