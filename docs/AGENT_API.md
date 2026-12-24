@@ -573,13 +573,15 @@ The result is JSON:
 follows the reader (`crates/bs-import/src/easyeda_v3.rs`); no real `.epro2` file was available to compare the
 container with EasyEDA's own.
 
-**Round trip.** On all 1,002 examples the `.epro2` read back by the importer's own reader has the same parts (type,
+**Round trip.** On all 1,007 examples the `.epro2` read back by the importer's own reader has the same parts (type,
 variant, parameters, designators) and the same pin-to-pin connections as the circuit; the comparison runs in
-`crates/bs-cli/tests/export_easyeda.rs`. The full `bspice import` also writes a `.bsc` with no part, value or pin
-connection difference and no net lost. A part whose type the importer's symbol table has no layout for at its pin
+`crates/bs-cli/tests/export_easyeda.rs`. The full `bspice import` also writes a `.bsc` with no part or pin
+connection difference, no net lost and the same values but one. A part whose type the importer's symbol table has no layout for at its pin
 count (`mcu`, `ctrl`, `xfmr_wdg`, `tff` and others) comes back on the pin points the export drew it with, read
 from its `BS.*` attributes. One example differs only in a net name: `star-ground-return-net-tie.bsc` (the import
-check does not join net ties and renames the net `~STAR`); every pin is still on its net.
+check does not join net ties and renames the net `~STAR`); every pin is still on its net. The one value is a capacitor of
+`chebyshev-3rd-order-active-low-pass.bsc`: it comes back one unit off in the last digit. The
+`.epro2` holds the exact value.
 
 ## KiCad export
 
