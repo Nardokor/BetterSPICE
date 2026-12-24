@@ -338,3 +338,4 @@ These are the UI's node tests. Each `*.test.mjs` file runs with `node --test ui/
 |---|---|
 | `fixtures/` | Input files and data the tests read. |
 | `j6/` | Part-type parity checks of the JS fallback engine against the WASM engine. |
+| `needed-pins.test.mjs` | A part is drawn with all its pins when its symbol would leave out one it needs, a saved circuit's message names the pin, and the tool that measures the pins. |

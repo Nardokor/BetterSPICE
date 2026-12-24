@@ -7,6 +7,7 @@ These scripts build and maintain the model catalog that the library panel reads 
 | File | What it does |
 |---|---|
 | `adopt_generic.py` | Copies the live records of `bspice models generic` into `model-params` / `model-equiv` (the stores the live view and `live-cover` read), replacing N-port placeholders and keeping live records. `--wrong` replaces or takes out stored fits a later measurement disproved. Dry run by default. |
+| `needed_pins.mjs` | Finds the pins an op-amp or comparator symbol must not leave out: simulates each part as its symbol and with the left-out pins wired, and writes the pins that make a wrong output right as `needs` into `model-equiv`. Run it after `adopt_generic.py` |
 | `audit_apply.py` | Applies the decision files in `audit/` to the catalog shards: drop duplicates into aliases, retire junk, remove fragments, apply fixes. |
 | `audit_bjt_jfet.py` | Audit of the npn, pnp and jfet kinds: one model per part number, the most correct and complete copy kept. Writes the decision file. |
 | `audit_bjt_jfet_specs.json` | Datasheet figures for the BJT and JFET audit (JFET Idss and Vgs(off) and similar). |

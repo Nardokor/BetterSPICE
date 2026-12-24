@@ -14116,5 +14116,10 @@
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "倍率付きのモデルカード、LTspiceの理想ダイオード、BSIM3 MOSFETが、ベンダーの記述どおりに動作します。",
  "More circuits start live, also with the supply pins of an op-amp still open.": "オペアンプの電源ピンが未接続の場合も含め、より多くの回路がライブ表示で動き始めます。",
  "AC result of this line is not reliable: its model has a shunt conductance.": "この伝送線路のAC結果は信頼できません：モデルに並列コンダクタンスがあります。",
- "Use a transient run.": "過渡解析を使ってください。"
+ "Use a transient run.": "過渡解析を使ってください。",
+ "{x} needs {x}. Place it with all its pins.": "{1}には{2}が必要です。すべてのピン付きで配置してください。",
+ "{x} on {x}: pin {x} is open. The output may be wrong.": "{2}の{1}：ピン{3}が未接続です。出力が正しくない可能性があります。",
+ "{x} on {x}: pins {x} are open. The output may be wrong.": "{2}の{1}：ピン{3}が未接続です。出力が正しくない可能性があります。",
+ "Place it from the library with all its pins.": "ライブラリから、すべてのピン付きで配置してください。",
+ "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "{1}の記号には{2}のピンがありません。すべてのピンを表示：{3}"
 }

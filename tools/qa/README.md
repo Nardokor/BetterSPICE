@@ -89,6 +89,7 @@ This folder holds the end-to-end QA scripts. Most are Node scripts (`.mjs`) that
 | `library-long-query.mjs` | A very long text pasted into the library search must show its result within 2 s instead of freezing the window. |
 | `library-perf.mjs` | Library search over the whole catalog: shard load time, search latency per query, counts per chip, relevance cases. |
 | `library-place.mjs` | Places a seeded sample of catalog models from the library and checks device type, pin count, pin map and model reference. |
+| `needed-pins.mjs` | A vendor part whose symbol would leave out a pin it needs is drawn with all its pins: library, Assign model, Simulate on two supplies, live view |
 | `live-draw-exe.mjs` | Live view drawing cost in the real exe: renderer and GPU CPU, draws per second, frame rate, compared across drawing modes. |
 | `live-edit-rebuild-keep.mjs` | A capacitor given an ESR or ESL while the live view runs keeps the voltage it holds. |
 | `live-freq-phase.mjs` | A source frequency edited while the live view runs keeps the waveform phase, with no step larger than its slope. |

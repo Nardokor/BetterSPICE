@@ -19,6 +19,8 @@ export interface EquivRec {
   err?: number; max?: number; band?: [number, number];
   /** the sentence the live view shows ("capacitor 100 nF, ESR 30 mΩ, ..., impedance fit within 3 % (100 Hz to 5 MHz)") */
   how?: string;
+  /** pins the part's symbol leaves out and the part needs (neededPins.ts): it is drawn with all its pins */
+  needs?: [index: number, name: string][];
 }
 
 /** What is stored on the part as `p.equiv`: the engine's equivalent plus the marks the live view reports it by. */

@@ -14393,5 +14393,10 @@
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "Modellkarten mit Multiplikator, ideale LTspice-Dioden und BSIM3-MOSFETs laufen so, wie der Hersteller sie geschrieben hat.",
  "More circuits start live, also with the supply pins of an op-amp still open.": "Mehr Schaltungen starten live, auch wenn die Versorgungspins eines Operationsverstärkers noch offen sind.",
  "AC result of this line is not reliable: its model has a shunt conductance.": "Das AC-Ergebnis dieser Leitung ist nicht verlässlich: Ihr Modell hat einen Querleitwert.",
- "Use a transient run.": "Eine Transientenanalyse verwenden."
+ "Use a transient run.": "Eine Transientenanalyse verwenden.",
+ "{x} needs {x}. Place it with all its pins.": "{x} braucht {x}. Mit allen Pins platzieren.",
+ "{x} on {x}: pin {x} is open. The output may be wrong.": "{x} an {x}: Pin {x} ist offen. Der Ausgang kann falsch sein.",
+ "{x} on {x}: pins {x} are open. The output may be wrong.": "{x} an {x}: Pins {x} sind offen. Der Ausgang kann falsch sein.",
+ "Place it from the library with all its pins.": "Bauteil aus der Bibliothek mit allen Pins platzieren.",
+ "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "Das Symbol {x} hat keinen Pin für {x}. Alle Pins gezeichnet an {x}"
 }

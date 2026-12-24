@@ -545,6 +545,7 @@ and `model-equiv`, not that store, so a run makes nothing live until its records
     python -I tools/model-index/adopt_generic.py --from OUT                       # dry run: report only
     python -I tools/model-index/adopt_generic.py --from OUT --apply --report R.json
     python -I tools/model-index/adopt_generic.py --from OUT --wrong IDS --apply  # stored fits known to be wrong: replaced, or taken out
+    node tools/model-index/needed_pins.mjs measure --catalog DIR --exe bspice --results R.jsonl   # then `write --apply`: pins a symbol must not leave out
 
 - `params` (class `exact` / `approx`) goes to `model-params/<kind>.json`; `equiv` (class `equivalent` /
   `functional`) goes to `model-equiv/<kind>.json` wrapped as

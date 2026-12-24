@@ -58,10 +58,22 @@ export async function simulate(json: string, analysis: string, params: Record<st
   try {
     const file = path === undefined ? (await import('../state/circuit')).filePath.peek() : path;
     const args = { json: await engineInputJson(json), analysis, params, path: file ?? undefined };
-    return await simulateTransfer(args, !!opts.typed);
+    return await withNamedPins(await simulateTransfer(args, !!opts.typed), json);
   } catch (e) {
     throw normalizeDiags(e);
   }
+}
+
+/** The result with the open pins named that a vendor part needs (neededPins.ts). The catalog is read only when Simulate says a pin is open. */
+async function withNamedPins(r: any, json: string): Promise<any> {
+  const { saysOpenPins, nameOpenPins } = await import('../panels/library/neededPins');
+  if (!saysOpenPins(r?.diags)) return r;
+  try {
+    const [{ ensureAllEquivs, lookupIn }, { loadAliases, resolveAlias }] = await Promise.all([import('../panels/library/equivs'), import('../panels/library/aliases')]);
+    const [all, aliases] = await Promise.all([ensureAllEquivs(), loadAliases()]);
+    r.diags = nameOpenPins(r.diags, JSON.parse(json), id => lookupIn(all, id, k => resolveAlias(k, aliases))?.needs);
+  } catch { /* no catalog: Simulate's own message stays */ }
+  return r;
 }
 
 /** Long results come back as one binary buffer (simulate_packed: ~8 bytes per number instead of ~19 of JSON text,

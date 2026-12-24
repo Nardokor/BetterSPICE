@@ -23,6 +23,7 @@ import { pspiceAvailable } from '@/agent/desktop-shell';
 import { paramRefusal } from '@/engine/wasm';
 import { ensureFits, fitOf, fitsReady, loadFit, placeAs } from '@/panels/library/fits';
 import { ensureEquivs, equivOf, equivPlacement, equivsReady, loadEquiv, onEquivsLoaded } from '@/panels/library/equivs';
+import { neededPins } from '@/panels/library/neededPins';
 import { rolePinmap, icPinout } from '@/panels/library/pinroles';
 import { VirtualList } from '@/panels/library/VirtualList';
 import { paramDefs, typeKeys, basicDefs, TYPE_NAME, type ParamDef } from '@/panels/inspector/params';
@@ -122,9 +123,6 @@ const CARD_TYPES = new Set(['diode', 'led', 'npn', 'pnp', 'nmos', 'pmos', 'njf',
 /** Instance settings a card never carries: kept when a card is assigned (colour, temperature, parallel count, pre-bias resistors). */
 const INSTANCE_KEYS = new Set(['color', 'temp', 'dtemp', 'mult', 'area', 'r1', 'r2', 'lib', 'libSource', 'modelId', 'modelLine', 'pinmap', 'sliders']);
 
-/** Subcircuit pins a live-view device must not drop: supplies, inputs and enables. */
-const DRIVE_PIN = /^(v?in\w*|vcc\w*|vdd\w*|v\+|vs\+?|vpos|vbat|vbus|en\w*|shdn\w*|sd|on|ctrl)$/i;
-
 /** Type, variant and parameters to place catalog model `m` with, after loading its live-view fit. `note` says what the
  *  user should know (no live-view fit, placed as its own IC box, encrypted, broken); the caller shows it. */
 export async function placementOf(m: Model): Promise<{ type: string; variant?: string; params: Record<string, unknown>; note?: string }> {
@@ -135,10 +133,15 @@ export async function placementOf(m: Model): Promise<{ type: string; variant?: s
   const pins = m.pins ?? [];
   const isSub = m.card === 'subckt' && m.dialect !== 'BSPART';
   const fitted = !!fit && fit.type === type;
-  const eq = isSub && !fitted ? await loadEquiv(m) : undefined;
-  // a reference or regulator symbol has nothing but its supply / input to drop, whatever the vendor calls the pin ("104")
-  const dropped = fitted && Array.isArray(fit.pinmap) ? pins.filter((p, i) => !fit.pinmap!.includes(i) && (DRIVE_PIN.test(p.trim()) || fit.type === "vref" || fit.type === "reg")) : [];
-  if (isSub && dropped.length) {
+  const eq = isSub && (!fitted || pins.length > (fit.pinmap?.length ?? 0)) ? await loadEquiv(m) : undefined;
+  const dropped = isSub && fitted ? neededPins(pins, fit, eq?.needs) : [];
+  if (isSub && dropped.length && eq && eq.equiv.type !== 'nport') {
+    // drawn with all its pins, and the live view runs the fit behind them
+    type = 'subckt'; variant = undefined;
+    params = { ...modelParams({ type, p: {} }, m), ...equivPlacement(m, icPinout(pins), eq) };
+    delete params.pinmap;
+    notes.push(`The ${fit!.type} symbol has no pin for ${dropped.join(', ')}. All pins are drawn on ${m.mpn}`);
+  } else if (isSub && dropped.length) {
     // the live-view device has no pin for a supply / input / enable of the vendor part (a series reference's VIN): Simulate
     // would leave it on 1 GΩ, so draw the part with its own pins instead
     type = 'subckt'; variant = undefined;
@@ -181,7 +184,7 @@ export async function placementTarget(m: Model): Promise<{ model: Model; note?: 
   return { model: r, note: `${m.mpn}${m.origin ? ` (${m.origin})` : ''} ${why}: ${replacedText(m)} instead` };
 }
 
-/** Place a library model: waits for its fit (normally prefetched with the list), then starts placing. */
+/** Place a library model: waits for its fit (normally prefetched with the list), then starts placing. `say`: shown instead of the model's note. */
 /** The latest library pick: a model is read before it is on the pointer, so a pick made meanwhile (another row, a part
  *  key, Esc) wins over an earlier one that finishes reading later (a slow vendor subcircuit put itself on the pointer over
  *  the model clicked after it). */
@@ -191,7 +194,7 @@ let pickSeq = 0;
 export const pickPending = signal<string | null>(null);
 export const pickKey = (m: Model) => m.id ?? `${m.mpn}|${m.file ?? ''}`;
 if (typeof document !== 'undefined') pickPending.subscribe(v => document.documentElement.classList.toggle('bs-picking', !!v));
-export async function placeModel(m: Model) {
+export async function placeModel(m: Model, say?: string) {
   const seq = ++pickSeq, tool0 = editorTool.peek();
   pickPending.value = pickKey(m);
   try {
@@ -202,7 +205,7 @@ export async function placeModel(m: Model) {
     const draw = type === 'subckt' ? await libraryDrawing(model) : undefined;
     if (seq !== pickSeq || editorTool.peek() !== tool0) return;
     pickPending.value = null;
-    placeNow(type, variant, model.mpn, draw?.res && type === 'subckt' && typeof params.pinout === 'string' ? { ...params, res: draw.res, pinout: icPinout(model.pins ?? [], draw.res) } : params, [rep, note].filter(Boolean).join('. '), draw?.symbol ? { symbol: draw.symbol.id, symPins: draw.symPins } : undefined);
+    placeNow(type, variant, model.mpn, draw?.res && type === 'subckt' && typeof params.pinout === 'string' ? { ...params, res: draw.res, pinout: icPinout(model.pins ?? [], draw.res) } : params, say ?? [rep, note].filter(Boolean).join('. '), draw?.symbol ? { symbol: draw.symbol.id, symPins: draw.symPins } : undefined);
   } finally { if (seq === pickSeq) pickPending.value = null; }
 }
 /** What the model draws beyond the box the pin list gives (desktop app only; the desktop reads the files): its LTspice symbol and
@@ -230,6 +233,12 @@ const STALE_KEYS = ['lib', 'libSource', 'modelId', 'modelLine', 'pinmap', 'equiv
 async function assign(part: Part, picked: Model) {
   const { model: m, note: rep } = await placementTarget(picked);
   const fit = await loadFit(m);
+  // the symbol cannot take a pin the model needs: the part goes on the pointer with all its pins, and the old one stays
+  const needs = m.card === 'subckt' && m.dialect !== 'BSPART' && fit && fit.type === part.type ? neededPins(m.pins ?? [], fit, (await loadEquiv(m))?.needs) : [];
+  if (needs.length) {
+    await placeModel(m, `${m.mpn} needs ${needs.join(', ')}. Place it with all its pins.`);
+    return;
+  }
   const params = modelParams(part, m);
   const want = fit?.type === part.type && fit.variant ? (fit.variant === 'vdmos' ? 'power' : fit.variant) : m.variant;
   const variant = want && want !== part.variant && CATALOG[part.type]?.variants?.some(v => v.id === want) ? want : undefined;

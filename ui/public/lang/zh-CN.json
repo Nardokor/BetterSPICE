@@ -16472,5 +16472,10 @@
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "带倍数的模型卡、LTspice 理想二极管和 BSIM3 MOSFET 按厂商编写的方式运行。",
  "More circuits start live, also with the supply pins of an op-amp still open.": "更多电路可以实时启动，包括运放电源引脚尚未连接的电路。",
  "AC result of this line is not reliable: its model has a shunt conductance.": "此传输线的 AC 结果不可靠：其模型含有并联电导。",
- "Use a transient run.": "请使用瞬态分析。"
+ "Use a transient run.": "请使用瞬态分析。",
+ "{x} needs {x}. Place it with all its pins.": "{x} 需要 {x}。请放置带全部引脚的元件。",
+ "{x} on {x}: pin {x} is open. The output may be wrong.": "{2} 上的 {1}：引脚 {3} 悬空。输出可能有误。",
+ "{x} on {x}: pins {x} are open. The output may be wrong.": "{2} 上的 {1}：引脚 {3} 悬空。输出可能有误。",
+ "Place it from the library with all its pins.": "请从库中放置带全部引脚的元件。",
+ "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "{x} 符号没有 {x} 的引脚。已画出全部引脚：{x}"
 }

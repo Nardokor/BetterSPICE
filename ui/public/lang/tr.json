@@ -14222,5 +14222,10 @@
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "Çarpanlı model kartları, LTspice ideal diyotları ve BSIM3 MOSFET'ler üreticinin yazdığı gibi çalışır.",
  "More circuits start live, also with the supply pins of an op-amp still open.": "Bir op-ampın besleme pinleri henüz boştayken bile daha fazla devre canlı başlar.",
  "AC result of this line is not reliable: its model has a shunt conductance.": "Bu iletim hattının AC sonucu güvenilir değil: modelinde şönt iletkenlik var.",
- "Use a transient run.": "Bir transient analizi kullanın."
+ "Use a transient run.": "Bir transient analizi kullanın.",
+ "{x} needs {x}. Place it with all its pins.": "{x} için {x} gerekli. Tüm pinleriyle yerleştirin.",
+ "{x} on {x}: pin {x} is open. The output may be wrong.": "{2} üzerindeki {1}: {3} pini açık. Çıkış yanlış olabilir.",
+ "{x} on {x}: pins {x} are open. The output may be wrong.": "{2} üzerindeki {1}: {3} pinleri açık. Çıkış yanlış olabilir.",
+ "Place it from the library with all its pins.": "Kütüphaneden tüm pinleriyle yerleştirin.",
+ "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "{x} sembolünde {x} için pin yok. Tüm pinleri çizilen model: {x}"
 }

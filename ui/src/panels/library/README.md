@@ -23,6 +23,7 @@ The left library panel. `Library.tsx` has search, vendor chips, the taxonomy tre
 | `datasheetMismatch.ts` | Reads that mismatch data for a model. |
 | `dsCheckStore.ts` | Stored results of the datasheet check for catalog models. |
 | `equivs.ts` | Live-view equivalents of vendor subcircuits, loaded per catalog kind. |
+| `neededPins.ts` | The pins a vendor part's symbol must not leave out, and Simulate's message that names them |
 | `figureStore.ts` | Stored bench results the Key figures read at run time. |
 | `fits.ts` | Live-view parameters fitted or mapped per catalog model. |
 | `groups.ts` | Vendor models per library sub-group: each model belongs to one group. |
