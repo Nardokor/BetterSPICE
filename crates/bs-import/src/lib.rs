@@ -19,6 +19,7 @@ pub mod zip;
 pub mod ir;
 pub mod kicad;
 pub mod layout;
+mod local;
 pub mod ltspice;
 pub mod ltspice_std;
 pub mod matcher;
@@ -49,7 +50,7 @@ pub trait Files {
     }
 }
 
-/// Files from a directory on disk.
+/// Files from a directory on disk. A name that leads to another computer than this PC and the one of the directory is not opened (`local.rs`).
 pub struct DirFiles {
     pub root: PathBuf,
 }
@@ -82,15 +83,14 @@ fn lexical_inside(name: &str) -> Option<String> {
 
 impl Files for DirFiles {
     fn read(&self, name: &str) -> Option<Vec<u8>> {
-        let rel = name.replace('\\', "/");
-        let p = self.root.join(&rel);
-        std::fs::read(p).ok().or_else(|| {
-            let base = Path::new(&rel).file_name()?;
-            std::fs::read(self.root.join(base)).ok()
+        local::read(&self.root, name).or_else(|| {
+            let rel = name.replace('\\', "/");
+            local::read(&self.root, Path::new(&rel).file_name()?.to_str()?)
         })
     }
     fn read_inside(&self, name: &str) -> Option<Vec<u8>> {
         let rel = lexical_inside(name)?;
+        local::resolve(&self.root, &rel)?;
         let root = if self.root.as_os_str().is_empty() { Path::new(".") } else { self.root.as_path() }.canonicalize().ok()?;
         // links resolved: what they point to must lie in the folder too
         let p = root.join(rel).canonicalize().ok()?;

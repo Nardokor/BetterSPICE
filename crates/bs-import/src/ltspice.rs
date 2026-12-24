@@ -271,8 +271,7 @@ fn find_asy(name: &str, files: &dyn Files, index: &mut Option<HashMap<String, Pa
     }
     let dirs = ltspice_sym_dirs();
     for d in &dirs {
-        let p = d.join(format!("{rel}.asy"));
-        if let Ok(b) = std::fs::read(&p) {
+        if let Some(b) = crate::local::read(d, &format!("{rel}.asy")) {
             return Some(decode(&b));
         }
     }
@@ -347,8 +346,8 @@ fn library_text(rel: &str, files: &dyn Files) -> Option<String> {
     }
     for d in ltspice_sym_dirs() {
         let Some(lib) = d.parent() else { continue };
-        for cand in [lib.join(rel), lib.join("sub").join(rel)] {
-            if let Ok(b) = std::fs::read(&cand) {
+        for dir in [lib.to_path_buf(), lib.join("sub")] {
+            if let Some(b) = crate::local::read(&dir, rel) {
                 return Some(decode(&b));
             }
         }

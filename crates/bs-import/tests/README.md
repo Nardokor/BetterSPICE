@@ -24,6 +24,7 @@ Integration tests for `bs-import`. Tests that need LTspice or a folder of the us
 | `ltspice_std_hx3.rs` | Ordinary `.asc` files import with the built-in standard symbol table, without LTspice. |
 | `matcher.rs` | One unit test per matching rule: device type, variant, parameters and pin landing. |
 | `subckt_pins.rs` | A user's own subcircuit in an LTspice or KiCad project: every `.subckt` node gets the net of its symbol pin, in every pin order. A map with a mistake, or a library outside the project folder, connects nothing and warns. |
+| `named_files.rs` | A file name in a project that leads to another computer or a device is not opened, names on this PC are read as before. Random library texts, pin maps and names never panic. |
 | `netlist_multisim.rs` | SPICE netlists and Multisim designs import, draw with wires and simulate to the stated values. |
 | `real_projects.rs` | The user's own KiCad and other projects import without check errors. Skipped when the folders are absent. |
 | `kicad_net_rules.rs` | KiCad connection rules checked against `kicad-cli` netlists. |
