@@ -40,6 +40,7 @@ import { eventToHotkey, findCommand, runCommand, allCommands } from '../shell/co
 import { isRated, figures, overOf } from './rating';
 import { Minimap } from './minimap';
 import { SchematicGL } from './gl';
+import { blitPlacement } from './blit';
 import { DotLayer, fillDyn, type DotSegs } from './dotsgl';
 import { FrameDamage } from './damage';
 import { PinCards, PIN_CARD_STYLE, drawCardsCanvas, togglePins } from './pinCards';
@@ -252,6 +253,8 @@ export class Editor {
   pulseAt = 0;
   /** view the cached static layer was rendered for */
   baseView = { ox: NaN, oy: NaN, scale: NaN };
+  /** the origin the last full frame drew at (rounded to the device pixel with the blit) and the view it was for */
+  shown = { ox: NaN, oy: NaN, viewOx: NaN, viewOy: NaN, scale: NaN };
   /** time of the last pan / zoom input (idle detection for the crisp re-render) */
   lastPan = 0;
   minimap: Minimap | null = null;
@@ -707,18 +710,29 @@ export class Editor {
     const ctx = this.ctx;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     // copy only the visible window of the overscanned layer (same pixel count as the canvas)
-    const sx = Math.round((M - (this.ox - this.baseView.ox)) * d), sy = Math.round((M - (this.oy - this.baseView.oy)) * d);
+    const at = blitPlacement(this.ox, this.oy, this.scale, this.baseView, M, d);
     const cw = this.canvas.width, chh = this.canvas.height;
     // (the base layer is never 0-sized: it has the overscan margin on every side, so its drawImage cannot throw)
     const glOn = this.glOn;
     if (glOn) ctx.clearRect(0, 0, cw, chh);
-    if (this.scale !== this.baseView.scale) {
+    if (at.scaled) {
       const kk = this.scale / this.baseView.scale;
       if (!glOn) { ctx.fillStyle = T.bg; ctx.fillRect(0, 0, cw, chh); }
       ctx.setTransform(kk, 0, 0, kk, d * this.ox - d * (this.baseView.ox + M) * kk, d * this.oy - d * (this.baseView.oy + M) * kk);
       ctx.drawImage(this.base, 0, 0);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-    } else ctx.drawImage(this.base, sx, sy, cw, chh, 0, 0, cw, chh);
+    } else ctx.drawImage(this.base, at.sx, at.sy, cw, chh, 0, 0, cw, chh);
+    // the rest of the frame (GPU wires and dots, Canvas2D overlays) at the origin the blitted symbols show, rounded to
+    // the device pixel like them (blit.ts): at the exact view the wires slid against the pins while panning
+    const view = { ox: this.ox, oy: this.oy };
+    this.shown = { ox: at.ox, oy: at.oy, viewOx: view.ox, viewOy: view.oy, scale: s };
+    this.ox = at.ox; this.oy = at.oy;
+    try { this.drawTop(now, glOn); } finally { this.ox = view.ox; this.oy = view.oy; }
+  }
+
+  /** The frame above the blitted static layer; this.ox / oy are the origin the layer shows (draw). */
+  drawTop(now: number, glOn: boolean) {
+    const T = this.theme, d = this.dpr, s = this.scale, ctx = this.ctx;
     const main = C.doc.peek();
     const mainGeo = this.ensureGeo();
     const pv = this.preview;
@@ -818,6 +832,12 @@ export class Editor {
    *  (the dots above the canvas, the wires, grid and junctions below it). The Canvas2D layer in between is untouched. */
   drawLive(now: number) {
     const f = S.frame.peek();
+    // the Canvas2D layer is the last full frame's: the GPU layers keep the origin it was drawn at (draw, blit.ts)
+    const sh = this.shown, view = { ox: this.ox, oy: this.oy };
+    if (sh.viewOx === view.ox && sh.viewOy === view.oy && sh.scale === this.scale) { this.ox = sh.ox; this.oy = sh.oy; }
+    try { this.drawLiveLayers(now, f); } finally { this.ox = view.ox; this.oy = view.oy; }
+  }
+  drawLiveLayers(now: number, f: S.LiveFrame | null) {
     if (this.wiresDue && f && this.glOn) {
       const pv = this.preview;
       this.drawGL(pv ? pv.doc : C.doc.peek(), pv ? pv.topo : C.topology.peek(), f);
