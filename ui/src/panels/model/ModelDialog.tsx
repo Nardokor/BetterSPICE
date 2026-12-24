@@ -233,23 +233,29 @@ const STALE_KEYS = ['lib', 'libSource', 'modelId', 'modelLine', 'pinmap', 'equiv
 async function assign(part: Part, picked: Model) {
   const { model: m, note: rep } = await placementTarget(picked);
   const fit = await loadFit(m);
-  // an op-amp or comparator symbol cannot take a pin the model needs: the part goes on the pointer with all its pins, and the old one stays.
-  // A reference or regulator is assigned: which of its pins may stay open is not measured (LT1009 leaves out ADJ, rightly)
-  const needs = (part.type === 'opamp' || part.type === 'comparator') && m.card === 'subckt' && m.dialect !== 'BSPART' && fit && fit.type === part.type ? neededPins(m.pins ?? [], fit, (await loadEquiv(m))?.needs) : [];
-  if (needs.length) {
-    await placeModel(m, `${m.mpn} needs ${needs.join(', ')}. Place it with all its pins.`);
-    return;
+  const fitted = !!fit && fit.type === part.type;
+  // A vendor subcircuit goes on a drawn symbol only when its pins are certain: by the pin map of its fit, or by real pin names. Else it goes
+  // on the pointer with all its pins, and the drawn part stays.
+  let names: number[] | null = null;
+  const onPointer = (say: string) => placeModel(m, rep ? `${rep}. ${say}` : say);
+  if (m.card === 'subckt' && m.dialect !== 'BSPART' && part.type !== 'subckt') {
+    const eq = await loadEquiv(m);
+    if (fitted) {
+      // an op-amp or comparator symbol cannot take a pin the model needs. A reference or regulator is assigned: which of its pins may stay
+      // open is not measured (LT1009 leaves out ADJ, rightly)
+      const needs = part.type === 'opamp' || part.type === 'comparator' ? neededPins(m.pins ?? [], fit, eq?.needs) : [];
+      if (needs.length) return onPointer(`${m.mpn} needs ${needs.join(', ')}. Place it with all its pins.`);
+    } else {
+      // its live model has the part's own pins: on the symbol the live view would run the symbol's values
+      if (eq?.equiv?.type && eq.equiv.type !== 'nport') return onPointer(`${m.mpn} runs live with its own pins. Place it with all its pins.`);
+      names = m.pins ? rolePinmap(part.type, CATALOG[part.type]?.variants?.some(v => v.id === m.variant) ? m.variant : part.variant, m.pins) : null;
+      if (!names) return onPointer(`The pins of ${m.mpn} do not match ${part.id}. Place it with all its pins.`);
+    }
   }
   const params = modelParams(part, m);
   const want = fit?.type === part.type && fit.variant ? (fit.variant === 'vdmos' ? 'power' : fit.variant) : m.variant;
   const variant = want && want !== part.variant && CATALOG[part.type]?.variants?.some(v => v.id === want) ? want : undefined;
-  let warn = '';
-  if (m.card === 'subckt' && m.dialect !== 'BSPART' && !(fit && fit.type === part.type) && part.type !== 'subckt') {
-    // no fitted pin map: map by pin names, or say which subcircuit pins Simulate cannot connect
-    const map = m.pins ? rolePinmap(part.type, variant ?? part.variant, m.pins) : null;
-    if (map) params.pinmap = map;
-    else warn = ` · its ${m.pins?.length ?? '?'} pins (${(m.pins ?? []).join(' ')}) do not match this ${CATALOG[part.type]?.name ?? part.type}: Simulate may wire it wrongly. Place ${m.mpn} from the library to get its own pins`;
-  }
+  if (names) params.pinmap = names;
   // the model's own drawing: its LTspice symbol, or the resistors of a passive network in the box (null clears the old model's)
   const draw = part.type === 'subckt' && m.pins?.length && m.card === 'subckt' ? await libraryDrawing(m) : undefined;
   if (part.type === 'subckt' && m.pins?.length && m.card === 'subckt') {
@@ -267,7 +273,7 @@ async function assign(part: Part, picked: Model) {
   // the symbol: the model's .asy, or the box again when the part still has an LTspice symbol of the model before (a user's own symbol stays)
   const sym = draw?.symbol && (!part.symbol || String(part.symbol).startsWith('ltspice-')) ? { doc: draw.symbol, symPins: draw.symPins ?? [] } : !draw?.symbol && String(part.symbol ?? '').startsWith('ltspice-') ? null : undefined;
   assignModel(part.id, m.mpn, { variant, params, ...(sym !== undefined ? { symbol: sym } : {}) });
-  showToast(`${rep ? rep + '. ' : ''}${m.mpn} assigned to ${part.id}${warn}${m.status === 'enc' ? ' · encrypted: Simulate cannot run it' : m.issue ? ` · ${m.issue}` : ''}`, rep || warn || m.issue || m.status === 'enc' ? 8000 : 2400);
+  showToast(`${rep ? rep + '. ' : ''}${m.mpn} assigned to ${part.id}${m.status === 'enc' ? ' · encrypted: Simulate cannot run it' : m.issue ? ` · ${m.issue}` : ''}`, rep || m.issue || m.status === 'enc' ? 8000 : 2400);
 }
 
 import { mismatchOfModel, mismatchSentence, MARK_TEXT } from '@/panels/library/datasheetMismatch';

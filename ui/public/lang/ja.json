@@ -14121,5 +14121,8 @@
  "{x} on {x}: pin {x} is open. The output may be wrong.": "{2}の{1}：ピン{3}が未接続です。出力が正しくない可能性があります。",
  "{x} on {x}: pins {x} are open. The output may be wrong.": "{2}の{1}：ピン{3}が未接続です。出力が正しくない可能性があります。",
  "Place it from the library with all its pins.": "ライブラリから、すべてのピン付きで配置してください。",
- "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "{1}の記号には{2}のピンがありません。すべてのピンを表示：{3}"
+ "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "{1}の記号には{2}のピンがありません。すべてのピンを表示：{3}",
+ "{x} runs live with its own pins. Place it with all its pins.": "{1}は固有のピンでライブ動作します。すべてのピン付きで配置してください。",
+ "{x}{x} assigned to {x}{x}": "{1}{2}を{3}{4}に割り当てました",
+ "The pins of {x} do not match {x}. Place it with all its pins.": "{1}のピンは{2}と一致しません。すべてのピン付きで配置してください。"
 }

@@ -1,42 +1,42 @@
 {
- "_": "Shared by ui/src/panels/library/pinroles.ts and crates/bs-cli/src/placement.rs (bspice mcp add_part): pin roles of vendor subcircuits. Patterns are case-insensitive, JS and Rust regex syntax.",
+ "_": "Shared by ui/src/panels/library/pinroles.ts and crates/bs-cli/src/placement.rs (bspice mcp add_part): pin roles of vendor subcircuits. Patterns are case-insensitive, JS and Rust regex syntax. A bare number is no name: `.subckt BCR108 3 1 2` lists its own order, and reading 1 2 3 as collector base emitter wired it wrongly. Only a timer keeps 1 to 8, the pin numbers of the 555 package.",
  "roles": {
   "diode": [
    [
     "anode",
-    "^(a|an|anode|1|p|\\+)$"
+    "^(a|an|anode|p|\\+)$"
    ],
    [
     "cathode",
-    "^(k|c|ca|cathode|kathode|2|n|-)$"
+    "^(k|c|ca|cathode|kathode|n|-)$"
    ]
   ],
   "npn": [
    [
     "c",
-    "^(c|col|collector|1)$"
+    "^(c|col|collector)$"
    ],
    [
     "b",
-    "^(b|base|2)$"
+    "^(b|base)$"
    ],
    [
     "e",
-    "^(e|emit|emtr|emitter|3)$"
+    "^(e|emit|emtr|emitter)$"
    ]
   ],
   "nmos": [
    [
     "d",
-    "^(d|drain|1)$"
+    "^(d|drain)$"
    ],
    [
     "g",
-    "^(g|gate|2)$"
+    "^(g|gate)$"
    ],
    [
     "s",
-    "^(s|source|3)$"
+    "^(s|source)$"
    ]
   ],
   "nmos|4pin": [
@@ -60,15 +60,15 @@
   "njf": [
    [
     "d",
-    "^(d|drain|1)$"
+    "^(d|drain)$"
    ],
    [
     "g",
-    "^(g|gate|2)$"
+    "^(g|gate)$"
    ],
    [
     "s",
-    "^(s|source|3)$"
+    "^(s|source)$"
    ]
   ],
   "opamp": [
@@ -171,18 +171,10 @@
     0
    ]
   },
-  {
-   "type": "led",
-   "variant": null,
-   "pins": [
-    "1",
-    "2"
-   ],
-   "pinmap": [
-    0,
-    1
-   ]
-  },
+  { "type": "led", "variant": null, "pins": ["1", "2"], "pinmap": null },
+  { "type": "led", "variant": null, "pins": ["K", "A"], "pinmap": [1, 0] },
+  { "type": "npn", "variant": null, "pins": ["3", "1", "2"], "pinmap": null },
+  { "type": "nmos", "variant": null, "pins": ["1", "2", "3"], "pinmap": null },
   {
    "type": "npn",
    "variant": null,

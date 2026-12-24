@@ -13315,5 +13315,8 @@
  "{x} on {x}: pin {x} is open. The output may be wrong.": "{x} w {x}: pin {x} jest niepodłączony. Wyjście może być błędne.",
  "{x} on {x}: pins {x} are open. The output may be wrong.": "{x} w {x}: piny {x} są niepodłączone. Wyjście może być błędne.",
  "Place it from the library with all its pins.": "Umieść element z biblioteki z wszystkimi pinami.",
- "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "Symbol {x} nie ma pinu dla {x}. Wszystkie piny są narysowane na {x}"
+ "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "Symbol {x} nie ma pinu dla {x}. Wszystkie piny są narysowane na {x}",
+ "{x} runs live with its own pins. Place it with all its pins.": "{x} działa na żywo z własnymi pinami. Umieść z wszystkimi pinami.",
+ "{x}{x} assigned to {x}{x}": "{x}{x} przypisano do {x}{x}",
+ "The pins of {x} do not match {x}. Place it with all its pins.": "Piny {x} nie pasują do {x}. Umieść z wszystkimi pinami."
 }

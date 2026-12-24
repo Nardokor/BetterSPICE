@@ -14227,5 +14227,8 @@
  "{x} on {x}: pin {x} is open. The output may be wrong.": "{2} üzerindeki {1}: {3} pini açık. Çıkış yanlış olabilir.",
  "{x} on {x}: pins {x} are open. The output may be wrong.": "{2} üzerindeki {1}: {3} pinleri açık. Çıkış yanlış olabilir.",
  "Place it from the library with all its pins.": "Kütüphaneden tüm pinleriyle yerleştirin.",
- "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "{x} sembolünde {x} için pin yok. Tüm pinleri çizilen model: {x}"
+ "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "{x} sembolünde {x} için pin yok. Tüm pinleri çizilen model: {x}",
+ "{x} runs live with its own pins. Place it with all its pins.": "{x} canlı görünümde kendi pinleriyle çalışır. Tüm pinleriyle yerleştirin.",
+ "{x}{x} assigned to {x}{x}": "{x}{x} şu bileşene atandı: {x}{x}",
+ "The pins of {x} do not match {x}. Place it with all its pins.": "{x} pinleri {x} ile eşleşmiyor. Tüm pinleriyle yerleştirin."
 }

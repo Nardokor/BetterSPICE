@@ -14398,5 +14398,8 @@
  "{x} on {x}: pin {x} is open. The output may be wrong.": "{x} an {x}: Pin {x} ist offen. Der Ausgang kann falsch sein.",
  "{x} on {x}: pins {x} are open. The output may be wrong.": "{x} an {x}: Pins {x} sind offen. Der Ausgang kann falsch sein.",
  "Place it from the library with all its pins.": "Bauteil aus der Bibliothek mit allen Pins platzieren.",
- "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "Das Symbol {x} hat keinen Pin für {x}. Alle Pins gezeichnet an {x}"
+ "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "Das Symbol {x} hat keinen Pin für {x}. Alle Pins gezeichnet an {x}",
+ "{x} runs live with its own pins. Place it with all its pins.": "{x} läuft live mit eigenen Pins. Mit allen Pins platzieren.",
+ "{x}{x} assigned to {x}{x}": "{x}{x} {x}{x} zugewiesen",
+ "The pins of {x} do not match {x}. Place it with all its pins.": "Die Pins von {x} passen nicht zu {x}. Mit allen Pins platzieren."
 }

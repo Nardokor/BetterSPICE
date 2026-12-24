@@ -16477,5 +16477,8 @@
  "{x} on {x}: pin {x} is open. The output may be wrong.": "{2} 上的 {1}：引脚 {3} 悬空。输出可能有误。",
  "{x} on {x}: pins {x} are open. The output may be wrong.": "{2} 上的 {1}：引脚 {3} 悬空。输出可能有误。",
  "Place it from the library with all its pins.": "请从库中放置带全部引脚的元件。",
- "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "{x} 符号没有 {x} 的引脚。已画出全部引脚：{x}"
+ "The {x} symbol has no pin for {x}. All pins are drawn on {x}": "{x} 符号没有 {x} 的引脚。已画出全部引脚：{x}",
+ "{x} runs live with its own pins. Place it with all its pins.": "{x} 以自身引脚实时运行。请放置带全部引脚的元件。",
+ "{x}{x} assigned to {x}{x}": "{x}{x} 已指定给 {x}{x}",
+ "The pins of {x} do not match {x}. Place it with all its pins.": "{x} 的引脚与 {x} 不匹配。请放置带全部引脚的元件。"
 }
