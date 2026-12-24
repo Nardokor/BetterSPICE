@@ -3591,7 +3591,7 @@ fn rails_of_roles(roles: &[&str], (vp, vn): (f64, f64), low: bool) -> Option<Rai
         return None;
     }
     let held = at("en").iter().map(|k| (*k, if low { vn } else { vp })).collect();
-    let mut r = Rails { rails: pos.iter().map(|k| (*k, vp)).collect(), grounds: at("gnd"), driven: vec![inp[0], inn[0]], held, output: at("out").first().copied(), links: vec![] };
+    let mut r = Rails { rails: pos.iter().map(|k| (*k, vp)).collect(), grounds: at("gnd"), driven: vec![inp[0], inn[0]], held, output: at("out").first().copied(), links: vec![], tight: false };
     if vn == 0.0 {
         r.grounds.extend(neg);
     } else {
@@ -3771,6 +3771,9 @@ fn powered_state(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rail
                 src.push(('q', format!("rbq{k} q{k} {m} {}", spnum(POWERED_BIAS_R))));
             }
         }
+    }
+    if rails.tight {
+        src.push((' ', supply::TIGHT.into()));
     }
     for (n, (a, b, r)) in rails.links.iter().enumerate() {
         for side in ['p', 'q'] {

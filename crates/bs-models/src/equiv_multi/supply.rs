@@ -11,6 +11,10 @@ use std::sync::OnceLock;
 
 const TABLE: &str = include_str!("../../data/supply-pins.tsv");
 
+/// Tolerances a thousand times below ngspice's own. With its GMIN of 1e-12 S the currents of some benches are those of GMIN: OPA660 with its
+/// emitter at the negative supply reads 0.14 mV on its collector, and 13 mV with these.
+pub const TIGHT: &str = ".options gmin=1e-15 reltol=1e-5 abstol=1e-14 vntol=1e-8";
+
 /// The rails and driven inputs of a powered bench; pins count from 0.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rails {
@@ -26,6 +30,8 @@ pub struct Rails {
     pub output: Option<usize>,
     /// resistors of the application between two pins, without which the part has no operating point or no gain
     pub links: Vec<(usize, usize, f64)>,
+    /// solve with the narrow tolerances of [`TIGHT`]
+    pub tight: bool,
 }
 
 impl Rails {
@@ -153,7 +159,7 @@ mod tests {
     #[test]
     fn a_row_gives_rails_driven_and_held_pins() {
         let (id, n) = row("ab\tX\tsupply\t3,7\t4\t5,8\t15,5,-9\t1,2,6=5\tcomment above the .subckt line").unwrap();
-        let r = Rails { rails: vec![(2, 15.0), (6, 5.0), (3, -9.0)], grounds: vec![4, 7], driven: vec![0, 1], held: vec![(5, 5.0)], output: None, links: vec![] };
+        let r = Rails { rails: vec![(2, 15.0), (6, 5.0), (3, -9.0)], grounds: vec![4, 7], driven: vec![0, 1], held: vec![(5, 5.0)], output: None, links: vec![], tight: false };
         assert_eq!((id, &n), ("ab", &Need::Supply(r.clone())));
         assert_eq!((r.span(), r.mid(), r.levels()), (15.0, 0.0, (0.0, 5.0)));
         assert!(r.takes(5) && r.takes(7) && !r.takes(8));

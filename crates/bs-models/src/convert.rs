@@ -93,7 +93,7 @@ pub const NGSPICE_REQUIRED_RULES: &[&str] = &[
 
 /// LTspice's ideal diode with a threshold below zero (`Vfwd=-.624`, `Vrev=-300m`: it holds a node that far from another one): ngspice's
 /// `sidiode` takes a negative threshold as 0 (measured), so the instance becomes a source with the diode's curve (required: the raw text
-/// runs, with another limit). The LT1078 then swings to 0.6 V under its supply, as its datasheet says, and not to the supply.
+/// runs, with another limit). LTspice's help gives Vfwd no lower limit. The LT1078's output then stops 0.6 V under its supply, not at it.
 pub const LOW_THRESHOLD_RULE: &str = "ideal D with a threshold below zero->B-source";
 
 /// PSpice's MOSFET card has a drain-source shunt `RDS`, which ngspice's levels 1 to 3 ignore: written as a resistor (required: the raw

@@ -780,6 +780,17 @@ fn comments_above(text: &str, line: usize) -> Vec<String> {
             break;
         }
     }
+    // a pinout row further up in the same block (INA326: 30 lines of features under it)
+    while i > 0 && out.len() >= 25 {
+        i -= 1;
+        let t = lines.get(i).map(|s| s.trim()).unwrap_or("");
+        if !t.starts_with('*') && !t.is_empty() {
+            break;
+        }
+        if t.trim_start_matches('*').trim_start().get(..6).is_some_and(|w| w.eq_ignore_ascii_case("pinout")) {
+            out.push(t.to_string());
+        }
+    }
     out.reverse();
     out
 }
@@ -999,6 +1010,10 @@ pub fn two_row_roles(comments: &[String], pins: &[String], class: Class) -> Opti
 /// The role of a pin named for the first channel of a dual or quad part (`INA+`, `OUTA`, `IN1-`, `OUT1`; Maxim's `1 = OUTA` headers: MAX4292): the
 /// bench runs that channel, the pins of the others stay open.
 fn first_channel_role(word: &str, class: Class) -> Option<&'static str> {
+    // a line driver's first channel (MAX4362 `T1IN+`, `T1OUT`)
+    if let Some(rest) = norm(word).strip_prefix("t1") {
+        return name_role(rest, class).filter(|r| *r != "en");
+    }
     let (ch, _) = channel_marker(word)?;
     if !matches!(ch, 'a' | '1') {
         return None;
@@ -5520,6 +5535,19 @@ PINATTR SpiceOrder 2
     }
 
     #[test]
+    fn a_pinout_row_far_above_the_subcircuit_is_read() {
+        let mut t = String::from("* other text\n* PINOUT R1 IN- IN+ V- R2 VO V+ R1\n* PINOUT  1  2   3   4  5  6 7   8\n");
+        for k in 0..30 {
+            t += &format!("* FEATURE {k}\n");
+        }
+        t += ".SUBCKT INA326T 1 2 3 4 5 6 7 8\n";
+        let c = comments_above(&t, 34);
+        assert_eq!((c.len(), c[0].as_str()), (27, "* PINOUT R1 IN- IN+ V- R2 VO V+ R1"));
+        let pins: Vec<String> = (1..=8).map(|k| k.to_string()).collect();
+        assert_eq!(role_candidates_from_text("INA326T", Class::Opamp, &pins, &c, &[])[0], vec!["x", "inn", "inp", "vn", "x", "out", "vp", "x"]);
+    }
+
+    #[test]
     fn a_pinout_row_without_the_word_order_names_the_pins() {
         // INA327: the nodes of the .SUBCKT line are the numbers under the names
         let c: Vec<String> = ["* BEGIN MODEL INA327", "* PINOUT R1_1 IN- IN+ V- EN R2 VO V+ R1_2", "* PINOUT 1    2   3   4  6  7  8  9  10"].iter().map(|s| s.to_string()).collect();
@@ -6029,6 +6057,9 @@ IQ 3 4 1m
         // two line drivers, each with its own feedback
         let two = pin_names(&["T1IN+", "T1IN-", "SHDN", "T2IN-", "T2IN+", "GND", "T2OUT", "V+", "T1OUT", "GND"]);
         assert_eq!(feedback_links(&two), vec![(8, 1, 10e3), (6, 3, 10e3)]);
+        let h = header(&["*      1 = T1IN+", "*      2 = T1IN-", "*      3 = SHDN", "*      4 = T2IN-", "*      5 = T2IN+", "*      6 = GND", "*      7 = T2OUT", "*      8 = V+", "*      9 = T1OUT", "*     10 = GND"]);
+        let ten: Vec<String> = (1..=10).map(|k| k.to_string()).collect();
+        assert_eq!(stated_pin_roles(&h, &ten, Class::Opamp), Some(vec!["inp", "inn", "en", "x", "x", "vn", "x", "vp", "out", "vn"]));
         // an op-amp needs none
         assert!(application_links(&pin_names(&["IN+", "IN-", "VCC", "VEE", "OUT"])).is_empty());
     }

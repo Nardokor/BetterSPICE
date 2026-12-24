@@ -154,6 +154,14 @@ fn check_on(job: &EquivJob, rig: &mut PinRig, net: &Network, names: &[String], r
     let loops = amplifier && job.kind != "comparator";
     let bench = |rig: &mut PinRig, rails: &Rails| if amplifier { check(rig, net, names, rails, open.clone(), loops) } else { check_part(rig, net, names, rails, open.clone()) };
     let mut r = bench(rig, rails);
+    // a difference: once more with narrow tolerances, which leave the two copies no other one than the network's own
+    if r.as_ref().is_ok_and(|(c, _)| c.dc > MAX_DC_ERR || c.ac > MAX_AC_ERR) {
+        match bench(rig, &Rails { tight: true, ..rails.clone() }) {
+            Ok(t) => r = Ok(t),
+            Err(e) if e.fatal || rig.dead => return Err(e),
+            Err(_) => {}
+        }
+    }
     // an op-amp whose vendor model has no operating point with its output at the end: each amplifier with a feedback resistor (MAX4362)
     if loops && rails.links.is_empty() && !rig.dead && r.as_ref().is_err_and(|e| !e.fatal) {
         let labels = crate::ic::pin_labels(&crate::ic::header_comments_at(&job.path, job.line), names);
@@ -180,7 +188,7 @@ impl Supplied {
             Open::Unsolved(a, b) => format!("the vendor model alone has no operating point in ngspice (pins {} and {})", pin(a), pin(b)),
             Open::TwoStates(a, b) => format!("the vendor model alone has two states (pins {} and {})", pin(a), pin(b)),
         };
-        format!("on its supplies at {} V{}: with them open {why}", self.rails.rails.iter().map(|r| fmt_v(r.1)).collect::<Vec<_>>().join(", "), if self.looped { ", and as a follower" } else { "" }) + if self.rails.links.is_empty() { "" } else { "; with the resistors its pins ask for" }
+        format!("on its supplies at {} V{}: with them open {why}", self.rails.rails.iter().map(|r| fmt_v(r.1)).collect::<Vec<_>>().join(", "), if self.looped { ", and as a follower" } else { "" }) + if self.rails.links.is_empty() { "" } else { "; with the resistors its pins ask for" } + if self.rails.tight { "; with narrow tolerances" } else { "" }
     }
 }
 
@@ -226,6 +234,9 @@ fn run_at(rig: &mut PinRig, net: &Network, rails: &Rails, level: Option<f64>, ac
             }
             src.push((c, format!("rm{c}{k} y{c}{k} {c}{k} {}", spnum(r))));
         }
+    }
+    if rails.tight {
+        src.push((' ', supply::TIGHT.into()));
     }
     for (n, (a, b, r)) in rails.links.iter().enumerate() {
         for c in ['p', 'q'] {
