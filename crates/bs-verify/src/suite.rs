@@ -832,23 +832,36 @@ mod tests {
     }
 
     /// D19: a part the exporter leaves out makes the ngspice comparison a SKIP that says so; the expect reference runs it.
+    /// Without that part the same circuit is compared: its panel switch goes to ngspice as a resistor.
     #[test]
     fn unexported_parts_skip_the_ngspice_comparison() {
+        bs_ngspice::require_ngspice!();
         let deck = "* x
 * U1 (relay) on a b c d: approximate-class model, not exported
 * J1 (conn) on a: approximate-class model, not exported
 R1 a 0 1k
 ";
         assert_eq!(not_exported(deck), vec!["U1 (relay)".to_string()]);
-        let t = r#"{"bsc":1,"name":"vs","parts":[
+        let motor = r#"{"id":"M1","type":"dcmotor","pins":[[0,0],[0,4]],"p":{}},"#;
+        let t = r#"{"bsc":1,"name":"vs","parts":[MOTOR
             {"id":"V1","type":"vdc","pins":[[0,0],[0,4]],"p":{"v":5}},
             {"id":"S1","type":"sw","pins":[[0,0],[4,0]],"p":{"state":1,"ron":0.05}},
             {"id":"R1","type":"res","pins":[[4,0],[4,4]],"p":{"r":1000}},
             {"id":"G1","type":"gnd","pins":[[0,4]]},{"id":"G2","type":"gnd","pins":[[4,4]]}],
             "wires":[],"labels":[{"name":"OUT","at":[4,0]}],"probes":[]}"#;
-        let c = bs_engine::load(t).unwrap();
+        let c = bs_engine::load(&t.replace("MOTOR", motor)).unwrap();
+        assert!(bs_engine::export::to_spice(&c).contains("* M1 (dcmotor) on N_0_0 0: approximate-class model, not exported"));
         let r = crate::verify_circuit(c.clone(), &spec(r#"{"analyses":[{"type":"op"}]}"#), "vs");
-        assert!(r.skipped.as_deref().unwrap_or("").contains("S1 (sw)"), "{:?} {:?}", r.skipped, r.error);
+        let why = r.skipped.as_deref().unwrap_or("");
+        assert!(why.contains("M1 (dcmotor)") && !why.contains("S1"), "{:?} {:?}", r.skipped, r.error);
+        // the motor sits across the source, so OUT is 5 V x 1000 / 1000.05 with and without it
+        let alone = bs_engine::load(&t.replace("MOTOR", "")).unwrap();
+        let r = crate::verify_circuit(alone.clone(), &spec(r#"{"analyses":[{"type":"op"}]}"#), "vs");
+        let out = r.analyses.first().and_then(|a| a.signals.iter().find(|s| s.name.eq_ignore_ascii_case("V(OUT)")));
+        assert!(r.pass && r.skipped.is_none() && out.is_some_and(|s| s.pass && s.reference != "expect"), "{:?} {:?}", r.skipped, r.error);
+        let op = bs_engine::analysis::op(&alone).unwrap();
+        let v = op.node_v[op.net_names.iter().position(|n| n == "OUT").unwrap()];
+        assert!((v - 5.0 * 1000.0 / 1000.05).abs() < 5e-8, "{v}");
         let r = crate::verify_circuit(c, &spec(r#"{"reference":"expect","analyses":[{"type":"op"}],"expect":[{"analysis":"op","signal":"V(OUT)","value":4.99975,"rel":1e-5}]}"#), "vs");
         assert!(r.pass, "{:?}", r.analyses[0].signals.iter().map(|s| &s.detail).collect::<Vec<_>>());
     }
