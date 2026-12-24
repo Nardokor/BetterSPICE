@@ -4,6 +4,7 @@
 // domain's net by name. Wires join only at endpoints.
 import type { BscDoc, Pt } from './types';
 import { pkey, sheetPinAt, isGroundPower, isBusName, gndDomain } from './types';
+import { powerFlagVoltage } from './powerSource';
 import { auxPinPoints, useDocSymbols } from '../editor/symbols/index';
 import { bypassOf } from '../editor/bypass';
 
@@ -171,7 +172,15 @@ export function buildTopology(doc: BscDoc): Topology {
 /** Wire currents (positive = flowing from wire end a to end b) from pin currents, tree method. */
 /** Integer form of the tree method for one (doc, topology): built once per topology, so the per-frame pass
  *  allocates nothing and does no string / Map work (it runs every animation frame on the UI thread). */
-interface WirePlan { doc: BscDoc; nPts: number; ptIndex: Map<string, number>; pinPt: Int32Array; partStart: Int32Array; child: Int32Array; parent: Int32Array; wire: Int32Array; sign: Float64Array; inj: Float64Array }
+/** One wire island the tree method runs on (points joined by wires, and the bypassed shorts, hence one engine net),
+ *  with its anchor points: a power flag with a voltage is an ideal source the engines add while netlisting
+ *  (engine/powerSource.ts) and a main-ground pin is where those sources' return enters, so neither current ever
+ *  appears in a frame's pinI. The plain tree pass then leaves the wires between such an anchor and the parts it
+ *  feeds at zero (the Energy view's flow bands and the flag-adjacent current dots vanish there). wireCurrents closes
+ *  each island's Kirchhoff imbalance at its anchors before the pass; islands without anchors balance of themselves.
+ *  Islands never cross nets (the tree edges join only copper), so summing the island is summing one node. */
+interface AnchorGroup { pts: number[]; anchors: number[] }
+interface WirePlan { doc: BscDoc; nPts: number; ptIndex: Map<string, number>; pinPt: Int32Array; partStart: Int32Array; child: Int32Array; parent: Int32Array; wire: Int32Array; sign: Float64Array; inj: Float64Array; groups: AnchorGroup[] }
 const plans = new WeakMap<Topology, WirePlan>();
 function wirePlan(doc: BscDoc, topo: Topology): WirePlan {
   const c = plans.get(topo);
@@ -185,7 +194,31 @@ function wirePlan(doc: BscDoc, topo: Topology): WirePlan {
   const n = topo.tree.length;
   const child = new Int32Array(n), parent = new Int32Array(n), wire = new Int32Array(n), sign = new Float64Array(n);
   topo.tree.forEach((e, k) => { child[k] = idx(e.child); parent[k] = idx(e.parent); wire[k] = e.wire; sign[k] = e.aIsParent ? -1 : 1; });
-  const plan: WirePlan = { doc, nPts: ptIndex.size, ptIndex, pinPt, partStart, child, parent, wire, sign, inj: new Float64Array(ptIndex.size) };
+  // island id per point: the tree order is leaves first, so walking it backwards visits every edge's parent after
+  // that parent took its component root (roots: points with no parent edge, the BFS starts).
+  const nPts = ptIndex.size;
+  const inTree = new Uint8Array(nPts), hasPar = new Uint8Array(nPts);
+  for (let k = 0; k < n; k++) { inTree[child[k]] = 1; inTree[parent[k]] = 1; hasPar[child[k]] = 1; }
+  const root = new Int32Array(nPts).fill(-1);
+  for (let p = 0; p < nPts; p++) if (inTree[p] && !hasPar[p]) root[p] = p;
+  for (let k = n - 1; k >= 0; k--) if (root[child[k]] < 0) root[child[k]] = root[parent[k]];
+  const ptsOf = new Map<number, number[]>(), anchorsOf = new Map<number, number[]>();
+  for (let p = 0; p < nPts; p++) {
+    if (!inTree[p]) continue; // a point with no wire of its own carries no drawn current
+    const r = root[p]; let l = ptsOf.get(r); if (!l) ptsOf.set(r, l = []);
+    l.push(p);
+  }
+  const anchor = (x: number, y: number) => {
+    const pi = ptIndex.get(pkey(x, y));
+    if (pi === undefined || !inTree[pi]) return; // the flag sits on nothing wired: its rail is invisible here
+    const r = root[pi], a = anchorsOf.get(r);
+    if (a) { if (!a.includes(pi)) a.push(pi); } else anchorsOf.set(r, [pi]);
+  };
+  for (const pw of doc.power || []) { if (isGroundPower(pw) || powerFlagVoltage(pw) !== null) anchor(pw.at[0], pw.at[1]); }
+  for (const p of doc.parts) if (p.type === 'gnd' && p.pins.length && !gndDomain(p.p)) anchor(p.pins[0][0], p.pins[0][1]);
+  const groups: AnchorGroup[] = [];
+  for (const [r, anchors] of anchorsOf) groups.push({ anchors, pts: ptsOf.get(r)! });
+  const plan: WirePlan = { doc, nPts, ptIndex, pinPt, partStart, child, parent, wire, sign, inj: new Float64Array(nPts), groups };
   plans.set(topo, plan);
   return plan;
 }
@@ -205,6 +238,15 @@ export function wireCurrents(doc: BscDoc, topo: Topology, pinI: ArrayLike<number
   }
   // extra: current INTO something else at a point (sheet pins), like a pin current
   if (extra) for (const [k, c] of extra) { const i = P.ptIndex.get(k); if (i !== undefined) inj[i] -= c; }
+  // the flags' implicit sources: what an anchor island's known currents do not balance, its source(s) carry, split
+  // equally between the anchors of the island (several flags of one net wired at different places feed it together)
+  for (const g of P.groups) {
+    let r = 0;
+    for (const p of g.pts) r += inj[p];
+    if (!Number.isFinite(r) || r === 0) continue; // nothing to close (or a frame without these pin currents)
+    const q = -r / g.anchors.length; // the source adds what the island's parts do not balance
+    for (const a of g.anchors) inj[a] += q;
+  }
   const n = P.child.length;
   for (let k = 0; k < n; k++) {
     const s = inj[P.child[k]];
