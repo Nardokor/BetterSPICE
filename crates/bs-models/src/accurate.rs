@@ -2594,8 +2594,9 @@ mod tests {
         let json = r#"{"bsc":1,"name":"t","sim":{},"parts":[{"id":"V1","type":"vdc","pins":[[0,0],[0,8]],"p":{"v":5}},{"id":"G","type":"gnd","pins":[[0,8]]},{"id":"R1","type":"res","pins":[[0,0],[8,0]],"p":{"r":1}},
           {"id":"M1","type":"nmos","pins":[[8,0],[0,0],[0,8]],"p":{"model":"CMN","w":2e-4,"l":2e-6,"modelText":".model CMN NMOS(LEVEL=1 VTO=1 KP=100u)"}}],"wires":[],"labels":[{"name":"D","at":[8,0]}],"probes":[]}"#;
         let r = super::simulate_accurate(json, "op", &serde_json::json!({}), std::path::Path::new(".")).unwrap();
-        // the drain stands 80 mV under the 5 V supply, behind 1 Ohm
-        assert!(r["node_v"].as_array().unwrap().iter().filter_map(|v| v.as_f64()).any(|v| (v - 4.92).abs() < 1e-4), "{}", r["node_v"]);
+        let w: bs_ngspice::NgWaves = serde_json::from_value(r["waves"].clone()).unwrap();
+        let v = w.get("V(D)").unwrap().values[0];
+        assert!(((5.0 - v) - 0.08).abs() < 1e-4, "drain at {v} V behind 1 Ohm");
     }
 
     /// Which pins of a thermal model are held at 25 degC when the symbol leaves them out.
