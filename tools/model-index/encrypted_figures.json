@@ -216,7 +216,11 @@
   "ti/TPS51200.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51200.pdf", "sha256": "a8727c076b5d86e298696c260ddb098af15b8ff9589c4e8d6df52373d7874368"},
   "ti/TPS51100.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51100.pdf", "sha256": "e73346bf2acf0acdd51c4efac43556b570e134a846512092a23b83e115beb756"},
   "ti/TPS40041.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps40041.pdf", "sha256": "a8871336e54fe070ac0deb626d66c23e9f8b9a220ca6aab07b209bd3286e6224"},
-  "onsemi/NCV47722.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47722-d.pdf", "sha256": "0b0af7ee8b423436196e5a007e5e6f4bd05ad1b48710a9f898d0839a9c76b4c6"}
+  "onsemi/NCV47722.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47722-d.pdf", "sha256": "0b0af7ee8b423436196e5a007e5e6f4bd05ad1b48710a9f898d0839a9c76b4c6"},
+  "ti/TPS92691-Q1.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92691-q1.pdf", "sha256": "2ed62483f45ac444542f9556afb228c4c18ff44bf13e9e78573d3fd0e299e6e2"},
+  "ti/TPS922051.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps922051.pdf", "sha256": "f64a38aaa2f88aea02e53994695f708b0e3d1423bbf705f8f01d6864ecc09f26"},
+  "ti/TPS923651.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps923651.pdf", "sha256": "ac6e6ec9c9010cd4df8673c1aba573c5e80bfdccd8ab886848009d66d1e77b99"},
+  "ti/TPS922055.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps922055.pdf", "sha256": "8b8425d369ad144f55bf6c6c1bc7b163463afd0ff9e60bee07766982466fe0af"}
  },
  "groups": [
   {
@@ -5059,6 +5063,128 @@
    },
    "parts": {
     "790388ad245baae8": {"mpn": "NCV47722", "pins": "VIN DE EN GND VOUT CSO VOUTFB EF", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS92691-Q1.pdf",
+   "family": "lowside",
+   "template": "lowside",
+   "values": {
+    "vin_nom": [14.0, "V", 5, "VIN = 14 V"],
+    "adj_v": [1.4, "V", 6, "1.4 V"],
+    "cs_ref": [0.1, "V", 13, "factor of 14"],
+    "adj_clamp": [2.42, "V", 6, "2.42"],
+    "gm_ea": [0.000121, "S", 6, "121"],
+    "i_ea_src": [0.00013, "A", 6, "130"],
+    "i_ea_snk": [0.00013, "A", 6, "130"],
+    "lvl_shift": [1.5, "V", 5, "1.5"],
+    "cs_limit": [0.525, "V", 5, "525"],
+    "dmax": [0.93, "V/V", 5, "93%"],
+    "blank": [1.5e-07, "s", 5, "150"],
+    "rt1": [20000.0, "Ohm", 5, "20 k"],
+    "f1": [390000.0, "Hz", 5, "390"],
+    "rt2": [40000.0, "Ohm", 5, "40 k"],
+    "f2": [200000.0, "Hz", 5, "200"],
+    "vcc_reg": [7.5, "V", 5, "7.5"],
+    "ilim_vcc": [0.038, "A", 5, "38"],
+    "uvlo_on": [4.1, "V", 5, "4.1"],
+    "uvlo_off": [4.0, "V", 5, "4.0"],
+    "i_ss": [1e-05, "A", 6, "10"],
+    "dim_on": [2.5, "V", 6, "2.5"],
+    "dim_off": [2.3, "V", 6, "2.3"],
+    "ov_on": [1.24, "V", 6, "1.24"],
+    "r_hi": [5.4, "Ohm", 5, "5.4"],
+    "r_lo": [4.3, "Ohm", 5, "4.3"],
+    "r_dd_hi": [6.1, "Ohm", 6, "6.1"],
+    "r_dd_lo": [5.2, "Ohm", 6, "5.2"],
+    "iq": [0.0018, "A", 5, "1.8"],
+    "k_mon": [14.0, "V/V", 13, "factor of 14"],
+    "mon_clamp": [3.7, "V", 6, "3.7"]
+   },
+   "parts": {
+    "038e1eca0a0bb7c4": {"mpn": "TPS92691-Q1_TRANS", "pins": "AGND COMP CSN CSP DDRV GATE IADJ IMON IS OVP PGND PWM RT_SYNC SS VCC VIN PAD", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS922051.pdf",
+   "family": "lowside",
+   "template": "lowside-led",
+   "missing": {"dmax": "the datasheet gives only the least off time", "lvl_shift": "the datasheet gives no slope from COMP to the switch current"},
+   "values": {
+    "vin_nom": [7.0, "V", 7, "VIN = 7V"],
+    "gm_ea": [0.000265, "S", 7, "265"],
+    "gm_cs": [1.0, "flag", 7, "VCSP-CSN"],
+    "i_ea_src": [4e-05, "A", 7, "±40"],
+    "i_ea_snk": [4e-05, "A", 7, "±40"],
+    "i_sw_lim": [3.2, "A", 7, "3.2"],
+    "ron": [0.3, "Ohm", 7, "300"],
+    "f1": [400000.0, "Hz", 7, "0.4"],
+    "vcc_reg": [5.15, "V", 7, "5.15"],
+    "ilim_vcc": [0.02, "A", 7, "20"],
+    "uvlo_on": [3.2, "V", 7, "3.2"],
+    "uvlo_off": [3.0, "V", 7, "3.0"],
+    "uvlo_vin": [1.0, "flag", 7, "VIN undervoltage"],
+    "iq_dim0": [0.001, "A", 7, "1.0"]
+   },
+   "parts": {
+    "8339c77fd6d948dd": {"mpn": "TPS922051D1_TRANS", "pins": "VIN VCC DIM COMP SW CSN CSP GND", "values": {"fb_ref": [0.2, "V", 7, "200"], "dim_hi": [1.2, "V", 7, "1.2"], "dim_lo": [0.4, "V", 7, "0.4"]}}
+   }
+  },
+  {
+   "doc": "ti/TPS923651.pdf",
+   "family": "lowside",
+   "template": "lowside-led",
+   "missing": {"dmax": "the datasheet gives only the least off time", "lvl_shift": "the datasheet gives no slope from COMP to the switch current"},
+   "values": {
+    "vin_nom": [7.0, "V", 7, "VIN = 7V"],
+    "gm_ea": [0.000265, "S", 7, "265"],
+    "gm_cs": [1.0, "flag", 7, "VCSP-CSN"],
+    "i_ea_src": [4e-05, "A", 7, "±40"],
+    "i_ea_snk": [4e-05, "A", 7, "±40"],
+    "i_sw_lim": [3.2, "A", 7, "3.2"],
+    "ron": [0.3, "Ohm", 7, "300"],
+    "f1": [400000.0, "Hz", 7, "0.4"],
+    "vcc_reg": [5.15, "V", 7, "5.15"],
+    "ilim_vcc": [0.02, "A", 7, "20"],
+    "uvlo_on": [3.2, "V", 7, "3.2"],
+    "uvlo_off": [3.0, "V", 7, "3.0"],
+    "uvlo_vin": [1.0, "flag", 7, "VIN undervoltage"],
+    "iq_dim0": [0.001, "A", 7, "1.0"]
+   },
+   "parts": {
+    "55e504643b467c19": {"mpn": "TPS923651D1_TRANS", "pins": "VIN SW DIM CSP VCC CSN GND COMP", "values": {"fb_ref": [0.2, "V", 7, "200"], "dim_hi": [1.2, "V", 7, "1.2"], "dim_lo": [0.4, "V", 7, "0.4"]}},
+    "76654d47bee135cb": {"mpn": "TPS923651D2_TRANS", "pins": "VIN SW DIM CSP VCC CSN GND COMP", "values": {"adj_v": [2.0, "V", 7, "VDIM = 2V"], "cs_ref": [0.2, "V", 7, "200"], "adj_v2": [0.2, "V", 7, "VDIM = 0.2V"], "cs_ref2": [0.02, "V", 7, "20"], "adj_clamp": [2.2, "V", 7, "2.2"]}}
+   }
+  },
+  {
+   "doc": "ti/TPS922055.pdf",
+   "family": "lowside",
+   "template": "lowside-led",
+   "missing": {"dmax": "the datasheet gives only the least off time", "lvl_shift": "the datasheet gives no slope from COMP to the switch current"},
+   "values": {
+    "vin_nom": [12.0, "V", 7, "VIN = 12V"],
+    "gm_ea": [0.000265, "S", 7, "265"],
+    "gm_cs": [1.0, "flag", 7, "VCSP-CSN"],
+    "i_ea_src": [4e-05, "A", 7, "±40"],
+    "i_ea_snk": [4e-05, "A", 7, "±40"],
+    "i_sw_lim": [6.0, "A", 7, "6"],
+    "ron": [0.15, "Ohm", 7, "150"],
+    "f1": [400000.0, "Hz", 12, "400kHz"],
+    "vcc_reg": [5.15, "V", 7, "5.15"],
+    "ilim_vcc": [0.047, "A", 7, "47"],
+    "uvlo_on": [3.2, "V", 7, "3.2"],
+    "uvlo_off": [3.0, "V", 7, "3.0"],
+    "uvlo_vin": [1.0, "flag", 7, "VIN undervoltage"],
+    "iq_dim0": [0.0025, "A", 7, "2.5"],
+    "rt1": [59000.0, "Ohm", 12, "59"],
+    "rt2": [23000.0, "Ohm", 12, "23"],
+    "f2": [1000000.0, "Hz", 12, "1MHz"],
+    "fb_ref": [0.2, "V", 7, "200"],
+    "dim_hi": [1.2, "V", 7, "1.2"],
+    "dim_lo": [0.4, "V", 7, "0.4"]
+   },
+   "parts": {
+    "7ac74a2c9bb33e85": {"mpn": "TPS922055_TRANS", "pins": "VIN SW VCC CSN ADIM CSP PWM UVP FAULT FSET COMP TEMP GND", "values": {}}
    }
   }
  ]

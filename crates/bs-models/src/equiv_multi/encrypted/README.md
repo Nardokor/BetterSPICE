@@ -13,6 +13,7 @@ Support for `../encrypted.rs`: vendor models that are encrypted get a live part 
 | `detector.rs` | Voltage detectors with a sense pin and a delay capacitor pin. |
 | `efuse.rs` | eFuses with several supply pins. |
 | `ldo.rs` | Linear regulators. |
+| `lowside.rs` | Current-mode controllers with one low-side gate output. |
 | `mosfet.rs` | Two power MOSFETs in one package. |
 | `terminator.rs` | Memory termination regulators that source and sink. |
 | `two_lead.rs` | Zener diodes, rectifiers and Schottky diodes with datasheet limits. |
