@@ -12,5 +12,6 @@ What makes sure a release changes every place that names the version or a figure
 | `lang_gate.py` | Release gate: refuses while a shipped language pack misses a text, has one that is nowhere in the app any more, or is made for another version, or en.json is stale. `update` gets the packs ready and lists the texts to translate, `merge` puts the translations in. Every build script, `release.py publish` and the web app deploy run it. |
 | `test_lang_gate.py` | Tests of `lang_gate.py`. |
 | `CHECKLIST.md` | The checklist for any release, with `<version>` and `<previous>` where the numbers go. `version_sweep.py --checklist` copies it to `projects/audit-tracker/RELEASE-<version>.md`. |
+| `README-FIGURES.md` | Every figure of the root README that a release changes, with the command that gives it. |
 
 The gates: `scripts/release/release.py publish` runs the sweep before it uploads, and `the design mockup live` runs it before it publishes the site. Both stop while it fails. `publish --dry-run` runs the same checks and uploads nothing. `--allow-stale-version "<reason>"` goes on and writes the reason to `.claude/version-sweep-override.log`. The tier file `tools/test/tiers.d/p18-version-sweep.json` runs the self test and the sweep in report mode in the prerelease tier.

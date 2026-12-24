@@ -40,7 +40,7 @@ Rehearsed for 1.3.0 on 23 December. Each step needs the ones before it. The pict
 4. `python -u tools/release/version_sweep.py --facts-update --to <version>`, once catalog and examples are final.
 5. `docs/readme/brand/make_brand.py`: the figures in `BADGES` (status, signals, models, examples). Run it, then run it with `--installer`. Look at the pictures.
 6. `cargo build --release -p bs-cli`, then `bspice verify verification/circuits`. Its counts go to `verification/runs/<version>.txt` (copy the head of the last one), `docs/VERIFICATION.md` line 12 and the README result table. `python scripts/release/test_release_verification.py` stays green.
-7. README.md: version paragraph, What's new, and the `alt` text of the status and examples badges at the top.
+7. README.md: the figures of `tools/release/README-FIGURES.md`, version paragraph, What's new, and the `alt` text of the status and examples badges at the top.
 8. Language packs, after the last text change: `lang_gate.py update`, translate, `merge`, `update`, `check` (section 1).
 9. Pictures: `node tools/manual/capture.mjs --url <preview> --only=<scene>`. Then DATE in `tools/manual/content/index.mjs`, `node tools/manual/build.mjs`, `node --test ui/tests/guide-fresh.test.mjs`.
 10. `python -u tools/release/version_sweep.py --from <previous> --to <version>`: only the README Install tables may be left. Commit. This is the commit the packages are built from.
