@@ -21,7 +21,7 @@ pub mod generic;
 pub mod ic;
 pub mod info;
 pub mod live_cover;
-mod local;
+pub mod local;
 pub mod map;
 pub mod moslevel;
 pub mod namespace;

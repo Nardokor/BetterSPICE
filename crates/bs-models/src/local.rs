@@ -1,6 +1,6 @@
 //! Finding a file that a circuit or a model text names. Both can come from anyone, so the name is looked at before the file
 //! system sees it: a file is read only from this PC, or from the computer that the circuit's folder or a model folder of the
-//! user lies on. `p.lib`, `.include`, `.lib` and state tables go through [`resolve`]. The same rule as `bs-import/src/local.rs`.
+//! user lies on. `p.lib`, `.include`, `.lib` and state tables go through [`resolve`], and the export's own lookup in `bs-verify`. The same rule as `bs-import/src/local.rs`.
 
 use std::path::{Path, PathBuf};
 
@@ -52,7 +52,7 @@ fn device(part: &str) -> bool {
 
 /// The path of the file `name`, as a circuit or model file in the folder `root` writes it, or None when it leads to another computer than
 /// this PC and the one of `root`, or to a device. The links on the way are read and not followed, and nothing is opened.
-pub(crate) fn resolve(root: &Path, name: &str) -> Option<PathBuf> {
+pub fn resolve(root: &Path, name: &str) -> Option<PathBuf> {
     let own = match place(&root.to_string_lossy()) {
         Place::Host(h) => Some(h),
         _ => None,

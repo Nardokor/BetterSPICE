@@ -392,10 +392,12 @@ pub fn find_model_file(lib: &str, base: Option<&Path>, library: Option<&Path>) -
 /// defines `model` wins.
 pub fn find_model_file_for(lib: &str, model: &str, base: Option<&Path>, library: Option<&Path>) -> Option<PathBuf> {
     let p = Path::new(lib);
-    if p.is_absolute() && p.is_file() {
+    // a name that leads to another computer is not looked up
+    let here = |d: &Path| bs_models::local::resolve(d, lib).is_some();
+    if p.is_absolute() && here(base.unwrap_or(Path::new("."))) && p.is_file() {
         return Some(p.to_path_buf());
     }
-    if let Some(b) = base {
+    if let Some(b) = base.filter(|b| here(b)) {
         let c = b.join(lib);
         if c.is_file() {
             return Some(c);
@@ -404,7 +406,7 @@ pub fn find_model_file_for(lib: &str, model: &str, base: Option<&Path>, library:
     if let Some(l) = library {
         let models = l.join("Models");
         let c = models.join(lib);
-        if c.is_file() {
+        if here(&models) && c.is_file() {
             return Some(c);
         }
         let want = p.file_name()?.to_string_lossy().to_ascii_lowercase();
