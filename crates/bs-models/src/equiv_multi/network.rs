@@ -4422,7 +4422,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
         detail += &drive::sentence(d);
     }
     if let Some(d) = &driven {
-        detail += &format!("; the live engine follows the vendor model on random input pulses within {} ({} inputs, {} of {} outputs moved, {} samples)", pct(d.err), d.inputs, d.moved, d.outputs, d.samples);
+        detail += &format!("; the live engine follows the vendor model on random input pulses{} within {} ({} inputs, {} of {} outputs moved, {} samples)", if d.levels.0 < 0.0 { format!(" between {} and {} V", d.levels.0, d.levels.1) } else { String::new() }, pct(d.err), d.inputs, d.moved, d.outputs, d.samples);
     }
     // the live run: counts only. The times are this machine's, a record must be the same on every run; they go to the
     // debug log. A live transient that stops is a note, not a rejection (the operating-point smoke is the live gate)

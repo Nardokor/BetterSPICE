@@ -369,19 +369,24 @@ pub struct Driven {
     pub outputs: usize,
     /// outputs that changed in the vendor model
     pub moved: usize,
+    /// the low and high level of the inputs
+    pub levels: (f64, f64),
 }
 
-/// A supply or ground pin by its name: the voltage it holds on the bench.
-fn rail(name: &str) -> Option<f64> {
+/// A supply or ground pin by its name: the voltage it holds on the bench. `ecl`: VCC at 0 V and VEE at -5.2 V.
+fn rail(name: &str, ecl: bool) -> Option<f64> {
     let u = name.trim().to_ascii_uppercase();
     match u.as_str() {
-        "VCC" | "VDD" | "V+" | "VCCA" | "VCCB" | "VCC1" | "VCC2" | "DPWR" => Some(5.0),
-        "GND" | "VSS" | "VEE" | "V-" | "DGND" | "AGND" | "GND1" | "GND2" => Some(0.0),
+        "VCC" | "VDD" | "V+" | "VCCA" | "VCCB" | "VCC1" | "VCC2" | "DPWR" => Some(if ecl { 0.0 } else { 5.0 }),
+        "VSS" | "VEE" | "V-" => Some(if ecl { -5.2 } else { 0.0 }),
+        "GND" | "DGND" | "AGND" | "GND1" | "GND2" => Some(0.0),
         _ => None,
     }
 }
 
-const HIGH: f64 = 5.0;
+/// The input levels of the bench in turn, the next when no output moved: 5 V logic, then ECL on its supplies of 0 and -5.2 V, whose
+/// inputs switch at -1.3 V and are high at 0 V as at 5 V (10116, 100107).
+const LEVELS: [(f64, f64); 2] = [(0.0, 5.0), (-1.75, -0.9)];
 
 /// The input that changes in each slot, from all inputs low: a fixed pseudo-random order, then every input high with each
 /// one dipped, and every input low with each one raised. Random pulses alone almost never bring the 11 inputs of an AND gate
@@ -414,11 +419,25 @@ fn pulse_order(n: usize) -> Vec<usize> {
 
 /// The vendor model in ngspice and the record in the live engine on the same input pulses: one input changes at a time in
 /// [`pulse_order`], and every driven pin is compared just before the next change. Inputs come through 100 Ohm,
-/// a pin that is also an output through 1 kOhm, and an output sits on 10 kOhm to 2.5 V, which shows a released output.
+/// a pin that is also an output through 1 kOhm, and an output sits on 10 kOhm to the middle of the levels, which shows a released
+/// output. The levels are the first of [`LEVELS`] an output of the vendor model answers.
 pub fn drive_check(rig: &mut PinRig, net: &Network, names: &[String]) -> Result<Result<Driven, FitError>, NgFail> {
+    let first = pulse_check(rig, net, names, LEVELS[0])?;
+    if matches!(&first, Ok(d) if d.moved == 0) {
+        match pulse_check(rig, net, names, LEVELS[1]) {
+            Ok(Ok(d)) if d.moved > 0 => return Ok(Ok(d)),
+            Err(e) if e.fatal || rig.dead => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(first)
+}
+
+/// [`drive_check`] at one pair of levels.
+fn pulse_check(rig: &mut PinRig, net: &Network, names: &[String], (low, high): (f64, f64)) -> Result<Result<Driven, FitError>, NgFail> {
     let s = sides(net);
     let name = |k: usize| names.get(k).cloned().unwrap_or_else(|| (k + 1).to_string());
-    let held: Vec<Option<f64>> = (0..net.npins).map(|k| rail(&name(k))).collect();
+    let held: Vec<Option<f64>> = (0..net.npins).map(|k| rail(&name(k), low < 0.0)).collect();
     let ins: Vec<usize> = s.reads.iter().copied().filter(|&k| held[k].is_none()).collect();
     let outs: Vec<usize> = s.drives.iter().copied().filter(|&k| held[k].is_none()).collect();
     if outs.is_empty() || ins.is_empty() {
@@ -437,13 +456,13 @@ pub fn drive_check(rig: &mut PinRig, net: &Network, names: &[String]) -> Result<
     let order = pulse_order(ins.len());
     let slots = order.len() + 1;
     let edge = 0.01 * slot;
-    let mut pts: Vec<Vec<(f64, f64)>> = vec![vec![(0.0, 0.0)]; ins.len()];
+    let mut pts: Vec<Vec<(f64, f64)>> = vec![vec![(0.0, low)]; ins.len()];
     let mut level = vec![false; ins.len()];
     for (k, &i) in order.iter().enumerate() {
         let t = (k + 1) as f64 * slot;
-        pts[i].push((t, if level[i] { HIGH } else { 0.0 }));
+        pts[i].push((t, if level[i] { high } else { low }));
         level[i] = !level[i];
-        pts[i].push((t + edge, if level[i] { HIGH } else { 0.0 }));
+        pts[i].push((t + edge, if level[i] { high } else { low }));
     }
     let stop = slots as f64 * slot;
     // the bench, once for each engine: (source volts or points, resistance) of every pin
@@ -452,8 +471,8 @@ pub fn drive_check(rig: &mut PinRig, net: &Network, names: &[String]) -> Result<
             return (None, v, 1.0);
         }
         match (ins.iter().position(|&i| i == k), outs.contains(&k)) {
-            (Some(i), both) => (Some(i), 0.0, if both { 1e3 } else { 100.0 }),
-            (None, true) => (None, 0.5 * HIGH, 1e4),
+            (Some(i), both) => (Some(i), low, if both { 1e3 } else { 100.0 }),
+            (None, true) => (None, 0.5 * (low + high), 1e4),
             _ => (None, 0.0, 1e6),
         }
     };
@@ -483,7 +502,7 @@ pub fn drive_check(rig: &mut PinRig, net: &Network, names: &[String]) -> Result<
         let (a, b) = (t[k - 1], t[k]);
         if b > a { y[k - 1] + (y[k] - y[k - 1]) * (x - a) / (b - a) } else { y[k] }
     };
-    let mut d = Driven { inputs: ins.len(), outputs: outs.len(), ..Default::default() };
+    let mut d = Driven { inputs: ins.len(), outputs: outs.len(), levels: (low, high), ..Default::default() };
     for &k in &outs {
         let Some(yv) = p.get(&format!("v(p{k})")) else { return Ok(Err(format!("ngspice gave no voltage for pin {}", name(k)).into())) };
         let Some(yl) = live.get(&format!("V(Q{k})")) else { return Ok(Err(format!("the live engine gave no voltage for pin {}", name(k)).into())) };
@@ -492,14 +511,14 @@ pub fn drive_check(rig: &mut PinRig, net: &Network, names: &[String]) -> Result<
             let t = (n as f64 - 0.02) * slot;
             let (a, b) = (at(&p.x, yv, t), at(&live.t, &yl.values, t));
             (lo, hi) = (lo.min(a), hi.max(a));
-            let e = if a.is_finite() && b.is_finite() { (a - b).abs() / HIGH } else { f64::INFINITY };
+            let e = if a.is_finite() && b.is_finite() { (a - b).abs() / (high - low) } else { f64::INFINITY };
             d.samples += 1;
             if e > d.err {
                 d.err = e;
                 d.worst = format!("pin {} at {t:.3e} s: {a:.3} V in the vendor model, {b:.3} V live", name(k));
             }
         }
-        d.moved += (hi - lo > 0.1 * HIGH) as usize;
+        d.moved += (hi - lo > 0.1 * (high - low)) as usize;
     }
     Ok(Ok(d))
 }
@@ -626,6 +645,22 @@ mod tests {
         let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Ltpsa, model: "LAT".into(), nodes: vec!["0".into(); 4], timeout: std::time::Duration::from_secs(30), dead: false, params: vec![], gentle: false };
         let c = super::super::network::check(&mut rig, &n, 1e9, false, 30.0, None).unwrap();
         assert!(c.dc < 0.01 && c.ac < 0.02 && c.ramps > 0, "{c:?}");
+    }
+
+    /// An ECL gate as the converter writes it (100107): inputs at -1.29 V from VCC, outputs -0.9 V and -1.75 V. At 0 and 5 V nothing moves.
+    #[test]
+    fn an_ecl_gate_is_driven_at_its_own_levels() {
+        bs_ngspice::require_ngspice!();
+        let text = ".subckt E A B Q\nbi1 n1 0 V=v(a)-v(vc)\nai1 [n1] [da] ad\nbi2 n2 0 V=v(b)-v(vc)\nai2 [n2] [db] ad\nag [da db] dq g\nao [dq] [qd] dc\nbo 0 q I=(v(qd)*((v(vc)+(-0.9))-v(q))/6+(1-v(qd))*((v(vc)+(-1.75))-v(q))/100)\nvc vc 0 DC 0\n.model ad adc_bridge(in_low=-1.29 in_high=-1.29 rise_delay=1e-12 fall_delay=1e-12)\n.model dc dac_bridge(out_low=0 out_high=1 out_undef=0.5 t_rise=1e-10 t_fall=1e-10)\n.model g d_nor(rise_delay=1n fall_delay=1n)\n.ends\n";
+        let d = deck(text);
+        let names = ["A", "B", "Q"].map(String::from);
+        for (t, right) in [(text.to_string(), true), (text.replace("d_nor", "d_nand"), false), (text.replace("-0.9)", "-0.95)"), false)] {
+            let n = translate(&deck(&t), "E", "logic").unwrap();
+            let mut rig = PinRig { deck: &d, mode: crate::ng::Mode::Native, model: "E".into(), nodes: vec!["0".into(); 3], timeout: std::time::Duration::from_secs(60), dead: false, params: vec![], gentle: false };
+            let r = drive_check(&mut rig, &n, &names).unwrap_or_else(|e| panic!("{}", e.message)).unwrap_or_else(|e| panic!("{e}"));
+            assert_eq!((r.levels, r.moved), ((-1.75, -0.9), 1), "{r:?}");
+            assert_eq!(r.err < 0.02, right, "{r:?}");
+        }
     }
 
     #[test]
