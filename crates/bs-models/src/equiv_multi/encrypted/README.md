@@ -8,6 +8,7 @@ Support for `../encrypted.rs`: vendor models that are encrypted get a live part 
 |---|---|
 | `bench.rs` | Benches of the gate drivers, clamps, diodes, references, MOSFETs, buffers, load switches and supervisors. |
 | `checked.json` | Per part: how many figures are checked and the largest error allowed. |
+| `controller.rs` | Step-down controllers with the MOSFETs outside. |
 | `converter.rs` | Step-down, step-up and module converters with the switch inside. |
 | `detector.rs` | Voltage detectors with a sense pin and a delay capacitor pin. |
 | `efuse.rs` | eFuses with several supply pins. |

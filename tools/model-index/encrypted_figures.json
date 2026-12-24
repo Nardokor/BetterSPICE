@@ -209,6 +209,10 @@
   "ti/TPS3831.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps3831.pdf", "sha256": "a18940237afc63cf6d1a0bb5e1c8c0b2c3274e01c47fa5f27e470a005072621b"},
   "ti/TPS62420.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps62420.pdf", "sha256": "29e0cd22a56f84454b1ba1ad9a2afb0e162ba04ec5bb20d2cbab7d4f65966aa0"},
   "ti/TPS62410.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps62410.pdf", "sha256": "b6fe6354f309bcaa3b322e5d8bd8ff9636f5c90b9f378ceadde58914e163d231"},
+  "ti/TPS51217.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51217.pdf", "sha256": "570e4a6cca99822c88a2529406f2af35bedae8b78da8c98d0194ef3ca9f923f4"},
+  "ti/TPS53219.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps53219.pdf", "sha256": "7397f7771d2a4bf50c84e7ed77cfb2eb291077c0ea02e4840ca566bb90d542c7"},
+  "ti/TPS51124.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51124.pdf", "sha256": "d4b93b07db96842df02b771671feeca5fd48accc9a93e00008466a23ce41212f"},
+  "ti/TPS40041.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps40041.pdf", "sha256": "a8871336e54fe070ac0deb626d66c23e9f8b9a220ca6aab07b209bd3286e6224"},
   "onsemi/NCV47722.pdf": {"url": "https://www.onsemi.com/pdf/datasheet/ncv47722-d.pdf", "sha256": "0b0af7ee8b423436196e5a007e5e6f4bd05ad1b48710a9f898d0839a9c76b4c6"}
  },
  "groups": [
@@ -4807,6 +4811,152 @@
    "note": "the ramp is given from 5 % to 95 %",
    "parts": {
     "7d7ad55d49e91134": {"mpn": "TPS62410_TRANS_ES", "pins": "ADJ2 MODE_DATA VIN FB1 DEF_1 SW1 EN1 GND EN2 SW2", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS51217.pdf",
+   "family": "controller",
+   "template": "controller-cot",
+   "values": {
+    "vref": [0.6, "V", 3, "0.6000"],
+    "vcc_nom": [5.0, "V", 3, "V5IN = 5V"],
+    "b_vin": [8.0, "V", 3, "VIN = 8 V"],
+    "b_vout": [1.1, "V", 3, "VOUT = 1.1 V"],
+    "fsw": [340000.0, "Hz", 3, "340"],
+    "ss95": [0.0009, "s", 4, "0.9"],
+    "toff_min": [2.6e-07, "s", 3, "260"],
+    "ton_min": [8.6e-08, "s", 3, "86"],
+    "ven_min": [1.8, "V", 4, "1.8"],
+    "uvlo_on": [4.38, "V", 4, "4.38"],
+    "uvlo_off": [3.93, "V", 4, "3.93"],
+    "iq": [0.00032, "A", 3, "320"],
+    "r_dh_src": [1.5, "Ohm", 3, "1.5"],
+    "r_dh_snk": [0.7, "Ohm", 3, "0.7"],
+    "r_dl_src": [1.0, "Ohm", 3, "1.0"],
+    "r_dl_snk": [0.5, "Ohm", 3, "0.5"],
+    "dt_h": [2.2e-08, "s", 3, "22"],
+    "dt_l": [1.7e-08, "s", 3, "17"],
+    "i_trip": [1e-05, "A", 4, "10"],
+    "v_trip": [1.6, "V", 4, "1.6 V"],
+    "vocl": [0.2, "V", 4, "200"],
+    "pg_on": [0.95, "V/V", 4, "95%"],
+    "pg_off": [0.9, "V/V", 4, "5%"],
+    "boot_i": [0.01, "A", 3, "10 mA"],
+    "boot_v": [0.1, "V", 3, "0.1"]
+   },
+   "parts": {
+    "673045bdad6450cc": {"mpn": "TPS51217_TRANS", "pins": "EN TRAN SW VBST DRVH DRVL PGOOD VFB TRIP V5IN GND", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS53219.pdf",
+   "family": "controller",
+   "template": "controller-cot",
+   "note": "soft start at MODE 39 kohm, frequency with RF open",
+   "values": {
+    "vref": [0.6, "V", 4, "600"],
+    "vcc_nom": [5.0, "V", 4, "VEN = 5 V"],
+    "b_vin": [12.0, "V", 5, "VIN = 12 V"],
+    "b_vout": [1.1, "V", 5, "VOUT = 1.1 V"],
+    "fsw": [500000.0, "Hz", 5, "500"],
+    "ss95": [0.0007, "s", 4, "0.7"],
+    "toff_min": [2.6e-07, "s", 4, "260"],
+    "ton_min": [3.5e-08, "s", 4, "35"],
+    "ven_min": [1.8, "V", 5, "1.8"],
+    "uvlo_on": [4.18, "V", 5, "4.18"],
+    "uvlo_off": [3.93, "V", 5, "0.25"],
+    "iq": [0.00042, "A", 4, "420"],
+    "r_dh_src": [1.5, "Ohm", 4, "1.5"],
+    "r_dh_snk": [0.7, "Ohm", 4, "0.7"],
+    "r_dl_src": [1.0, "Ohm", 4, "1.0"],
+    "r_dl_snk": [0.5, "Ohm", 4, "0.5"],
+    "dt_h": [2.2e-08, "s", 4, "22"],
+    "dt_l": [1.7e-08, "s", 4, "17"],
+    "i_trip": [1e-05, "A", 5, "10"],
+    "v_trip": [1.6, "V", 5, "1.6 V"],
+    "vocl": [0.2, "V", 5, "200"],
+    "pg_on": [0.96, "V/V", 4, "96.0%"],
+    "pg_off": [0.91, "V/V", 4, "5.0%"],
+    "boot_i": [0.01, "A", 4, "10 mA"],
+    "boot_v": [0.1, "V", 4, "0.1"],
+    "vreg5": [6.2, "V", 4, "6.20"]
+   },
+   "parts": {
+    "0b2b44103ddaffe5": {"mpn": "TPS53219_TRANS", "pins": "VREG EN RF SW PGND VBST MODE DRVH DRVL PGOOD VFB VDD VDRV TRIP GND PwPd", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS51124.pdf",
+   "family": "controller",
+   "template": "controller-cot",
+   "note": "on-time of the first output with TONSEL open",
+   "values": {
+    "vref": [0.758, "V", 5, "758"],
+    "vcc_nom": [5.0, "V", 5, "V5FILT = 5 V"],
+    "b_vin": [12.0, "V", 5, "LL1 = 12 V"],
+    "b_vout": [1.5, "V", 5, "VO1 = 1.5 V"],
+    "ton_ref": [3.9e-07, "s", 5, "390"],
+    "ss95": [0.0012, "s", 5, "1.2"],
+    "toff_min": [4.35e-07, "s", 5, "435"],
+    "ton_min": [1.1e-07, "s", 5, "110"],
+    "ven": [1.3, "V", 5, "1.3"],
+    "ven_off": [1.1, "V", 5, "0.2"],
+    "uvlo_on": [4.0, "V", 5, "4.0"],
+    "uvlo_off": [3.7, "V", 5, "0.3"],
+    "iq": [0.00035, "A", 5, "350"],
+    "r_dh_src": [5.0, "Ohm", 5, "5"],
+    "r_dh_snk": [1.5, "Ohm", 5, "1.5"],
+    "r_dl_src": [4.0, "Ohm", 5, "4"],
+    "r_dl_snk": [1.0, "Ohm", 5, "1"],
+    "dt_h": [4e-08, "s", 5, "40"],
+    "dt_l": [2e-08, "s", 5, "20"],
+    "i_trip": [1e-05, "A", 6, "10"],
+    "v_trip": [0.06, "V", 6, "60 mV"],
+    "vocl": [0.06, "V", 6, "60 mV"],
+    "pg_on": [0.95, "V/V", 6, "95%"],
+    "pg_off": [0.9, "V/V", 6, "5%"],
+    "boot_i": [0.01, "A", 5, "10 mA"],
+    "boot_v": [0.8, "V", 5, "0.8"]
+   },
+   "parts": {
+    "bc515b9df7ea94bf": {"mpn": "TPS51124H", "pins": "EN VFB VOUT PGOOD DRVH DRVL LL TRIP TONSEL VBST V5IN V5FILT GRND PGND", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS40041.pdf",
+   "family": "controller",
+   "template": "controller-vmode",
+   "note": "short-circuit threshold without a resistor at COMP",
+   "values": {
+    "vref": [0.6, "V", 3, "600.0"],
+    "vcc_nom": [5.0, "V", 3, "VDD = 5 V"],
+    "b_vin": [5.0, "V", 3, "VDD = 5 V"],
+    "b_vout": [1.2, "V", 8, "1.2 V"],
+    "fsw": [600000.0, "Hz", 3, "600"],
+    "ss95": [0.0038, "s", 4, "4.0"],
+    "vramp": [0.87, "V", 3, "0.87"],
+    "dmax": [0.95, "V/V", 3, "95"],
+    "gbw": [10000000.0, "Hz", 3, "10"],
+    "aol_db": [85, "dB", 3, "85"],
+    "vds_peak": [0.18, "V", 3, "180"],
+    "blank": [1e-07, "s", 3, "100"],
+    "ven": [1.2, "V", 4, "1.2"],
+    "ven_off": [1.15, "V", 4, "50"],
+    "en_vdd": [1.0, "flag", 4, "VDD"],
+    "uvlo_on": [2.05, "V", 3, "2.05"],
+    "uvlo_off": [1.92, "V", 3, "130"],
+    "iq": [0.001, "A", 3, "1.0"],
+    "r_dh_src": [3.0, "Ohm", 4, "3.0"],
+    "r_dh_snk": [1.5, "Ohm", 4, "1.5"],
+    "r_dl_src": [3.0, "Ohm", 4, "3.0"],
+    "r_dl_snk": [1.0, "Ohm", 4, "1.0"],
+    "dt_l": [3e-08, "s", 4, "30"],
+    "dt_h": [1.5e-08, "s", 4, "15"],
+    "boot_i": [0.01, "A", 4, "30"],
+    "boot_v": [0.3, "V", 4, "30"]
+   },
+   "parts": {
+    "35e90adeb196ac6a": {"mpn": "TPS40041", "pins": "BOOT COMP EN FB GND HDRV LDRV SW VDD", "values": {}}
    }
   },
   {

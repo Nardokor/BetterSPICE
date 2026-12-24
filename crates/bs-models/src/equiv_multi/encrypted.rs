@@ -35,6 +35,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 mod bench;
+mod controller;
 mod converter;
 mod detector;
 mod efuse;
@@ -1777,6 +1778,7 @@ impl DatasheetFamily for EncryptedFamily {
                 "ldo" => fit_ldo(job, pins, f),
                 "efuse" => efuse::fit_efuse(job, pins, f),
                 "buck" | "buck_module" | "boost" => fit_converter(job, pins, f),
+                "controller" => controller::fit_controller(job, pins, f),
                 "detector" => detector::fit_detector(job, pins, f),
                 _ => None,
             };
@@ -1837,7 +1839,7 @@ mod tests {
         let f = facts();
         assert!(f.len() >= 40, "facts entries: {}", f.len());
         let allowed_missing = [
-            "ovp", "dmax", "gm_ea", "lvl_shift", "ss95", "ilim_vreg5", "v_valley", "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "gm", "ciss", "crss", "coss", "vsd", "ron", "t_rise", "von", "r_ilim", "hys", "delay", "open_drain", "active_high", "vset", "vdo", "psrr_db", "line_reg", "load_reg", "ven", "fsw", "ron_hs", "ron_ls", "ss_time", "l_int", "t_flt",
+            "ovp", "dmax", "gm_ea", "lvl_shift", "r_hi", "ss95", "ilim_vreg5", "v_valley", "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "gm", "ciss", "crss", "coss", "vsd", "ron", "t_rise", "von", "r_ilim", "hys", "delay", "open_drain", "active_high", "vset", "vdo", "psrr_db", "line_reg", "load_reg", "ven", "fsw", "ron_hs", "ron_ls", "ss_time", "l_int", "t_flt",
         ];
         let allowed_keys = [
             "vdd_uvlo", "vdd_hys", "vb_uvlo", "src_a", "snk_a", "tpd", "deadtime", "vth", "vhys", "vbr", "vclamp", "ipp", "cj", "vrwm", "bidirectional", "vrr", "vf", "if", "if2", "if3", "vf2", "vf3", "leak_nA", "vref", "rout", "ilim", "iq", "lnr", "vto", "rds_on", "rds_vgs", "rds_on2", "rds_vgs2", "gm", "gm_id", "ciss", "crss", "coss", "vsd", "vsd_i", "pin_g", "pin_s", "pin_d",
@@ -1866,9 +1868,9 @@ mod tests {
             "i_trip", "dcap", "iq_vin", "trip_top", "vref_o", "ilim_vref_o", "v_trip", "vocl", "pg_on", "pg_off", "vreg5", "ilim_vreg5", "vreg3", "ilim_vreg3", "boot_i", "boot_v", "vramp", "dmax", "dmax_min", "gbw", "aol_db", "vds_peak", "en_vdd", "blank",
             // termination regulators
             "v_set", "k_out", "trk_i", "i_src", "i_src_min", "i_snk", "i_snk_min", "i_ref", "i_ref_min", "iq_stby", "lvl_hi", "lvl_lo", "r_dis", "i_dis", "v_dis", "pg_in", "pg_out",
-            // averaged stages
+            // error amplifiers
             "gm_ea", "gm_ps", "bw3", "kpwm", "v_valley", "comp_lo", "comp_hi",
-            // current-mode controllers of the UC384x type
+            // current limits and output stages of controllers
             "iq_off", "iq_on", "ref_dv", "ref_di", "ref_short", "vfb", "i_ea_src", "i_ea_snk", "comp_hi_min", "cs_gain", "cs_max", "cs_off", "tpd_cs", "r_hi", "r_lo", "osc_f", "osc_rt", "osc_ct", "osc_amp", "i_osc", "half",
             // gate drivers with a chain per output
             "open_lo", "open_hi", "r_hi_l", "r_lo_l", "pk_hi", "pk_lo", "pk_hi_l", "pk_lo_l", "td_on", "td_off", "td_on_l", "td_off_l", "rdt1", "td_r1", "dt_r1", "rdt2", "td_r2", "dt_r2", "v_rdt", "vb_hys", "iq_ch", "iq_sd", "en_hi", "en_hys",
