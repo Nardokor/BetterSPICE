@@ -91,3 +91,12 @@ tools/README.md ||| start of the {V} text review ||| says when the inventory was
 tools/text/README.md ||| rewrite of app text in {V} ||| says when the inventory was started
 tools/release/test_lang_gate.py ||| {V} ||| test fixtures: a pack of an earlier release must be refused
 tools/release/site/stage_site.py ||| --from ||| the default and the usage line name the release the site shows before
+
+# ---- 1.3.0: the model count of earlier releases, as history ------------------------------------------------------------
+README.md ||| ^\*\*1\.0\.0\*\* .*which holds 160,784 models ||| the What's new entry of 1.0.0
+ui/src/shell/whatsnew.ts ||| which holds 160,784 models ||| the What's new entry of 1.0.0
+ui/public/lang/*.json ||| which holds 160,784 models ||| the What's new entry of 1.0.0 as a language-pack key
+tools/voice/text-baseline.json ||| which holds 160,784 models ||| the baseline row of the 1.0.0 What's new text
+*changelog.html ||| which holds 160,784 models ||| the changelog page lists what each version said
+docs/USER_GUIDE.md ||| In the catalog of 1\.1\.0, [\d,]+ of the 160,784 models ||| the catalog figure of 1.1.0, dated
+docs/release/1.1.0-notes.txt ||| . ||| the change list of an earlier release

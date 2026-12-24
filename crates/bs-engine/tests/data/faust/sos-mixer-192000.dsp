@@ -1,5 +1,5 @@
 // Three-input audio mixer (inverting summing amplifier)
-// Faust model written by BetterSPICE 1.2.0 (bspice export-faust, method sos).
+// Faust model written by BetterSPICE 1.3.0 (bspice export-faust, method sos).
 // Circuit file: audio-mixer-three-inputs.bsc
 //
 // The small-signal transfer from each input to each output at the operating point, as a cascade
@@ -12,7 +12,7 @@
 // Linearized at the operating point: U1
 
 declare name "Three-input audio mixer (inverting summing amplifier)";
-declare bspice_version "1.2.0";
+declare bspice_version "1.3.0";
 declare bspice_method "sos";
 declare bspice_source "audio-mixer-three-inputs.bsc";
 declare bspice_fmax "20000";

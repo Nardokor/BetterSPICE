@@ -6,7 +6,7 @@ import { root, fig, tbl, note, bullets, steps, example, code, ref, esc } from '.
 const CAT = JSON.parse(readFileSync(path.join(root, 'ui', 'public', 'catalog', 'categories.json'), 'utf8'));
 const fmt = n => n == null ? '–' : Number(n).toLocaleString('en-US');
 const S = CAT.status_counts ?? {};
-// Datasheet status of the shipped catalog (1.2.0): models with a datasheet-check record, and models rewritten from their datasheet
+// Datasheet status of the shipped catalog (1.3.0): models with a datasheet-check record, and models rewritten from their datasheet
 // (source rawfix, file under audit/ or dsfix/, the same rule as ui/src/panels/library/origin.ts). Read here, never typed.
 const DSC = (() => {
   const dir = path.join(root, 'ui', 'public', 'catalog');
@@ -31,7 +31,7 @@ ${tbl(['Tag', 'Means', 'Where it shows'], [
 ])}
 <p>${fmt(DSC.corrected)} models carry <b>Corrected from datasheet</b>. The Datasheet checked filter shows only the checked ones.</p>
 <h3>What runs in the live view</h3>
-<p>Simulate runs the vendor model. The live view runs the closest model BetterSPICE has for the part, made from the vendor model or the datasheet. From 1.3.0 most kinds have one:</p>
+<p>Simulate runs the vendor model. The live view runs the closest model BetterSPICE has for the part, made from the vendor model or the datasheet. From 1.3.0 more kinds have one:</p>
 ${tbl(['Kind of part', 'What runs live', 'What was compared with the vendor model'], [
   ['Diodes, transistors, MOSFETs, JFETs', 'The vendor\'s own parameters. BSIM3 cards included. A card only ngspice can read gets a fit on its measured curves.', 'The curves at the working points'],
   ['Capacitors, inductors, ferrites, varistors', 'A capacitor with ESR and ESL, an inductor with DCR and saturation, or a varistor measured from a current drive', 'Impedance over frequency, or voltage against current'],

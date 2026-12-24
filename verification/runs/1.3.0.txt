@@ -1,0 +1,31 @@
+BetterSPICE verification run of the 1.3.0 release
+version: 1.3.0
+commit: 3da55c505c34fc384648ed039beefc2d5a882f8b
+date: 2026-12-24
+ngspice: the vendored ngspice 47 (vendor/ngspice/bin), the suite's own settings
+
+command: bspice verify verification/circuits --threads 6 --json verify.json
+circuits: 475/475
+analyses: 880/880
+signals: 5901/5901
+signals_against_ngspice: 4735
+signals_against_closed_form_or_datasheet_window: 1166
+failures: none
+
+command: bspice verify verification/params --threads 6 --json params.json
+param_circuits: 78/78
+param_analyses: 124/124
+param_signals: 440/440
+param_failures: none
+
+command: bspice verify examples --all, folder by folder, on 52466e0a51d494c8528a2f404331da3bd924bdf9
+example_circuits: 241/241
+example_analyses: 571/571
+example_signals: 4275/4275
+example_skipped: 766 of the 1,007 examples hold approximate-class or vendor parts and are skipped, with the parts named
+example_failures: none
+
+command: the live view checks of every example and the whole runs of the long ones, on 52466e0a51d494c8528a2f404331da3bd924bdf9
+live_examples_identical_to_simulate: 1007/1007
+live_long_examples_whole_run: 295/295, 44894062 steps
+live_checks: 6042 pass, 0 fail, 0 skip

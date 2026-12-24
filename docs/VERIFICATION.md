@@ -9,9 +9,8 @@ same circuit through bs-engine and through ngspice-47 and comparing the results 
 Three different things are called "verified". They are kept apart here and in the README, and every number is a measured count.
 
 **1. The engine against ngspice (this document).** The same circuit goes through BetterSPICE and ngspice 47 and the signals are compared
-point by point. 1.2.0: 462 of 462 circuits, 865 of 865 analyses and 5,818 of 5,818 signals pass (4,698 against ngspice, 1,120 against a closed
-form or a datasheet window), and 74 of 74 part-parameter circuits. Measured on 12 December 2026 on the engine and suite of the 1.2.0 release, recorded in `verification/runs/1.2.0.txt`. The 1.1.0 run (measured on 9 December 2026, recorded in `verification/runs/1.1.0.txt`) had 455 circuits, 858 analyses, 5,767 signals; since then the
-`.tf` (gain, input and output impedance), `.four` (harmonics and THD) and `.sens` (DC sensitivity) comparisons and their circuits were added.
+point by point. 1.3.0: 475 of 475 circuits, 880 of 880 analyses and 5,901 of 5,901 signals pass (4,735 against ngspice, 1,166 against a closed
+form or a datasheet window), and 78 of 78 part-parameter circuits. Measured on 24 December 2026 on the engine and suite of the 1.3.0 release, recorded in `verification/runs/1.3.0.txt`. The 1.2.0 run (measured on 12 December 2026, recorded in `verification/runs/1.2.0.txt`) had 462 circuits, 865 analyses, 5,818 signals.
 Re-run it with `bspice verify verification/circuits`. A circuit ngspice
 cannot simulate (a microcontroller, a control script, a behavioural block) is **not comparable** and is counted apart: it is never counted as
 an ngspice pass and never as a failure. This proves the engine solves the equations the way ngspice does. It does not prove a model is right.
@@ -25,11 +24,11 @@ sidecars. Computed from `bspice verify verification/circuits --json` by the same
 
 How sure the suite is to notice a wrong engine: 16 planted engine bugs (a stamp sign, a temperature law, a dropped gmin, the time step error, an AC phase sign, noise scaling, a parameter typo, an off-by-one breakpoint and others, listed in `verification/mutations/set.txt`), each built and run on its own on 5 December 2026: the suite caught 16 of 16. The table is in `verification/mutations/RESULTS.md`.
 
-**2. A library model against its datasheet (the datasheet program, running now).** Every one of the 160,784 catalog models has been run in
+**2. A library model against its datasheet (the datasheet program, running now).** Every one of the 160,527 catalog models has been run in
 a bench and gave values inside a sanity window for its kind: that is what the "works" label means (it simulates and is plausible), not that
 it matches the datasheet. The stored fits of a part come from the vendor model, not from the datasheet. A real datasheet comparison
 (download the vendor's PDF, read the table, run the part in a bench, compare each limit) has been done for part of the library, and the
-number grows while the program runs. **In the 1.2.0 catalog (12 December 2026):** 21,538 of the 160,784 models (13.4 %) carry a
+number grows while the program runs. **In the 1.3.0 catalog (25 December 2026):** 21,538 of the 160,527 models (13.4 %) carry a
 datasheet record, the mark the library, the Inspector and Assign model show (`ui/public/catalog/datasheet-check.json`, made by
 `tools/model-index/datasheet_check.py` from the part-check results). A record is written only when the datasheet's own table and the
 part's identity agree.

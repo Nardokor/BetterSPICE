@@ -98,9 +98,9 @@ for page in glob.glob(SITE + '/*.html'):
         blk = blk.replace(lm.group(0), newlink)
         if na:
             num = na[1:].replace('-', '.')
-            blk = re.sub(r'Manual \d+(\.\d+)?', 'Manual ' + num, blk)
+            blk = re.sub(r'Manual \d+(\.\d+)?(?:\.html)*', 'Manual ' + num, blk)
         elif nf.startswith('s'):
-            blk = re.sub(r'Manual \d+(\.\d+)?', 'Manual ' + nf[1:], blk)
+            blk = re.sub(r'Manual \d+(\.\d+)?(?:\.html)*', 'Manual ' + nf[1:].removesuffix('.html'), blk)
         if pg:
             blk = re.sub(r'#page=\d+', '#page=%d' % pg, blk)
             blk = re.sub(r'PDF, page \d+', 'PDF, page %d' % pg, blk)

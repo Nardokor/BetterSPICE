@@ -1,7 +1,7 @@
-- Vendor models in the live view: N of 160,784 catalog models now run live, up from 132,348. New are switching and linear regulators, voltage references, voltage detectors, load switches, hot-swap controllers, gate drivers, op-amps and comparators, instrumentation and differential amplifiers, BSIM3 MOSFETs, unijunction transistors, logic parts, registers and timers, transformers and coupled inductors, coax lines, varistors and TI current-sense amplifiers. More IGBTs and dual MOSFETs run too, and a depletion MOSFET conducts at 0 V gate. Each runs on a model made from the vendor model or the datasheet. Simulate still runs the vendor model.
-- Encrypted models: regulators, converters, eFuses, voltage detectors, diodes and references whose file is encrypted run live on the figures of their datasheet.
+- Vendor models in the live view: 150,957 of 160,527 catalog models now run live, up from 128,613. New are switching and linear regulators, voltage detectors, load switches, hot-swap controllers, gate drivers, op-amps, instrumentation and differential amplifiers, BSIM3 MOSFETs, unijunction transistors, logic parts, registers and timers, transformers and coupled inductors, coax lines, varistors and TI current-sense amplifiers. More IGBTs and dual MOSFETs run too, and a depletion MOSFET conducts at 0 V gate. Each runs on a model made from the vendor model or the datasheet. Simulate still runs the vendor model.
+- Encrypted models: most regulators, converters, eFuses, voltage detectors and diodes whose file is encrypted run live on the figures of their datasheet.
 - Simulate reads more vendor models right. A resistor, capacitor or inductor card applies its multiplier, its temperature and its coefficients. An LTspice ideal diode conducts from a threshold below 0 V. A BSIM3 MOSFET card runs as BSIM3 at every LEVEL number. Blocks of one model keep their own card of the same name.
-- Live view of vendor models: a transistor runs at the temperature its card sets, and a value written right after PARAMS: counts. A transistor, MOSFET, diode or regulator runs on a simple fit only when every figure is within its limit.
+- Live view of vendor models: a transistor runs at the temperature its card sets, and a value written right after PARAMS: counts.
 - Operating point: more circuits start live, also with the supply pins of an op-amp still open.
 - Gate drivers, switch blocks and controllers: their circuits start from the right state, without a false warning about it.
 - Supply current: a live regulator, reference, op-amp, comparator or 555 draws the whole current its output gives.
@@ -22,5 +22,13 @@
 - Faust export: a diode clipper follows the circuit at any input level, with 5 solver steps per sample instead of up to 17. The sample function is named dkstep, because the newest Faust libraries use dk.
 - Accuracy: a battery, a battery protector, a charger or an SCR starts from rest when the run starts from initial conditions. An eFuse ramps its output linearly and stays on with a light load. A triac fires only in the quadrants it lists. Long coupled cables give the right AC, noise and transient result.
 - Simulate: a vendor switch card with only one threshold no longer closes the app.
-- Import: a damaged EasyEDA, Altium or Multisim file no longer hangs or crashes the import.
+- Import: a damaged EasyEDA, Altium or Multisim file, or a KiCad library named after a Windows device, no longer hangs or crashes the import.
+- Simulate: a MOSFET, transistor or diode with a model card runs with its own width, length and area.
+- Import: in LTspice, KiCad and Altium schematics, your own subcircuits connect by the pin map of their symbol.
+- LM311 and other parts with an extra ground or shutdown pin are placed with all their pins.
+- Assign model: a part whose pins do not fit the symbol is placed with all its pins.
+- Tolerance and failure estimate: a part without a live model stops the run, by name.
+- Import and Simulate read model files only from this PC, the project and your own model folders.
+- Live models: most op-amps reach the output limits of their vendor model, comparators with an open output need their pull-up, and TVS diodes, Zeners and varistors clamp.
+- Library: 257 entries that are no parts are gone.
 - Manual: the PDF manual and the in-app guide describe 1.3.0.

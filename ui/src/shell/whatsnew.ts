@@ -9,9 +9,11 @@ export const WHATS_NEW: Release[] = [
   {
     version: '1.3.0',
     items: [
-      { title: "More vendor models live", text: "Regulators, op-amps, hot-swap controllers, IGBTs, logic and transformers run live. Simulate still runs the vendor model." },
-      { title: "Encrypted models live", text: "Encrypted regulators, converters and eFuses run live on the figures of their datasheet." },
+      { title: "More vendor models live", text: "150,957 of 160,527 catalog models run live, up from 128,613. Simulate still runs the vendor model." },
+      { title: "Encrypted models live", text: "Most encrypted regulators, converters and eFuses run live on the figures of their datasheet." },
       { title: "Vendor models in Simulate", text: "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them." },
+      { title: "Transistor size in Simulate", text: "A MOSFET, transistor or diode with a model card runs with its own width, length and area." },
+      { title: "Your own subcircuits", text: "In LTspice, KiCad and Altium schematics, they connect by the pin map of their symbol." },
       { title: "Operating point", text: "More circuits start live, also with the supply pins of an op-amp still open." },
       { title: "Loss model", text: "A MOSFET, IGBT or diode adds up its own losses. Set Loss model to Yes and copy the energies from the datasheet." },
       { title: "Play a Faust program", text: "File > Export Faust program > Listen plays your audio circuit. Move a pot in the schematic and the sound follows." },

@@ -259,7 +259,7 @@ ${bullets(['the device type,', 'the pin map from the symbol pins to the model pi
 <p>A message appears in three special cases: the model has no live fit, the model is placed as its own IC box with the vendor's pins, or a working stand-in replaces the model.</p>
 ${example('Place a vendor op-amp', ['Press ' + k('/') + ' and type <code>tlv9062</code>.', 'Click the TLV9062 row in Models, then click the canvas.', 'Wire it as a follower and press ' + k('F5') + '.'], 'The live simulation runs the fitted op-amp model. Simulate runs TI\'s own model in ngspice.')}
 <h3>The Generic tag</h3>
-<p>The live view runs a vendor part on a model of BetterSPICE's own: a fit to the vendor model, a logic block with the same truth table or a model built from the datasheet. From 1.3.0 such a part carries a tag in the library list, in Assign model, in the Inspector header and on its pinned live card.</p>
+<p>The live view runs most vendor parts on a model of BetterSPICE's own: a fit to the vendor model, a logic block with the same truth table or a model built from the datasheet. From 1.3.0 such a part carries a tag in the library list, in Assign model, in the Inspector header and on its pinned live card.</p>
 ${fig('generic-tag', 'Op-amps and comparators in the library list, tagged with the error of their live models.', '', { width: 84 })}
 ${tbl(['Tag', 'What it means'], [
   ['<b>Generic 0.7 %</b>', 'The largest error of the fit against the vendor model, over every figure that was compared. Below 0.1 % it reads <b>Generic &lt; 0.1 %</b>, above 999 % <b>Generic &gt; 999 %</b>.'],

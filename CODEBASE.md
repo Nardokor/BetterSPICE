@@ -13,7 +13,7 @@ than repeated.
 
 Sizes, counted on 28 November 2026 from the files git tracks: 13 crates in `crates/` plus the app crate in `src-tauri/`,
 about 180,000 lines of Rust of our own (the copied maths library `pxfm-fma` adds about 60,000), about 112,000 lines of
-TypeScript in `ui/src` (610 files), 224 Rust test files, 233 UI test files, 1,002 example circuits and 457 verification
+TypeScript in `ui/src` (610 files), 224 Rust test files, 233 UI test files, 1,007 example circuits and 457 verification
 circuits.
 
 ## The map
@@ -118,7 +118,7 @@ hosted web app (`vite-web.ts`) and the read-only share viewer (`viewer.html`). T
 | [tools/](tools/README.md) | Developer tools run from the repository root: the test tier runner (`tools/test`), the real-app QA scripts (`tools/qa`), the model catalog pipeline (`tools/model-index`), the manual build (`tools/manual`), the writing lint (`tools/voice`), the README check (`tools/codedocs`) and more. |
 | [scripts/](scripts/README.md) | Build helpers (`build-wasm.ps1`, `build-wasm.sh`, `ensure-wasm.mjs`, `prepare-bundle.mjs`), the installers (`scripts/installer`), the release chain (`scripts/release`) and the web deploy (`scripts/web`). |
 | [verification/](verification/README.md) | The accuracy suite: circuits with `.verify.json` sidecars that `bspice verify` runs against ngspice, the specs that generate more of them, and the last reports. |
-| [examples/](examples/README.md) | The 1,000 example circuits as `.bsc` files, one folder per category, with `index.json` and the generators in `examples/_src`. The app's copy is `ui/public/examples`. |
+| [examples/](examples/README.md) | The 1,007 example circuits as `.bsc` files, one folder per category, with `index.json` and the generators in `examples/_src`. The app's copy is `ui/public/examples`. |
 | [parts/](parts/README.md) | `.bspart` parts (`parts/library`) and the templates per part kind (`parts/templates`) that `bs-parts` embeds. |
 | [library/](library/README.md) | Records about the vendor model library: the licences of its sources and the list of retired models. The model files themselves are not in git. |
 | [tests/](tests/fixtures/README.md) | Shared fixtures (import files, UI baselines) and the frozen 1.x compatibility corpus (`tests/compat`). |

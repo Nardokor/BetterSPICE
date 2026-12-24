@@ -747,4 +747,4 @@ Places sampled validated models (works / converted) of every kind the way the li
 
 ## Numbers
 
-The shipped catalog lists 160,784 vendor models (1.0.0, 28 November 2026; `bspice models stats` prints the total), each one run before it was listed. A model that cannot run in any engine is not in the app: the retired ones and the reason for each are in `library/broken`. `bspice models validate`, `check` and `smoke` print the current counts for the catalog on your machine.
+The shipped catalog lists 160,527 vendor models (1.3.0, 25 December 2026; `bspice models stats` prints the total), each one run before it was listed. A model that cannot run in any engine is not in the app: the retired ones and the reason for each are in `library/broken`. `bspice models validate`, `check` and `smoke` print the current counts for the catalog on your machine.

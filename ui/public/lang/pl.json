@@ -13303,9 +13303,7 @@
  "Zero beside the second pole": "Zero przy drugim biegunie",
  "{x} has no generic model. Its pins are open. The desktop app simulates it.": "{x} nie ma modelu ogólnego. Jego piny są rozwarte. Aplikacja desktopowa go symuluje.",
  "Use the desktop app for the vendor model.": "Użyj aplikacji desktopowej, aby użyć modelu producenta.",
- "Regulators, op-amps, hot-swap controllers, IGBTs, logic and transformers run live. Simulate still runs the vendor model.": "Stabilizatory, wzmacniacze operacyjne, sterowniki hot-swap, tranzystory IGBT, układy logiczne i transformatory działają na żywo. Symulacja nadal uruchamia model producenta.",
  "Encrypted models live": "Zaszyfrowane modele na żywo",
- "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "Zaszyfrowane stabilizatory, przetwornice i układy eFuse działają na żywo według danych z karty katalogowej.",
  "Vendor models in Simulate": "Modele producentów w symulacji",
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "Karty modeli z mnożnikiem, diody idealne LTspice i tranzystory MOSFET BSIM3 działają tak, jak zapisał je producent.",
  "More circuits start live, also with the supply pins of an op-amp still open.": "Więcej obwodów startuje na żywo, także z niepodłączonymi jeszcze pinami zasilania wzmacniacza operacyjnego.",
@@ -13334,5 +13332,11 @@
  "Assign a model that runs live, or take the part out.": "Przypisz model działający na żywo lub usuń część.",
  "The built-in engine cannot run {x}: no live model.": "Wbudowany silnik nie może uruchomić {x}: brak modelu na żywo.",
  "The failure estimate cannot run {x}: no live model.": "Oszacowanie awaryjności nie może uruchomić {x}: brak modelu na żywo.",
- "Tolerance cannot run {x}: no live model.": "Tolerancja nie może uruchomić {x}: brak modelu na żywo."
+ "Tolerance cannot run {x}: no live model.": "Tolerancja nie może uruchomić {x}: brak modelu na żywo.",
+ "150,957 of 160,527 catalog models run live, up from 128,613. Simulate still runs the vendor model.": "Na żywo działa 150 957 z 160 527 modeli katalogu, wcześniej 128 613. Symulacja nadal uruchamia model producenta.",
+ "Most encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "Większość zaszyfrowanych stabilizatorów, przetwornic i układów eFuse działa na żywo według danych z karty katalogowej.",
+ "Transistor size in Simulate": "Wymiary tranzystora w symulacji",
+ "A MOSFET, transistor or diode with a model card runs with its own width, length and area.": "MOSFET, tranzystor lub dioda z kartą modelu działa z własną szerokością, długością i powierzchnią.",
+ "Your own subcircuits": "Własne podobwody",
+ "In LTspice, KiCad and Altium schematics, they connect by the pin map of their symbol.": "W schematach z LTspice, KiCad i Altium są łączone według mapy pinów swojego symbolu."
 }

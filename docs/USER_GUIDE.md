@@ -353,7 +353,7 @@ An agent's run on an empty circuit gets the same answer instead of a missing-gro
   tunes it to the selected part's current, so a quiet branch becomes visible.
 - **Live equals Simulate** (from 0.9.0): set the live timebase to Simulate's step and the live view gives the same
   numbers, to the last digit, on every step up to and including the stop time (the stop is the live run's last
-  breakpoint, as in Simulate). Checked on all 1,000 examples.
+  breakpoint, as in Simulate). Checked on all 1,007 examples.
 - **Heavy circuits** (100 parts or more) run the live view on the native engine in the desktop app, about 1.4x as
   fast as WebAssembly on a 578-part board, with the same frames bit for bit. The status bar then says
   `Live MNA · native`. Smaller circuits, the browser viewer and a board with the tolerance band on stay on
@@ -1496,7 +1496,7 @@ The live scope has the same **Math** button and panel in its Scope tab, and its 
 Double-click a part (or right-click, then **Assign model…**, or **Ctrl+M**) to open the model dialog. It filters to
 models that fit the part.
 
-- **Library**: 160,784 indexed vendor models plus the `.bspart` library, with search and filters for maker and
+- **Library**: 160,527 indexed vendor models plus the `.bspart` library, with search and filters for maker and
   format. Click a row, then **Assign <name>**. The pin map and parameters are set for you.
   An IC box gets the model's LTspice symbol when LTspice is installed (desktop app); resistor networks without a
   symbol show their internal resistors in the box.
@@ -1517,7 +1517,7 @@ live network (a few dozen use elements the live engines do not run) says which e
 keep their second pole and open-drain comparators switch at the vendor model's delay, so both follow Simulate more
 closely ([VERIFICATION.md](VERIFICATION.md)).
 
-**The Generic tag** (1.3.0). A vendor part runs live on a model of BetterSPICE's own: a fit to the vendor model, a logic
+**The Generic tag** (1.3.0). Most vendor parts run live on a model of BetterSPICE's own: a fit to the vendor model, a logic
 block with the same truth table or a model built from the datasheet. The library list, **Assign model**, the Inspector header
 and the pinned live card show a tag for it:
 
@@ -1528,8 +1528,8 @@ and the pinned live card show a tag for it:
 | **Loads pins only** | The part loads its pins. Its function does not run live |
 | no tag | The model runs with the vendor's own numbers, or the part has no vendor model |
 
-Simulate runs the vendor model in the desktop app and the generic model in the web app. From 1.3.0 most kinds have a live
-model: regulators, references, load switches, voltage detectors, op-amps, comparators, logic, registers, timers,
+Simulate runs the vendor model in the desktop app and the generic model in the web app. From 1.3.0 more kinds have a live
+model: regulators, load switches, voltage detectors, op-amps, logic, registers, timers,
 transformers, coax lines, varistors and TI current-sense amplifiers. [MODELS.md](MODELS.md#what-runs-in-the-live-view) has
 the list per kind.
 
@@ -1541,7 +1541,7 @@ reads "Checked against the series datasheet" with the series code. A model witho
 the agent tool `model_info` give the same record.
 
 **Not parts.** Helper sub-models, process cards, generic behavioural blocks and test benches that came with the vendor
-libraries are no longer listed, searched or counted as parts (the catalog holds 160,784 vendor models, 1.3.0). A saved circuit that
+libraries are no longer listed, searched or counted as parts (the catalog holds 160,527 vendor models, 1.3.0). A saved circuit that
 names one still opens and runs as before.
 
 ### How Simulate runs vendor models
@@ -1675,7 +1675,7 @@ OptiMOS, CoolMOS and CoolSiC) are listed under **Transistors > MOSFET**.
 
 ## 6. Part Wizard and `.bspart`
 
-**Tools > Part Wizard… (Ctrl+Shift+N)** turns a datasheet into a part file in eight steps: *Part type* (132
+**Tools > Part Wizard… (Ctrl+Shift+N)** turns a datasheet into a part file in eight steps: *Part type* (133
 templates with 1,310 fields in all, e.g. LDO), *Identity* (MPN, maker, datasheet), *Electrical* (min / typ / max with page numbers and test
 conditions), *Pins and package*, *Thermal*, *Curves*, *Model and verify*, *Save*. It writes `<mpn>.bspart`. The browser
 downloads it, and the file can go in `parts/library/`. Progress is kept if you close the wizard. The format is
@@ -2133,15 +2133,15 @@ Every exact-class device (R, C, L, sources, switch, diode, BJT, MOSFET level 1, 
 transformer) is compared with ngspice-47 on the same netlist: `bspice verify verification/circuits --html
 verification/report.html`. The report has overlay plots (ours solid, ngspice dashed) and an error table. The
 verify run also puts the logic parts (gates, flip-flops, latches, counters) through ngspice, and compares an inductor's current with its
-parallel Rp and Cp included. The current result (1.2.0, 12 December 2026) is 462 of 462 circuits, 865 of 865 analyses and 5,818 of 5,818
-signals within tolerance (4,698 against ngspice, 1,120 against a closed form or a datasheet window). From 1.0.0, 17 circuits
+parallel Rp and Cp included. The current result (1.3.0, 24 December 2026) is 475 of 475 circuits, 880 of 880 analyses and 5,901 of 5,901
+signals within tolerance (4,735 against ngspice, 1,166 against a closed form or a datasheet window). From 1.0.0, 17 circuits
 check every kind and variation of signal source against ngspice: sine phase, delay and damping, EXP, SFFM, AM, PWL,
-pulse shapes, noise and the DC sweep of each. The 74 parameter circuits in `verification/params` (117 analyses, 417 signals) all pass.
-`bspice verify examples --all` compares the examples whose parts are exact-class point by point: 239 of the 1,002 examples in the 1.2.0 run (566 analyses, 4,224 signals), all pass. Approximate-class blocks
+pulse shapes, noise and the DC sweep of each. The 78 parameter circuits in `verification/params` (124 analyses, 440 signals) all pass.
+`bspice verify examples --all` compares the examples whose parts are exact-class point by point: 241 of the 1,007 examples in the 1.3.0 run (571 analyses, 4,275 signals), all pass. Approximate-class blocks
 (power blocks, controller ICs, op-amp macromodels) are marked "approximate" in reports.
 
 A comparison fails only when ngspice can simulate the part and the results disagree. Parts ngspice cannot simulate (the
-MCU, ctrl scripts, behavioural blocks) are not comparable: 162 of the 438 circuits check them on BetterSPICE's own result
+MCU, ctrl scripts, behavioural blocks) are not comparable: 171 of the 475 circuits check them on BetterSPICE's own result
 against a closed form or a datasheet window instead, and the run's note names them. A run that compares nothing says SKIP
 with the reason, never a pass. Details: [VERIFICATION.md](VERIFICATION.md).
 

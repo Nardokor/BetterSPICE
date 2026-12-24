@@ -29,7 +29,7 @@ import * as D from './devices.mjs';
 import * as R from './reference.mjs';
 
 export const VERSION = '1.3.0';
-export const DATE = '23 December 2026';
+export const DATE = '25 December 2026';
 export const FRONT = FRONT_PAGES;
 
 const ref = (key, extra = {}) => ({ kind: 'reference', ...extra, key });

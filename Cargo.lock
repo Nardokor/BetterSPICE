@@ -258,7 +258,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "betterspice"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bs-cli",
  "bs-cols",
@@ -375,7 +375,7 @@ dependencies = [
 
 [[package]]
 name = "bs-cli"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "base64 0.22.1",
  "bs-cols",
@@ -400,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "bs-cols"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "bs-doc"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bs-engine",
  "regex",
@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "bs-engine"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bs-cols",
  "bs-ngspice",
@@ -434,7 +434,7 @@ dependencies = [
 
 [[package]]
 name = "bs-import"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bs-engine",
  "miniz_oxide 0.8.9",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "bs-live"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bs-engine",
  "serde_json",
@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "bs-models"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bs-engine",
  "bs-ngspice",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "bs-ngspice"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bs-cols",
  "libloading 0.8.9",
@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "bs-parts"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "bs-py"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bs-doc",
  "bs-engine",
@@ -502,7 +502,7 @@ dependencies = [
 
 [[package]]
 name = "bs-unzip"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "static_vcruntime",
  "workspace-hack",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "bs-update"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.2.17",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "bs-verify"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bs-engine",
  "bs-models",
@@ -539,7 +539,7 @@ dependencies = [
 
 [[package]]
 name = "bs-wasm"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bs-engine",
  "bs-import",

@@ -169,10 +169,10 @@ def button(text):
 BADGES = [
     ('badge-engine.svg', 'ENGINE', 'Rust + WebAssembly'),
     ('badge-systems.svg', 'RUNS ON', 'Windows · macOS · Linux'),
-    ('badge-status.svg', 'STATUS', '1.2.0'),
-    ('badge-ngspice.svg', 'CHECKED AGAINST NGSPICE', '4,698 of 4,698 signals'),
-    ('badge-models.svg', 'VENDOR MODELS', '160,784'),
-    ('badge-examples.svg', 'EXAMPLES', '1,002'),
+    ('badge-status.svg', 'STATUS', '1.3.0'),
+    ('badge-ngspice.svg', 'CHECKED AGAINST NGSPICE', '4,735 of 4,735 signals'),
+    ('badge-models.svg', 'VENDOR MODELS', '160,527'),
+    ('badge-examples.svg', 'EXAMPLES', '1,007'),
 ]
 
 # ---- compact wordmark: the banner's lockup without its card (app menu bar, documents, installer) -----------------

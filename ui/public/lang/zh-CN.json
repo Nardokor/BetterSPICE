@@ -16465,9 +16465,7 @@
  "Zero beside the second pole": "第二极点旁的零点",
  "{x} has no generic model. Its pins are open. The desktop app simulates it.": "{x} 没有通用模型。其引脚保持开路。桌面应用可以仿真它。",
  "Use the desktop app for the vendor model.": "要使用厂商模型，请用桌面应用。",
- "Regulators, op-amps, hot-swap controllers, IGBTs, logic and transformers run live. Simulate still runs the vendor model.": "稳压器、运放、热插拔控制器、IGBT、逻辑器件和变压器可实时运行。仿真仍运行厂商模型。",
  "Encrypted models live": "加密模型实时运行",
- "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "加密的稳压器、转换器和 eFuse 按数据手册的参数实时运行。",
  "Vendor models in Simulate": "仿真中的厂商模型",
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "带倍数的模型卡、LTspice 理想二极管和 BSIM3 MOSFET 按厂商编写的方式运行。",
  "More circuits start live, also with the supply pins of an op-amp still open.": "更多电路可以实时启动，包括运放电源引脚尚未连接的电路。",
@@ -16496,5 +16494,11 @@
  "Assign a model that runs live, or take the part out.": "分配可实时运行的模型，或移除该元件。",
  "The built-in engine cannot run {x}: no live model.": "内置引擎无法运行 {x}：没有实时模型。",
  "The failure estimate cannot run {x}: no live model.": "失败估计无法运行 {x}：没有实时模型。",
- "Tolerance cannot run {x}: no live model.": "容差分析无法运行 {x}：没有实时模型。"
+ "Tolerance cannot run {x}: no live model.": "容差分析无法运行 {x}：没有实时模型。",
+ "150,957 of 160,527 catalog models run live, up from 128,613. Simulate still runs the vendor model.": "目录中 160,527 个模型有 150,957 个可实时运行，此前为 128,613 个。仿真仍运行厂商模型。",
+ "Most encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "大多数加密的稳压器、转换器和 eFuse 按数据手册的参数实时运行。",
+ "Transistor size in Simulate": "仿真中的晶体管尺寸",
+ "A MOSFET, transistor or diode with a model card runs with its own width, length and area.": "带模型卡的 MOSFET、晶体管或二极管按自身的宽度、长度和面积运行。",
+ "Your own subcircuits": "自有子电路",
+ "In LTspice, KiCad and Altium schematics, they connect by the pin map of their symbol.": "在 LTspice、KiCad 和 Altium 原理图中，它们按符号的引脚映射连接。"
 }

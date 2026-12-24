@@ -14215,9 +14215,7 @@
  "Zero beside the second pole": "İkinci kutbun yanındaki sıfır",
  "{x} has no generic model. Its pins are open. The desktop app simulates it.": "{x} için genel model yok. Pinleri açık devre. Masaüstü uygulaması onu simüle eder.",
  "Use the desktop app for the vendor model.": "Üretici modeli için masaüstü uygulamasını kullanın.",
- "Regulators, op-amps, hot-swap controllers, IGBTs, logic and transformers run live. Simulate still runs the vendor model.": "Regülatörler, op-amplar, hot-swap denetleyicileri, IGBT'ler, lojik ve transformatörler canlı çalışır. Simüle Et yine üretici modelini çalıştırır.",
  "Encrypted models live": "Şifreli modeller canlı",
- "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "Şifreli regülatörler, dönüştürücüler ve eFuse'lar datasheet değerleriyle canlı çalışır.",
  "Vendor models in Simulate": "Simüle Et'te üretici modelleri",
  "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "Çarpanlı model kartları, LTspice ideal diyotları ve BSIM3 MOSFET'ler üreticinin yazdığı gibi çalışır.",
  "More circuits start live, also with the supply pins of an op-amp still open.": "Bir op-ampın besleme pinleri henüz boştayken bile daha fazla devre canlı başlar.",
@@ -14246,5 +14244,11 @@
  "Assign a model that runs live, or take the part out.": "Canlı çalışan bir model atayın veya parçayı çıkarın.",
  "The built-in engine cannot run {x}: no live model.": "Yerleşik motor {x} parçasını çalıştıramaz: canlı model yok.",
  "The failure estimate cannot run {x}: no live model.": "Arıza tahmini {x} parçasını çalıştıramaz: canlı model yok.",
- "Tolerance cannot run {x}: no live model.": "Tolerans {x} parçasını çalıştıramaz: canlı model yok."
+ "Tolerance cannot run {x}: no live model.": "Tolerans {x} parçasını çalıştıramaz: canlı model yok.",
+ "150,957 of 160,527 catalog models run live, up from 128,613. Simulate still runs the vendor model.": "Katalogdaki 160.527 modelin 150.957 tanesi canlı çalışır, önceden 128.613 idi. Simüle Et yine üretici modelini çalıştırır.",
+ "Most encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "Şifreli regülatör, dönüştürücü ve eFuse'ların çoğu datasheet değerleriyle canlı çalışır.",
+ "Transistor size in Simulate": "Simüle Et'te transistör boyutu",
+ "A MOSFET, transistor or diode with a model card runs with its own width, length and area.": "Model kartı olan bir MOSFET, transistör veya diyot kendi genişliği, uzunluğu ve alanıyla çalışır.",
+ "Your own subcircuits": "Kendi alt devreleriniz",
+ "In LTspice, KiCad and Altium schematics, they connect by the pin map of their symbol.": "LTspice, KiCad ve Altium şemalarında sembollerinin pin haritasına göre bağlanırlar."
 }

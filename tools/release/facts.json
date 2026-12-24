@@ -31,6 +31,17 @@
       "unverified": 139246,
       "corrected": 988,
       "examples": 1002
+    },
+    "1.3.0": {
+      "date": "2026-12-25",
+      "models": 160527,
+      "datasheet_records": 21538,
+      "datasheet_pass": 5976,
+      "datasheet_partial": 15205,
+      "datasheet_flagged": 357,
+      "unverified": 138989,
+      "corrected": 1059,
+      "examples": 1007
     }
   }
 }

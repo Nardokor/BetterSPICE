@@ -6,6 +6,8 @@ Reads the catalog of this checkout (ui/public/catalog, or CATALOG=<folder>) and 
 (so run sync_chrome.py on SITE_ROOT first), and writes only under SITE_ROOT (part/ is cleared first). CAP=n sets the page
 count (default 12,000: the free Cloudflare plan allows 20,000 files in a deploy). The version in the download button and the
 model count in the lede come from SITE_VERSION and tools/release/facts.json, so run it again after the catalog freeze.
+LIVE_LIST names the JSON of the live count of the same catalog (live, total, ids.not_live by reason, ids.dead): a page promises
+the live view only for a part that has it. Without that list, or with the list of another catalog, nothing is written.
 Only pages whose model passed its datasheet check (or was rebuilt from its datasheet) get a page.
 """
 import json,glob,re,html,collections,os,shutil,sys
@@ -21,6 +23,8 @@ VERSION=os.environ.get('SITE_VERSION') or sys.exit('SITE_VERSION is not set')
 FACTS=json.load(open(R+'tools/release/facts.json',encoding='utf-8'))['releases'][VERSION]
 MODELS=f"{FACTS['models']:,}"
 CAP=int(os.environ.get('CAP','12000'))
+LIVE=json.load(open(os.environ.get('LIVE_LIST') or sys.exit('LIVE_LIST is not set: name the JSON of the live count of this catalog'),encoding='utf-8'))
+NOT_LIVE={i for l in LIVE['ids']['not_live'].values() for i in l}|set(LIVE['ids']['dead'])
 LBL={}
 for k,v in re.findall(r"(\w+): '([^']+)'",open(R+'ui/src/panels/library/dsCheckStore.ts',encoding='utf-8').read().split('export const SPEC_LABEL')[1].split('};')[0]): LBL[k]=v
 KIND={'nmos':'N-channel MOSFET','pmos':'P-channel MOSFET','zener':'Zener diode','diode':'diode','npn':'NPN transistor','pnp':'PNP transistor','opamp':'op-amp','schottky':'Schottky diode','logic':'logic IC','regulator':'voltage regulator','led':'LED','jfet':'JFET','comparator':'comparator','reference':'voltage reference','timer':'timer IC','other':'part'}
@@ -29,6 +33,9 @@ cat={}
 for f in glob.glob(CAT+'models-*.json'):
     d=json.load(open(f,encoding='utf-8')); items=d if isinstance(d,list) else d.get('models',d.get('items',[]))
     for m in items: cat[m['id']]=m
+if LIVE.get('adds_up') is not True or LIVE['live']+len(NOT_LIVE)!=LIVE['total']: sys.exit('LIVE_LIST does not add up: live and not live are not its total')
+if LIVE['total']!=len(cat) or not NOT_LIVE<=set(cat):
+    sys.exit(f"LIVE_LIST is not of this catalog: it counts {LIVE['total']:,} models, the catalog has {len(cat):,}")
 chk=json.load(open(CAT+'datasheet-check.json',encoding='utf-8'))['models']
 cand={}
 def base(x): return re.sub(r'_L\d+$','',x.upper())
@@ -115,7 +122,8 @@ for s,c in pages: byk[c[2]['kind']].append((s,c))
 for k in byk: byk[k].sort(key=lambda x:x[1][2]['mpn'].upper())
 OUT=W+'part/'; shutil.rmtree(OUT,ignore_errors=True); os.makedirs(OUT)
 os.makedirs(W+'parts',exist_ok=True)
-CTA='<div class="art-more"><a class="btn pri sm" href="index.html#download">Download BetterSPICE '+VERSION+'</a> <a class="btn sm" href="https://app.bspicesim.com" target="_blank" rel="noopener">Run in browser</a></div><p>The browser app has about 600 open-licensed models. Vendor models such as this one need the desktop app.</p>'
+CTA='<div class="art-more"><a class="btn pri sm" href="index.html#download">Download BetterSPICE '+VERSION+'</a> <a class="btn sm" href="https://app.bspicesim.com" target="_blank" rel="noopener">Run in browser</a></div><p>The browser app lists the whole catalog. A part with a Generic tag runs there. The desktop app simulates the vendor models.</p>'
+off=0
 for k,lst in byk.items():
     idx=[x[0] for x in lst]
     for n,(s,c) in enumerate(lst):
@@ -135,6 +143,9 @@ for k,lst in byk.items():
             ch=clean(re.sub(r'^new behavioural ','A behavioural ',v['changed'])); ch=ch[0].upper()+ch[1:]
             sec=f'<h2>Built from the datasheet</h2><p>{e(ch)}.</p>'
             dsum='built from its datasheet'
+        live=m['id'] not in NOT_LIVE; off+=not live
+        use=', and runs it live in a circuit as you draw.' if live else ". Simulate it with the vendor's model." if typ=='check' else '. Press F5 to simulate it.'
+        wired='It runs as soon as it is wired.' if live else 'Press F5 to simulate it.'
         tb=''.join(f'<tr><td><b>{a}</b></td><td>{b}</td></tr>' for a,b in rows)
         near=[x for x in idx[max(0,n-4):n+5] if x!=s][:8]
         rel=''.join(f'<li><a href="part/{x}.html">{e(byk_m[x])}</a></li>' for x in near) if False else ''
@@ -144,18 +155,18 @@ for k,lst in byk.items():
             relitems.append(f'<li><a href="part/{x}.html">{e(re.sub(r"_L[0-9]+$","",mm["mpn"],flags=re.I))}</a></li>')
         main=f'''<main id="top"><section class="hero pg-hero art-hero"><div class="wrap"><p class="eyebrow"><a href="parts.html">SPICE models</a> / <a href="parts/{k}.html">{e(KINDP[k])}</a></p>
 <h1 class="h1-sm">{e(mpn)} SPICE model</h1>
-<div class="art"><p class="lede">{e(mpn)}{" from "+e(mk) if mk else ""}, {e(kl)}. BetterSPICE has its SPICE model, {"checked against" if typ=="check" else "built from"} the datasheet, and runs it live in a circuit as you draw.</p></div></div></section>
+<div class="art"><p class="lede">{e(mpn)}{" from "+e(mk) if mk else ""}, {e(kl)}. BetterSPICE has its SPICE model, {"checked against" if typ=="check" else "built from"} the datasheet{use}</p></div></div></section>
 <section class="art-sec"><div class="wrap art-grid"><div class="art"><h2>The model</h2>
 <div class="tbl-scroll" tabindex="0" role="region" aria-label="The model"><table class="t vs-t" style="table-layout:fixed;width:100%"><colgroup><col style="width:32%"><col></colgroup><tbody>{tb}</tbody></table></div></div>
 <div class="art"><h2>Use it</h2><ul class="plus">
-<li><b>In the app.</b> Open the library, search <code>{e(mpn)}</code>, and drop it on the schematic. It runs as soon as it is wired.</li>
+<li><b>In the app.</b> Open the library, search <code>{e(mpn)}</code>, and drop it on the schematic. {wired}</li>
 <li><b>On a part you already placed.</b> Select it and press <kbd>Ctrl</kbd> <kbd>M</kbd>.</li>
 <li><b>From an imported schematic.</b> <a href="open-ltspice-kicad-easyeda.html">KiCad, LTspice and EasyEDA files</a> open with an Import report that lists the parts without a model. Assign it there.</li></ul>
 {CTA}</div></div></section>
 <section class="art-sec"><div class="wrap"><div class="art">{sec}</div></div></section>
 <section class="art-sec art-last"><div class="wrap"><div class="art"><h2>Related parts</h2><ul class="plus">{"".join(relitems)}<li><a href="parts/{k}.html">Every page in {e(KINDP[k])}</a></li></ul></div></div></section></main>'''
         title=f'{mpn} SPICE model: {kl}{", "+mk if mk else ""}'
-        desc=f'{mpn} SPICE model{" from "+mk if mk else ""}: {dsum}. Run it live in BetterSPICE, a free circuit simulator.'
+        desc=f'{mpn} SPICE model{" from "+mk if mk else ""}: {dsum}. {"Run it live" if live else "Simulate it"} in BetterSPICE, a free circuit simulator.'
         url=f'https://bspicesim.com/part/{s}.html'
         crumbs=[('BetterSPICE','https://bspicesim.com/'),('SPICE models','https://bspicesim.com/parts.html'),(KINDP[k],f'https://bspicesim.com/parts/{k}.html'),(mpn,url)]
         open(OUT+s+'.html','w',encoding='utf-8',newline='').write(page(title,desc,url,crumbs,main,1))
@@ -163,11 +174,11 @@ for k,lst in byk.items():
     main=f'''<main id="top"><section class="hero pg-hero art-hero"><div class="wrap"><p class="eyebrow"><a href="parts.html">SPICE models</a></p><h1 class="h1-sm">{e(KINDP[k])}: SPICE models</h1>
 <div class="art"><p class="lede">{len(lst):,} {e(KINDP[k].lower())} whose SPICE models were checked against or built from their datasheets, each with its own page.</p></div></div></section>
 <section class="art-sec art-last"><div class="wrap"><ul class="plus" style="columns:3 240px">{li}</ul></div></section></main>'''
-    open(W+f'parts/{k}.html','w',encoding='utf-8',newline='').write(page(f'{KINDP[k]}: SPICE models checked against datasheets',f'{len(lst):,} {KINDP[k].lower()} with SPICE models checked against their datasheets. Free to run live in BetterSPICE.',f'https://bspicesim.com/parts/{k}.html',[('BetterSPICE','https://bspicesim.com/'),('SPICE models','https://bspicesim.com/parts.html'),(KINDP[k],f'https://bspicesim.com/parts/{k}.html')],main,1))
+    open(W+f'parts/{k}.html','w',encoding='utf-8',newline='').write(page(f'{KINDP[k]}: SPICE models checked against datasheets',f'{len(lst):,} {KINDP[k].lower()} with SPICE models checked against their datasheets. Free to simulate in BetterSPICE.',f'https://bspicesim.com/parts/{k}.html',[('BetterSPICE','https://bspicesim.com/'),('SPICE models','https://bspicesim.com/parts.html'),(KINDP[k],f'https://bspicesim.com/parts/{k}.html')],main,1))
 tot=len(pages)
 li=''.join(f'<li><a href="parts/{k}.html">{e(KINDP[k])}</a>: {len(byk[k]):,}</li>' for k in sorted(byk,key=lambda k:-len(byk[k])))
 main=f'''<main id="top"><section class="hero pg-hero art-hero"><div class="wrap"><p class="eyebrow">Library</p><h1 class="h1-sm">SPICE models, one page per part</h1>
 <div class="art"><p class="lede">{tot:,} SPICE models from the BetterSPICE library that were checked against their datasheets or built from them, each with its own page: the pins, the datasheet, and the figures measured on the model. The desktop app has {MODELS} vendor models in all.</p></div></div></section>
 <section class="art-sec art-last"><div class="wrap"><div class="art"><ul class="plus">{li}</ul>{CTA}</div></div></section></main>'''
-open(W+'parts.html','w',encoding='utf-8',newline='').write(page('SPICE models: one page per part, checked against datasheets',f'{tot:,} SPICE models with their own page: pins, datasheet and the figures measured on the model. Free to run live in BetterSPICE.','https://bspicesim.com/parts.html',[('BetterSPICE','https://bspicesim.com/'),('SPICE models','https://bspicesim.com/parts.html')],main,0))
-print('written',tot,{k:len(v) for k,v in byk.items()})
+open(W+'parts.html','w',encoding='utf-8',newline='').write(page('SPICE models: one page per part, checked against datasheets',f'{tot:,} SPICE models with their own page: pins, datasheet and the figures measured on the model. Free to simulate in BetterSPICE.','https://bspicesim.com/parts.html',[('BetterSPICE','https://bspicesim.com/'),('SPICE models','https://bspicesim.com/parts.html')],main,0))
+print('written',tot,'not live',off,{k:len(v) for k,v in byk.items()})

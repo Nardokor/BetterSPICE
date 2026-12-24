@@ -1,5 +1,5 @@
 // Diode limiter protecting an audio input
-// Faust model written by BetterSPICE 1.2.0 (bspice export-faust, method wdf).
+// Faust model written by BetterSPICE 1.3.0 (bspice export-faust, method wdf).
 // Circuit file: diode-soft-limiter.bsc
 //
 // The circuit as a wave digital filter (wdmodels.lib, capacitors and inductors by the bilinear transform):
@@ -11,7 +11,7 @@
 // Any sample rate (wdmodels.lib reads ma.SR). Compile with -double.
 
 declare name "Diode limiter protecting an audio input";
-declare bspice_version "1.2.0";
+declare bspice_version "1.3.0";
 declare bspice_method "wdf";
 declare bspice_source "diode-soft-limiter.bsc";
 

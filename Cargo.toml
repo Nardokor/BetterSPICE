@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/bs-cols", "crates/bs-doc", "crates/pxfm-fma", "crates/bs-live", "crates/bs-engine", "crates/bs-parts", "crates/bs-ngspice", "crates/bs-wasm", "crates/bs-cli", "crates/bs-verify", "crates/bs-import", "crates/bs-models", "crates/bs-unzip", "crates/bs-update", "crates/bs-py", "crates/workspace-hack", "src-tauri"]
 
 [workspace.package]
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 license-file = "LICENSE"
 

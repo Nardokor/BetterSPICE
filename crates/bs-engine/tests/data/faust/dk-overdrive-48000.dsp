@@ -1,5 +1,5 @@
 // Overdrive: op-amp gain stage with diode clipping
-// Faust model written by BetterSPICE 1.2.0 (bspice export-faust, method dk).
+// Faust model written by BetterSPICE 1.3.0 (bspice export-faust, method dk).
 // Circuit file: overdrive-diode-clipping-stage.bsc
 //
 // The circuit as a state-space system around its nonlinear parts (nodal DK method, trapezoidal
@@ -15,7 +15,7 @@
 // Compile with -double.
 
 declare name "Overdrive: op-amp gain stage with diode clipping";
-declare bspice_version "1.2.0";
+declare bspice_version "1.3.0";
 declare bspice_method "dk";
 declare bspice_source "overdrive-diode-clipping-stage.bsc";
 declare bspice_sr "48000";
