@@ -21,7 +21,13 @@ EVERYTHING IN 1.3.0
 MODELS AND LIVE VIEW
 
 More vendor models run live
-Regulators, voltage references, voltage detectors, load switches, hot-swap controllers, gate drivers, op-amps, comparators, BSIM3 MOSFETs, logic parts, transformers, coax lines and varistors. Each runs on a model made from the vendor model or the datasheet. Simulate still runs the vendor model.
+Regulators, voltage references, voltage detectors, load switches, hot-swap controllers, gate drivers, op-amps, comparators, IGBTs, BSIM3 MOSFETs, logic parts, transformers, coax lines and varistors. Each runs on a model made from the vendor model or the datasheet. Simulate still runs the vendor model.
+
+Encrypted models run live
+Encrypted regulators, converters, eFuses, voltage detectors and diodes run on the figures of their datasheet.
+
+Vendor models in Simulate
+Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.
 
 Generic tag
 A part on a generic model shows a tag with its error against the vendor model. You see it in the parts list, the Inspector and the live card.
@@ -76,7 +82,9 @@ bspice report-problem and the MCP tool report_problem send the same report as th
 FIXES
 
 - Batteries, battery protectors, chargers and SCRs start from rest when a run starts from initial conditions.
-- An eFuse ramps its output linearly.
+- An eFuse ramps its output linearly and stays on with a light load.
+- A triac fires only in the quadrants it lists.
+- The live view starts while the supply pins of an op-amp are still open.
 - Long coupled cables give the right AC, noise and transient result.
 - A damaged EasyEDA, Altium or Multisim file no longer stops the import.
 
