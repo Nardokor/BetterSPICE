@@ -83,7 +83,8 @@ for (const t of PARTS) {
 }
 
 // Assign model on the generic symbol: a part that needs its pins goes on the pointer, the symbol and its wires stay, and placing it is one undo step
-for (const [mpn, id, type] of [['LM311', '601368bebff20b7d', 'comparator'], ['REF198', null, 'vref'], ['LT1782', '16c4adb1c2c13cbb', 'opamp']]) {
+// references and op-amps whose symbol is right are assigned to it as before
+for (const [mpn, type, assigned] of [['LM311', 'comparator', false], ['LT1101', 'opamp', false], ['REF198', 'vref', true], ['LT1009', 'vref', true], ['LT1782', 'opamp', true]]) {
   await page.evaluate(t => { const { C, S } = window.__bsState; S.pause(); C.newDoc(); C.applyOps([{ op: 'add', part: { id: 'U1', type: t, at: [14, 10], p: {} } }]); }, type);
   await sleep(200);
   const before = await page.evaluate(() => JSON.stringify(window.__bsState.C.doc.peek()));
@@ -98,7 +99,7 @@ for (const [mpn, id, type] of [['LM311', '601368bebff20b7d', 'comparator'], ['RE
   await sleep(1200);
   const after = await page.evaluate(() => ({ doc: JSON.stringify(window.__bsState.C.doc.peek()), toast: [...new Set([...document.querySelectorAll('[class*=toast]')].map(e => e.textContent.trim()))].join(' | '), dlg: !!document.querySelector('.dlg.mdl') }));
   console.log(`    ${button}: ${after.toast}`);
-  if (type === 'opamp') { ok(JSON.parse(after.doc).parts[0].p.model === mpn, `${mpn}: assigned to the symbol, as before`); continue; }
+  if (assigned) { const p = JSON.parse(after.doc).parts; ok(p.length === 1 && p[0].type === type && p[0].p.model === mpn && Array.isArray(p[0].p.pinmap), `${mpn}: assigned to the symbol, as before`, JSON.stringify(p)); continue; }
   ok(after.doc === before, `${mpn}: Assign model leaves the drawn symbol as it is`);
   const n = await page.evaluate(() => { const r = window.__bsEditor.canvas.getBoundingClientRect(); return [r.left + r.width * 0.7, r.top + r.height * 0.4]; });
   await page.mouse.move(n[0] + 5, n[1] + 5); await sleep(50); await page.mouse.move(n[0], n[1]); await sleep(80); await page.mouse.click(n[0], n[1]); await sleep(150);

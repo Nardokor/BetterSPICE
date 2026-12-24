@@ -233,8 +233,9 @@ const STALE_KEYS = ['lib', 'libSource', 'modelId', 'modelLine', 'pinmap', 'equiv
 async function assign(part: Part, picked: Model) {
   const { model: m, note: rep } = await placementTarget(picked);
   const fit = await loadFit(m);
-  // the symbol cannot take a pin the model needs: the part goes on the pointer with all its pins, and the old one stays
-  const needs = m.card === 'subckt' && m.dialect !== 'BSPART' && fit && fit.type === part.type ? neededPins(m.pins ?? [], fit, (await loadEquiv(m))?.needs) : [];
+  // an op-amp or comparator symbol cannot take a pin the model needs: the part goes on the pointer with all its pins, and the old one stays.
+  // A reference or regulator is assigned: which of its pins may stay open is not measured (LT1009 leaves out ADJ, rightly)
+  const needs = (part.type === 'opamp' || part.type === 'comparator') && m.card === 'subckt' && m.dialect !== 'BSPART' && fit && fit.type === part.type ? neededPins(m.pins ?? [], fit, (await loadEquiv(m))?.needs) : [];
   if (needs.length) {
     await placeModel(m, `${m.mpn} needs ${needs.join(', ')}. Place it with all its pins.`);
     return;

@@ -64,14 +64,16 @@ export async function simulate(json: string, analysis: string, params: Record<st
   }
 }
 
-/** The result with the open pins named that a vendor part needs (neededPins.ts). The catalog is read only when Simulate says a pin is open. */
+/** The result with the open pins named that a vendor part needs (neededPins.ts). Read only when Simulate says a pin is open, and only the
+ *  two kinds that have them: every kind is tens of MB. An id the catalog has since merged into another keeps Simulate's own message (the
+ *  alias list would double the 0.1 s this takes on the first run). */
 async function withNamedPins(r: any, json: string): Promise<any> {
   const { saysOpenPins, nameOpenPins } = await import('../panels/library/neededPins');
   if (!saysOpenPins(r?.diags)) return r;
   try {
-    const [{ ensureAllEquivs, lookupIn }, { loadAliases, resolveAlias }] = await Promise.all([import('../panels/library/equivs'), import('../panels/library/aliases')]);
-    const [all, aliases] = await Promise.all([ensureAllEquivs(), loadAliases()]);
-    r.diags = nameOpenPins(r.diags, JSON.parse(json), id => lookupIn(all, id, k => resolveAlias(k, aliases))?.needs);
+    const { ensureEquivs, lookupIn } = await import('../panels/library/equivs');
+    const [amps, comps] = await Promise.all([ensureEquivs('opamp'), ensureEquivs('comparator')]);
+    r.diags = nameOpenPins(r.diags, JSON.parse(json), id => (lookupIn(amps, id) ?? lookupIn(comps, id))?.needs);
   } catch { /* no catalog: Simulate's own message stays */ }
   return r;
 }

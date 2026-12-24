@@ -9,9 +9,15 @@
 //   node tools/model-index/needed_pins.mjs measure --catalog DIR --exe bspice.exe --results FILE [--jobs 2] [--ids FILE]
 //        one line per part in FILE, as it goes, with every output and the wiring that made it right. Run again: only parts without a line
 //        for their present pin map
-//   node tools/model-index/needed_pins.mjs write --catalog DIR --results FILE [--apply]
-//        puts them in DIR/model-equiv/<kind>.json as {equiv, needs, how}: `needs` = the pins (0 = first pin of the .subckt), `equiv` = the
-//        part's stored fit behind its own pins, for the live view. The library then draws the part with all its pins (ModelDialog.tsx)
+//   node tools/model-index/needed_pins.mjs write --catalog DIR --results FILE [--equiv DIR2] [--apply]
+//        puts them in DIR/model-equiv/<kind>.json as {equiv, needs, how}: `needs` = the pins (0 = first pin of the .subckt) with their names.
+//        The library then draws the part with all its pins (ModelDialog.tsx). `equiv` is what its live view runs: a comparator's stored
+//        fit with its low level on the needed pin, else the vendor's own network from DIR2 (`bspice models equiv --family multi --ids FILE
+//        --out DIR2`), else a loading model that computes nothing
+//   node tools/model-index/needed_pins.mjs ids --catalog DIR --results FILE
+//        the ids that need a pin, one per line
+//
+// `models equiv` and adopt_generic.py do not know `needs`: run `write` again after them.
 //
 // Run it after adopt_generic.py: it reads the fits that are in the catalog. Models: BSPICE_MODELS, ngspice: BSPICE_NGSPICE.
 import fs from 'node:fs';
@@ -143,21 +149,38 @@ export async function measure(run, e, fit) {
 const readResults = f => { const m = new Map(); if (f && fs.existsSync(f)) for (const l of fs.readFileSync(f, 'utf8').split('\n')) if (l.endsWith('}')) { const r = JSON.parse(l); m.set(r.id, r); } return m; };
 const same = (r, fit) => !!r && r.type === fit.type && JSON.stringify(r.pinmap) === JSON.stringify(fit.pinmap) && (!r.needs.length || r.low !== undefined);
 
-/** The model-equiv record of a part that needs its pins. With a low-level pin the live view runs the stored fit behind the part's own pins,
- *  its low level on that pin. Else a loading model that computes nothing: the live view must not show an output the open pin would stop. */
-export function record(fit, r) {
+/** The needed pins of a measured part, stricter than the measurement: wrong on +-5 V or on 5 V (a part that fails only on +-15 V or +-2.5 V is
+ *  outside its supply range there), and an op-amp within 0.05 V once wired. */
+export function needed(r) {
+  if (!r.needs.length) return [];
+  const right = x => x.ok && (r.type !== 'opamp' || [1, 2].some(w => Math.abs(x.v[0] - w) < 0.05));
+  const fixed = Object.entries(r.supplies).filter(([, x]) => !x.symbol.ok && x.wired && right(x.wired)).map(([s]) => s);
+  const fine = Object.values(r.supplies).filter(x => x.symbol.ok).length;
+  return fixed.length + fine > 1 && fixed.some(s => s === '+-5 V' || s === '5 V') ? r.needs : [];
+}
+
+/** The vendor's own network, translated part for part: it follows every pin. A fitted block of the same run does not. */
+const isNetwork = r => r?.equiv?.type === 'multi' && !r.over_limit && (r.equiv.units ?? []).length > 0 && !r.equiv.units.some(u => TYPES[u.type]);
+
+/** The model-equiv record of a part that needs its pins. With a low-level pin the live view runs the stored fit behind the part's own pins, its
+ *  low level on that pin. Else `network`, when there is one. Else a loading model that computes nothing: the live view must not show an
+ *  output the open pin would stop. */
+export function record(fit, r, network) {
   const needs = r.needs.map(k => [k, r.pins[k]]);
-  if (!Number.isInteger(r.low)) return { equiv: { type: 'nport', p: {} }, err: 0, max: 0, band: [0, 0], how: 'its pins only, without its function', needs };
-  const pins = [...fit.pinmap];
-  pins[4] = r.low;
-  const err = Math.max(0, ...Object.values(fit.fit_err ?? {}).filter(Number.isFinite));
-  return { equiv: { type: fit.type, p: { ...fit.params }, pins }, err, max: err, band: [0, 0], how: 'comparator fitted to the vendor model', needs };
+  if (Number.isInteger(r.low)) {
+    const pins = [...fit.pinmap];
+    pins[4] = r.low;
+    const err = Math.max(0, ...Object.values(fit.fit_err ?? {}).filter(Number.isFinite));
+    return { equiv: { type: fit.type, p: { ...fit.params }, pins }, err, max: err, band: [0, 0], how: 'comparator fitted to the vendor model', needs };
+  }
+  if (isNetwork(network)) return { ...network, needs };
+  return { equiv: { type: 'nport', p: {} }, err: 0, max: 0, band: [0, 0], how: 'its pins only, without its function', needs };
 }
 
 async function main() {
   const [cmd, ...a] = process.argv.slice(2), opt = (n, d) => { const i = a.indexOf(n); return i < 0 ? d : a[i + 1]; };
   const cat = opt('--catalog'), results = opt('--results');
-  if (!cat || !results || !['measure', 'write'].includes(cmd)) { console.log('needed_pins.mjs measure|write --catalog DIR --results FILE (see the head of this file)'); process.exit(2); }
+  if (!cat || !results || !['measure', 'write', 'ids'].includes(cmd)) { console.log('needed_pins.mjs measure|ids|write --catalog DIR --results FILE (see the head of this file)'); process.exit(2); }
   const ents = entries(cat), fits = records(path.join(cat, 'model-params')), have = readResults(results);
   const parts = [...fits].map(([i, f]) => [ents.get(i), f]).filter(([e, f]) => asSymbol(e, f));
   if (cmd === 'measure') {
@@ -175,8 +198,10 @@ async function main() {
     end();
     return;
   }
+  if (cmd === 'ids') { for (const [e, f] of parts) if (same(have.get(e.id), f) && needed(have.get(e.id)).length) console.log(e.id); return; }
   // write
-  const dir = path.join(cat, 'model-equiv'), want = new Map(parts.filter(([e, f]) => same(have.get(e.id), f) && have.get(e.id).needs.length).map(([e, f]) => [e.id, record(f, have.get(e.id))]));
+  const nets = opt('--equiv') ? records(opt('--equiv')) : new Map();
+  const dir = path.join(cat, 'model-equiv'), want = new Map(parts.filter(([e, f]) => same(have.get(e.id), f) && needed(have.get(e.id)).length).map(([e, f]) => [e.id, record(f, have.get(e.id), nets.get(e.id))]));
   const missing = parts.filter(([e, f]) => !same(have.get(e.id), f)).length;
   let put = 0, gone = 0, kept = 0;
   const at = new Map();
@@ -196,6 +221,9 @@ async function main() {
     if ('count' in j && !('parts' in j)) j.count = Object.keys(j.models).length;
     if (a.includes('--apply')) fs.writeFileSync(path.join(dir, f), JSON.stringify(j));
   }
+  const how = { network: 0, low: 0, none: 0 };
+  for (const r of want.values()) how[r.equiv.type === 'nport' ? 'none' : r.equiv.type === 'comparator' ? 'low' : 'network']++;
+  console.log(`live view: ${how.network} the vendor's network, ${how.low} the comparator fit, ${how.none} none`);
   console.log(`${want.size} parts need a pin their symbol leaves out: ${put} written, ${kept} with a record of their own, ${gone} old ones taken out, ${missing} symbols not measured${a.includes('--apply') ? '' : ' (dry run: add --apply)'}`);
   const lost = [...want.keys()].filter(i => !at.has(i));
   if (lost.length) { console.log('no file for the kind of', lost.join(' ')); process.exit(1); }

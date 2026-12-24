@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { neededPins, nameOpenPins, saysOpenPins } from '../src/panels/library/neededPins.ts';
 import { partEquiv } from '../src/panels/library/equivs.ts';
-import { asSymbol, circuit, measure, record, wirings } from '../../tools/model-index/needed_pins.mjs';
+import { asSymbol, circuit, measure, needed, record, wirings } from '../../tools/model-index/needed_pins.mjs';
 
 const LM311 = ['IN+', 'IN-', 'VCC+', 'VCC-', 'STROB', 'COL_OUT', 'EMIT_OUT'];
 const fit = { type: 'comparator', class: 'approx', pinmap: [0, 1, 5, 2, 3], params: { hyst: 0, opendrain: 0, tpd: 2.3e-7 }, fit_err: { vol: 0.014 } };
@@ -74,8 +74,21 @@ test('the live view gets the fit only when the needed pin is the low level, else
   assert.deepEqual(low.needs, [[6, 'EMIT_OUT']]);
   assert.deepEqual(partEquiv(low).pins, [0, 1, 5, 2, 6]);
   assert.equal(partEquiv(low).type, 'comparator');
+  // no low-level pin: the vendor's own network follows every pin, a fitted block or a network over its limit does not
+  const latch = { needs: [4, 6], low: null, pins: LM311 }, net = { equiv: { type: 'multi', p: {}, nodes: 3, units: [{ type: 'npn', p: {}, pins: [0, 1, 7] }] }, err: 0 };
+  assert.equal(record(fit, latch, net).equiv.type, 'multi');
+  assert.equal(record(fit, latch, { ...net, over_limit: true }).equiv.type, 'nport');
+  assert.equal(record(fit, latch, { equiv: { type: 'multi', p: {}, units: [{ type: 'comparator', p: {}, pins: [0, 1, 2, 3, 4] }] }, err: 0 }).equiv.type, 'nport');
   const off = record({ ...fit, type: 'opamp' }, { needs: [6], low: null, pins: LM311 });
   assert.equal(off.equiv.type, 'nport');
+});
+
+test('a supply outside the part is no proof, nor is a follower that is only near', () => {
+  const x = (a, ok, b) => ({ symbol: { v: [a], ok }, ...(b === undefined ? {} : { wired: { v: [b], ok: true } }) });
+  const r = supplies => ({ type: 'opamp', needs: [5], supplies });
+  assert.deepEqual(needed(r({ '+-5 V': x(0.46, false, 1.001), '5 V': x(2, true), '+-15 V': x(1, true), '+-2.5 V': x(0.24, false, 1.001) })), [5]);
+  assert.deepEqual(needed(r({ '+-5 V': x(1, true), '5 V': x(2, true), '+-15 V': x(0, false, 1), '+-2.5 V': x(1, true) })), []);
+  assert.deepEqual(needed(r({ '+-5 V': x(0.61, false, 0.982), '5 V': x(0.63, false), '+-15 V': x(0.85, false, 1.09), '+-2.5 V': x(0.15, false) })), []);
 });
 
 test('the circuit of the tool leaves the other pins where Simulate leaves them', () => {
