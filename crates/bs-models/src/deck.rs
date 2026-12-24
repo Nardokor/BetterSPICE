@@ -302,7 +302,7 @@ fn state_file_fixed(lib: &Library, file: usize, card: &str) -> Option<String> {
     if !matches!((parts.next(), parts.next()), (Some(std::path::Component::Normal(_)), None)) || name.contains(['/', '\\', ':']) {
         return None;
     }
-    let next_to = lib.files[file].path.parent().map(|d| d.join(name)).filter(|p| p.is_file());
+    let next_to = lib.files[file].path.parent().and_then(|d| crate::local::resolve(d, name)).filter(|p| p.is_file());
     let abs = match next_to {
         Some(p) => {
             let text = std::fs::read(p).ok()?;
@@ -613,7 +613,11 @@ pub fn body_include_lines(lib: &Library, file: usize, card: &str) -> Option<Vec<
     // relative to the card's file, every part of the path matched without case on a case-sensitive file system: a deck
     // made on Windows writes `.INC BODY.INC` for body.inc (D58, ETech 78xx.sub)
     let rel = arg.replace('\\', "/");
-    let path = if std::path::Path::new(arg).is_absolute() { std::path::PathBuf::from(arg) } else { crate::parse::join_any_case(&base, &rel).unwrap_or_else(|| base.join(&rel)) };
+    let absolute = std::path::Path::new(arg).is_absolute();
+    if !(if absolute { lib.names_here(file, arg) } else { crate::local::resolve(&base, arg).is_some() }) {
+        return None;
+    }
+    let path = if absolute { std::path::PathBuf::from(arg) } else { crate::parse::join_any_case(&base, &rel).unwrap_or_else(|| base.join(&rel)) };
     let meta = std::fs::metadata(&path).ok()?;
     if !meta.is_file() || meta.len() > 200_000 {
         return None;

@@ -14135,5 +14135,6 @@
  "Check the pins of the part.": "部品のピンを確認してください。",
  "Correct the library or the model name and import again.": "ライブラリまたはモデル名を修正して、もう一度インポートしてください。",
  "Correct the pin assignment and import again.": "ピンの割り当てを修正して、もう一度インポートしてください。",
- "Put the library in the project folder and import again.": "ライブラリをプロジェクトフォルダーに置いて、もう一度インポートしてください。"
+ "Put the library in the project folder and import again.": "ライブラリをプロジェクトフォルダーに置いて、もう一度インポートしてください。",
+ "Included file `{x}` is not on this computer. It is not read.": "取り込むファイル`{x}`はこのコンピューターにありません。読み込みません。"
 }

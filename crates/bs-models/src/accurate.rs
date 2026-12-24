@@ -108,12 +108,17 @@ pub fn missing_model_files(c: &Circuit, base_dir: &Path) -> Vec<Diag> {
         }
         let model = p.p.get("model").and_then(|v| v.as_str()).unwrap_or("").to_string();
         if let Err(d) = resolve_vendor(p, base_dir, &mut cat, model) {
-            if d.message.contains("was not found") {
+            if file_missing(&d) {
                 out.push(d.with_at(p.pins.first().copied()));
             }
         }
     }
     out
+}
+
+/// A resolve error that says the model file itself is not there, or is not read (`local.rs`).
+fn file_missing(d: &Diag) -> bool {
+    d.message.contains("was not found") || d.message.ends_with("is not on this computer. It is not read.")
 }
 
 /// The file-based vendor parts [`missing_model_files`] checks: their own model file has to be on this computer before
@@ -169,7 +174,7 @@ fn missing_model_files_from(c: &Circuit, resolved: &ResolvedVendor) -> Vec<Diag>
             continue;
         }
         if let Some(Err(d)) = &resolved[i] {
-            if d.message.contains("was not found") {
+            if file_missing(d) {
                 out.push(d.clone().with_at(p.pins.first().copied()));
             }
         }
@@ -258,19 +263,26 @@ fn resolve_vendor(p: &bs_engine::Part, base_dir: &Path, cat: &mut Option<Option<
         // p.lib from the model library is relative to its catalog source root (`sub/LT1117.lib` in the LTspice
         // library, `gh-.../x.lib` in library/raw); a hand-written one is relative to the circuit file
         let rel = Path::new(lib);
+        // a name that leads to another computer is read only when a model folder of the user lies there
+        let here = |d: &Path| crate::local::resolve(d, lib).is_some();
+        if !here(base_dir) && !cat.get_or_insert_with(|| Catalog::find_default().and_then(|d| Catalog::open(&d).ok())).as_ref().is_some_and(|c| c.roots.values().any(|r| here(r))) {
+            return Err(err(format!("{}: model file {lib} is not on this computer. It is not read.", p.id), "Copy the file next to the circuit and set p.lib to it.", &p.id));
+        }
         let mut tried: Vec<PathBuf> = Vec::new();
         if rel.is_absolute() {
             tried.push(rel.to_path_buf());
         } else {
             let c = cat.get_or_insert_with(|| Catalog::find_default().and_then(|d| Catalog::open(&d).ok()));
             if let (Some(c), Some(src)) = (c.as_ref(), p.p.get("libSource").and_then(|v| v.as_str())) {
-                if let Some(r) = c.roots.get(src) {
+                if let Some(r) = c.roots.get(src).filter(|r| here(r)) {
                     tried.push(r.join(rel));
                 }
             }
-            tried.push(base_dir.join(rel));
+            if here(base_dir) {
+                tried.push(base_dir.join(rel));
+            }
             if let Some(c) = c.as_ref() {
-                for r in c.roots.values() {
+                for r in c.roots.values().filter(|r| here(r)) {
                     tried.push(r.join(rel));
                 }
             }

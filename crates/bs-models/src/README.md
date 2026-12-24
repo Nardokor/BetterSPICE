@@ -12,6 +12,7 @@ The modules of the `bs-models` library. `lib.rs` lists them. The flow for one ca
 | `catalog.rs` | Reads the model catalog JSON files and the source roots they list, and the retired entries. |
 | `check.rs` | Whole-catalog integrity check (`bspice models check`): file, definition, includes, pin list, encrypted flag. |
 | `cli.rs` | The `bspice models ...` subcommands, entry point `run`. |
+| `local.rs` | Whether a file name in a circuit or model text leads to this PC or the user's own folders. `p.lib`, `.include`, `.lib` and state tables ask it first. |
 | `convert.rs` | Dialect converter from PSpice, TINA, TI, LTspice and HSPICE text to ngspice-native syntax. |
 | `dbench.rs` | Digital benches for logic parts and timers. |
 | `deck.rs` | Extracts one model or subcircuit and everything it needs into a self-contained deck. |

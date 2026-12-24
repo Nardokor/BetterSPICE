@@ -16491,5 +16491,6 @@
  "Check the pins of the part.": "检查元件的引脚。",
  "Correct the library or the model name and import again.": "更正库或模型名称，然后重新导入。",
  "Correct the pin assignment and import again.": "更正引脚分配，然后重新导入。",
- "Put the library in the project folder and import again.": "将库放入项目文件夹，然后重新导入。"
+ "Put the library in the project folder and import again.": "将库放入项目文件夹，然后重新导入。",
+ "Included file `{x}` is not on this computer. It is not read.": "包含文件 `{x}` 不在此计算机上。不会读取。"
 }

@@ -14241,5 +14241,6 @@
  "Check the pins of the part.": "Parçanın pinlerini kontrol edin.",
  "Correct the library or the model name and import again.": "Kütüphaneyi veya model adını düzeltip yeniden içe aktarın.",
  "Correct the pin assignment and import again.": "Pin atamasını düzeltip yeniden içe aktarın.",
- "Put the library in the project folder and import again.": "Kütüphaneyi proje klasörüne koyup yeniden içe aktarın."
+ "Put the library in the project folder and import again.": "Kütüphaneyi proje klasörüne koyup yeniden içe aktarın.",
+ "Included file `{x}` is not on this computer. It is not read.": "Dahil edilen `{x}` dosyası bu bilgisayarda değil. Okunmaz."
 }

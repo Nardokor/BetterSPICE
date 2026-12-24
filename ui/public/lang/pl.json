@@ -13329,5 +13329,6 @@
  "Check the pins of the part.": "Sprawdź piny części.",
  "Correct the library or the model name and import again.": "Popraw bibliotekę lub nazwę modelu i zaimportuj ponownie.",
  "Correct the pin assignment and import again.": "Popraw przypisanie pinów i zaimportuj ponownie.",
- "Put the library in the project folder and import again.": "Umieść bibliotekę w folderze projektu i zaimportuj ponownie."
+ "Put the library in the project folder and import again.": "Umieść bibliotekę w folderze projektu i zaimportuj ponownie.",
+ "Included file `{x}` is not on this computer. It is not read.": "Dołączony plik `{x}` nie znajduje się na tym komputerze. Nie zostanie odczytany."
 }

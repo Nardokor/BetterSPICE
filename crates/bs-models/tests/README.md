@@ -14,6 +14,7 @@ Integration tests for `bs-models`. Most of them reduce a construct that broke a 
 | `conv_dialect.rs` | Each dialect construct that broke a catalog entry converts to ngspice-native text and keeps its meaning. |
 | `mos_level.rs` | BSIM3v3 MOSFET cards numbered LEVEL=7, 8 or 49 run as BSIM3v3 in every ngspice mode. |
 | `conv_network.rs` | Dialect forms inside vendor networks (time derivatives, bracket groups in model cards) convert and keep their meaning. |
+| `named_files.rs` | A model file on another computer, named by a circuit or a model text, is not looked up. Files on this PC are read as before. |
 | `net_cards.rs` | Vendor cards written as cards with a live part, and the held bench: each through the whole network worker. |
 | `digital.rs` | PSpice U-devices and LTspice A-devices convert to XSPICE and follow truth tables, edges, delays and output levels. |
 | `f12_ota_srflop.rs` | LTspice OTA and SRFLOP A-devices as written for ngspice match the documented device equations. |

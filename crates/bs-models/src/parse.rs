@@ -956,13 +956,26 @@ impl Library {
                 }
                 None => {
                     let disp = self.files[fid].display.clone();
-                    self.diags.push(
+                    let d = if self.names_here(fid, target) {
                         Diag::new(Severity::Warning, "E_INCLUDE", format!("Included file `{target}` was not found next to {disp} or in the search directories."), &disp, c.line)
-                            .construct(&c.text),
-                    );
+                    } else {
+                        Diag::new(Severity::Warning, "E_INCLUDE", format!("Included file `{target}` is not on this computer. It is not read."), &disp, c.line)
+                    };
+                    self.diags.push(d.construct(&c.text));
                 }
             }
         }
+    }
+
+    /// The folders an include of the file `fid` is looked for in: its own, then the search directories.
+    fn include_dirs(&self, fid: usize) -> Vec<PathBuf> {
+        self.files[fid].path.parent().map(Path::to_path_buf).into_iter().chain(self.search.iter().cloned()).collect()
+    }
+
+    /// Whether an include target of the file `fid` can be a file of this computer or of its folders' (`local.rs`).
+    pub(crate) fn names_here(&self, fid: usize, target: &str) -> bool {
+        let dirs = self.include_dirs(fid);
+        crate::local::named_here(&dirs.iter().map(PathBuf::as_path).collect::<Vec<_>>(), target)
     }
 
     /// Resolve an include target relative to the including file, then the search directories
@@ -970,15 +983,13 @@ impl Library {
     pub fn find_include(&self, fid: usize, target: &str) -> Option<PathBuf> {
         let t = target.replace('\\', "/");
         let p = Path::new(&t);
-        if p.is_absolute() && p.is_file() {
+        let dirs = self.include_dirs(fid);
+        // a name that leads to another computer is not looked up: only a file of that name in these folders is
+        let here = self.names_here(fid, target);
+        if here && p.is_absolute() && p.is_file() {
             return Some(p.to_path_buf());
         }
-        let mut dirs: Vec<PathBuf> = vec![];
-        if let Some(d) = self.files[fid].path.parent() {
-            dirs.push(d.to_path_buf());
-        }
-        dirs.extend(self.search.iter().cloned());
-        for d in &dirs {
+        for d in dirs.iter().filter(|d| crate::local::resolve(d, &t).is_some()) {
             let c = d.join(&t);
             if c.is_file() {
                 return Some(c);
@@ -986,7 +997,7 @@ impl Library {
         }
         // a deck written on Windows names its files in any case (`.INC BODY.INC` for body.inc): on a case-sensitive file
         // system every part of the path is matched without case (D58), then the bare file name in each folder
-        for d in &dirs {
+        for d in dirs.iter().filter(|d| crate::local::resolve(d, &t).is_some()) {
             if let Some(c) = join_any_case(d, &t) {
                 return Some(c);
             }
