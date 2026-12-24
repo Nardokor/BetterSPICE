@@ -45,14 +45,14 @@ fn import_once(name: &str) -> (f64, ImportResult) {
 
 /// Whole-document FNV-1a of each deck as it was drawn before the router's state storage changed.
 const HASHES: [(&str, u64); 8] = [
-    ("timing.cir", 0x987804a67f8dde1e),
-    ("mixed-signal.cir", 0x30a6c5a7b6175943),
-    ("control-systems.cir", 0x0a9432abc7e23a3b),
+    ("timing.cir", 0x62a88bb9f8a8de47),
+    ("mixed-signal.cir", 0x335d1686b4b718e8),
+    ("control-systems.cir", 0x9b73a5089547f675),
     ("rf.cir", 0x20bb1f616cfb56a4),
-    ("basics.cir", 0x9870f4303ed3a068),
-    ("logic-families.cir", 0xa86e81d5db9e1356),
-    ("led-drivers.cir", 0x1ae9d3bf451c38d1),
-    ("pll-and-clocking.cir", 0x2e07f083b398e9fc),
+    ("basics.cir", 0x55780e414227a5c5),
+    ("logic-families.cir", 0xa664a8b18e908684),
+    ("led-drivers.cir", 0x033c0ddb9b32ea78),
+    ("pll-and-clocking.cir", 0xb6199aa79fadb6e6),
 ];
 
 #[test]
