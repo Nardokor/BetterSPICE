@@ -1258,6 +1258,11 @@ impl Engine {
             let mut ok = true;
             let mut first = true;
             let mut factor = 10.0;
+            // The factor of the last reduction of gmin. The patient solve goes back by it after a failure and grows it as a power, as
+            // ngspice does. Growing it by 1.5 and going back by the grown one put gmin above the last solution again, up to 600 times
+            // at the same fold: 200 000 iterations, 21 s in AD8250 with its supplies open, and nothing left for the steps after it.
+            // The first solve keeps its path, so a circuit that solves there keeps its result.
+            let mut step = factor;
             let mut good = self.xg.clone();
             let mut tries = 0;
             let mut shunt = false;
@@ -1285,7 +1290,8 @@ impl Engine {
                             break;
                         }
                         gmin /= factor;
-                        factor = (factor * 1.5).min(10.0);
+                        step = factor;
+                        factor = if patient { factor * factor.sqrt() } else { factor * 1.5 }.min(10.0);
                     }
                     Err(e) => {
                         if let NewtonFail::Singular(s) = e {
@@ -1305,6 +1311,9 @@ impl Engine {
                             continue;
                         }
                         self.xg.copy_from_slice(&good);
+                        if patient {
+                            factor = step;
+                        }
                         gmin *= factor;
                         factor = factor.sqrt();
                         if factor < if patient { 1.000001 } else { 1.0001 } {
@@ -1312,6 +1321,7 @@ impl Engine {
                             break;
                         }
                         gmin /= factor;
+                        step = factor;
                     }
                 }
             }

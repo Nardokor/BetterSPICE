@@ -206,3 +206,25 @@ fn a_matrix_that_is_singular_at_the_first_iterate_only_has_an_operating_point() 
     assert!((v - v.tanh() - 0.1).abs() < 1e-9 && v > 0.0, "{v}");
     assert!(r.diags.len() == 1 && r.diags[0].message.contains("goes on after a singular matrix"), "{:?}", r.diags);
 }
+
+/// A comparator whose negative supply is not wired yet. The patient gmin stepping went up and down at one point until the work of
+/// the whole ladder was used up (271 710 iterations, no operating point). Now each failure ends nearer to the last solution, and
+/// it passes the point: 73 358 iterations, 71 710 of them the first run's.
+#[test]
+fn patient_gmin_stepping_gets_past_a_hard_point_without_going_round() {
+    let doc = r#"{"bsc":1,"name":"open supply","parts":[
+        {"id":"V1","type":"vdc","pins":[[0,1],[0,2]],"p":{"v":-1.5}},{"id":"G1","type":"gnd","pins":[[0,2]]},
+        {"id":"VP","type":"vdc","pins":[[4,1],[4,2]],"p":{"v":5}},{"id":"G2","type":"gnd","pins":[[4,2]]},
+        {"id":"R1","type":"res","pins":[[8,1],[10,1]],"p":{"r":10000}},
+        {"id":"U1","type":"comparator","pins":[[8,1],[0,1],[10,1],[4,1],[12,4]],"p":{"hyst":0}}],
+        "wires":[],"labels":[{"name":"out","at":[10,1]}],"sim":{"dt":1e-6}}"#;
+    let c = load(doc).unwrap_or_else(|d| panic!("{d:#?}"));
+    let w0 = doctor::dc_work();
+    let l = Live::new(&c).unwrap_or_else(|d| panic!("{d:#?}"));
+    let used = doctor::dc_work() - w0;
+    assert!(used < 100_000, "{used} DC iterations");
+    let f = l.frame();
+    let out = f.node_v[f.net_names.iter().position(|n| n == "out").unwrap()];
+    // in+ follows the output through R1 and in- is at -1.5 V: the output is high, at the positive supply without a load
+    assert!((out - 5.0).abs() < 1e-3, "{out}");
+}
