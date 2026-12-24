@@ -159,7 +159,59 @@
   nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "$PLUGINSDIR\bs-pspice-ti"'
 !macroend
 
+; ---- The file types. Tauri's APP_ASSOCIATE (FileAssociation.nsh) keeps the class that had an extension before in the value
+; "<our class>_backup" of the extension's key, and APP_UNASSOCIATE puts it back. Three gaps are closed here:
+;   - a setup over an installed copy finds our own class there and would keep that: the first backup is kept instead;
+;   - another program that took the extension after our install keeps it when we are uninstalled;
+;   - the backup value stays behind, and so does an empty default where there was none.
+; The key of an extension can hold entries of other programs: only our values go, and the key only when nothing is left.
+Var BsBefore.bsc ; the class each extension had before the first install, or ""
+Var BsBefore.bspart
+Var BsBefore.bssym
+
+!macro BS_TYPE_BEFORE EXT CLASS
+  ReadRegStr $BsBefore.${EXT} SHCTX "Software\Classes\.${EXT}" ""
+  ${If} $BsBefore.${EXT} == "${CLASS}"
+    ReadRegStr $BsBefore.${EXT} SHCTX "Software\Classes\.${EXT}" "${CLASS}_backup"
+    ${If} $BsBefore.${EXT} == "${CLASS}" ; earlier setups lost it this way
+      StrCpy $BsBefore.${EXT} ""
+    ${EndIf}
+  ${EndIf}
+!macroend
+
+!macro BS_TYPE_STILL_OURS EXT CLASS
+  ReadRegStr $0 SHCTX "Software\Classes\.${EXT}" ""
+  ${If} $0 != "${CLASS}"
+    WriteRegStr SHCTX "Software\Classes\.${EXT}" "${CLASS}_backup" "$0"
+  ${EndIf}
+!macroend
+
+!macro BS_TYPE_CLEAN EXT CLASS
+  ReadRegStr $0 SHCTX "Software\Classes\.${EXT}" ""
+  ${If} $0 == ""
+  ${OrIf} $0 == "${CLASS}"
+    DeleteRegValue SHCTX "Software\Classes\.${EXT}" ""
+  ${EndIf}
+  DeleteRegValue SHCTX "Software\Classes\.${EXT}" "${CLASS}_backup"
+  DeleteRegKey /ifempty SHCTX "Software\Classes\.${EXT}"
+!macroend
+
+!macro BS_EACH_TYPE DO
+  !insertmacro ${DO} bsc "BetterSPICE circuit"
+  !insertmacro ${DO} bspart "BetterSPICE part"
+  !insertmacro ${DO} bssym "BetterSPICE symbol"
+!macroend
+
+!macro BS_TYPE_KEEP_FIRST EXT CLASS
+  WriteRegStr SHCTX "Software\Classes\.${EXT}" "${CLASS}_backup" "$BsBefore.${EXT}"
+!macroend
+
+!macro NSIS_HOOK_PREINSTALL
+  !insertmacro BS_EACH_TYPE BS_TYPE_BEFORE
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
+  !insertmacro BS_EACH_TYPE BS_TYPE_KEEP_FIRST
   ; one icon per file type (the app's icon stays on the shortcuts and the window)
   WriteRegStr SHCTX "Software\Classes\BetterSPICE circuit\DefaultIcon" "" "$INSTDIR\icons\filetypes\bsc.ico"
   WriteRegStr SHCTX "Software\Classes\BetterSPICE part\DefaultIcon" "" "$INSTDIR\icons\filetypes\bspart.ico"
@@ -235,6 +287,7 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro BS_EACH_TYPE BS_TYPE_STILL_OURS
   ; the model library the Full setup unpacked (not one from the separate Model library setup)
   ${If} ${FileExists} "$INSTDIR\models\.installed-with-betterspice"
     DetailPrint "Removing the vendor model library (a few minutes)..."
@@ -247,8 +300,6 @@
   ${If} $MultiUser.InstallMode == "AllUsers"
     SetShellVarContext all
   ${EndIf}
-  ; Tauri's unassociate restores the previous default, which leaves an empty .bsc / .bspart / .bssym key behind, or
-  ; one naming our own (now deleted) class after a reinstall: either way the key is ours to remove
   ; what patches added or left since the setup ran: the setup's list doesn't know these files (crates/bs-update)
   ${If} $UpdateMode <> 1
     nsExec::Exec '"$SYSDIR\cmd.exe" /c rd /s /q "\\?\$INSTDIR\.bs-update"'
@@ -258,20 +309,6 @@
     RMDir "$INSTDIR"
   ${EndIf}
   ${If} $UpdateMode <> 1
-    ReadRegStr $0 SHCTX "Software\Classes\.bsc" ""
-    ${If} $0 == ""
-    ${OrIf} $0 == "BetterSPICE circuit"
-      DeleteRegKey SHCTX "Software\Classes\.bsc"
-    ${EndIf}
-    ReadRegStr $0 SHCTX "Software\Classes\.bspart" ""
-    ${If} $0 == ""
-    ${OrIf} $0 == "BetterSPICE part"
-      DeleteRegKey SHCTX "Software\Classes\.bspart"
-    ${EndIf}
-    ReadRegStr $0 SHCTX "Software\Classes\.bssym" ""
-    ${If} $0 == ""
-    ${OrIf} $0 == "BetterSPICE symbol"
-      DeleteRegKey SHCTX "Software\Classes\.bssym"
-    ${EndIf}
+    !insertmacro BS_EACH_TYPE BS_TYPE_CLEAN
   ${EndIf}
 !macroend

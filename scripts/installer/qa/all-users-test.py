@@ -54,6 +54,18 @@ def there(root, key):
         return False
 
 
+def content(root, key):
+    """Everything in a key: values with their types, subkeys the same way. None when it is not there."""
+    try:
+        with winreg.OpenKey(root[0], root[1] + key, 0, winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+            subs, values, _ = winreg.QueryInfoKey(k)
+            out = {winreg.EnumValue(k, i)[0] or '(default)': winreg.EnumValue(k, i)[1:] for i in range(values)}
+            names = [winreg.EnumKey(k, i) for i in range(subs)]
+    except OSError:
+        return None
+    return {**out, **{n + '\\': content(root, f'{key}\\{n}') for n in names}}
+
+
 def files(folder):
     """Every file and its hash, without what belongs to the setup, the update step or this copy alone."""
     out = {}
@@ -79,7 +91,12 @@ class Copy:
         start = r'Microsoft\Windows\Start Menu\Programs\BetterSPICE.lnk'
         self.links = {'the Start menu of every user': os.path.join(os.environ['ProgramData'], start),
                       "every user's desktop": os.path.join(os.environ['PUBLIC'], 'Desktop', 'BetterSPICE.lnk')}
+        self.types = None
         self.own_links = [os.path.join(os.environ['APPDATA'], start), os.path.join(os.environ['USERPROFILE'], 'Desktop', 'BetterSPICE.lnk')]
+
+    def file_types(self):
+        """The keys of the three extensions as they are now, for everyone and for this account."""
+        return {f'{who} {ext}': content(root, rf'{CLASSES}\{ext}') for who, root in (('everyone', self.pc), ('me', self.me)) for ext in TYPES}
 
     def exe(self, name):
         return os.path.join(self.dir, name)
@@ -148,8 +165,11 @@ class Copy:
         left = [os.path.relpath(os.path.join(b, n), self.dir) for b, _, names in os.walk(self.dir) for n in names]
         check('the program folder is gone', not os.path.exists(self.dir), left[:10])
         check('it is off the list of installed apps', not there(self.pc, UNINST))
-        keys = [k for ext, kind in TYPES.items() for k in (ext, kind) if there(self.pc, rf'{CLASSES}\{k}')]
-        check('the file types are gone', not keys, keys)
+        keys = [kind for kind in TYPES.values() for root in (self.pc, self.me) if there(root, rf'{CLASSES}\{kind}')]
+        check('our file types are gone', not keys, keys)
+        now = self.file_types()
+        for name, was in self.types.items():
+            check(f'the key of {name} is as before the first install ({"not there" if was is None else was.get("(default)", ("no default",))[0] or "empty"})', now[name] == was, f'{now[name]}, before {was}')
         if not self.scratch:
             links = [p for p in [*self.links.values(), *self.own_links] if os.path.exists(p)]
             check('the shortcuts are gone', not links, links)
@@ -186,6 +206,11 @@ def main():
         # the scratch key says WebView2 is there, so Microsoft's setup for it is never started
         with winreg.CreateKeyEx(c.pc[0], c.pc[1] + r'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') as k:
             winreg.SetValueEx(k, 'pv', 0, winreg.REG_SZ, '999.0.0.0')
+        # .bsc belongs to another program, as on a PC with Visual Studio, .bspart has entries and no default, .bssym is free
+        for key, name, text in ((r'.bsc', '', 'Other.bsc.1'), (r'.bsc\PersistentHandler', '', '{098f2470-bae0-11cd-b579-08002b30bfeb}'), (r'.bsc', 'Content Type', 'text/plain'),
+                                (r'.bspart\OpenWithProgids', 'Other.part', '')):
+            with winreg.CreateKeyEx(c.pc[0], rf'{c.pc[1]}{CLASSES}\{key}') as k:
+                winreg.SetValueEx(k, name, 0, winreg.REG_SZ, text)
     try:
         steps(a, c)
     finally:
@@ -195,6 +220,10 @@ def main():
 
 def steps(a, c):
     patched = size = None
+    c.types = c.file_types()
+    ours = [n for n, k in c.types.items() if k and k.get('(default)', ('',))[0] in TYPES.values()]
+    if ours:
+        sys.exit(f'Stopped: BetterSPICE is still named by {ours}. Nothing was started.')
 
     print(f'-- install {a.old_version} for everyone', flush=True)
     if not c.install(a.old, '/AllUsers'):
