@@ -1153,24 +1153,92 @@ fn vendor_subckt(ir: &Ir, c: &Comp, f: &Feat, model: &Option<(String, Option<Str
     if let Some(l) = lib {
         d.p.insert("lib".into(), json!(l));
     }
-    // pinmap: our pin index -> subckt node order (Sim.Pins "symbolpin=node", else pin number order)
-    let mut order: Vec<(usize, usize)> = Vec::new();
-    if let Some(m) = sim_pin_map {
-        for (k, (sp, _)) in m.iter().enumerate() {
-            if let Some(our) = d.map.iter().position(|v| v.iter().any(|&i| &c.pins[i].number == sp)) {
-                order.push((our, k));
-            }
+    match sim_pin_map.as_deref().filter(|m| !m.is_empty()) {
+        None => d.confidence = 0.6,
+        Some(m) => {
+            d.confidence = 0.9;
+            let nodes = subckt_node_of_pins(ir, c, s, mname, &d.map, m).unwrap_or_else(|why| {
+                d.warnings.push(format!("{}: the pins of {} are not connected, because {why}", c.reference, if mname.is_empty() { "its model" } else { mname }));
+                vec![]
+            });
+            d.p.insert("pinmap".into(), json!(pinmap_of(&nodes)));
         }
-    }
-    if !order.is_empty() {
-        order.sort_by_key(|x| x.1);
-        d.p.insert("pinmap".into(), json!(order.iter().map(|x| x.0).collect::<Vec<_>>()));
-        d.confidence = 0.9;
-    } else {
-        d.confidence = 0.6;
     }
     d.rule = "vendor subcircuit from the project's simulation fields".into();
     Some(Outcome::Devices(vec![d]))
+}
+
+/// The nodes of every `.subckt` line of a library, by its upper-case name. The first definition counts, as in Simulate.
+pub(crate) fn subckt_nodes(text: &str) -> std::collections::HashMap<String, Vec<String>> {
+    let mut out = std::collections::HashMap::new();
+    for l in crate::spice::logical_lines(text, "") {
+        if l.text.get(..7).is_some_and(|k| k.eq_ignore_ascii_case(".subckt")) {
+            let head = crate::spice::parse("", &format!("{}\n.ends\n", l.text), &crate::MemFiles::default(), false);
+            for (n, def) in head.subckts {
+                out.entry(n).or_insert(def.ports);
+            }
+        }
+    }
+    out
+}
+
+/// The node (0-based, in the order of the `.subckt` line) each of our pins connects to. An error is why the map cannot be trusted: then
+/// no pin is connected, never one by a guess.
+///
+/// KiCad: `Sim.Pins` is "symbol pin=model pin", the model pin by its name on the `.subckt` line, else by its position from 1.
+/// LTspice: `PINATTR SpiceOrder n` is the n-th node of the `X` line, and a number no pin has stays an open node (`MP_01` in its netlist).
+///
+/// Altium: the position in the netlist template, which altium.rs writes as the model pin.
+fn subckt_node_of_pins(ir: &Ir, c: &Comp, s: &Sym, model: &str, map: &[Vec<usize>], pairs: &[(String, String)]) -> Result<Vec<Option<usize>>, String> {
+    let kicad = ir.format == "kicad";
+    let names: Option<Vec<String>> = if kicad {
+        match (s.fields.get("BS.NodeNames"), s.fields.get("BS.NodeNamesWhy")) {
+            (Some(n), _) => Some(n.split_whitespace().map(|x| x.to_string()).collect()),
+            (None, Some(why)) => return Err(why.clone()),
+            (None, None) => return Err("the project names no library for it".into()),
+        }
+    } else {
+        s.fields.get("Sim.ModelText").and_then(|t| subckt_nodes(t).remove(&model.to_ascii_uppercase()))
+    };
+    let mut out: Vec<Option<usize>> = vec![None; map.len()];
+    let mut seen: Vec<&(String, String)> = Vec::new();
+    for pair in pairs {
+        // the same pair twice says nothing new in KiCad. In LTspice it is two pins with one number
+        if kicad && seen.contains(&pair) {
+            continue;
+        }
+        seen.push(pair);
+        let (sp, mp) = pair;
+        let by_name = names.as_ref().filter(|_| kicad).and_then(|n| n.iter().position(|x| x.eq_ignore_ascii_case(mp)));
+        let node = by_name.or_else(|| mp.parse::<usize>().ok().and_then(|k| k.checked_sub(1)));
+        let Some(node) = node.filter(|&k| names.as_ref().is_none_or(|n| k < n.len())) else {
+            return Err(format!("it has no pin '{mp}'"));
+        };
+        if out.contains(&Some(node)) {
+            return Err(format!("its pin '{mp}' is assigned twice"));
+        }
+        let Some(our) = map.iter().position(|v| v.iter().any(|&i| &c.pins[i].number == sp)) else {
+            // a pin of a unit that is not placed is open. Any other number is a mistake in the source
+            if s.lib_pins.iter().any(|p| &p.number == sp) {
+                continue;
+            }
+            return Err(format!("the symbol has no pin '{sp}'"));
+        };
+        if out[our].is_some() {
+            return Err(format!("the symbol pin '{sp}' is assigned twice"));
+        }
+        out[our] = Some(node);
+    }
+    Ok(out)
+}
+
+/// `p.pinmap` as Simulate reads it: entry k is the node of our pin k, a later pin wins a node, and pins past the end are open. So an open
+/// pin (the empty rows of the box, a pin the model does not use) takes the node of the next connected pin, which then replaces it.
+fn pinmap_of(nodes: &[Option<usize>]) -> Vec<usize> {
+    let mut next = None;
+    let mut out: Vec<usize> = nodes.iter().rev().filter_map(|n| { next = n.or(next); next }).collect();
+    out.reverse();
+    out
 }
 
 fn classify(ctx: &MatchCtx, c: &Comp, f: &Feat, notes: &mut Vec<String>) -> Outcome {

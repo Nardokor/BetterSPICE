@@ -164,6 +164,38 @@ struct Reader<'a> {
     root_uuid: String,
     v6_instances: HashMap<String, (String, i32, Option<String>, Option<String>)>,
     depth_guard: usize,
+    /// Model libraries read for their node names: file as the symbol names it -> `.subckt` name -> nodes, or why not.
+    libs: HashMap<String, Result<HashMap<String, Vec<String>>, String>>,
+}
+
+impl Reader<'_> {
+    /// The node names of the subcircuit a symbol uses, as `BS.NodeNames` (or why they are unknown, `BS.NodeNamesWhy`): KiCad's
+    /// `Sim.Pins` names the pins of the `.subckt` line. The library is read only from the project's folder, its `.include`s are not.
+    fn node_names(&mut self, fields: &mut std::collections::BTreeMap<String, String>) {
+        fields.remove("BS.NodeNames");
+        fields.remove("BS.NodeNamesWhy");
+        let get = |k: &str| fields.get(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        let (Some(_), Some(lib), Some(name)) = (get("Sim.Pins"), get("Sim.Library"), get("Sim.Name")) else { return };
+        if get("Sim.Device").is_some_and(|d| d.eq_ignore_ascii_case("IBIS")) {
+            // an .ibs file has no .subckt line: KiCad writes one with these two nodes
+            fields.insert("BS.NodeNames".into(), "GND IN/OUT".into());
+            return;
+        }
+        let files = self.files;
+        let defs = self.libs.entry(lib.clone()).or_insert_with(|| {
+            let rel = lib.strip_prefix("${KIPRJMOD}").map(|r| r.trim_start_matches(['/', '\\'])).unwrap_or(&lib);
+            // any other ${VARIABLE} is a place outside the project
+            let text = Some(rel).filter(|r| !r.contains("${")).and_then(|r| files.read_inside(r)).map(|b| crate::ltspice::decode(&b)).ok_or_else(|| format!("the library '{lib}' was not found in the project folder"))?;
+            Ok(crate::matcher::subckt_nodes(&text))
+        });
+        match defs {
+            Ok(d) => match d.get(&name.to_ascii_uppercase()) {
+                Some(n) => fields.insert("BS.NodeNames".into(), n.join(" ")),
+                None => fields.insert("BS.NodeNamesWhy".into(), format!("the library '{lib}' has no .subckt {name}")),
+            },
+            Err(why) => fields.insert("BS.NodeNamesWhy".into(), why.clone()),
+        };
+    }
 }
 
 fn load_file(name: &str, text: &str) -> Result<FileData, Diag> {
@@ -477,6 +509,7 @@ impl<'a> Reader<'a> {
         for (k, v) in &props {
             fields.insert(k.clone(), v.clone());
         }
+        self.node_names(&mut fields);
         // KiCad before 8 (file version < 20231120) names power nets after the hidden pin; 8+ after the value
         if lib.power.is_some() && fd.version < 20231120 {
             if let Some(p) = lib.pins.iter().find(|p| p.etype == "power_in") {
@@ -593,6 +626,7 @@ pub fn read(root_name: &str, root_text: &str, files: &dyn Files) -> Result<Ir, V
         root_uuid: root_uuid.clone(),
         v6_instances: v6,
         depth_guard: 0,
+        libs: HashMap::new(),
     };
     // project-level bus aliases live in the .kicad_pro ("schematic": { "bus_aliases": { name: [members] } })
     let pro = root_name.trim_end_matches(".kicad_sch").to_string() + ".kicad_pro";

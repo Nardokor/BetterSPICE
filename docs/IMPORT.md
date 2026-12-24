@@ -330,8 +330,10 @@ Components are grouped by reference across all placed units (and sheets). Rules 
      `dc=5`, `ampl=1 f=1k`, `pulse(0 5 0 1n 1n 5u 10u)` or `dc 12`.
    - `R`, `C` and `L` take their values. D, NPN/PNP, NMOS/PMOS/VDMOS and JFETs map with `Sim.Pins`
      (symbol pin = model pin).
-   - `SUBCKT` / `SPICE` parts become `subckt` with `p.model`, `p.lib` and `p.pinmap` (our pin index to subcircuit
-     node order). A library model on a primitive (for example a diode) is kept in `p.model` / `p.lib`.
+   - `SUBCKT` / `SPICE` parts become `subckt` with `p.model`, `p.lib` and `p.pinmap` (entry k is the
+     subcircuit node of our pin k). KiCad `Sim.Pins` names the model pin by its name on the `.subckt` line, else by its
+     position, so the library is read, only from the project folder. LTspice gives the position (`SpiceOrder`). A map that
+     cannot be resolved connects no pin and gives `W_IMPORT_PIN`. A library model on a primitive (for example a diode) is kept in `p.model` / `p.lib`.
 2. **Package tables** from `ui/public/catalog/pinouts.json` (AG7; docs/PINOUTS.md).
    - Rows match by symbol, value / MPN / LCSC name, footprint and unit count, and give pin number to our pin.
    - Per-unit roles (`A:out`) are supported for dual and quad parts. `$k` takes the k-th letter of the symbol
@@ -447,7 +449,7 @@ Diag codes:
 | `E_IMPORT_MISSING` | Sub-sheet file or embedded symbol missing |
 | `W_IMPORT_UNMATCHED` | Part placed as a box |
 | `W_IMPORT_APPROX` | Low-confidence match |
-| `W_IMPORT_PIN` | Pins joined or left open |
+| `W_IMPORT_PIN` | Pins joined or left open, or a subcircuit's pins that could not be matched |
 | `W_IMPORT_NET` | Grounds, rails, schematic choice |
 | `E_IMPORT_CHECK` | Output connectivity differs from the source |
 

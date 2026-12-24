@@ -42,6 +42,11 @@ pub use diag::Diag;
 pub trait Files {
     /// Read a file by the name the root schematic uses for it (relative path, forward or back slashes).
     fn read(&self, name: &str) -> Option<Vec<u8>>;
+    /// Read a file a design names (a model library), only when it lies in the folder of the import: never through a link, `..`,
+    /// another drive or a network path to a place outside it.
+    fn read_inside(&self, name: &str) -> Option<Vec<u8>> {
+        if escapes_folder(name) { None } else { self.read(name) }
+    }
 }
 
 /// Files from a directory on disk.
@@ -56,6 +61,25 @@ pub fn escapes_folder(name: &str) -> bool {
     n.starts_with('/') || n.starts_with('~') || n.as_bytes().get(1) == Some(&b':') || n.split('/').any(|c| c == "..")
 }
 
+/// `name` without its `.` and `..` steps, or None when it is absolute, has a drive or a stream, or climbs out of the folder.
+fn lexical_inside(name: &str) -> Option<String> {
+    let n = name.replace('\\', "/");
+    if n.is_empty() || n.starts_with('/') || n.starts_with('~') || n.contains(':') {
+        return None;
+    }
+    let mut out: Vec<&str> = Vec::new();
+    for c in n.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                out.pop()?;
+            }
+            c => out.push(c),
+        }
+    }
+    (!out.is_empty()).then(|| out.join("/"))
+}
+
 impl Files for DirFiles {
     fn read(&self, name: &str) -> Option<Vec<u8>> {
         let rel = name.replace('\\', "/");
@@ -64,6 +88,17 @@ impl Files for DirFiles {
             let base = Path::new(&rel).file_name()?;
             std::fs::read(self.root.join(base)).ok()
         })
+    }
+    fn read_inside(&self, name: &str) -> Option<Vec<u8>> {
+        let rel = lexical_inside(name)?;
+        let root = if self.root.as_os_str().is_empty() { Path::new(".") } else { self.root.as_path() }.canonicalize().ok()?;
+        // links resolved: what they point to must lie in the folder too
+        let p = root.join(rel).canonicalize().ok()?;
+        let m = std::fs::metadata(&p).ok()?;
+        if !p.starts_with(&root) || !m.is_file() || m.len() > pile::MAX_FILE_BYTES as u64 {
+            return None;
+        }
+        std::fs::read(&p).ok()
     }
 }
 
@@ -85,6 +120,19 @@ impl Files for MemFiles {
         }
         let base = n.rsplit('/').next().unwrap_or(&n).to_ascii_lowercase();
         self.files.iter().find(|(k, _)| k.rsplit('/').next().unwrap_or(k).to_ascii_lowercase() == base).map(|(_, v)| v.clone())
+    }
+    fn read_inside(&self, name: &str) -> Option<Vec<u8>> {
+        let n = lexical_inside(name)?;
+        if let Some(b) = self.files.get(&n) {
+            return Some(b.clone());
+        }
+        // an archive or a pick of files: by the name alone, when only one file has it
+        let base = n.rsplit('/').next().unwrap_or(&n);
+        let mut hits = self.files.iter().filter(|(k, _)| k.rsplit('/').next().unwrap_or(k).eq_ignore_ascii_case(base));
+        match (hits.next(), hits.next()) {
+            (Some((_, v)), None) => Some(v.clone()),
+            _ => None,
+        }
     }
 }
 
@@ -586,6 +634,10 @@ pub fn import_ir(ir: &ir::Ir, opts: &Options) -> ImportResult {
                     diags.push(Diag::warning(diag::codes::W_APPROX, format!("{} ({}): matched as {} with low confidence ({:.0} %): {}.", d.id, ir.syms[d.anchor].lib_id, d.ty, d.confidence * 100.0, d.rule), "Check its pins against the datasheet.").part(&d.id));
                 }
                 for w in &d.warnings {
+                    if d.ty == "subckt" {
+                        diags.push(Diag::warning(diag::codes::W_PIN, format!("{w}."), "Correct the pin assignment or the library in the source project and import again.").part(&d.id));
+                        continue;
+                    }
                     diags.push(Diag::warning(diag::codes::W_VALUE, format!("{w}."), "Type the value into the part, or keep the default if the MPN is what you meant.").part(&d.id));
                 }
             }

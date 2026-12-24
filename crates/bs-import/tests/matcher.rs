@@ -416,3 +416,20 @@ fn a_current_source_leaves_its_spice_n_minus() {
     assert_eq!(d.ty, "idc");
     assert_eq!(pins(&m, &d), pm(&[("+", "2"), ("−", "1")]));
 }
+
+/// Altium's reader writes `Sim.Pins` as schematic pin = position in the netlist template. Rows of the box without a pin take no node of
+/// their own, and a pin the model does not use stays open.
+#[test]
+fn an_altium_subcircuit_takes_the_position_of_each_pin() {
+    let mut b = B::new();
+    b.ir.format = "altium".into();
+    b.sym("U1", "own:MYPART", "MYPART", 1, &[("1", "T1", "passive"), ("2", "T2", "passive"), ("3", "T3", "passive"), ("4", "T4", "passive")], &[("Sim.Device", "SUBCKT"), ("Sim.Name", "MYPART"), ("Sim.Pins", "2=1 4=2 1=3")]);
+    let (m, d) = one(&b);
+    assert_eq!(d.ty, "subckt");
+    let map: Vec<usize> = d.p["pinmap"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect();
+    let mut nodes = vec![String::new(); 3];
+    for (k, &n) in map.iter().enumerate() {
+        nodes[n] = d.map[k].first().map(|&i| m.comp.pins[i].number.clone()).unwrap_or_default();
+    }
+    assert_eq!(nodes, ["2", "4", "1"], "{map:?}");
+}
