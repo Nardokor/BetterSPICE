@@ -160,9 +160,9 @@ export default function (def) {
     S.DC('VB', 'BUS0', 24, 0, 0.5);
     S.R('RB', 'BUS0', 'BUS', 0.1, 0.6, -1.1, 'v');
     M(S, 'M1', 1.8, -0.5, 'BUS', 'GH', 'SW'); M(S, 'M2', 1.8, 2.7, 'SW', 'GL', 0);
-    S.p('U1', 'gatedrv', 9.7, 0.3, 'r', ['HI', 'LI', 'VD', 0, 'GH', 'SW', 'GL', 'VBT'], { vdd_uvlo: 4, deadtime: 1e-7 }, 'half_bridge');
+    S.p('U1', 'gatedrv', 9.7, 0.3, 'r', ['HI', 'LI', 'VD', 0, 'GH', 'SW', 'GL', 'VBT'], { vdd_uvlo: 4, deadtime: 1e-7, boot_diode: 0 }, 'half_bridge');
     S.DC('VDR', 'VD', 12, 7.1, 0.0);
-    S.D('DBT', 'VD', 'VBT', SK, 10.9, -1.4, 'h'); S.C('CBT', 'VBT', 'SW', 100e-9, 10.9, -0.1, 'v');
+    S.R('RBT', 'VD', 'VDB', 4.7, 9.96, -1.4); S.D('DBT', 'VDB', 'VBT', SK, 10.9, -1.4, 'h'); S.C('CBT', 'VBT', 'SW', 100e-9, 10.9, -0.1, 'v');
     S.p('U2', 'pwmgen', 7.9, 1.3, 'r', ['CT', 'HI', 0], { freq: 1e5, vramp_lo: 0, vramp_hi: 1, vhi: 5, rout: 10 });
     S.V('VC', 'vpwl', 'CT', 0, { points: [[0, 0.45], [1.5e-3, 0.45], [1.5001e-3, 0.55], [1, 0.55]] }, 7.1, 1.3);
     S.p('N1', 'not', 8.9, 1.3, 'r', ['HI', 'LI'], { vdd: 5, tpd: 1e-8 });

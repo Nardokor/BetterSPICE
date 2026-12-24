@@ -9,8 +9,9 @@
     {"id":"RB","type":"res","pins":[[8,9],[8,13]],"p":{"r":0.1}},
     {"id":"M1","type":"nmos","variant":"power","pins":[[15,9],[12,11],[15,13]],"p":{"vto":3,"kp":8,"lambda":0.01,"bodyDiode":1,"cgs":1.5e-9,"cgd":1.5e-10}},
     {"id":"M2","type":"nmos","variant":"power","pins":[[15,34],[12,36],[15,38]],"p":{"vto":3,"kp":8,"lambda":0.01,"bodyDiode":1,"cgs":1.5e-9,"cgd":1.5e-10}},
-    {"id":"U1","type":"gatedrv","variant":"half_bridge","pins":[[51,22],[51,24],[53,17],[54,29],[57,21],[57,23],[57,25],[55,17]],"p":{"vdd_uvlo":4,"deadtime":1e-7}},
+    {"id":"U1","type":"gatedrv","variant":"half_bridge","pins":[[51,22],[51,24],[53,17],[54,29],[57,21],[57,23],[57,25],[55,17]],"p":{"vdd_uvlo":4,"deadtime":1e-7,"boot_diode":0}},
     {"id":"VDR","type":"vdc","pins":[[35,17],[35,21]],"p":{"v":12}},
+    {"id":"RBT","type":"res","pins":[[54,11],[58,11]],"p":{"r":4.7}},
     {"id":"DBT","type":"diode","pins":[[59,11],[63,11]],"p":{"is":0.00003,"n":1.1,"rs":0.03,"bv":100,"cj0":1e-10}},
     {"id":"CBT","type":"cap","pins":[[61,17],[61,21]],"p":{"c":1e-7}},
     {"id":"U2","type":"pwmgen","pins":[[39,36],[47,36],[43,39]],"p":{"freq":100000,"vramp_lo":0,"vramp_hi":1,"vhi":5,"rout":10}},
@@ -37,7 +38,7 @@
     [63,11,63,16], [6,13,8,13], [6,7,6,13], [6,7,15,7], [15,7,15,8], [15,8,15,9],
     [15,8,21,8], [21,8,21,9], [23,23,27,23], [23,23,23,34], [21,34,23,34], [49,22,51,22],
     [49,22,49,36], [49,36,51,36], [47,36,49,36], [50,24,51,24], [50,24,50,32], [50,32,57,32],
-    [57,32,57,36], [53,11,53,16], [53,16,53,17], [53,11,59,11], [35,16,53,16], [35,16,35,17],
+    [57,32,57,36], [53,11,53,16], [53,16,53,17], [53,11,54,11], [58,11,59,11], [35,16,53,16], [35,16,35,17],
     [11,11,12,11], [11,11,11,16], [11,16,23,16], [23,9,23,16], [23,9,65,9], [65,9,65,23],
     [60,23,65,23], [60,21,60,23], [57,21,60,21], [11,36,12,36], [11,36,11,42], [11,42,59,42],
     [59,25,59,42], [57,25,59,25], [15,13,15,23], [15,23,19,23], [15,23,15,33], [15,33,15,34],
@@ -57,10 +58,10 @@
   ],
   "graphics": [
     {"kind":"text","at":[24.5,9.6],"text":"WHAT IT DOES: moves power either way between a 24 V bus and a 12 V battery, with one\nhalf-bridge and one inductor. The PWM duty picks the direction.\n\nHOW IT WORKS: M1 and M2 switch SW between the bus and ground, and L1 averages that\nto duty x bus voltage. When that is above the battery voltage, current flows into\nthe battery: M1 does the switching and M2 acts as the freewheel diode (buck). When\nit is below, current flows out of the battery to the bus: M2 charges L1 from the\nbattery, and M1 then passes the energy up to the bus (boost). Both sources have 0.1\nΩ of resistance, so a few percent of duty moves several amps.","explain":true},
-    {"kind":"text","at":[37.5,21],"text":"WATCH: before 1.5 ms (duty 46 %) I\nL1 averages -6.3 A, the battery\nfeeding the bus (V bus 24.3 V).\nAfter the step (duty 54 %) it\naverages +5.5 A, the bus charging\nthe battery. It passes through 0 A\nnear 1.6 ms. V sw switches between\n0 V and 24 V.\n\nTRY: change VC's second level from\n0.55 to 0.60. After 1.5 ms the\ncharge current goes from 5.5 A to\n12.0 A, and the bus sags to 23.3\nV.","explain":true},
+    {"kind":"text","at":[37.5,21],"text":"WATCH: before 1.5 ms (duty 46 %) I\nL1 averages -5.7 A, the battery\nfeeding the bus (V bus 24.3 V).\nAfter the step (duty 54 %) it\naverages +5.5 A, the bus charging\nthe battery. It passes through 0 A\nnear 1.6 ms. V sw switches between\n0 V and 24 V.\n\nTRY: change VC's second level from\n0.55 to 0.60. After 1.5 ms the\ncharge current goes from 5.5 A to\n12.0 A, and the bus sags to 23.3\nV.","explain":true},
     {"kind":"text","at":[16,17.1],"text":"VB (24 V, RB 0.1 Ω) is the\nbus. M1 is the high-side and\nM2 the low-side switch of\nthe half-bridge.","explain":true},
     {"kind":"text","at":[16.2,26.2],"text":"L1 joins SW to the 12\nV battery (VBAT, RBAT\n0.1 Ω). A 50 % duty\nwould balance them: 50\n% x 24 V = 12 V.","explain":true},
-    {"kind":"text","at":[43,17.3],"text":"U1 drives both gates and adds\n100 ns dead time so the two\nnever conduct together. DBT\nand CBT supply the high-side\ngate drive from VDR (12 V).","explain":true},
+    {"kind":"text","at":[43,17.3],"text":"U1 drives both gates and adds\n100 ns dead time so the two\nnever conduct together. RBT,\nDBT and CBT feed the high-side\ngate drive from VDR (12 V).","explain":true},
     {"kind":"text","at":[48.7,38.4],"text":"U2 turns CTRL into a 100 kHz\nPWM with duty = CTRL. N1 makes\nthe opposite signal that U1\nneeds. VC steps CTRL from 0.45\nto 0.55 at 1.5 ms.","explain":true}
   ]
 }

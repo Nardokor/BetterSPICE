@@ -14,7 +14,7 @@
     21
    ],
    "wrap": 34,
-   "text": "WATCH: before 1.5 ms (duty 46 %) I L1 averages -6.3 A, the battery feeding the bus (V bus 24.3 V). After the step (duty 54 %) it averages +5.5 A, the bus charging the battery. It passes through 0 A near 1.6 ms. V sw switches between 0 V and 24 V.\n\nTRY: change VC's second level from 0.55 to 0.60. After 1.5 ms the charge current goes from 5.5 A to 12.0 A, and the bus sags to 23.3 V."
+   "text": "WATCH: before 1.5 ms (duty 46 %) I L1 averages -5.7 A, the battery feeding the bus (V bus 24.3 V). After the step (duty 54 %) it averages +5.5 A, the bus charging the battery. It passes through 0 A near 1.6 ms. V sw switches between 0 V and 24 V.\n\nTRY: change VC's second level from 0.55 to 0.60. After 1.5 ms the charge current goes from 5.5 A to 12.0 A, and the bus sags to 23.3 V."
   },
   {
    "at": [
@@ -38,7 +38,7 @@
     17.3
    ],
    "wrap": 30,
-   "text": "U1 drives both gates and adds 100 ns dead time so the two never conduct together. DBT and CBT supply the high-side gate drive from VDR (12 V)."
+   "text": "U1 drives both gates and adds 100 ns dead time so the two never conduct together. RBT, DBT and CBT feed the high-side gate drive from VDR (12 V)."
   },
   {
    "at": [
