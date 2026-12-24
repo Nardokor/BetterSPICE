@@ -43,6 +43,7 @@ mod efuse;
 mod ldo;
 mod lowside;
 mod mosfet;
+mod small;
 mod terminator;
 mod two_lead;
 use converter::fit_converter;
@@ -1785,6 +1786,7 @@ impl DatasheetFamily for EncryptedFamily {
                 "terminator" => terminator::fit_terminator(job, pins, f),
                 "driver" => driver::fit_driver(job, pins, f),
                 "lowside" => lowside::fit_lowside(job, pins, f),
+                "small" => small::fit_small(job, pins, f),
                 "detector" => detector::fit_detector(job, pins, f),
                 _ => None,
             };

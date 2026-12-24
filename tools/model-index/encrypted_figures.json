@@ -225,9 +225,17 @@
   "ti/UCC27324.pdf": {"url": "https://www.ti.com/lit/ds/symlink/ucc27324.pdf", "sha256": "f6fb1e4eece9f128ff68e37c4bce02eead1b08891899d24ddbbe251cd520e05d"},
   "ti/TPS51601A.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps51601a.pdf", "sha256": "f70087458af32fb6170766d29546f8126013a8219d036bae1e919c03b0154d8f"},
   "ti/TPS92691-Q1.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92691-q1.pdf", "sha256": "2ed62483f45ac444542f9556afb228c4c18ff44bf13e9e78573d3fd0e299e6e2"},
+  "ti/TPS3700.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps3700.pdf", "sha256": "3bb7daed20b154bf22ded78e23269c6437eb587400b89bce0f543813df94ebf0"},
+  "ti/LM8365.pdf": {"url": "https://www.ti.com/lit/ds/symlink/lm8365.pdf", "sha256": "5aa02dd7f1aa373e28f86769097ea8afc9ae885fc6e068663f5b60b8cac68d3b"},
+  "ti/ISO1211.pdf": {"url": "https://www.ti.com/lit/ds/symlink/iso1211.pdf", "sha256": "41e0bc7308dd4e0cc8c7f30efb6a2cd87bcc865d9195095ff849be6036cb2328"},
+  "ti/DRV612.pdf": {"url": "https://www.ti.com/lit/ds/symlink/drv612.pdf", "sha256": "eb48cdae517fb5458df67280ce565fc89370ddc3c13c66ac587135598f82a813"},
+  "ti/TPA6139A2.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tpa6139a2.pdf", "sha256": "b3ee7dbc3012a8b8285ef78524337433e23b66cacc3e4c8bc0f47a3941471b08"},
+  "ti/THS770006.pdf": {"url": "https://www.ti.com/lit/ds/symlink/ths770006.pdf", "sha256": "3239d76c901a91127c91efafe2c2cf013ce2b466e25911572d6be2ba322ca352"},
   "ti/TPS922051.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps922051.pdf", "sha256": "f64a38aaa2f88aea02e53994695f708b0e3d1423bbf705f8f01d6864ecc09f26"},
   "ti/TPS923651.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps923651.pdf", "sha256": "ac6e6ec9c9010cd4df8673c1aba573c5e80bfdccd8ab886848009d66d1e77b99"},
-  "ti/TPS922055.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps922055.pdf", "sha256": "8b8425d369ad144f55bf6c6c1bc7b163463afd0ff9e60bee07766982466fe0af"}
+  "ti/TPS922055.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps922055.pdf", "sha256": "8b8425d369ad144f55bf6c6c1bc7b163463afd0ff9e60bee07766982466fe0af"},
+  "ti/TPS92550.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92550.pdf", "sha256": "94e0057968de69d0c2cb200289be3f835755d3b96d542ec63e064a39843003c6"},
+  "ti/TPS92551.pdf": {"url": "https://www.ti.com/lit/ds/symlink/tps92551.pdf", "sha256": "6670af6438dad51b9d7957fe96826e3211fbf8359abdd21aa96e4c04ec4edcce"}
  },
  "groups": [
   {
@@ -5314,6 +5322,193 @@
    }
   },
   {
+   "doc": "ti/TPS3700.pdf",
+   "family": "small",
+   "template": "window",
+   "values": {
+    "vin_nom": [5.0, "V", 6, "VDD = 5 V"],
+    "vth": [0.4, "V", 6, "400"],
+    "hys": [0.0055, "V", 6, "5.5"],
+    "iq": [6e-06, "A", 6, "6"],
+    "vol_max": [0.25, "V", 6, "250"],
+    "iol": [0.005, "A", 6, "5 mA"],
+    "tpd_hl": [1.8e-05, "s", 7, "18"],
+    "tpd_lh": [2.9e-05, "s", 7, "29"]
+   },
+   "parts": {
+    "290eaf361c7ec7ff": {"mpn": "TPS3700_TRANS", "pins": "VDD INA INB OUTA OUTB GND", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/LM8365.pdf",
+   "family": "small",
+   "template": "detector",
+   "values": {
+    "r_dly": [1000000.0, "Ohm", 5, "1"],
+    "k_cd": [0.675, "V/V", 5, "0.675 V"],
+    "vol": [0.25, "V", 5, "0.25"],
+    "iol": [0.001, "A", 5, "1 mA"],
+    "i_cd": [0.0018, "A", 5, "1.8"],
+    "v_cd": [0.5, "V", 5, "0.5 V"]
+   },
+   "parts": {
+    "0fa7857f482948d1": {"mpn": "LM8365BAL27_TRANS", "pins": "RESET_N CD INPUT N_C GND", "values": {"vth": [2.7, "V", 5, "2.7"], "hys": [0.135, "V", 5, "0.135"], "iq_v1": [2.6, "V", 5, "2.6 V"], "iq_1": [6.2e-07, "A", 5, "0.62"], "iq_v2": [4.7, "V", 5, "4.7 V"], "iq_2": [7.5e-07, "A", 5, "0.75"]}},
+    "db76b4cbdc7c059e": {"mpn": "LM8365BAL45_TRANS", "pins": "RESET_N CD INPUT N_C GND", "values": {"vth": [4.5, "V", 5, "4.5"], "hys": [0.225, "V", 5, "0.225"], "iq_v1": [4.34, "V", 5, "4.34 V"], "iq_1": [7e-07, "A", 5, "0.7"], "iq_v2": [6.0, "V", 5, "6 V"], "iq_2": [8.5e-07, "A", 5, "0.85"]}}
+   }
+  },
+  {
+   "doc": "ti/ISO1211.pdf",
+   "family": "small",
+   "template": "isolated-input",
+   "note": "input current in the middle of its typical range",
+   "values": {
+    "vin_nom": [5.0, "V", 10, "5V"],
+    "i_in": [0.002335, "A", 10, "2.47"],
+    "r_sense": [562.0, "Ohm", 10, "562"],
+    "vih": [8.2, "V", 11, "8.2"],
+    "vil": [7.0, "V", 11, "7"],
+    "tpd_lh": [1.1e-07, "s", 11, "110"],
+    "tpd_hl": [1e-08, "s", 11, "10"],
+    "vol_max": [0.4, "V", 10, "0.4"],
+    "iol": [0.004, "A", 10, "4mA"]
+   },
+   "parts": {
+    "893aad4af65bcbae": {"mpn": "ISO1211_TRANS", "pins": "EN FGND GND1 IN OUT SENSE SUB VCC1", "values": {"iq": [0.0006, "A", 10, "0.6"]}},
+    "7787abc14692d1cf": {"mpn": "ISO1212_TRANS", "pins": "EN FGND1 FGND2 GND1_0 GND2 IN1 IN2 NC_0 NC_1 OUT1 OUT2 SENSE1 SENSE2 SUB1 SUB2 VCC1", "values": {"iq": [0.0012, "A", 10, "1.2"]}}
+   }
+  },
+  {
+   "doc": "ti/DRV612.pdf",
+   "family": "small",
+   "template": "line-driver",
+   "values": {
+    "vin_nom": [3.3, "V", 5, "VDD = 3.3 V"],
+    "iq": [0.018, "A", 5, "18"],
+    "i_lim": [0.025, "A", 5, "25"],
+    "gbw": [8000000.0, "Hz", 5, "8"],
+    "slew": [4500000.0, "V/s", 5, "4.5"],
+    "voh_min": [3.1, "V", 5, "3.1"],
+    "vol_neg": [-3.05, "V", 5, "3.05"],
+    "g_r1": [249000.0, "Ohm", 6, "249k"],
+    "g_a1": [-2, "V/V", 6, "2"],
+    "g_z1": [37000.0, "Ohm", 6, "37"],
+    "g_r2": [82500.0, "Ohm", 6, "82k5"],
+    "g_a2": [-1, "V/V", 6, "1"],
+    "g_z2": [55000.0, "Ohm", 6, "55"],
+    "g_r3": [51100.0, "Ohm", 6, "51k1"],
+    "g_a3": [-1.5, "V/V", 6, "1.5"],
+    "g_z3": [44000.0, "Ohm", 6, "44"],
+    "g_r4": [34800.0, "Ohm", 6, "34k8"],
+    "g_a4": [-2.3, "V/V", 6, "2.3"],
+    "g_z4": [33000.0, "Ohm", 6, "33"],
+    "g_r5": [27400.0, "Ohm", 6, "27k4"],
+    "g_a5": [-2.5, "V/V", 6, "2.5"],
+    "g_z5": [31000.0, "Ohm", 6, "31"],
+    "g_r6": [20500.0, "Ohm", 6, "20k5"],
+    "g_a6": [-3, "V/V", 6, "3"],
+    "g_z6": [28000.0, "Ohm", 6, "28"],
+    "g_r7": [15400.0, "Ohm", 6, "15k4"],
+    "g_a7": [-3.5, "V/V", 6, "3.5"],
+    "g_z7": [24000.0, "Ohm", 6, "24"],
+    "g_r8": [11500.0, "Ohm", 6, "11k5"],
+    "g_a8": [-4, "V/V", 6, "4"],
+    "g_z8": [22000.0, "Ohm", 6, "22"],
+    "g_r9": [9090.0, "Ohm", 6, "9k09"],
+    "g_a9": [-5, "V/V", 6, "5"],
+    "g_z9": [18000.0, "Ohm", 6, "18"],
+    "g_r10": [7500.0, "Ohm", 6, "7k50"],
+    "g_a10": [-5.6, "V/V", 6, "5.6"],
+    "g_z10": [17000.0, "Ohm", 6, "17"],
+    "g_r11": [6190.0, "Ohm", 6, "6k19"],
+    "g_a11": [-6.4, "V/V", 6, "6.4"],
+    "g_z11": [15000.0, "Ohm", 6, "15"],
+    "g_r12": [5110.0, "Ohm", 6, "5k11"],
+    "g_a12": [-8.3, "V/V", 6, "8.3"],
+    "g_z12": [12000.0, "Ohm", 6, "12"],
+    "g_r13": [4220.0, "Ohm", 6, "4k22"],
+    "g_a13": [-10, "V/V", 6, "10"],
+    "g_z13": [10000.0, "Ohm", 6, "10"]
+   },
+   "parts": {
+    "5c8880f809af7776": {"mpn": "DRV612", "pins": "GND OUT_L VSS MUTE_BAR -IN_L OUT_R -IN_R VDD GAIN", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPA6139A2.pdf",
+   "family": "small",
+   "template": "line-driver",
+   "values": {
+    "vin_nom": [3.3, "V", 5, "VDD = 3.3 V"],
+    "iq": [0.025, "A", 5, "25"],
+    "i_lim": [0.06, "A", 5, "60"],
+    "gbw": [8000000.0, "Hz", 5, "8"],
+    "slew": [4500000.0, "V/s", 5, "4.5"],
+    "voh_min": [3.1, "V", 5, "3.1"],
+    "vol_neg": [-3.05, "V", 5, "3.05"],
+    "g_r1": [249000.0, "Ohm", 6, "249k"],
+    "g_a1": [-2, "V/V", 6, "2"],
+    "g_z1": [37000.0, "Ohm", 6, "37"],
+    "g_r2": [82000.0, "Ohm", 6, "82k0"],
+    "g_a2": [-1, "V/V", 6, "1"],
+    "g_z2": [55000.0, "Ohm", 6, "55"],
+    "g_r3": [49200.0, "Ohm", 6, "49k2"],
+    "g_a3": [-1.5, "V/V", 6, "1.5"],
+    "g_z3": [44000.0, "Ohm", 6, "44"],
+    "g_r4": [35100.0, "Ohm", 6, "35k1"],
+    "g_a4": [-2.3, "V/V", 6, "2.3"],
+    "g_z4": [33000.0, "Ohm", 6, "33"],
+    "g_r5": [27300.0, "Ohm", 6, "27k3"],
+    "g_a5": [-2.5, "V/V", 6, "2.5"],
+    "g_z5": [31000.0, "Ohm", 6, "31"],
+    "g_r6": [20500.0, "Ohm", 6, "20k5"],
+    "g_a6": [-3, "V/V", 6, "3"],
+    "g_z6": [28000.0, "Ohm", 6, "28"],
+    "g_r7": [15400.0, "Ohm", 6, "15k4"],
+    "g_a7": [-3.5, "V/V", 6, "3.5"],
+    "g_z7": [24000.0, "Ohm", 6, "24"],
+    "g_r8": [11500.0, "Ohm", 6, "11k5"],
+    "g_a8": [-4, "V/V", 6, "4"],
+    "g_z8": [22000.0, "Ohm", 6, "22"],
+    "g_r9": [9090.0, "Ohm", 6, "9k09"],
+    "g_a9": [-5, "V/V", 6, "5"],
+    "g_z9": [18000.0, "Ohm", 6, "18"],
+    "g_r10": [7500.0, "Ohm", 6, "7k50"],
+    "g_a10": [-5.6, "V/V", 6, "5.6"],
+    "g_z10": [17000.0, "Ohm", 6, "17"],
+    "g_r11": [6190.0, "Ohm", 6, "6k19"],
+    "g_a11": [-6.4, "V/V", 6, "6.4"],
+    "g_z11": [15000.0, "Ohm", 6, "15"],
+    "g_r12": [5110.0, "Ohm", 6, "5k11"],
+    "g_a12": [-8.3, "V/V", 6, "8.3"],
+    "g_z12": [12000.0, "Ohm", 6, "12"],
+    "g_r13": [3900.0, "Ohm", 6, "3k90"],
+    "g_a13": [-10, "V/V", 6, "10"],
+    "g_z13": [10000.0, "Ohm", 6, "10"]
+   },
+   "parts": {
+    "c3bac08825c8b6c8": {"mpn": "TPA6139A2", "pins": "GND OUT_L VSS MUTE_BAR -IN_L OUT_R -IN_R VDD GAIN", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/THS770006.pdf",
+   "family": "small",
+   "template": "differential",
+   "values": {
+    "vin_nom": [5.0, "V", 3, "VS+ = +5V"],
+    "v_cm": [2.5, "V", 3, "VOCM = +2.5V"],
+    "gain_db": [6, "dB", 4, "6"],
+    "r_in": [100.0, "Ohm", 4, "100"],
+    "bw": [2400000000.0, "Hz", 3, "2.4"],
+    "slew": [3100000000.0, "V/s", 3, "3100"],
+    "voh": [3.7, "V", 4, "3.7"],
+    "vol": [1.3, "V", 4, "1.3"],
+    "r_out": [4.4, "Ohm", 4, "4.4"]
+   },
+   "parts": {
+    "65de5e8e96886571": {"mpn": "THS770006", "pins": "VIN- VIN+ VOUT+ VOUT- VS+ GND VOCM", "values": {}}
+   }
+  },
+  {
    "doc": "ti/TPS922051.pdf",
    "family": "lowside",
    "template": "lowside-led",
@@ -5393,6 +5588,46 @@
    },
    "parts": {
     "7ac74a2c9bb33e85": {"mpn": "TPS922055_TRANS", "pins": "VIN SW VCC CSN ADIM CSP PWM UVP FAULT FSET COMP TEMP GND", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS92550.pdf",
+   "family": "small",
+   "template": "led-module",
+   "values": {
+    "vin_nom": [24.0, "V", 5, "VIN =24 V"],
+    "v_led": [18.0, "V", 5, "VLED = 18"],
+    "i_led": [0.35, "A", 5, "350"],
+    "r_adj": [500.0, "Ohm", 5, "500"],
+    "i_adj": [0.3, "A", 5, "300"],
+    "r_vref": [10500.0, "Ohm", 5, "10.5k"],
+    "i_vref": [0.45, "A", 5, "450"],
+    "iq": [0.00235, "A", 5, "2.35"],
+    "dim_on": [1.0, "V", 5, "1.0"],
+    "dim_hys": [0.25, "V", 5, "0.25"]
+   },
+   "parts": {
+    "2d5d7e972fe9f555": {"mpn": "TPS92550_TRANS", "pins": "DIM EP GND IADJ LED+_0 LED+_1 LED- VREF", "values": {}}
+   }
+  },
+  {
+   "doc": "ti/TPS92551.pdf",
+   "family": "small",
+   "template": "led-module",
+   "values": {
+    "vin_nom": [48.0, "V", 5, "VIN =48 V"],
+    "v_led": [24.0, "V", 5, "VLED = 24"],
+    "i_led": [0.35, "A", 5, "350"],
+    "r_adj": [500.0, "Ohm", 5, "500"],
+    "i_adj": [0.3, "A", 5, "300"],
+    "r_vref": [10500.0, "Ohm", 5, "10.5k"],
+    "i_vref": [0.45, "A", 5, "450"],
+    "iq": [0.00265, "A", 5, "2.65"],
+    "dim_on": [1.0, "V", 5, "1.0"],
+    "dim_hys": [0.25, "V", 5, "0.25"]
+   },
+   "parts": {
+    "21b21403db4ac783": {"mpn": "TPS92551_TRANS", "pins": "DIM EP GND IADJ LED+_0 LED+_1 LED- VREF", "values": {}}
    }
   }
  ]

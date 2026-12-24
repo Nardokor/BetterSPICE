@@ -16,5 +16,6 @@ Support for `../encrypted.rs`: vendor models that are encrypted get a live part 
 | `ldo.rs` | Linear regulators. |
 | `lowside.rs` | Current-mode controllers with one low-side gate output. |
 | `mosfet.rs` | Two power MOSFETs in one package. |
+| `small.rs` | A window comparator, a delay detector, isolated inputs, line drivers, a differential amplifier and a supply filter. |
 | `terminator.rs` | Memory termination regulators that source and sink. |
 | `two_lead.rs` | Zener diodes, rectifiers and Schottky diodes with datasheet limits. |

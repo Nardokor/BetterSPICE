@@ -1,7 +1,7 @@
 {
  "version": 1,
  "about": "Datasheet key figures for encrypted catalog models. Numbers only; each value names its document, its page and its line (1-based, like an editor line number: of the md text, or of the page text for a PDF). A flag stored as 0 because the md gives no such row or statement cites the first line of the md electrical-characteristics section, the table searched for it. Built by tools/model-index/encrypted_facts.py from the read-only datasheet text, and by encrypted_figures.py for a .pdf document.",
- "count": 697,
+ "count": 707,
  "parts": {
   "3fc170fa1c3c50d9": {
    "mpn": "2N7002_0",
@@ -76428,6 +76428,1179 @@
    },
    "missing": []
   },
+  "290eaf361c7ec7ff": {
+   "mpn": "TPS3700_TRANS",
+   "family": "small",
+   "template": "window",
+   "doc": "ti/TPS3700.pdf",
+   "pages": [
+    6,
+    7
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 5.0,
+     "unit": "V",
+     "doc": "ti/TPS3700.pdf",
+     "page": 6,
+     "line": 8
+    },
+    "vth": {
+     "v": 0.4,
+     "unit": "V",
+     "doc": "ti/TPS3700.pdf",
+     "page": 6,
+     "line": 16
+    },
+    "hys": {
+     "v": 0.0055,
+     "unit": "V",
+     "doc": "ti/TPS3700.pdf",
+     "page": 6,
+     "line": 24
+    },
+    "iq": {
+     "v": 6e-06,
+     "unit": "A",
+     "doc": "ti/TPS3700.pdf",
+     "page": 6,
+     "line": 42
+    },
+    "vol_max": {
+     "v": 0.25,
+     "unit": "V",
+     "doc": "ti/TPS3700.pdf",
+     "page": 6,
+     "line": 30
+    },
+    "iol": {
+     "v": 0.005,
+     "unit": "A",
+     "doc": "ti/TPS3700.pdf",
+     "page": 6,
+     "line": 24
+    },
+    "tpd_hl": {
+     "v": 1.8e-05,
+     "unit": "s",
+     "doc": "ti/TPS3700.pdf",
+     "page": 7,
+     "line": 11
+    },
+    "tpd_lh": {
+     "v": 2.9e-05,
+     "unit": "s",
+     "doc": "ti/TPS3700.pdf",
+     "page": 7,
+     "line": 13
+    }
+   },
+   "missing": []
+  },
+  "0fa7857f482948d1": {
+   "mpn": "LM8365BAL27_TRANS",
+   "family": "small",
+   "template": "detector",
+   "doc": "ti/LM8365.pdf",
+   "pages": [
+    5
+   ],
+   "values": {
+    "r_dly": {
+     "v": 1000000.0,
+     "unit": "Ohm",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 9
+    },
+    "k_cd": {
+     "v": 0.675,
+     "unit": "V/V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 49
+    },
+    "vol": {
+     "v": 0.25,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 20
+    },
+    "iol": {
+     "v": 0.001,
+     "unit": "A",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 21
+    },
+    "i_cd": {
+     "v": 0.0018,
+     "unit": "A",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 27
+    },
+    "v_cd": {
+     "v": 0.5,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 20
+    },
+    "vth": {
+     "v": 2.7,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 10
+    },
+    "hys": {
+     "v": 0.135,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 13
+    },
+    "iq_v1": {
+     "v": 2.6,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 33
+    },
+    "iq_1": {
+     "v": 6.2e-07,
+     "unit": "A",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 33
+    },
+    "iq_v2": {
+     "v": 4.7,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 34
+    },
+    "iq_2": {
+     "v": 7.5e-07,
+     "unit": "A",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 35
+    }
+   },
+   "missing": []
+  },
+  "db76b4cbdc7c059e": {
+   "mpn": "LM8365BAL45_TRANS",
+   "family": "small",
+   "template": "detector",
+   "doc": "ti/LM8365.pdf",
+   "pages": [
+    5
+   ],
+   "values": {
+    "r_dly": {
+     "v": 1000000.0,
+     "unit": "Ohm",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 9
+    },
+    "k_cd": {
+     "v": 0.675,
+     "unit": "V/V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 49
+    },
+    "vol": {
+     "v": 0.25,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 20
+    },
+    "iol": {
+     "v": 0.001,
+     "unit": "A",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 21
+    },
+    "i_cd": {
+     "v": 0.0018,
+     "unit": "A",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 27
+    },
+    "v_cd": {
+     "v": 0.5,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 20
+    },
+    "vth": {
+     "v": 4.5,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 11
+    },
+    "hys": {
+     "v": 0.225,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 14
+    },
+    "iq_v1": {
+     "v": 4.34,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 35
+    },
+    "iq_1": {
+     "v": 7e-07,
+     "unit": "A",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 37
+    },
+    "iq_v2": {
+     "v": 6.0,
+     "unit": "V",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 26
+    },
+    "iq_2": {
+     "v": 8.5e-07,
+     "unit": "A",
+     "doc": "ti/LM8365.pdf",
+     "page": 5,
+     "line": 39
+    }
+   },
+   "missing": []
+  },
+  "893aad4af65bcbae": {
+   "mpn": "ISO1211_TRANS",
+   "family": "small",
+   "template": "isolated-input",
+   "doc": "ti/ISO1211.pdf",
+   "pages": [
+    10,
+    11
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 5.0,
+     "unit": "V",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 48
+    },
+    "i_in": {
+     "v": 0.002335,
+     "unit": "A",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 41
+    },
+    "r_sense": {
+     "v": 562.0,
+     "unit": "Ohm",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 43
+    },
+    "vih": {
+     "v": 8.2,
+     "unit": "V",
+     "doc": "ti/ISO1211.pdf",
+     "page": 11,
+     "line": 17
+    },
+    "vil": {
+     "v": 7.0,
+     "unit": "V",
+     "doc": "ti/ISO1211.pdf",
+     "page": 11,
+     "line": 3
+    },
+    "tpd_lh": {
+     "v": 1.1e-07,
+     "unit": "s",
+     "doc": "ti/ISO1211.pdf",
+     "page": 11,
+     "line": 40
+    },
+    "tpd_hl": {
+     "v": 1e-08,
+     "unit": "s",
+     "doc": "ti/ISO1211.pdf",
+     "page": 11,
+     "line": 37
+    },
+    "vol_max": {
+     "v": 0.4,
+     "unit": "V",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 34
+    },
+    "iol": {
+     "v": 0.004,
+     "unit": "A",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 36
+    },
+    "iq": {
+     "v": 0.0006,
+     "unit": "A",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 20
+    }
+   },
+   "missing": []
+  },
+  "7787abc14692d1cf": {
+   "mpn": "ISO1212_TRANS",
+   "family": "small",
+   "template": "isolated-input",
+   "doc": "ti/ISO1211.pdf",
+   "pages": [
+    10,
+    11
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 5.0,
+     "unit": "V",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 48
+    },
+    "i_in": {
+     "v": 0.002335,
+     "unit": "A",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 41
+    },
+    "r_sense": {
+     "v": 562.0,
+     "unit": "Ohm",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 43
+    },
+    "vih": {
+     "v": 8.2,
+     "unit": "V",
+     "doc": "ti/ISO1211.pdf",
+     "page": 11,
+     "line": 17
+    },
+    "vil": {
+     "v": 7.0,
+     "unit": "V",
+     "doc": "ti/ISO1211.pdf",
+     "page": 11,
+     "line": 3
+    },
+    "tpd_lh": {
+     "v": 1.1e-07,
+     "unit": "s",
+     "doc": "ti/ISO1211.pdf",
+     "page": 11,
+     "line": 40
+    },
+    "tpd_hl": {
+     "v": 1e-08,
+     "unit": "s",
+     "doc": "ti/ISO1211.pdf",
+     "page": 11,
+     "line": 37
+    },
+    "vol_max": {
+     "v": 0.4,
+     "unit": "V",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 34
+    },
+    "iol": {
+     "v": 0.004,
+     "unit": "A",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 36
+    },
+    "iq": {
+     "v": 0.0012,
+     "unit": "A",
+     "doc": "ti/ISO1211.pdf",
+     "page": 10,
+     "line": 22
+    }
+   },
+   "missing": []
+  },
+  "5c8880f809af7776": {
+   "mpn": "DRV612",
+   "family": "small",
+   "template": "line-driver",
+   "doc": "ti/DRV612.pdf",
+   "pages": [
+    5,
+    6
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 3.3,
+     "unit": "V",
+     "doc": "ti/DRV612.pdf",
+     "page": 5,
+     "line": 7
+    },
+    "iq": {
+     "v": 0.018,
+     "unit": "A",
+     "doc": "ti/DRV612.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "i_lim": {
+     "v": 0.025,
+     "unit": "A",
+     "doc": "ti/DRV612.pdf",
+     "page": 5,
+     "line": 7
+    },
+    "gbw": {
+     "v": 8000000.0,
+     "unit": "Hz",
+     "doc": "ti/DRV612.pdf",
+     "page": 5,
+     "line": 53
+    },
+    "slew": {
+     "v": 4500000.0,
+     "unit": "V/s",
+     "doc": "ti/DRV612.pdf",
+     "page": 5,
+     "line": 51
+    },
+    "voh_min": {
+     "v": 3.1,
+     "unit": "V",
+     "doc": "ti/DRV612.pdf",
+     "page": 5,
+     "line": 15
+    },
+    "vol_neg": {
+     "v": -3.05,
+     "unit": "V",
+     "doc": "ti/DRV612.pdf",
+     "page": 5,
+     "line": 17
+    },
+    "g_r1": {
+     "v": 249000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 17
+    },
+    "g_a1": {
+     "v": -2,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 7
+    },
+    "g_z1": {
+     "v": 37000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 44
+    },
+    "g_r2": {
+     "v": 82500.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 19
+    },
+    "g_a2": {
+     "v": -1,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 7
+    },
+    "g_z2": {
+     "v": 55000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 46
+    },
+    "g_r3": {
+     "v": 51100.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 21
+    },
+    "g_a3": {
+     "v": -1.5,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 21
+    },
+    "g_z3": {
+     "v": 44000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 48
+    },
+    "g_r4": {
+     "v": 34800.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 23
+    },
+    "g_a4": {
+     "v": -2.3,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 23
+    },
+    "g_z4": {
+     "v": 33000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 50
+    },
+    "g_r5": {
+     "v": 27400.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 25
+    },
+    "g_a5": {
+     "v": -2.5,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 25
+    },
+    "g_z5": {
+     "v": 31000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 52
+    },
+    "g_r6": {
+     "v": 20500.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 27
+    },
+    "g_a6": {
+     "v": -3,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 27
+    },
+    "g_z6": {
+     "v": 28000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 54
+    },
+    "g_r7": {
+     "v": 15400.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 29
+    },
+    "g_a7": {
+     "v": -3.5,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 29
+    },
+    "g_z7": {
+     "v": 24000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 56
+    },
+    "g_r8": {
+     "v": 11500.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 32
+    },
+    "g_a8": {
+     "v": -4,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 25
+    },
+    "g_z8": {
+     "v": 22000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 42
+    },
+    "g_r9": {
+     "v": 9090.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 34
+    },
+    "g_a9": {
+     "v": -5,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 19
+    },
+    "g_z9": {
+     "v": 18000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 61
+    },
+    "g_r10": {
+     "v": 7500.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 36
+    },
+    "g_a10": {
+     "v": -5.6,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 36
+    },
+    "g_z10": {
+     "v": 17000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 63
+    },
+    "g_r11": {
+     "v": 6190.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 38
+    },
+    "g_a11": {
+     "v": -6.4,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 38
+    },
+    "g_z11": {
+     "v": 15000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 29
+    },
+    "g_r12": {
+     "v": 5110.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 40
+    },
+    "g_a12": {
+     "v": -8.3,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 40
+    },
+    "g_z12": {
+     "v": 12000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 67
+    },
+    "g_r13": {
+     "v": 4220.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 42
+    },
+    "g_a13": {
+     "v": -10,
+     "unit": "V/V",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 7
+    },
+    "g_z13": {
+     "v": 10000.0,
+     "unit": "Ohm",
+     "doc": "ti/DRV612.pdf",
+     "page": 6,
+     "line": 7
+    }
+   },
+   "missing": []
+  },
+  "c3bac08825c8b6c8": {
+   "mpn": "TPA6139A2",
+   "family": "small",
+   "template": "line-driver",
+   "doc": "ti/TPA6139A2.pdf",
+   "pages": [
+    5,
+    6
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 3.3,
+     "unit": "V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 5,
+     "line": 7
+    },
+    "iq": {
+     "v": 0.025,
+     "unit": "A",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 5,
+     "line": 7
+    },
+    "i_lim": {
+     "v": 0.06,
+     "unit": "A",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 5,
+     "line": 74
+    },
+    "gbw": {
+     "v": 8000000.0,
+     "unit": "Hz",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 5,
+     "line": 66
+    },
+    "slew": {
+     "v": 4500000.0,
+     "unit": "V/s",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 5,
+     "line": 64
+    },
+    "voh_min": {
+     "v": 3.1,
+     "unit": "V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 5,
+     "line": 15
+    },
+    "vol_neg": {
+     "v": -3.05,
+     "unit": "V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 5,
+     "line": 17
+    },
+    "g_r1": {
+     "v": 249000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 18
+    },
+    "g_a1": {
+     "v": -2,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 1
+    },
+    "g_z1": {
+     "v": 37000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 44
+    },
+    "g_r2": {
+     "v": 82000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 20
+    },
+    "g_a2": {
+     "v": -1,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 7
+    },
+    "g_z2": {
+     "v": 55000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 46
+    },
+    "g_r3": {
+     "v": 49200.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 22
+    },
+    "g_a3": {
+     "v": -1.5,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 22
+    },
+    "g_z3": {
+     "v": 44000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 48
+    },
+    "g_r4": {
+     "v": 35100.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 24
+    },
+    "g_a4": {
+     "v": -2.3,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 24
+    },
+    "g_z4": {
+     "v": 33000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 50
+    },
+    "g_r5": {
+     "v": 27300.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 26
+    },
+    "g_a5": {
+     "v": -2.5,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 26
+    },
+    "g_z5": {
+     "v": 31000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 52
+    },
+    "g_r6": {
+     "v": 20500.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 28
+    },
+    "g_a6": {
+     "v": -3,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 26
+    },
+    "g_z6": {
+     "v": 28000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 54
+    },
+    "g_r7": {
+     "v": 15400.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 30
+    },
+    "g_a7": {
+     "v": -3.5,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 30
+    },
+    "g_z7": {
+     "v": 24000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 56
+    },
+    "g_r8": {
+     "v": 11500.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 32
+    },
+    "g_a8": {
+     "v": -4,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 30
+    },
+    "g_z8": {
+     "v": 22000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 58
+    },
+    "g_r9": {
+     "v": 9090.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 34
+    },
+    "g_a9": {
+     "v": -5,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 28
+    },
+    "g_z9": {
+     "v": 18000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 60
+    },
+    "g_r10": {
+     "v": 7500.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 36
+    },
+    "g_a10": {
+     "v": -5.6,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 36
+    },
+    "g_z10": {
+     "v": 17000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 62
+    },
+    "g_r11": {
+     "v": 6190.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 38
+    },
+    "g_a11": {
+     "v": -6.4,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 38
+    },
+    "g_z11": {
+     "v": 15000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 30
+    },
+    "g_r12": {
+     "v": 5110.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 40
+    },
+    "g_a12": {
+     "v": -8.3,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 40
+    },
+    "g_z12": {
+     "v": 12000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 66
+    },
+    "g_r13": {
+     "v": 3900.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 42
+    },
+    "g_a13": {
+     "v": -10,
+     "unit": "V/V",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 42
+    },
+    "g_z13": {
+     "v": 10000.0,
+     "unit": "Ohm",
+     "doc": "ti/TPA6139A2.pdf",
+     "page": 6,
+     "line": 42
+    }
+   },
+   "missing": []
+  },
+  "65de5e8e96886571": {
+   "mpn": "THS770006",
+   "family": "small",
+   "template": "differential",
+   "doc": "ti/THS770006.pdf",
+   "pages": [
+    3,
+    4
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 5.0,
+     "unit": "V",
+     "doc": "ti/THS770006.pdf",
+     "page": 3,
+     "line": 25
+    },
+    "v_cm": {
+     "v": 2.5,
+     "unit": "V",
+     "doc": "ti/THS770006.pdf",
+     "page": 3,
+     "line": 25
+    },
+    "gain_db": {
+     "v": 6,
+     "unit": "dB",
+     "doc": "ti/THS770006.pdf",
+     "page": 4,
+     "line": 7
+    },
+    "r_in": {
+     "v": 100.0,
+     "unit": "Ohm",
+     "doc": "ti/THS770006.pdf",
+     "page": 4,
+     "line": 16
+    },
+    "bw": {
+     "v": 2400000000.0,
+     "unit": "Hz",
+     "doc": "ti/THS770006.pdf",
+     "page": 3,
+     "line": 34
+    },
+    "slew": {
+     "v": 3100000000.0,
+     "unit": "V/s",
+     "doc": "ti/THS770006.pdf",
+     "page": 3,
+     "line": 39
+    },
+    "voh": {
+     "v": 3.7,
+     "unit": "V",
+     "doc": "ti/THS770006.pdf",
+     "page": 4,
+     "line": 63
+    },
+    "vol": {
+     "v": 1.3,
+     "unit": "V",
+     "doc": "ti/THS770006.pdf",
+     "page": 4,
+     "line": 67
+    },
+    "r_out": {
+     "v": 4.4,
+     "unit": "Ohm",
+     "doc": "ti/THS770006.pdf",
+     "page": 4,
+     "line": 34
+    }
+   },
+   "missing": []
+  },
   "8339c77fd6d948dd": {
    "mpn": "TPS922051D1_TRANS",
    "family": "lowside",
@@ -76999,6 +78172,170 @@
     "dmax",
     "lvl_shift"
    ]
+  },
+  "2d5d7e972fe9f555": {
+   "mpn": "TPS92550_TRANS",
+   "family": "small",
+   "template": "led-module",
+   "doc": "ti/TPS92550.pdf",
+   "pages": [
+    5
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 24.0,
+     "unit": "V",
+     "doc": "ti/TPS92550.pdf",
+     "page": 5,
+     "line": 13
+    },
+    "v_led": {
+     "v": 18.0,
+     "unit": "V",
+     "doc": "ti/TPS92550.pdf",
+     "page": 5,
+     "line": 27
+    },
+    "i_led": {
+     "v": 0.35,
+     "unit": "A",
+     "doc": "ti/TPS92550.pdf",
+     "page": 5,
+     "line": 13
+    },
+    "r_adj": {
+     "v": 500.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS92550.pdf",
+     "page": 5,
+     "line": 52
+    },
+    "i_adj": {
+     "v": 0.3,
+     "unit": "A",
+     "doc": "ti/TPS92550.pdf",
+     "page": 5,
+     "line": 45
+    },
+    "r_vref": {
+     "v": 10500.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS92550.pdf",
+     "page": 5,
+     "line": 44
+    },
+    "i_vref": {
+     "v": 0.45,
+     "unit": "A",
+     "doc": "ti/TPS92550.pdf",
+     "page": 5,
+     "line": 39
+    },
+    "iq": {
+     "v": 0.00235,
+     "unit": "A",
+     "doc": "ti/TPS92550.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "dim_on": {
+     "v": 1.0,
+     "unit": "V",
+     "doc": "ti/TPS92550.pdf",
+     "page": 5,
+     "line": 67
+    },
+    "dim_hys": {
+     "v": 0.25,
+     "unit": "V",
+     "doc": "ti/TPS92550.pdf",
+     "page": 5,
+     "line": 69
+    }
+   },
+   "missing": []
+  },
+  "21b21403db4ac783": {
+   "mpn": "TPS92551_TRANS",
+   "family": "small",
+   "template": "led-module",
+   "doc": "ti/TPS92551.pdf",
+   "pages": [
+    5
+   ],
+   "values": {
+    "vin_nom": {
+     "v": 48.0,
+     "unit": "V",
+     "doc": "ti/TPS92551.pdf",
+     "page": 5,
+     "line": 13
+    },
+    "v_led": {
+     "v": 24.0,
+     "unit": "V",
+     "doc": "ti/TPS92551.pdf",
+     "page": 5,
+     "line": 27
+    },
+    "i_led": {
+     "v": 0.35,
+     "unit": "A",
+     "doc": "ti/TPS92551.pdf",
+     "page": 5,
+     "line": 13
+    },
+    "r_adj": {
+     "v": 500.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS92551.pdf",
+     "page": 5,
+     "line": 57
+    },
+    "i_adj": {
+     "v": 0.3,
+     "unit": "A",
+     "doc": "ti/TPS92551.pdf",
+     "page": 5,
+     "line": 57
+    },
+    "r_vref": {
+     "v": 10500.0,
+     "unit": "Ohm",
+     "doc": "ti/TPS92551.pdf",
+     "page": 5,
+     "line": 47
+    },
+    "i_vref": {
+     "v": 0.45,
+     "unit": "A",
+     "doc": "ti/TPS92551.pdf",
+     "page": 5,
+     "line": 47
+    },
+    "iq": {
+     "v": 0.00265,
+     "unit": "A",
+     "doc": "ti/TPS92551.pdf",
+     "page": 5,
+     "line": 25
+    },
+    "dim_on": {
+     "v": 1.0,
+     "unit": "V",
+     "doc": "ti/TPS92551.pdf",
+     "page": 5,
+     "line": 76
+    },
+    "dim_hys": {
+     "v": 0.25,
+     "unit": "V",
+     "doc": "ti/TPS92551.pdf",
+     "page": 5,
+     "line": 78
+    }
+   },
+   "missing": []
   }
  }
 }
