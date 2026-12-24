@@ -85,6 +85,9 @@ FIXES
 - An eFuse ramps its output linearly and stays on with a light load.
 - A triac fires only in the quadrants it lists.
 - More circuits start live, also with the supply pins of an op-amp still open.
+- Circuits with gate drivers, switch blocks and controllers start from the right state.
+- A live regulator, reference, op-amp, comparator or 555 draws the whole current its output gives.
+- Coax cable models without a shunt conductance pass AC in Simulate.
 - Long coupled cables give the right AC, noise and transient result.
 - A damaged EasyEDA, Altium or Multisim file no longer stops the import.
 
