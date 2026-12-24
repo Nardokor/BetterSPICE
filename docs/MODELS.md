@@ -456,6 +456,8 @@ with the stored error (`ui/src/panels/library/generic.ts`).
 | Encrypted models | A model built from the datasheet. The encrypted file is never opened | The datasheet figures |
 | Anything else | A load on every pin (`nport`), tag **Loads pins only** | Resistance and supply current |
 
+An op-amp, comparator or gain stage fit is refused when it leaves a pin open that the part needs: a second amplifier, a feedback, reference, sense or gain resistor pin, a ground of its own (`equiv_multi/openpins.rs`). The vendor's network, which has every pin, is next. A trim, compensation or shut-down pin may stay open, and the record names it.
+
 The browser version runs these models in Simulate too, because it holds no vendor model files.
 
 ## Live-view cover (`bspice models live-cover`)
