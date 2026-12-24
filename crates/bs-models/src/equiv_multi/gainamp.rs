@@ -38,6 +38,8 @@ const MAX_GAIN: f64 = 3000.0;
 const MIN_GAIN: f64 = 0.09;
 /// Load of every bench (ohm, to ground).
 const RL: f64 = 10e3;
+/// The light load that tells a voltage output from a current one. INA188 stops ngspice at 1 Mohm.
+const LIGHT: f64 = 100e3;
 /// Gain resistors tried between two pins (ohm).
 const RGS: [f64; 2] = [10e3, 1e3];
 /// Gain resistor of the first readings on a part that has no gain without one (AMP04: 100 kohm / RG).
@@ -291,7 +293,7 @@ fn no_stage(m: &Read, st: &Stage) -> Option<String> {
         }
     }
     if (m.light - 1.0).abs() > 0.05 {
-        return Some(format!("gainamp-load: the gain is {:.2} times as large into 1 Mohm: not a voltage output; no gain stage", m.light));
+        return Some(format!("gainamp-load: the gain is {:.2} times as large into 100 kohm: not a voltage output; no gain stage", m.light));
     }
     let swing = m.hi? - m.lo?;
     (swing < 0.1 * span).then(|| format!("gainamp-swing: the output moves {} only; no gain stage", fmt_si(swing, "V")))
@@ -484,7 +486,7 @@ struct Read {
     isc: Option<f64>,
     /// the swing was read with the inputs less far apart, inside their own range
     near: bool,
-    /// gain with a load of 1 Mohm over the gain with `RL`
+    /// gain with a load of [`LIGHT`] over the gain with `RL`
     light: f64,
     /// gain (and bandwidth) with each resistor of `RGS`
     rg: Vec<(f64, Option<f64>)>,
@@ -524,6 +526,28 @@ pub(super) fn edge_slew(x: &[f64], y: &[f64]) -> Option<f64> {
     (t2 > t1).then(|| 0.4 * (b - a).abs() / (t2 - t1))
 }
 
+/// The output with the inputs `2 a` apart, or one input `a` from the middle, into the load `rl`: up for `s` = 1, down for -1.
+fn swing(dut: &mut Dut, st: &Stage, s: f64, rl: f64, a: f64, one_sided: bool) -> Result<Option<f64>, NgFail> {
+    let c = st.mid();
+    let mut e = st.drive();
+    if !one_sided {
+        e.n = Src::Dc(c - s * a);
+    }
+    e.rl = rl;
+    let b = st.bench("swing", &e, Ana::Dc { src: "VINP".into(), start: c - s * a, stop: c + s * a, step: s * a / 20.0 });
+    Ok(dut.run(&b)?.and_then(|p| p.get("v(bsout)").and_then(|v| v.last()).copied()))
+}
+
+/// Output current into 1 ohm, the last reading of the vendor's model: into a short INA351_G20 never ends in ngspice, and the other figures stay.
+fn short_circuit(rig: &mut PinRig, st: &Stage, m: &Read) -> Result<Option<f64>, NgFail> {
+    if m.hi.is_none() {
+        return Ok(None);
+    }
+    let vs = st.vp - st.vn;
+    let a = if m.near { 0.31 * vs / m.g } else { (0.65 * vs / m.g).min(0.45 * vs) };
+    Ok(swing(&mut Dut::Vendor(rig), st, 1.0, 1.0, a, own_feedback(m.gp, m.gn))?.filter(|v| *v > 1e-4))
+}
+
 /// Reads every figure. `like`: the vendor's reading, whose step time the record repeats.
 fn read(dut: &mut Dut, st: &Stage, like: Option<&Read>) -> Result<Option<Read>, NgFail> {
     let d = st.drive();
@@ -560,7 +584,7 @@ fn read(dut: &mut Dut, st: &Stage, like: Option<&Read>) -> Result<Option<Read>, 
     }
     r.light = match like {
         Some(_) => 1.0,
-        None => gains(dut, st, &Drive { rl: 1e6, ..d.clone() })?.map_or(1.0, |x| x.0 / gp),
+        None => gains(dut, st, &Drive { rl: LIGHT, ..d.clone() })?.map_or(1.0, |x| x.0 / gp),
     };
     r.f3 = bandwidth(dut, st, None)?;
     // output swing: the inputs apart by 0.65 of the supply over the gain, each way
@@ -570,36 +594,28 @@ fn read(dut: &mut Dut, st: &Stage, like: Option<&Read>) -> Result<Option<Read>, 
     // an amplifier with its own feedback is driven at one input only: OPA693 stops ngspice with both far apart
     let one_sided = own_feedback(gp, gn);
     let c = st.mid();
-    let far = |dut: &mut Dut, s: f64, rl: f64, a: f64| -> Result<Option<f64>, NgFail> {
-        let mut e = d.clone();
-        if !one_sided {
-            e.n = Src::Dc(c - s * a);
-        }
-        e.rl = rl;
-        let b = st.bench("swing", &e, Ana::Dc { src: "VINP".into(), start: c - s * a, stop: c + s * a, step: s * a / 20.0 });
-        Ok(dut.run(&b)?.and_then(|p| p.get("v(bsout)").and_then(|v| v.last()).copied()))
-    };
+    let far = |dut: &mut Dut, s: f64, a: f64| swing(dut, st, s, RL, a, one_sided);
     // only where the drive takes the output past the supply
     let reach = if one_sided { a * gp } else { 2.0 * a * g };
     if reach > 0.6 * vs {
-        let mut a = a;
         let wide = |r: &Read| r.hi.zip(r.lo).is_some_and(|(hi, lo)| hi - lo > 0.5 * vs);
         // at a gain of 1 the inputs leave their own range before the output is at its end, and there INA188 turns over and INA1H182 stops
         // ngspice: just as far apart as the output needs
         if like.is_none() && !one_sided && 0.65 / g > 0.45 {
-            (r.hi, r.lo) = (far(dut, 1.0, RL, near)?, far(dut, -1.0, RL, near)?);
+            (r.hi, r.lo) = (far(dut, 1.0, near)?, far(dut, -1.0, near)?);
             if wide(&r) {
-                (r.near, a) = (true, near);
+                r.near = true;
             }
         }
         if !r.near {
-            (r.hi, r.lo) = (far(dut, 1.0, RL, a)?, far(dut, -1.0, RL, a)?);
+            (r.hi, r.lo) = (far(dut, 1.0, a)?, far(dut, -1.0, a)?);
         }
-        r.isc = far(dut, 1.0, 1.0, a)?.filter(|v| *v > 1e-4);
     }
     // slew: a step of 0.6 of the supply at the output, long enough for the bandwidth and the slew
     let f3 = like.and_then(|l| l.f3).or(r.f3).unwrap_or(1e6);
-    let h = (0.3 * vs / g).min(0.3 * vs);
+    // a step of 0.4 where the inputs of a gain of 1 have to stay inside their range
+    let part = if like.map_or(r.near, |l| l.near) { 0.2 } else { 0.3 };
+    let h = (part * vs / g).min(part * vs);
     let mut e = d.clone();
     let mut t = 6.0 / f3;
     let slew_of = |dut: &mut Dut, e: &mut Drive, t: f64| -> Result<Option<(f64, f64)>, NgFail> {
@@ -997,7 +1013,7 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
             st = s;
         }
     }
-    let Some(m) = read(&mut Dut::Vendor(rig), &st, None)? else {
+    let Some(mut m) = read(&mut Dut::Vendor(rig), &st, None)? else {
         *why = Some("gainamp-read: the gain does not repeat".into());
         return Ok(None);
     };
@@ -1010,7 +1026,8 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
         *why = Some(w);
         return Ok(None);
     }
-    if gain_law(&m).is_none() {
+    // its own feedback resistors set the gain of an OPA693, whose last pin is a disable pin that stops ngspice
+    if gain_law(&m).is_none() && !own_feedback(m.gp, m.gn) {
         if let Some((i, g)) = gain_pin(rig, &st, m.g)? {
             *why = Some(format!("gainamp-select: pin {} switches the gain, {:.4} V/V to {g:.4} V/V; no family for a programmable gain", pins[i], m.g));
             return Ok(None);
@@ -1020,6 +1037,8 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
         *why = Some("gainamp-gain: a gain above 50 with a gain-bandwidth above 500 MHz is an amplifier without feedback; no gain stage".into());
         return Ok(None);
     }
+    let short = short_circuit(rig, &st, &m);
+    m.isc = short.as_ref().ok().copied().flatten();
     let tau = |a: f64, b: f64| (1.0 / (a * a) - 1.0 / (b * b)).max(1e-30).sqrt().recip();
     let mut k = Knobs {
         f: f3,
@@ -1098,7 +1117,10 @@ fn fit(job: &EquivJob, rig: &mut PinRig, pins: &[String], why: &mut Option<Strin
     if let Some(i) = m.iq {
         t.figure(format!("supply current {}", fmt_si(i, "A")));
     }
-    let detail = format!("gain stage on {}/{} V, pins {:?}: {}; worst error {:.0} % of the limit ({key})", st.vp, st.vn, st.roles, e.iter().map(|(k, v)| format!("{k} {:.0} %", v * 100.0)).collect::<Vec<_>>().join(", "), worst * 100.0);
+    let mut detail = format!("gain stage on {}/{} V, pins {:?}: {}; worst error {:.0} % of the limit ({key})", st.vp, st.vn, st.roles, e.iter().map(|(k, v)| format!("{k} {:.0} %", v * 100.0)).collect::<Vec<_>>().join(", "), worst * 100.0);
+    if short.is_err() {
+        detail += "; output current not read: ngspice did not finish with the output shorted";
+    }
     Ok(Some(EquivOut {
         id: job.id.clone(),
         mpn: job.mpn.clone(),
