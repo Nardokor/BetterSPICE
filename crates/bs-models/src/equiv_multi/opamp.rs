@@ -355,7 +355,7 @@ fn known_compensation(mpn: &str, pins: &[String]) -> Option<Comp> {
 
 /// Two op-amps in one model (NJU7014: `OUT1 IN-1 IN+1 VSS IN+2 IN-2 OUT2 VDD`): the roles with the second one's pins left
 /// open, and the second one's pins in engine order (in+, in-, out, v+, v-).
-fn two_channels(pins: &[String]) -> Option<(Vec<&'static str>, Vec<usize>)> {
+pub(super) fn two_channels(pins: &[String]) -> Option<(Vec<&'static str>, Vec<usize>)> {
     let channel = |p: &str| -> Option<(char, &'static str)> {
         let k: String = p.to_ascii_lowercase().chars().filter(|c| *c != '_' && *c != ' ').collect();
         let n = k.chars().find(|c| c.is_ascii_digit())?;

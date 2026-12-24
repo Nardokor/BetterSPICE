@@ -556,6 +556,24 @@ impl GenericWorker {
         StageRes::None(format!("equiv: {}", short(&reason)))
     }
 
+    /// Why an amplifier fit is no live part: it leaves a pin open that the part needs. None when it does not, and the record then names the
+    /// pins without effect.
+    fn open_pin(&mut self, job: &GenericJob, f: &mut StageFit) -> Option<String> {
+        if !matches!(f.family.as_str(), "params" | "opamp" | "gainamp" | "compset") {
+            return None;
+        }
+        // a bench that ended ngspice after the fit leaves the names alone to decide
+        self.equiv.dead |= self.dead;
+        let ejob = EquivJob { id: job.id.clone(), mpn: job.mpn.clone(), kind: job.kind.clone(), path: job.path.clone(), line: job.line, native_only: converted_text(job), mode: String::new() };
+        self.equiv.timeout = Duration::from_secs(job.timeout.max(1));
+        let v = self.equiv.open_pins(&ejob, f.equiv.as_ref(), f.params.as_ref())?;
+        self.dead |= self.equiv.dead;
+        if v.needed.is_none() {
+            f.how.push_str(&v.text());
+        }
+        v.needed
+    }
+
     fn multi_stage(&mut self, job: &GenericJob, mode: &str) -> MultiStage {
         // the bench of a MOSFET read an IGBT: the families take it as one, whatever the catalog calls it
         let kind = if job.figures.as_ref().is_some_and(|f| f.is_igbt()) { "igbt".into() } else { job.kind.clone() };
@@ -713,6 +731,8 @@ impl GenericWorker {
         // a gain amplifier the device-class benches diagnosed: the multi-pin families read it without the
         // current-feedback follower probes (see the params stage below)
         let mut opamp_vfa_only = false;
+        // the fit of the device-class benches left a pin open that the part needs
+        let mut open_pin = false;
 
         // 1. the device-class params benches. Model cards always. A subckt only for the kinds whose params route can
         //    fit a live device (the discretes, op-amp, comparator, regulator, reference): a logic, timer or other
@@ -725,12 +745,24 @@ impl GenericWorker {
         // would end the run before the families after the skipped one (the vendor's network) get their turn
         if params_applies && !alone(&job.repair) && !job.repair.starts_with("model") && job.skip_families.is_empty() {
             match self.params_stage(job, o) {
-                StageRes::Fit(f) => {
-                    note(o, "params", &f.family, f.err, f.limit, f.over_limit, &f.how);
-                    if !f.over_limit {
+                StageRes::Fit(mut f) if !f.over_limit => match self.open_pin(job, &mut f) {
+                    None => {
+                        note(o, "params", &f.family, f.err, f.limit, false, &f.how);
                         accepted(o, f);
                         return None;
                     }
+                    Some(why) => {
+                        note(o, "params", &f.family, f.err, f.limit, false, &why);
+                        o.reason = why.clone();
+                        if self.dead {
+                            return Some("network".into());
+                        }
+                        reasons.push(why);
+                        open_pin = true;
+                    }
+                },
+                StageRes::Fit(f) => {
+                    note(o, "params", &f.family, f.err, f.limit, f.over_limit, &f.how);
                     // over the new limits: a family fit within its limits may still make it `equivalent`; this
                     // approx fit is kept as the fallback, carried through the retry ladder if the family benches fail
                     keep_params_fallback(o, &f);
@@ -857,13 +889,30 @@ impl GenericWorker {
             // a family's device that misses the figures the simple fit missed is no better: it is noted and the families after
             // it have their turn
             let mut turn = GenericJob { figures: o.figures.clone(), ..job.clone() };
+            // the op-amp family fits the same five pins, but for a part with both halves of a dual by name
+            if open_pin && !crate::equiv_multi::two_amplifiers(&job.pins) {
+                turn.skip_families.push("opamp".into());
+            }
             let r = loop {
                 let mut r = self.multi_stage(&turn, mode);
                 let Some(f) = r.chosen.take() else { break r };
-                let (f, missed) = judged(o, f);
+                let (mut f, missed) = judged(o, f);
                 if !missed {
-                    r.chosen = Some(f);
-                    break r;
+                    let Some(why) = self.open_pin(job, &mut f) else {
+                        r.chosen = Some(f);
+                        break r;
+                    };
+                    if self.dead {
+                        r.retry = Some(("network".into(), why));
+                        break r;
+                    }
+                    note(o, "family", &f.family, f.err, f.limit, false, &why);
+                    reasons.push(why);
+                    if turn.skip_families.contains(&f.family) {
+                        break r;
+                    }
+                    turn.skip_families.push(f.family);
+                    continue;
                 }
                 if self.dead || turn.skip_families.contains(&f.family) {
                     r.over.push(f);
@@ -1707,7 +1756,8 @@ fn on_supplies(o: &GenericOut) -> Option<&'static str> {
         return Some(HUNG_MODE);
     }
     let over = (o.family == "network" && o.over_limit) || o.attempts.iter().any(|a| a.family == "network" && a.over_limit);
-    (over || any(&|w| w.contains("network-run") || sweep(w))).then_some(SUPPLIED_MODE)
+    // a fit refused for an open pin has no other way to a live part
+    (over || any(&|w| w.contains("network-run") || w.contains(crate::equiv_multi::openpins::REFUSED) || sweep(w))).then_some(SUPPLIED_MODE)
 }
 
 /// Seconds one attempt may take: six benches at their limit. An amplifier has two more families before the network, with

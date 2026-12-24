@@ -2500,6 +2500,7 @@ mod fda;
 mod gainamp;
 mod netprep;
 mod opamp;
+pub mod openpins;
 pub mod switcher;
 pub mod driver;
 pub mod linear;
@@ -2744,6 +2745,11 @@ fn try_families_but(skip: &[String], job: &EquivJob, rig: &mut PinRig, names: &[
         return Err(e);
     }
     Ok(FamilyTrial { chosen: None, over, why })
+}
+
+/// Whether the op-amp family fits both halves of a dual by its pin names.
+pub fn two_amplifiers(pins: &[String]) -> bool {
+    opamp::two_channels(pins).is_some()
 }
 
 /// The vendor's own network only: on the converted text of a part whose raw text has elements the network cannot read,

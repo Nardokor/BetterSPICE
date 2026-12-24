@@ -1702,6 +1702,52 @@ impl EquivWorker {
         r
     }
 
+    /// The verdict on the pins an op-amp or comparator fit leaves open ([`crate::equiv_multi::openpins`]). None for a record of another kind
+    /// and for one that connects every pin.
+    pub fn open_pins(&mut self, job: &EquivJob, equiv: Option<&Value>, params: Option<&Value>) -> Option<crate::equiv_multi::openpins::Verdict> {
+        use crate::equiv_multi::openpins;
+        let path = job.path.clone();
+        let (p, mut lib) = match self.lib.take() {
+            Some((p, l)) if p == path => (p, l),
+            _ => {
+                let mut l = Library::with_search(self.search.clone());
+                l.load_file(&path);
+                (path.clone(), l)
+            }
+        };
+        let r = (|| {
+            let fid = lib.file_index(&path).or(if lib.files.is_empty() { None } else { Some(0) })?;
+            let Some(DefRef::Subckt(si)) = lib.at_line(fid, job.line).or_else(|| lib.find_subckt(&job.mpn, Some(fid)).map(DefRef::Subckt)) else { return None };
+            let (name, pins) = (lib.subckts[si].name.clone(), lib.subckts[si].pins.clone());
+            let f = openpins::fitted(equiv, params, pins.len()).filter(|f| !f.open.is_empty())?;
+            let labels = crate::ic::pin_labels(&crate::ic::header_comments_at(&path, job.line), &pins);
+            let deck = crate::deck::closure_full(&mut lib, DefRef::Subckt(si));
+            let conv = convert(&lib, &deck, lib.files[fid].features.dialect());
+            let mut decks = vec![];
+            if !job.native_only && conv.required().is_none() {
+                decks.push((&deck, Mode::Ltpsa, name.clone()));
+            }
+            if conv.unsupported().is_none() {
+                decks.push((&conv.deck, Mode::Native, conv.native_name(&name).to_string()));
+            }
+            // the supply of the fit first
+            let own = params.and_then(|p| p["at"]["vs"].as_f64()).map(|v| (v, -v));
+            let supplies: Vec<(f64, f64)> = own.into_iter().chain([(5.0, -5.0), (15.0, -15.0), (2.5, -2.5), (5.0, 0.0), (1.5, -1.5)]).collect();
+            let mut does = None;
+            for (d, mode, model) in decks {
+                if self.dead || does.is_some() {
+                    break;
+                }
+                let mut rig = crate::equiv_multi::PinRig { deck: d, mode, model, nodes: vec!["0".into(); pins.len()], timeout: self.timeout, dead: false, params: vec![], gentle: false };
+                does = openpins::moved(&mut rig, &f, &supplies).ok().flatten();
+                self.dead |= rig.dead;
+            }
+            Some(openpins::judge(does.as_deref(), &f, &pins, &labels))
+        })();
+        self.lib = Some((p, lib));
+        r
+    }
+
     /// A register whose tri-state outputs make the other benches use the converted text: the raw text first, register
     /// families only. It proves the register in about a second, where the converted text can run into the time limit.
     fn raw_register(&mut self, job: &EquivJob, deck: &Deck, name: &str, pins: &[String]) -> Option<EquivOut> {
