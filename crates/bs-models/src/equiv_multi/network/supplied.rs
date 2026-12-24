@@ -476,6 +476,8 @@ RO o OUT 50
         let mut why = None;
         let o = try_network(&job, &mut rig, &names, &mut why).unwrap_or_else(|e| panic!("{}", e.message)).unwrap_or_else(|| panic!("{why:?}"));
         assert!(!o.over_limit && o.detail.contains("on its supplies at 5.0, -5.0 V"), "{} {}", o.err, o.detail);
+        // the powered check has the same supplies and the same shut-down level, with both inputs driven
+        assert!(o.detail.contains("powered check at 5.0, -5.0 V on VCC, VEE (2 driven inputs"), "{}", o.detail);
         // the supplies of the class come after the first two, a 5 V part among them
         let all = more_amplifier_rails(&job, &names);
         assert!(all.iter().any(|r| r.grounds == vec![3] && r.rails == vec![(2, 5.0)]), "{all:?}");

@@ -3663,13 +3663,26 @@ pub fn powered_check(rig: &mut PinRig, net: &Network, names: &[String], rails: &
     Ok(out)
 }
 
+/// [`powered_check`], and once more with narrow tolerances ([`supply::TIGHT`]) when it is over its limit: AD8040's clamps of 1 mohm carry
+/// amperes that ngspice's own tolerances leave open.
+fn powered_twice(rig: &mut PinRig, net: &Network, names: &[String], rails: &Rails) -> Result<Powered, NgFail> {
+    let p = powered_check(rig, net, names, rails)?;
+    if p.worst_raw() <= MAX_POWERED_ERR || rails.tight {
+        return Ok(p);
+    }
+    match powered_check(rig, net, names, &Rails { tight: true, ..rails.clone() }) {
+        Err(e) if e.fatal || rig.dead => Err(e),
+        r => Ok(r.unwrap_or(p)),
+    }
+}
+
 /// [`powered_check`] of an amplifier on the first of `benches` where the vendor model answers. None when it answers on none
 /// of them: its pins are not known then. Err when no bench ran.
 fn amplifier_check(rig: &mut PinRig, net: &Network, names: &[String], benches: &[Rails]) -> Result<Option<Powered>, NgFail> {
     let mut failed = None;
     let mut ran = false;
     for r in benches {
-        match powered_check(rig, net, names, r) {
+        match powered_twice(rig, net, names, r) {
             Ok(p) if !p.idle() => return Ok(Some(p)),
             Ok(_) => ran = true,
             Err(e) if e.fatal || rig.dead => return Err(e),
@@ -4192,8 +4205,13 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     // +-10 mV and the outputs on 10 kOhm. An active network whose pin names give one supply and one ground pin is
     // compared powered; a part without recognised supplies is checked unpowered (pair sweep only) and says so in `how`.
     // An op-amp or comparator runs with its inputs driven, on the first bench where the vendor model answers.
-    let rails = on_supplies.as_ref().filter(|s| !s.amplifier).map(|s| s.rails.clone()).or(rails);
-    let amplifier = if rails.is_none() { amplifier_rails(job, names) } else { vec![] };
+    // A part compared on its supplies has the same ones here, with their shut-down level and resistors (INA326).
+    let rails = on_supplies.as_ref().map_or(rails, |s| (!s.amplifier).then(|| s.rails.clone()));
+    let amplifier = match &on_supplies {
+        Some(s) if s.amplifier => vec![s.rails.clone()],
+        _ if rails.is_none() => amplifier_rails(job, names),
+        _ => vec![],
+    };
     let powered = if !amplifier.is_empty() {
         match amplifier_check(rig, &net, names, &amplifier) {
             Ok(p) => p,
@@ -4208,7 +4226,7 @@ fn try_network_on(job: &EquivJob, rig: &mut PinRig, names: &[String], why: &mut 
     } else if diode_like {
         None
     } else if let Some(r) = &rails {
-        match powered_check(rig, &net, names, r) {
+        match powered_twice(rig, &net, names, r) {
             Ok(p) => Some(p),
             Err(e) => {
                 if dbg {
