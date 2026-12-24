@@ -14141,7 +14141,6 @@
  "Panel switches run in Simulate at the position they have in the schematic.": "Panel anahtarları, Simüle Et içinde şemadaki konumlarıyla çalışır.",
  "Play a Faust program": "Faust programı çalma",
  "Probe names in Math": "Matematikte prob adları",
- "Regulators, op-amps, logic, load switches, transformers and varistors run live. Simulate still runs the vendor model.": "Regülatörler, op-amplar, lojik, yük anahtarları, transformatörler ve varistörler canlı çalışır. Simüle Et yine üretici modelini çalıştırır.",
  "Report from the command line": "Komut satırından bildirme",
  "Switches in Simulate": "Simüle Et içinde anahtarlar",
  "The live view uses the integration method of the Simulation setup, Gear included.": "Canlı görünüm, Simülasyon kurulumundaki integrasyon yöntemini kullanır, Gear dahil.",
@@ -14215,5 +14214,11 @@
  "Write net in the grammar of DEVICES.md, dnet.": "net ifadesini DEVICES.md, dnet dilbilgisine göre yazın.",
  "Zero beside the second pole": "İkinci kutbun yanındaki sıfır",
  "{x} has no generic model. Its pins are open. The desktop app simulates it.": "{x} için genel model yok. Pinleri açık devre. Masaüstü uygulaması onu simüle eder.",
- "Use the desktop app for the vendor model.": "Üretici modeli için masaüstü uygulamasını kullanın."
+ "Use the desktop app for the vendor model.": "Üretici modeli için masaüstü uygulamasını kullanın.",
+ "Regulators, op-amps, hot-swap controllers, IGBTs, logic and transformers run live. Simulate still runs the vendor model.": "Regülatörler, op-amplar, hot-swap denetleyicileri, IGBT'ler, lojik ve transformatörler canlı çalışır. Simüle Et yine üretici modelini çalıştırır.",
+ "Encrypted models live": "Şifreli modeller canlı",
+ "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "Şifreli regülatörler, dönüştürücüler ve eFuse'lar datasheet değerleriyle canlı çalışır.",
+ "Vendor models in Simulate": "Simüle Et'te üretici modelleri",
+ "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "Çarpanlı model kartları, LTspice ideal diyotları ve BSIM3 MOSFET'ler üreticinin yazdığı gibi çalışır.",
+ "The live view starts while the supply pins of an op-amp are still open.": "Bir op-ampın besleme pinleri henüz boştayken canlı görünüm başlar."
 }

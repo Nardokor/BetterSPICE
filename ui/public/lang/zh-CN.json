@@ -16391,7 +16391,6 @@
  "Panel switches run in Simulate at the position they have in the schematic.": "面板开关按其在原理图中的位置参与仿真。",
  "Play a Faust program": "播放 Faust 程序",
  "Probe names in Math": "数学中的探针名称",
- "Regulators, op-amps, logic, load switches, transformers and varistors run live. Simulate still runs the vendor model.": "稳压器、运放、逻辑器件、负载开关、变压器和压敏电阻可实时运行。仿真仍运行厂商模型。",
  "Report from the command line": "从命令行报告",
  "Switches in Simulate": "仿真中的开关",
  "The live view uses the integration method of the Simulation setup, Gear included.": "实时视图使用仿真设置中的积分方法，包括 Gear。",
@@ -16465,5 +16464,11 @@
  "Write net in the grammar of DEVICES.md, dnet.": "请按 DEVICES.md 中 dnet 的语法写 net。",
  "Zero beside the second pole": "第二极点旁的零点",
  "{x} has no generic model. Its pins are open. The desktop app simulates it.": "{x} 没有通用模型。其引脚保持开路。桌面应用可以仿真它。",
- "Use the desktop app for the vendor model.": "要使用厂商模型，请用桌面应用。"
+ "Use the desktop app for the vendor model.": "要使用厂商模型，请用桌面应用。",
+ "Regulators, op-amps, hot-swap controllers, IGBTs, logic and transformers run live. Simulate still runs the vendor model.": "稳压器、运放、热插拔控制器、IGBT、逻辑器件和变压器可实时运行。仿真仍运行厂商模型。",
+ "Encrypted models live": "加密模型实时运行",
+ "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "加密的稳压器、转换器和 eFuse 按数据手册的参数实时运行。",
+ "Vendor models in Simulate": "仿真中的厂商模型",
+ "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "带倍数的模型卡、LTspice 理想二极管和 BSIM3 MOSFET 按厂商编写的方式运行。",
+ "The live view starts while the supply pins of an op-amp are still open.": "运放的电源引脚尚未连接时，实时视图也能启动。"
 }

@@ -13229,7 +13229,6 @@
  "Panel switches run in Simulate at the position they have in the schematic.": "Przełączniki panelowe działają w Symulacji w położeniu ze schematu.",
  "Play a Faust program": "Odtwórz program Faust",
  "Probe names in Math": "Nazwy sond w Matematyce",
- "Regulators, op-amps, logic, load switches, transformers and varistors run live. Simulate still runs the vendor model.": "Stabilizatory, wzmacniacze operacyjne, układy logiczne, przełączniki obciążenia, transformatory i warystory działają na żywo. Symulacja nadal uruchamia model producenta.",
  "Report from the command line": "Zgłoszenie z wiersza poleceń",
  "Switches in Simulate": "Przełączniki w Symulacji",
  "The live view uses the integration method of the Simulation setup, Gear included.": "Widok na żywo używa metody całkowania z Konfiguracji symulacji, także Gear.",
@@ -13303,5 +13302,11 @@
  "Write net in the grammar of DEVICES.md, dnet.": "Zapisz net w gramatyce DEVICES.md, dnet.",
  "Zero beside the second pole": "Zero przy drugim biegunie",
  "{x} has no generic model. Its pins are open. The desktop app simulates it.": "{x} nie ma modelu ogólnego. Jego piny są rozwarte. Aplikacja desktopowa go symuluje.",
- "Use the desktop app for the vendor model.": "Użyj aplikacji desktopowej, aby użyć modelu producenta."
+ "Use the desktop app for the vendor model.": "Użyj aplikacji desktopowej, aby użyć modelu producenta.",
+ "Regulators, op-amps, hot-swap controllers, IGBTs, logic and transformers run live. Simulate still runs the vendor model.": "Stabilizatory, wzmacniacze operacyjne, sterowniki hot-swap, tranzystory IGBT, układy logiczne i transformatory działają na żywo. Symulacja nadal uruchamia model producenta.",
+ "Encrypted models live": "Zaszyfrowane modele na żywo",
+ "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "Zaszyfrowane stabilizatory, przetwornice i układy eFuse działają na żywo według danych z karty katalogowej.",
+ "Vendor models in Simulate": "Modele producentów w symulacji",
+ "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "Karty modeli z mnożnikiem, diody idealne LTspice i tranzystory MOSFET BSIM3 działają tak, jak zapisał je producent.",
+ "The live view starts while the supply pins of an op-amp are still open.": "Widok na żywo startuje, gdy piny zasilania wzmacniacza operacyjnego są jeszcze niepodłączone."
 }

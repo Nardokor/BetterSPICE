@@ -14034,7 +14034,6 @@
  "Recovery energy": "リカバリエネルギー",
  "rectifier, signal, Schottky, Zener, varactor, bridges, thyristors": "整流、信号、ショットキー、ツェナー、バラクタ、ブリッジ、サイリスタ",
  "regulators, converters, chargers, protection and power switches": "レギュレーター、コンバーター、充電IC、保護、パワースイッチ",
- "Regulators, op-amps, logic, load switches, transformers and varistors run live. Simulate still runs the vendor model.": "レギュレーター、オペアンプ、ロジック、ロードスイッチ、トランス、バリスタがライブ表示で動作します。シミュレートでは引き続きベンダーモデルを実行します。",
  "Report from the command line": "コマンドラインから報告",
  "Resettable fuses": "リセッタブルヒューズ",
  "RF amplifiers": "RFアンプ",
@@ -14109,5 +14108,11 @@
  "Write net in the grammar of DEVICES.md, dnet.": "netはDEVICES.mdのdnetの文法で記述してください。",
  "Zero beside the second pole": "第2極に対応するゼロ点",
  "{x} has no generic model. Its pins are open. The desktop app simulates it.": "{x} には汎用モデルがありません。ピンは開放です。デスクトップアプリではシミュレーションできます。",
- "Use the desktop app for the vendor model.": "ベンダーモデルを使うには、デスクトップアプリを使用してください。"
+ "Use the desktop app for the vendor model.": "ベンダーモデルを使うには、デスクトップアプリを使用してください。",
+ "Regulators, op-amps, hot-swap controllers, IGBTs, logic and transformers run live. Simulate still runs the vendor model.": "レギュレーター、オペアンプ、ホットスワップコントローラー、IGBT、ロジック、トランスがライブ表示で動作します。シミュレートでは引き続きベンダーモデルを実行します。",
+ "Encrypted models live": "暗号化モデルのライブ表示",
+ "Encrypted regulators, converters and eFuses run live on the figures of their datasheet.": "暗号化されたレギュレーター、コンバーター、eFuseが、データシートの値でライブ表示で動作します。",
+ "Vendor models in Simulate": "シミュレートでのベンダーモデル",
+ "Model cards with a multiplier, LTspice ideal diodes and BSIM3 MOSFETs run as the vendor wrote them.": "倍率付きのモデルカード、LTspiceの理想ダイオード、BSIM3 MOSFETが、ベンダーの記述どおりに動作します。",
+ "The live view starts while the supply pins of an op-amp are still open.": "オペアンプの電源ピンが未接続でも、ライブ表示が始まります。"
 }
